@@ -176,14 +176,14 @@ namespace osu.Game.Beatmaps.Formats
 
             writer.WriteLine("// Break Periods");
             foreach (var b in beatmap.Breaks)
-                writer.WriteLine(FormattableString.Invariant($"{(int)LegacyEventType.Break},{b.StartTime},{b.EndTime}"));
+                writer.WriteLine(FormattableString.Invariant($"{(int)LegacyEventType.Break},{sanitizeTime(b.StartTime)},{sanitizeTime(b.EndTime)}"));
         }
 
         private void handleControlPoints(TextWriter writer)
         {
             var legacyControlPoints = new LegacyControlPointInfo();
             foreach (var point in beatmap.ControlPointInfo.AllControlPoints)
-                legacyControlPoints.Add(point.Time, point.DeepClone());
+                legacyControlPoints.Add(sanitizeTime(point.Time), point.DeepClone());
 
             writer.WriteLine("[TimingPoints]");
 
@@ -224,7 +224,7 @@ namespace osu.Game.Beatmaps.Formats
                 // If the group contains a timing control point, it needs to be output separately.
                 if (groupTimingPoint != null)
                 {
-                    writer.Write(FormattableString.Invariant($"{groupTimingPoint.Time},"));
+                    writer.Write(FormattableString.Invariant($"{sanitizeTime(groupTimingPoint.Time)},"));
                     writer.Write(FormattableString.Invariant($"{groupTimingPoint.BeatLength},"));
 
                     // `LegacyControlPointProperties` is a struct, thus it has by-value semantics,
@@ -260,7 +260,7 @@ namespace osu.Game.Beatmaps.Formats
                     continue;
 
                 // Output any remaining effects as secondary non-timing control point.
-                writer.Write(FormattableString.Invariant($"{group.Time},"));
+                writer.Write(FormattableString.Invariant($"{sanitizeTime(group.Time)},"));
                 writer.Write(FormattableString.Invariant($"{-100 / controlPointProperties.SliderVelocity},"));
                 outputControlPointAt(controlPointProperties, false);
                 lastControlPointProperties = controlPointProperties;
@@ -315,7 +315,7 @@ namespace osu.Game.Beatmaps.Formats
                 foreach (var hitObject in hitObjects)
                 {
                     if (hitObject is IHasSliderVelocity hasSliderVelocity)
-                        yield return new DifficultyControlPoint { Time = hitObject.StartTime, SliderVelocity = hasSliderVelocity.SliderVelocityMultiplier };
+                        yield return new DifficultyControlPoint { Time = sanitizeTime(hitObject.StartTime), SliderVelocity = hasSliderVelocity.SliderVelocityMultiplier };
                 }
             }
 
@@ -341,7 +341,7 @@ namespace osu.Game.Beatmaps.Formats
 
                         for (int i = 0; i < hasNodeSamples.NodeSamples.Count; ++i)
                         {
-                            double nodeTime = hitObject.StartTime + i * spanDuration;
+                            double nodeTime = sanitizeTime(hitObject.StartTime + i * spanDuration);
 
                             if (hasNodeSamples.NodeSamples[i].Count > 0)
                                 yield return createSampleControlPointFor(nodeTime, hasNodeSamples.NodeSamples[i]);
@@ -352,7 +352,7 @@ namespace osu.Game.Beatmaps.Formats
                     }
                     else if (hitObject.Samples.Count > 0)
                     {
-                        yield return createSampleControlPointFor(hitObject.GetEndTime(), hitObject.Samples);
+                        yield return createSampleControlPointFor(sanitizeTime(hitObject.GetEndTime()), hitObject.Samples);
                     }
 
                     foreach (var nested in collectSampleControlPoints(hitObject.NestedHitObjects))
@@ -465,7 +465,7 @@ namespace osu.Game.Beatmaps.Formats
 
             writer.Write(FormattableString.Invariant($"{position.X},"));
             writer.Write(FormattableString.Invariant($"{position.Y},"));
-            writer.Write(FormattableString.Invariant($"{hitObject.StartTime},"));
+            writer.Write(FormattableString.Invariant($"{sanitizeTime(hitObject.StartTime)},"));
             writer.Write(FormattableString.Invariant($"{(int)getObjectType(hitObject)},"));
             writer.Write(FormattableString.Invariant($"{(int)toLegacyHitSoundType(hitObject.Samples)},"));
 
@@ -590,7 +590,7 @@ namespace osu.Game.Beatmaps.Formats
             if (type == LegacyHitObjectType.Hold)
                 suffix = ':';
 
-            writer.Write(FormattableString.Invariant($"{endTimeData.EndTime}{suffix}"));
+            writer.Write(FormattableString.Invariant($"{sanitizeTime(endTimeData.EndTime)}{suffix}"));
         }
 
         private string getSampleBank(IList<HitSampleInfo> samples, bool banksOnly = false)
@@ -675,6 +675,14 @@ namespace osu.Game.Beatmaps.Formats
                 return legacy.CustomSampleBank;
 
             return 0;
+        }
+
+        private static double sanitizeTime(double time)
+        {
+            if (Math.Abs(time) < 1e-4)
+                return 0;
+
+            return Math.Abs(time - Math.Round(time)) < 1e-4 ? Math.Round(time) : time;
         }
 
         private struct LegacyControlPointProperties

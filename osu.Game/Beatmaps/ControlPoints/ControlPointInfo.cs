@@ -188,12 +188,24 @@ namespace osu.Game.Beatmaps.ControlPoints
             var timingPoint = TimingPointAt(referenceTime ?? time);
             double snappedTime = getClosestPositiveSnappedTime(timingPoint, time, beatDivisor);
 
+            if (Math.Abs(snappedTime - timingPoint.Time) < 1e-4)
+                snappedTime = timingPoint.Time;
+
             if (referenceTime.HasValue)
                 return snappedTime;
 
             // If there is a timing point right after the given time, we should check if it is closer than the snapped time and snap to it.
             var timingPointAfter = TimingPointAfter(time);
-            return timingPointAfter is null || Math.Abs(time - snappedTime) < Math.Abs(time - timingPointAfter.Time) ? snappedTime : timingPointAfter.Time;
+            if (timingPointAfter != null)
+            {
+                if (Math.Abs(snappedTime - timingPointAfter.Time) < 1e-4)
+                    return timingPointAfter.Time;
+
+                if (Math.Abs(time - timingPointAfter.Time) < Math.Abs(time - snappedTime))
+                    return timingPointAfter.Time;
+            }
+
+            return snappedTime;
         }
 
         /// <summary>
@@ -254,12 +266,26 @@ namespace osu.Game.Beatmaps.ControlPoints
                 return Math.Max(time, 0);
 
             int roundedBeats = (int)Math.Clamp(Math.Round(beats, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
-            double snappedTime = timingPoint.Time + roundedBeats * beatLength;
+
+            int fullBeats = roundedBeats / beatDivisor;
+            int subBeats = roundedBeats % beatDivisor;
+            double snappedTime = timingPoint.Time + fullBeats * timingBeatLength + (subBeats * timingBeatLength) / beatDivisor;
+
+            if (Math.Abs(snappedTime) < 1e-4)
+                snappedTime = 0;
+            else if (Math.Abs(snappedTime - Math.Round(snappedTime)) < 1e-4)
+                snappedTime = Math.Round(snappedTime);
 
             if (snappedTime >= 0)
                 return snappedTime;
 
-            return snappedTime + beatLength;
+            snappedTime += beatLength;
+            if (Math.Abs(snappedTime) < 1e-4)
+                snappedTime = 0;
+            else if (Math.Abs(snappedTime - Math.Round(snappedTime)) < 1e-4)
+                snappedTime = Math.Round(snappedTime);
+
+            return snappedTime;
         }
 
         /// <summary>

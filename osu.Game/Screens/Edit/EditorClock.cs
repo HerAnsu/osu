@@ -81,24 +81,36 @@ namespace osu.Game.Screens.Edit
             if (timingPoint.BeatLength <= 0)
                 return Seek(position);
 
-            double beatSnapLength = timingPoint.BeatLength / divisor;
+            double timingBeatLength = timingPoint.BeatLength;
+            double beatSnapLength = timingBeatLength / divisor;
             if (beatSnapLength <= 0 || !double.IsFinite(beatSnapLength))
                 return Seek(position);
 
             // We will be snapping to beats within the timing point
-            position -= timingPoint.Time;
+            double offsetFromPoint = position - timingPoint.Time;
 
             // Determine the index from the current timing point of the closest beat to position
-            int closestBeat = (int)Math.Round(position / beatSnapLength);
-            position = timingPoint.Time + closestBeat * beatSnapLength;
+            int closestBeat = (int)Math.Round(offsetFromPoint / beatSnapLength);
+
+            int fullBeats = closestBeat / divisor;
+            int subBeats = closestBeat % divisor;
+            double snappedPosition = timingPoint.Time + fullBeats * timingBeatLength + (subBeats * timingBeatLength) / divisor;
+
+            if (Math.Abs(snappedPosition) < 1e-4)
+                snappedPosition = 0;
+            else if (Math.Abs(snappedPosition - Math.Round(snappedPosition)) < 1e-4)
+                snappedPosition = Math.Round(snappedPosition);
+
+            if (Math.Abs(snappedPosition - timingPoint.Time) < 1e-4)
+                snappedPosition = timingPoint.Time;
 
             // Depending on beatSnapLength, we may snap to a beat that is beyond timingPoint's end time, but we want to instead snap to
             // the next timing point's start time
             var nextTimingPoint = ControlPointInfo.TimingPointAfter(timingPoint.Time);
-            if (position > nextTimingPoint?.Time)
-                position = nextTimingPoint.Time;
+            if (nextTimingPoint != null && (snappedPosition > nextTimingPoint.Time || Math.Abs(snappedPosition - nextTimingPoint.Time) < 1e-4))
+                snappedPosition = nextTimingPoint.Time;
 
-            return Seek(position);
+            return Seek(snappedPosition);
         }
 
         /// <summary>
