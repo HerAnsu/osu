@@ -81,7 +81,7 @@ namespace osu.Game.Screens.Edit
             if (bookmarksChanged)
                 processBookmarks(() => newBeatmap ??= readBeatmap(newState));
 
-            if (timingPointsChanged || hitObjectsChanged)
+            if (timingPointsChanged)
                 processHitObjectLocalData(() => newBeatmap ??= readBeatmap(newState));
 
             editorBeatmap.EndChange();
@@ -193,18 +193,35 @@ namespace osu.Game.Screens.Edit
                 if (ReferenceEquals(oldObject, newObject))
                     continue;
 
-                if (oldObject is IHasSliderVelocity oldWithVelocity && newObject is IHasSliderVelocity newWithVelocity)
-                    oldWithVelocity.SliderVelocityMultiplier = newWithVelocity.SliderVelocityMultiplier;
+                bool changed = false;
 
-                oldObject.Samples = newObject.Samples;
+                if (oldObject is IHasSliderVelocity oldWithVelocity && newObject is IHasSliderVelocity newWithVelocity)
+                {
+                    if (oldWithVelocity.SliderVelocityMultiplier != newWithVelocity.SliderVelocityMultiplier)
+                    {
+                        oldWithVelocity.SliderVelocityMultiplier = newWithVelocity.SliderVelocityMultiplier;
+                        changed = true;
+                    }
+                }
+
+                if (!oldObject.Samples.SequenceEqual(newObject.Samples))
+                {
+                    oldObject.Samples = newObject.Samples;
+                    changed = true;
+                }
 
                 if (oldObject is IHasRepeats oldWithRepeats && newObject is IHasRepeats newWithRepeats)
                 {
-                    oldWithRepeats.NodeSamples.Clear();
-                    oldWithRepeats.NodeSamples.AddRange(newWithRepeats.NodeSamples);
+                    if (!oldWithRepeats.NodeSamples.SequenceEqual(newWithRepeats.NodeSamples))
+                    {
+                        oldWithRepeats.NodeSamples.Clear();
+                        oldWithRepeats.NodeSamples.AddRange(newWithRepeats.NodeSamples);
+                        changed = true;
+                    }
                 }
 
-                editorBeatmap.Update(oldObject);
+                if (changed)
+                    editorBeatmap.Update(oldObject);
             }
         }
 
