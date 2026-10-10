@@ -10,7 +10,6 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using DiffPlex;
-using DiffPlex.Model;
 using osu.Framework.Audio.Track;
 using osu.Framework.Graphics.Textures;
 using osu.Game.Beatmaps;
@@ -38,16 +37,53 @@ namespace osu.Game.Screens.Edit
 
         public void Patch(byte[] currentState, byte[] newState)
         {
-            // Diff the beatmaps
-            var result = new Differ().CreateLineDiffs(readString(currentState), readString(newState), true, false);
+            string oldText = readString(currentState);
+            string newText = readString(newState);
+
+            string[] oldArr = getLines(oldText);
+            string[] newArr = getLines(newText);
+
+            string[] oldHitObjects = extractSectionLines(oldArr, LegacyDecoder<Beatmap>.Section.HitObjects);
+            string[] newHitObjects = extractSectionLines(newArr, LegacyDecoder<Beatmap>.Section.HitObjects);
+
+            findChangedHitObjectIndices(oldHitObjects, newHitObjects, out var removedIndices, out var addedIndices);
+
+            string[] oldTimingPoints = extractSectionLines(oldArr, LegacyDecoder<Beatmap>.Section.TimingPoints);
+            string[] newTimingPoints = extractSectionLines(newArr, LegacyDecoder<Beatmap>.Section.TimingPoints);
+
+            string[] oldEvents = extractSectionLines(oldArr, LegacyDecoder<Beatmap>.Section.Events);
+            string[] newEvents = extractSectionLines(newArr, LegacyDecoder<Beatmap>.Section.Events);
+
+            string oldBookmarks = extractBookmarks(oldArr);
+            string newBookmarks = extractBookmarks(newArr);
+
+            bool hitObjectsChanged = removedIndices.Count > 0 || addedIndices.Count > 0;
+            bool timingPointsChanged = !oldTimingPoints.SequenceEqual(newTimingPoints);
+            bool eventsChanged = !oldEvents.SequenceEqual(newEvents);
+            bool bookmarksChanged = !string.Equals(oldBookmarks, newBookmarks, StringComparison.Ordinal);
+
+            if (!hitObjectsChanged && !timingPointsChanged && !eventsChanged && !bookmarksChanged)
+                return;
+
             IBeatmap newBeatmap = null;
 
             editorBeatmap.BeginChange();
-            processHitObjects(result, () => newBeatmap ??= readBeatmap(newState));
-            processTimingPoints(() => newBeatmap ??= readBeatmap(newState));
-            processBreaks(() => newBeatmap ??= readBeatmap(newState));
-            processBookmarks(() => newBeatmap ??= readBeatmap(newState));
-            processHitObjectLocalData(() => newBeatmap ??= readBeatmap(newState));
+
+            if (hitObjectsChanged)
+                processHitObjects(removedIndices, addedIndices, () => newBeatmap ??= readBeatmap(newState));
+
+            if (timingPointsChanged)
+                processTimingPoints(() => newBeatmap ??= readBeatmap(newState));
+
+            if (eventsChanged)
+                processBreaks(() => newBeatmap ??= readBeatmap(newState));
+
+            if (bookmarksChanged)
+                processBookmarks(() => newBeatmap ??= readBeatmap(newState));
+
+            if (timingPointsChanged || hitObjectsChanged)
+                processHitObjectLocalData(() => newBeatmap ??= readBeatmap(newState));
+
             editorBeatmap.EndChange();
         }
 
@@ -121,10 +157,8 @@ namespace osu.Game.Screens.Edit
             }
         }
 
-        private void processHitObjects(DiffResult result, Func<IBeatmap> getNewBeatmap)
+        private void processHitObjects(List<int> removedIndices, List<int> addedIndices, Func<IBeatmap> getNewBeatmap)
         {
-            findChangedIndices(result, LegacyDecoder<Beatmap>.Section.HitObjects, out var removedIndices, out var addedIndices);
-
             for (int i = removedIndices.Count - 1; i >= 0; i--)
                 editorBeatmap.RemoveAt(removedIndices[i]);
 
@@ -174,60 +208,112 @@ namespace osu.Game.Screens.Edit
             }
         }
 
-        private void findChangedIndices(DiffResult result, LegacyDecoder<Beatmap>.Section section, out List<int> removedIndices, out List<int> addedIndices)
+        private static void findChangedHitObjectIndices(
+            string[] oldLines,
+            string[] newLines,
+            out List<int> removedIndices,
+            out List<int> addedIndices)
         {
             removedIndices = new List<int>();
             addedIndices = new List<int>();
 
-            string[] oldArr = result.PiecesOld.ToArray();
-            string[] newArr = result.PiecesNew.ToArray();
+            int oldLen = oldLines.Length;
+            int newLen = newLines.Length;
 
-            // Find the start and end indices of the relevant section headers in both the old and the new beatmap file. Lines changed outside of the modified ranges are ignored.
-            int oldSectionStartIndex = Array.IndexOf(oldArr, $"[{section}]");
-            if (oldSectionStartIndex == -1)
+            int prefix = 0;
+            while (prefix < oldLen && prefix < newLen && string.Equals(oldLines[prefix], newLines[prefix], StringComparison.Ordinal))
+                prefix++;
+
+            int suffix = 0;
+            while (suffix < (oldLen - prefix) && suffix < (newLen - prefix) &&
+                   string.Equals(oldLines[oldLen - 1 - suffix], newLines[newLen - 1 - suffix], StringComparison.Ordinal))
+                suffix++;
+
+            int oldMidLen = oldLen - prefix - suffix;
+            int newMidLen = newLen - prefix - suffix;
+
+            if (oldMidLen == 0 && newMidLen == 0)
                 return;
 
-            int oldSectionEndIndex = Array.FindIndex(oldArr, oldSectionStartIndex + 1, s => s.StartsWith('['));
-            if (oldSectionEndIndex == -1)
-                oldSectionEndIndex = oldArr.Length;
-
-            int newSectionStartIndex = Array.IndexOf(newArr, $"[{section}]");
-            if (newSectionStartIndex == -1)
-                return;
-
-            int newSectionEndIndex = Array.FindIndex(newArr, newSectionStartIndex + 1, s => s.StartsWith('['));
-            if (newSectionEndIndex == -1)
-                newSectionEndIndex = newArr.Length;
-
-            foreach (var block in result.DiffBlocks)
+            if (oldMidLen == 0)
             {
-                // Removed indices
-                for (int i = 0; i < block.DeleteCountA; i++)
-                {
-                    int objectIndex = block.DeleteStartA + i;
-
-                    if (objectIndex <= oldSectionStartIndex || objectIndex >= oldSectionEndIndex)
-                        continue;
-
-                    removedIndices.Add(objectIndex - oldSectionStartIndex - 1);
-                }
-
-                // Added indices
-                for (int i = 0; i < block.InsertCountB; i++)
-                {
-                    int objectIndex = block.InsertStartB + i;
-
-                    if (objectIndex <= newSectionStartIndex || objectIndex >= newSectionEndIndex)
-                        continue;
-
-                    addedIndices.Add(objectIndex - newSectionStartIndex - 1);
-                }
+                for (int i = 0; i < newMidLen; i++)
+                    addedIndices.Add(prefix + i);
+                return;
             }
 
-            // Sort the indices to ensure that removal + insertion indices don't get jumbled up post-removal or post-insertion.
-            // This isn't strictly required, but the differ makes no guarantees about order.
+            if (newMidLen == 0)
+            {
+                for (int i = 0; i < oldMidLen; i++)
+                    removedIndices.Add(prefix + i);
+                return;
+            }
+
+            if (oldMidLen == 1 && newMidLen == 1)
+            {
+                removedIndices.Add(prefix);
+                addedIndices.Add(prefix);
+                return;
+            }
+
+            string oldMidText = string.Join('\n', oldLines.AsSpan(prefix, oldMidLen));
+            string newMidText = string.Join('\n', newLines.AsSpan(prefix, newMidLen));
+
+            var diff = new Differ().CreateLineDiffs(oldMidText, newMidText, true, false);
+
+            foreach (var block in diff.DiffBlocks)
+            {
+                for (int i = 0; i < block.DeleteCountA; i++)
+                    removedIndices.Add(prefix + block.DeleteStartA + i);
+
+                for (int i = 0; i < block.InsertCountB; i++)
+                    addedIndices.Add(prefix + block.InsertStartB + i);
+            }
+
             removedIndices.Sort();
             addedIndices.Sort();
+        }
+
+        private static string[] extractSectionLines(string[] allLines, LegacyDecoder<Beatmap>.Section section)
+        {
+            int start = Array.IndexOf(allLines, $"[{section}]");
+            if (start == -1)
+                return Array.Empty<string>();
+
+            int contentStart = start + 1;
+            int end = Array.FindIndex(allLines, contentStart, s => s.Length > 0 && s[0] == '[' && s.EndsWith(']'));
+            if (end == -1)
+                end = allLines.Length;
+
+            if (section == LegacyDecoder<Beatmap>.Section.HitObjects)
+            {
+                while (end > contentStart && string.IsNullOrWhiteSpace(allLines[end - 1]))
+                    end--;
+            }
+
+            int length = end - contentStart;
+            if (length <= 0)
+                return Array.Empty<string>();
+
+            string[] sectionLines = new string[length];
+            Array.Copy(allLines, contentStart, sectionLines, 0, length);
+            return sectionLines;
+        }
+
+        private static string extractBookmarks(string[] lines) =>
+            lines.FirstOrDefault(l => l.StartsWith("Bookmarks:", StringComparison.Ordinal)) ?? string.Empty;
+
+        private static string[] getLines(string text)
+        {
+            var lines = new List<string>();
+            using (var reader = new StringReader(text))
+            {
+                string line;
+                while ((line = reader.ReadLine()) != null)
+                    lines.Add(line);
+            }
+
+            return lines.ToArray();
         }
 
         private string readString(byte[] state) => Encoding.UTF8.GetString(state);

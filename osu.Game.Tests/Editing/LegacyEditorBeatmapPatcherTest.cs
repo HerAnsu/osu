@@ -3,12 +3,14 @@
 
 #nullable disable
 
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using NUnit.Framework;
 using osu.Game.Audio;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Formats;
+using osu.Game.Beatmaps.Timing;
 using osu.Game.IO;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
@@ -335,6 +337,112 @@ namespace osu.Game.Tests.Editing
                     new HitCircle { StartTime = 500, Position = new Vector2(50), NewCombo = true },
                     new HitCircle { StartTime = 500, Position = new Vector2(200), NewCombo = true },
                 }
+            };
+
+            runTest(patch);
+        }
+
+        [Test]
+        public void TestChangeSingleHitObjectInLargeBeatmap()
+        {
+            var initialObjects = new List<OsuHitObject>();
+
+            for (int i = 0; i < 500; i++)
+                initialObjects.Add(new HitCircle { StartTime = i * 100, Position = new Vector2(i % 512, (i * 2) % 384) });
+
+            current.AddRange(initialObjects);
+
+            var patchObjects = new List<OsuHitObject>(initialObjects.Count);
+            patchObjects.AddRange(initialObjects);
+            patchObjects[250] = new HitCircle { StartTime = 250 * 100, Position = new Vector2(300, 200) };
+
+            var patch = new OsuBeatmap();
+            patch.HitObjects.AddRange(patchObjects);
+
+            runTest(patch);
+        }
+
+        [Test]
+        public void TestInsertHitObjectInLargeBeatmap()
+        {
+            var initialObjects = new List<OsuHitObject>();
+
+            for (int i = 0; i < 500; i++)
+                initialObjects.Add(new HitCircle { StartTime = i * 100, Position = new Vector2(i % 512, (i * 2) % 384) });
+
+            current.AddRange(initialObjects);
+
+            var patchObjects = new List<OsuHitObject>(initialObjects.Count + 1);
+            patchObjects.AddRange(initialObjects);
+            patchObjects.Insert(250, new HitCircle { StartTime = 250 * 100 + 50, Position = new Vector2(200, 200) });
+
+            var patch = new OsuBeatmap();
+            patch.HitObjects.AddRange(patchObjects);
+
+            runTest(patch);
+        }
+
+        [Test]
+        public void TestDeleteHitObjectInLargeBeatmap()
+        {
+            var initialObjects = new List<OsuHitObject>();
+
+            for (int i = 0; i < 500; i++)
+                initialObjects.Add(new HitCircle { StartTime = i * 100, Position = new Vector2(i % 512, (i * 2) % 384) });
+
+            current.AddRange(initialObjects);
+
+            var patchObjects = new List<OsuHitObject>(initialObjects.Count);
+            patchObjects.AddRange(initialObjects);
+            patchObjects.RemoveAt(250);
+
+            var patch = new OsuBeatmap();
+            patch.HitObjects.AddRange(patchObjects);
+
+            runTest(patch);
+        }
+
+        [Test]
+        public void TestChangeBookmarksOnly()
+        {
+            current.AddRange(new[]
+            {
+                new HitCircle { StartTime = 1000, NewCombo = true },
+                new HitCircle { StartTime = 2000 },
+            });
+            current.Bookmarks.AddRange(new[] { 500, 1500 });
+
+            var patch = new OsuBeatmap
+            {
+                HitObjects =
+                {
+                    (OsuHitObject)current.HitObjects[0],
+                    (OsuHitObject)current.HitObjects[1],
+                },
+                Bookmarks = new[] { 500, 2500 }
+            };
+
+            runTest(patch);
+        }
+
+        [Test]
+        public void TestChangeBreaksOnly()
+        {
+            current.AddRange(new[]
+            {
+                new HitCircle { StartTime = 1000, NewCombo = true },
+                new HitCircle { StartTime = 5000 },
+            });
+            current.Breaks.Add(new BreakPeriod(1500, 3000));
+
+            var patch = new OsuBeatmap
+            {
+                HitObjects =
+                {
+                    (OsuHitObject)current.HitObjects[0],
+                    (OsuHitObject)current.HitObjects[1],
+                },
+                Breaks = { new BreakPeriod(2000, 4000) }
             };
 
             runTest(patch);
