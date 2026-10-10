@@ -166,17 +166,17 @@ namespace osu.Game.Screens.Edit.Setup
 
         protected override void Dispose(bool isDisposing)
         {
-            base.Dispose(isDisposing);
-
-            beatmapSkinComboColours.UnbindAll();
-            comboColours?.Colours.UnbindAll();
-            comboColours?.Suggestions.UnbindAll();
+            beatmapSkinComboColours?.UnbindAll();
+            comboColours?.Colours?.UnbindAll();
+            comboColours?.Suggestions?.UnbindAll();
 
             if (setupScreen != null)
                 setupScreen.BackgroundChanged -= refreshSuggestions;
 
             cancellationSource?.Cancel();
             cancellationSource?.Dispose();
+
+            base.Dispose(isDisposing);
         }
     }
 }

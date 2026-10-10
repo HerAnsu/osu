@@ -132,16 +132,20 @@ namespace osu.Game.Screens.Edit.Setup
 
         protected override void Dispose(bool isDisposing)
         {
-            base.Dispose(isDisposing);
+            if (CountdownOffset != null)
+            {
+                CountdownOffset.OnCommit -= onOffsetCommitted;
+                CountdownOffset.Current?.UnbindAll();
+            }
 
-            CountdownOffset.OnCommit -= onOffsetCommitted;
-            CountdownOffset.Current.UnbindAll();
-            EnableCountdown.Current.UnbindAll();
-            CountdownSpeed.Current.UnbindAll();
-            widescreenSupport.Current.UnbindAll();
-            epilepsyWarning.Current.UnbindAll();
-            letterboxDuringBreaks.Current.UnbindAll();
-            samplesMatchPlaybackRate.Current.UnbindAll();
+            EnableCountdown?.Current?.UnbindAll();
+            CountdownSpeed?.Current?.UnbindAll();
+            widescreenSupport?.Current?.UnbindAll();
+            epilepsyWarning?.Current?.UnbindAll();
+            letterboxDuringBreaks?.Current?.UnbindAll();
+            samplesMatchPlaybackRate?.Current?.UnbindAll();
+
+            base.Dispose(isDisposing);
         }
     }
 }
