@@ -83,6 +83,13 @@ namespace osu.Game.Tests.Editing
         {
             var ruStore = new ResourceManagerLocalisationStore("ru");
 
+            Assert.That(ruStore.Get("osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_reverse_selection"), Is.EqualTo("Обратить выделение"));
+            Assert.That(ruStore.Get("osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_rotate_clockwise"), Is.EqualTo("Повернуть на 90° по часовой стрелке"));
+            Assert.That(ruStore.Get("osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_rotate_counter_clockwise"), Is.EqualTo("Повернуть на 90° против часовой стрелки"));
+            Assert.That(ruStore.Get("osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_merge_selection"), Is.EqualTo("Объединить выделенное"));
+            Assert.That(ruStore.Get("osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_increase_slider_velocity"), Is.EqualTo("Увеличить скорость слайдера"));
+            Assert.That(ruStore.Get("osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_decrease_slider_velocity"), Is.EqualTo("Уменьшить скорость слайдера"));
+
             foreach (var action in custom_mapping_actions)
             {
                 var translatable = getTranslatableString(action.GetLocalisableDescription());

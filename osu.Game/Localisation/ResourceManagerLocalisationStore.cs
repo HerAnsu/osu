@@ -50,20 +50,29 @@ namespace osu.Game.Localisation
 
         private static readonly Dictionary<(string culture, string lookup), string> custom_localisations = new Dictionary<(string, string), string>
         {
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_reverse_selection"), "Обратить порядок нот" },
+            // Custom editor keybindings
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_reverse_selection"), "Обратить выделение" },
             { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_rotate_clockwise"), "Повернуть на 90° по часовой стрелке" },
             { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_rotate_counter_clockwise"), "Повернуть на 90° против часовой стрелки" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_merge_selection"), "Объединить выделенные ноты" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_increase_slider_velocity"), "Увеличить скорость слайдеров" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_decrease_slider_velocity"), "Уменьшить скорость слайдеров" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_toggle_play_pause"), "Воспроизведение / пауза трека" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_step_backward"), "Шаг назад по делителю сетки" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_step_forward"), "Шаг вперед по делителю сетки" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_seek_to_previous_timing_point"), "Перейти к предыдущей точке контроля" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_seek_to_next_timing_point"), "Перейти к следующей точке контроля" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_restart_playback"), "Перезапустить трек с начала" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_seek_to_start"), "Перейти к первому объекту или началу" },
-            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_seek_to_end"), "Перейти к последнему объекту или концу" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_merge_selection"), "Объединить выделенное" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_increase_slider_velocity"), "Увеличить скорость слайдера" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_decrease_slider_velocity"), "Уменьшить скорость слайдера" },
+
+            // Standard editor keybindings missing in Russian resource satellite
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_flip_horizontally"), "Отразить по горизонтали" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_flip_vertically"), "Отразить по вертикали" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_clone_selection"), "Клонировать выделенное" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_nudge_left"), "Сдвинуть выделение влево" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_nudge_right"), "Сдвинуть выделение вправо" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_increase_distance_spacing"), "Увеличить интервальное расстояние" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_decrease_distance_spacing"), "Уменьшить интервальное расстояние" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_cycle_grid_spacing"), "Переключить шаг сетки" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_cycle_grid_type"), "Переключить тип сетки" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_tap_for_bpm"), "Определить BPM по нажатиям" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_toggle_move_control"), "Вкл/откл перемещение" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_toggle_rotate_control"), "Вкл/откл вращение" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_toggle_scale_control"), "Вкл/откл масштабирование" },
+            { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_discard_unsaved_changes"), "Отменить несохранённые изменения..." },
         };
 
         private string? getInternal(string lookup)

@@ -500,9 +500,9 @@ namespace osu.Game.Localisation
         public static LocalisableString EditorDiscardUnsavedChanges => new TranslatableString(getKey(@"editor_discard_unsaved_changes"), @"Discard unsaved changes...");
 
         /// <summary>
-        /// "Reverse pattern"
+        /// "Reverse selection"
         /// </summary>
-        public static LocalisableString EditorReverseSelection => new TranslatableString(getKey(@"editor_reverse_selection"), @"Reverse pattern");
+        public static LocalisableString EditorReverseSelection => new TranslatableString(getKey(@"editor_reverse_selection"), @"Reverse selection");
 
         /// <summary>
         /// "Rotate 90 degrees clockwise"
@@ -528,46 +528,6 @@ namespace osu.Game.Localisation
         /// "Decrease slider velocity"
         /// </summary>
         public static LocalisableString EditorDecreaseSliderVelocity => new TranslatableString(getKey(@"editor_decrease_slider_velocity"), @"Decrease slider velocity");
-
-        /// <summary>
-        /// "Play / pause preview track"
-        /// </summary>
-        public static LocalisableString EditorTogglePlayPause => new TranslatableString(getKey(@"editor_toggle_play_pause"), @"Play / pause preview track");
-
-        /// <summary>
-        /// "Step backward"
-        /// </summary>
-        public static LocalisableString EditorStepBackward => new TranslatableString(getKey(@"editor_step_backward"), @"Step backward");
-
-        /// <summary>
-        /// "Step forward"
-        /// </summary>
-        public static LocalisableString EditorStepForward => new TranslatableString(getKey(@"editor_step_forward"), @"Step forward");
-
-        /// <summary>
-        /// "Seek to previous control point"
-        /// </summary>
-        public static LocalisableString EditorSeekToPreviousTimingPoint => new TranslatableString(getKey(@"editor_seek_to_previous_timing_point"), @"Seek to previous control point");
-
-        /// <summary>
-        /// "Seek to next control point"
-        /// </summary>
-        public static LocalisableString EditorSeekToNextTimingPoint => new TranslatableString(getKey(@"editor_seek_to_next_timing_point"), @"Seek to next control point");
-
-        /// <summary>
-        /// "Restart preview track"
-        /// </summary>
-        public static LocalisableString EditorRestartPlayback => new TranslatableString(getKey(@"editor_restart_playback"), @"Restart preview track");
-
-        /// <summary>
-        /// "Seek to first hit object or track start"
-        /// </summary>
-        public static LocalisableString EditorSeekToStart => new TranslatableString(getKey(@"editor_seek_to_start"), @"Seek to first hit object or track start");
-
-        /// <summary>
-        /// "Seek to last hit object or track end"
-        /// </summary>
-        public static LocalisableString EditorSeekToEnd => new TranslatableString(getKey(@"editor_seek_to_end"), @"Seek to last hit object or track end");
 
         private static string getKey(string key) => $@"{prefix}:{key}";
     }
