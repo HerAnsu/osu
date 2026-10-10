@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -8,6 +8,7 @@ using System.Linq;
 using Humanizer;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
+using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
@@ -44,10 +45,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
             createStateBindables();
 
             // bring in updates from selection changes
-            EditorBeatmap.HitObjectUpdated += _ => Scheduler.AddOnce(UpdateTernaryStates);
+            EditorBeatmap.HitObjectUpdated += onHitObjectUpdated;
 
             SelectedItems.CollectionChanged += onSelectedItemsChanged;
         }
+
+        private void onHitObjectUpdated(HitObject _) => Scheduler.AddOnce(UpdateTernaryStates);
 
         protected override bool ShouldQuickDelete(MouseButtonEvent e)
         {
@@ -288,36 +291,170 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// </summary>
         protected virtual void UpdateTernaryStates()
         {
-            if (SelectedItems.Any())
-                SelectionNewComboState.Value = GetStateFromSelection(SelectedItems.OfType<IHasComboInformation>(), h => h.NewCombo);
-            AutoSelectionBankEnabled.Value = SelectedItems.Count == 0;
+            int selectedCount = SelectedItems.Count;
+            if (selectedCount > 0)
+            {
+                int comboCount = 0;
+                int newComboCount = 0;
+                for (int i = 0; i < selectedCount; i++)
+                {
+                    if (SelectedItems[i] is IHasComboInformation comboInfo)
+                    {
+                        comboCount++;
+                        if (comboInfo.NewCombo)
+                            newComboCount++;
+                    }
+                }
 
-            var samplesInSelection = SelectedItems.SelectMany(enumerateAllSamples).ToArray();
+                SelectionNewComboState.Value = comboCount == 0 ? TernaryState.False
+                    : newComboCount == comboCount ? TernaryState.True
+                    : newComboCount == 0 ? TernaryState.False
+                    : TernaryState.Indeterminate;
+            }
 
-            if (samplesInSelection.Length > 0)
+            AutoSelectionBankEnabled.Value = selectedCount == 0;
+
+            if (selectedCount == 0)
+                return;
+
+            int totalSampleLists = 0;
+            int whistleLists = 0;
+            int finishLists = 0;
+            int clapLists = 0;
+
+            int totalNormalSamples = 0;
+            int normalBankNormal = 0;
+            int normalBankSoft = 0;
+            int normalBankDrum = 0;
+
+            int totalAdditionSamples = 0;
+            int additionBankAuto = 0;
+            int additionBankNormal = 0;
+            int additionBankSoft = 0;
+            int additionBankDrum = 0;
+
+            for (int i = 0; i < selectedCount; i++)
+            {
+                var hitObject = SelectedItems[i];
+                processSampleList(hitObject.Samples);
+
+                if (hitObject is IHasRepeats withRepeats)
+                {
+                    var nodeSamples = withRepeats.NodeSamples;
+                    for (int j = 0; j < nodeSamples.Count; j++)
+                        processSampleList(nodeSamples[j]);
+                }
+            }
+
+            if (totalSampleLists > 0)
             {
                 foreach ((string sampleName, var bindable) in SelectionSampleStates)
                 {
-                    bindable.Value = GetStateFromSelection(samplesInSelection, h => h.Any(s => s.Name == sampleName));
+                    int matchCount = sampleName switch
+                    {
+                        HitSampleInfo.HIT_WHISTLE => whistleLists,
+                        HitSampleInfo.HIT_FINISH => finishLists,
+                        HitSampleInfo.HIT_CLAP => clapLists,
+                        _ => 0
+                    };
+
+                    bindable.Value = matchCount == 0 ? TernaryState.False
+                        : matchCount == totalSampleLists ? TernaryState.True
+                        : TernaryState.Indeterminate;
                 }
 
                 foreach ((string bankName, var bindable) in SelectionBankStates)
                 {
-                    bindable.Value = GetStateFromSelection(samplesInSelection.SelectMany(s => s).Where(o => o.Name == HitSampleInfo.HIT_NORMAL), h => h.Bank == bankName);
+                    if (totalNormalSamples == 0)
+                    {
+                        bindable.Value = TernaryState.False;
+                        continue;
+                    }
+
+                    int matchCount = bankName switch
+                    {
+                        HitSampleInfo.BANK_NORMAL => normalBankNormal,
+                        HitSampleInfo.BANK_SOFT => normalBankSoft,
+                        HitSampleInfo.BANK_DRUM => normalBankDrum,
+                        _ => 0
+                    };
+
+                    bindable.Value = matchCount == 0 ? TernaryState.False
+                        : matchCount == totalNormalSamples ? TernaryState.True
+                        : TernaryState.Indeterminate;
                 }
 
-                // if there are no addition samples in the selection, do not touch the state of addition bank bindables.
-                // this is to reduce annoyance from the bank resetting if the user wants to e.g. remove the only addition sound on an object, but then add another addition sound
-                // while keeping the bank the same.
-                // note that deselecting all objects will still reset the addition bank selection to auto via `ResetTernaryStates()`. this may need to be reconsidered later.
-                if (samplesInSelection.SelectMany(s => s).Any(o => o.Name != HitSampleInfo.HIT_NORMAL))
+                if (totalAdditionSamples > 0)
                 {
                     foreach ((string bankName, var bindable) in SelectionAdditionBankStates)
                     {
-                        bindable.Value = GetStateFromSelection(samplesInSelection.SelectMany(s => s).Where(o => o.Name != HitSampleInfo.HIT_NORMAL),
-                            h => (bankName != HIT_BANK_AUTO && h.Bank == bankName && !h.EditorAutoBank) || (bankName == HIT_BANK_AUTO && h.EditorAutoBank));
+                        int matchCount = bankName switch
+                        {
+                            HIT_BANK_AUTO => additionBankAuto,
+                            HitSampleInfo.BANK_NORMAL => additionBankNormal,
+                            HitSampleInfo.BANK_SOFT => additionBankSoft,
+                            HitSampleInfo.BANK_DRUM => additionBankDrum,
+                            _ => 0
+                        };
+
+                        bindable.Value = matchCount == 0 ? TernaryState.False
+                            : matchCount == totalAdditionSamples ? TernaryState.True
+                            : TernaryState.Indeterminate;
                     }
                 }
+            }
+
+            void processSampleList(IList<HitSampleInfo>? sampleList)
+            {
+                if (sampleList == null)
+                    return;
+
+                totalSampleLists++;
+                bool hasWhistle = false;
+                bool hasFinish = false;
+                bool hasClap = false;
+
+                for (int s = 0; s < sampleList.Count; s++)
+                {
+                    var sample = sampleList[s];
+                    string name = sample.Name;
+
+                    if (name == HitSampleInfo.HIT_NORMAL)
+                    {
+                        totalNormalSamples++;
+                        switch (sample.Bank)
+                        {
+                            case HitSampleInfo.BANK_NORMAL: normalBankNormal++; break;
+                            case HitSampleInfo.BANK_SOFT: normalBankSoft++; break;
+                            case HitSampleInfo.BANK_DRUM: normalBankDrum++; break;
+                        }
+                    }
+                    else
+                    {
+                        if (name == HitSampleInfo.HIT_WHISTLE) hasWhistle = true;
+                        else if (name == HitSampleInfo.HIT_FINISH) hasFinish = true;
+                        else if (name == HitSampleInfo.HIT_CLAP) hasClap = true;
+
+                        totalAdditionSamples++;
+                        if (sample.EditorAutoBank)
+                        {
+                            additionBankAuto++;
+                        }
+                        else
+                        {
+                            switch (sample.Bank)
+                            {
+                                case HitSampleInfo.BANK_NORMAL: additionBankNormal++; break;
+                                case HitSampleInfo.BANK_SOFT: additionBankSoft++; break;
+                                case HitSampleInfo.BANK_DRUM: additionBankDrum++; break;
+                            }
+                        }
+                    }
+                }
+
+                if (hasWhistle) whistleLists++;
+                if (hasFinish) finishLists++;
+                if (hasClap) clapLists++;
             }
         }
 
@@ -620,5 +757,29 @@ namespace osu.Game.Screens.Edit.Compose.Components
         }
 
         #endregion
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            SelectionStateChanged = null;
+
+            if (EditorBeatmap.IsNotNull())
+                EditorBeatmap.HitObjectUpdated -= onHitObjectUpdated;
+
+            SelectedItems.CollectionChanged -= onSelectedItemsChanged;
+
+            SelectionNewComboState.UnbindAll();
+            AutoSelectionBankEnabled.UnbindAll();
+
+            foreach (var b in SelectionSampleStates.Values)
+                b.UnbindAll();
+
+            foreach (var b in SelectionBankStates.Values)
+                b.UnbindAll();
+
+            foreach (var b in SelectionAdditionBankStates.Values)
+                b.UnbindAll();
+        }
     }
 }

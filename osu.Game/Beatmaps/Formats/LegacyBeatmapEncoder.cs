@@ -541,6 +541,9 @@ namespace osu.Game.Beatmaps.Formats
                 }
             }
 
+            if (pathData.Path.ControlPoints.Count <= 1)
+                writer.Write(FormattableString.Invariant($"{position.X}:{position.Y},"));
+
             var curveData = pathData as IHasPathWithRepeats;
 
             writer.Write(FormattableString.Invariant($"{(curveData?.RepeatCount ?? 0) + 1},"));

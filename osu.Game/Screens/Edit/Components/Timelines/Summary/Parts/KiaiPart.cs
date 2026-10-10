@@ -3,6 +3,7 @@
 
 using System;
 using osu.Framework.Allocation;
+using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Pooling;
@@ -28,6 +29,9 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
         protected override void LoadBeatmap(EditorBeatmap beatmap)
         {
+            if (EditorBeatmap.IsNotNull())
+                EditorBeatmap.ControlPointInfo.ControlPointsChanged -= updateParts;
+
             base.LoadBeatmap(beatmap);
             EditorBeatmap.ControlPointInfo.ControlPointsChanged += updateParts;
         }
@@ -81,6 +85,14 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             }
         });
 
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (EditorBeatmap.IsNotNull())
+                EditorBeatmap.ControlPointInfo.ControlPointsChanged -= updateParts;
+        }
+
         private partial class KiaiVisualisation : PoolableDrawable, IHasTooltip
         {
             private KiaiSection section;
@@ -91,9 +103,12 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                 {
                     section = value;
 
-                    X = (float)value.StartTime;
+                    double startTime = double.IsFinite(value.StartTime) ? value.StartTime : 0;
+                    double duration = double.IsFinite(value.Duration) ? Math.Max(0, value.Duration) : 0;
+
+                    X = (float)startTime;
                     // Minimum width ensures that very short kiai sections still show a slither of colour.
-                    Width = (float)Math.Max(200, value.Duration);
+                    Width = (float)Math.Max(200, duration);
                 }
             }
 

@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -82,10 +82,14 @@ namespace osu.Game.Rulesets.Objects
 
                     case NotifyCollectionChangedAction.Reset:
                     case NotifyCollectionChangedAction.Remove:
-                        Debug.Assert(args.OldItems != null);
-
-                        foreach (object? oldItem in args.OldItems)
-                            ((PathControlPoint)oldItem).Changed -= invalidate;
+                        if (args.OldItems != null)
+                        {
+                            foreach (object? oldItem in args.OldItems)
+                            {
+                                if (oldItem is PathControlPoint cp)
+                                    cp.Changed -= invalidate;
+                            }
+                        }
                         break;
                 }
 
@@ -264,7 +268,7 @@ namespace osu.Game.Rulesets.Objects
         {
             ensureValid();
 
-            return segmentEndDistances.Select(d => d / Distance);
+            return segmentEndDistances.Select(d => Distance > 0 && double.IsFinite(Distance) ? d / Distance : 0.0);
         }
 
         private void invalidate()
@@ -444,8 +448,10 @@ namespace osu.Game.Rulesets.Objects
                 segmentEndDistances[i] = cumulativeLength[segmentEnds[i]];
             }
 
-            if (ExpectedDistance.Value is double expectedDistance && calculatedLength != expectedDistance)
+            if (ExpectedDistance.Value is double expectedDistance && double.IsFinite(expectedDistance) && calculatedLength != expectedDistance)
             {
+                expectedDistance = Math.Max(0, expectedDistance);
+
                 // In osu-stable, if the last two path points of a slider are equal, extension is not performed.
                 if (calculatedPath.Count >= 2 && calculatedPath[^1] == calculatedPath[^2] && expectedDistance > calculatedLength)
                 {
@@ -477,7 +483,8 @@ namespace osu.Game.Rulesets.Objects
                 }
 
                 // The direction of the segment to shorten or lengthen
-                Vector2 dir = (calculatedPath[pathEndIndex] - calculatedPath[pathEndIndex - 1]).Normalized();
+                Vector2 diff = calculatedPath[pathEndIndex] - calculatedPath[pathEndIndex - 1];
+                Vector2 dir = diff.LengthSquared > Precision.FLOAT_EPSILON ? diff.Normalized() : Vector2.UnitX;
 
                 calculatedPath[pathEndIndex] = calculatedPath[pathEndIndex - 1] + dir * (float)(expectedDistance - cumulativeLength[^1]);
                 cumulativeLength.Add(expectedDistance);
@@ -494,6 +501,9 @@ namespace osu.Game.Rulesets.Objects
 
         private double progressToDistance(double progress)
         {
+            if (!double.IsFinite(progress))
+                return 0;
+
             return Math.Clamp(progress, 0, 1) * Distance;
         }
 
@@ -518,6 +528,9 @@ namespace osu.Game.Rulesets.Objects
                 return p0;
 
             double w = (d - d0) / (d1 - d0);
+            if (!double.IsFinite(w))
+                return p0;
+
             return p0 + (p1 - p0) * (float)w;
         }
     }

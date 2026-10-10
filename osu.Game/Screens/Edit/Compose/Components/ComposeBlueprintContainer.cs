@@ -46,6 +46,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
         [Resolved(canBeNull: true)]
         private EditorScreenWithTimeline editorScreen { get; set; }
 
+        private IBindable<bool> autoSelectionBankEnabled;
+
         /// <remarks>
         /// Positional input must be received outside the container's bounds,
         /// in order to handle composer blueprints which are partially offscreen.
@@ -93,7 +95,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
             // updates to selected are handled for us by SelectionHandler.
             NewCombo.BindTo(SelectionHandler.SelectionNewComboState);
 
-            SelectionHandler.AutoSelectionBankEnabled.BindValueChanged(_ => updateAutoBankTernaryButtonTooltip(), true);
+            autoSelectionBankEnabled = SelectionHandler.AutoSelectionBankEnabled.GetBoundCopy();
+            autoSelectionBankEnabled.BindValueChanged(_ => updateAutoBankTernaryButtonTooltip(), true);
         }
 
         protected override void TransferBlueprintFor(HitObject hitObject, DrawableHitObject drawableObject)
@@ -257,7 +260,22 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         private void updatePlacementTimeAndPosition()
         {
-            CurrentPlacement.UpdateTimeAndPosition(InputManager.CurrentState.Mouse.Position, Beatmap.SnapTime(EditorClock.CurrentTime, null));
+            if (CurrentPlacement == null || InputManager == null)
+                return;
+
+            Vector2 mousePos = InputManager.CurrentState.Mouse.Position;
+            if (!float.IsFinite(mousePos.X) || !float.IsFinite(mousePos.Y))
+                return;
+
+            double currentTime = EditorClock.CurrentTime;
+            if (!double.IsFinite(currentTime))
+                return;
+
+            double snappedTime = Beatmap.SnapTime(currentTime, null);
+            if (!double.IsFinite(snappedTime))
+                snappedTime = currentTime;
+
+            CurrentPlacement.UpdateTimeAndPosition(mousePos, snappedTime);
         }
 
         #endregion
@@ -372,8 +390,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             base.Dispose(isDisposing);
 
+            NewCombo.UnbindAll();
+
             if (Beatmap.IsNotNull())
                 Beatmap.HitObjectAdded -= hitObjectAdded;
+
+            autoSelectionBankEnabled?.UnbindAll();
         }
     }
 }

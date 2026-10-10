@@ -49,15 +49,27 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             updateRelativeChildSize();
         }
 
+        private int trackLoadRetries;
+
         private void updateRelativeChildSize()
         {
             // If the track is not loaded, assign a default sane length otherwise relative positioning becomes meaningless.
-            double trackLength = beatmap.Value.Track.IsLoaded ? beatmap.Value.Track.Length : 60000;
+            double trackLength = beatmap.Value?.Track?.IsLoaded == true ? beatmap.Value.Track.Length : 60000;
+            if (!double.IsFinite(trackLength) || trackLength <= 0)
+                trackLength = 60000;
+
             content.RelativeChildSize = new Vector2((float)Math.Max(1, trackLength), 1);
 
             // The track may not be loaded completely (only has a length once it is).
-            if (!beatmap.Value.Track.IsLoaded)
-                Schedule(updateRelativeChildSize);
+            if (beatmap.Value?.Track?.IsLoaded != true)
+            {
+                if (++trackLoadRetries < 60)
+                    Schedule(updateRelativeChildSize);
+            }
+            else
+            {
+                trackLoadRetries = 0;
+            }
         }
 
         protected virtual void LoadBeatmap(EditorBeatmap beatmap)
@@ -68,6 +80,8 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+
+            beatmap.UnbindAll();
 
             if (editorClock.IsNotNull())
                 editorClock.TrackChanged -= updateRelativeChildSize;

@@ -96,5 +96,13 @@ namespace osu.Game.Screens.Edit
 
         protected override bool OnMouseDown(MouseDownEvent e) => true;
         protected override bool OnClick(ClickEvent e) => true;
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            saveInProgress.UnbindAll();
+            composerFocusMode.UnbindAll();
+        }
     }
 }

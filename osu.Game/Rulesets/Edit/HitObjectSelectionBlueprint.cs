@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -44,11 +44,18 @@ namespace osu.Game.Rulesets.Edit
             ShowHitMarkers = config.GetBindable<bool>(OsuSetting.EditorShowHitMarkers);
         }
 
-        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => DrawableObject.ReceivePositionalInputAt(screenSpacePos);
+        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => DrawableObject?.ReceivePositionalInputAt(screenSpacePos) ?? false;
 
-        public override Vector2 ScreenSpaceSelectionPoint => DrawableObject.ScreenSpaceDrawQuad.Centre;
+        public override Vector2 ScreenSpaceSelectionPoint => DrawableObject?.ScreenSpaceDrawQuad.Centre ?? Vector2.Zero;
 
-        public override Quad SelectionQuad => DrawableObject.ScreenSpaceDrawQuad;
+        public override Quad SelectionQuad => DrawableObject?.ScreenSpaceDrawQuad ?? default;
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            ShowHitMarkers?.UnbindAll();
+        }
     }
 
     public abstract partial class HitObjectSelectionBlueprint<T> : HitObjectSelectionBlueprint

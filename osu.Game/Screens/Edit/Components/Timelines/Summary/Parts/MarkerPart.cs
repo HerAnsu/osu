@@ -70,8 +70,15 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             // each of the destinations.
             Scheduler.AddOnce(data =>
             {
+                if (DrawWidth <= 0 || editorClock.TrackLength <= 0 || !double.IsFinite(editorClock.TrackLength))
+                    return;
+
                 float markerPos = Math.Clamp(ToLocalSpace(data.screenPosition).X, 0, DrawWidth);
                 double seekDestination = markerPos / DrawWidth * editorClock.TrackLength;
+
+                if (!double.IsFinite(seekDestination))
+                    return;
+
                 marker.X = (float)seekDestination;
 
                 if (editorClock.IsRunning && !data.instant && lastSeekTime != null && Time.Current - lastSeekTime < NowPlayingOverlay.TRACK_DRAG_SEEK_DEBOUNCE)
@@ -87,7 +94,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
         {
             base.Update();
 
-            if (!IsDragged)
+            if (!IsDragged && double.IsFinite(editorClock.CurrentTime))
                 marker.X = (float)editorClock.CurrentTime;
         }
 

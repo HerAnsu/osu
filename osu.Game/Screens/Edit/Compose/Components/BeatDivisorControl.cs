@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -156,15 +156,25 @@ namespace osu.Game.Screens.Edit.Compose.Components
             };
         }
 
+        private readonly Bindable<BeatDivisorPresetCollection> localValidDivisors = new Bindable<BeatDivisorPresetCollection>();
+
         protected override void LoadComplete()
         {
             base.LoadComplete();
 
-            beatDivisor.ValidDivisors.BindValueChanged(valid =>
+            localValidDivisors.BindTo(beatDivisor.ValidDivisors);
+            localValidDivisors.BindValueChanged(valid =>
             {
-                if (valid.NewValue.Type == BeatDivisorType.Custom)
-                    lastCustomDivisor = valid.NewValue.Presets.Last();
+                if (valid.NewValue.Type == BeatDivisorType.Custom && valid.NewValue.Presets.Count > 0)
+                    lastCustomDivisor = valid.NewValue.Presets[^1];
             }, true);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            localValidDivisors.UnbindAll();
         }
 
         protected override bool OnMouseDown(MouseDownEvent e) => true;
@@ -193,8 +203,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
                     break;
 
                 case BeatDivisorType.Custom:
-                    Debug.Assert(lastCustomDivisor != null);
-                    beatDivisor.SetArbitraryDivisor(lastCustomDivisor.Value);
+                    beatDivisor.SetArbitraryDivisor(lastCustomDivisor ?? 4);
                     break;
             }
 
@@ -401,11 +410,22 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 Padding = new MarginPadding { Horizontal = RangePadding };
             }
 
+            private readonly Bindable<BeatDivisorPresetCollection> localValidDivisors = new Bindable<BeatDivisorPresetCollection>();
+
             protected override void LoadComplete()
             {
                 base.LoadComplete();
 
-                beatDivisor.ValidDivisors.BindValueChanged(_ => updateDivisors(), true);
+                localValidDivisors.BindTo(beatDivisor.ValidDivisors);
+                localValidDivisors.BindValueChanged(_ => updateDivisors(), true);
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                base.Dispose(isDisposing);
+
+                CurrentNumber.ValueChanged -= moveMarker;
+                localValidDivisors.UnbindAll();
             }
 
             private void updateDivisors()
@@ -413,11 +433,17 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 ClearInternal();
                 CurrentNumber.ValueChanged -= moveMarker;
 
-                int largestDivisor = beatDivisor.ValidDivisors.Value.Presets.Last();
+                var presets = beatDivisor.ValidDivisors.Value.Presets;
+                if (presets.Count == 0)
+                    return;
+
+                int largestDivisor = presets[^1];
+                if (largestDivisor <= 0)
+                    return;
 
                 for (int tickIndex = 0; tickIndex <= largestDivisor; tickIndex++)
                 {
-                    int divisor = BindableBeatDivisor.GetDivisorForBeatIndex(tickIndex, largestDivisor, (int[])beatDivisor.ValidDivisors.Value.Presets);
+                    int divisor = BindableBeatDivisor.GetDivisorForBeatIndex(tickIndex, largestDivisor, presets as int[] ?? presets.ToArray());
                     bool isSolidTick = divisor * (largestDivisor - tickIndex) == largestDivisor;
 
                     AddInternal(new Tick(divisor, isSolidTick)
@@ -441,7 +467,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
                 foreach (Tick tick in InternalChildren.OfType<Tick>().Where(t => !t.AlwaysDisplayed))
                 {
-                    tick.FadeTo(divisor.NewValue % tick.Divisor == 0 ? 0.2f : 0f, 100, Easing.OutQuint);
+                    tick.FadeTo(tick.Divisor > 0 && divisor.NewValue % tick.Divisor == 0 ? 0.2f : 0f, 100, Easing.OutQuint);
                 }
             }
 
@@ -502,13 +528,17 @@ namespace osu.Game.Screens.Edit.Compose.Components
             private void handleMouseInput(Vector2 screenSpaceMousePosition)
             {
                 // copied from SliderBar so we can do custom spacing logic.
-                float xPosition = (ToLocalSpace(screenSpaceMousePosition).X - RangePadding) / UsableWidth;
+                float xPosition = UsableWidth > 0 ? (ToLocalSpace(screenSpaceMousePosition).X - RangePadding) / UsableWidth : 0f;
 
-                CurrentNumber.Value = beatDivisor.ValidDivisors.Value.Presets.MinBy(d => Math.Abs(getMappedPosition(d) - xPosition));
+                var presets = beatDivisor.ValidDivisors.Value.Presets;
+                if (presets.Count == 0)
+                    return;
+
+                CurrentNumber.Value = presets.MinBy(d => Math.Abs(getMappedPosition(d) - xPosition));
                 OnUserChange(Current.Value);
             }
 
-            private float getMappedPosition(float divisor) => 1 - 1 / divisor;
+            private float getMappedPosition(float divisor) => divisor > 0 ? 1 - 1 / divisor : 0f;
 
             private partial class Tick : Circle
             {

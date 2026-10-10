@@ -52,7 +52,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
                         foreach (var group in args.OldItems.OfType<ControlPointGroup>())
                         {
-                            var matching = Children.SingleOrDefault(gv => ReferenceEquals(gv.Group, group));
+                            var matching = Children.FirstOrDefault(gv => ReferenceEquals(gv.Group, group));
 
                             if (matching != null)
                                 matching.Expire();
@@ -73,6 +73,13 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                         break;
                 }
             }, true);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            controlPointGroups.UnbindAll();
         }
     }
 }

@@ -120,8 +120,10 @@ namespace osu.Game.Screens.Edit
             Breaks = new BindableList<BreakPeriod>(playableBeatmap.Breaks);
             Breaks.BindCollectionChanged((_, _) =>
             {
+                BeginChange();
                 playableBeatmap.Breaks.Clear();
                 playableBeatmap.Breaks.AddRange(Breaks);
+                EndChange();
             });
 
             Bookmarks = new BindableList<int>(playableBeatmap.Bookmarks);
@@ -336,14 +338,18 @@ namespace osu.Game.Screens.Edit
                 return;
 
             BeginChange();
-
-            foreach (var h in SelectedHitObjects)
+            try
             {
-                action(h);
-                Update(h);
+                foreach (var h in SelectedHitObjects.ToArray())
+                {
+                    action(h);
+                    Update(h);
+                }
             }
-
-            EndChange();
+            finally
+            {
+                EndChange();
+            }
         }
 
         /// <summary>
@@ -353,9 +359,15 @@ namespace osu.Game.Screens.Edit
         public void AddRange(IEnumerable<HitObject> hitObjects)
         {
             BeginChange();
-            foreach (var h in hitObjects)
-                Add(h);
-            EndChange();
+            try
+            {
+                foreach (var h in hitObjects)
+                    Add(h);
+            }
+            finally
+            {
+                EndChange();
+            }
         }
 
         /// <summary>
@@ -433,10 +445,17 @@ namespace osu.Game.Screens.Edit
         /// <param name="hitObjects">The <see cref="HitObject"/>s to remove.</param>
         public void RemoveRange(IEnumerable<HitObject> hitObjects)
         {
+            var objectsToRemove = hitObjects.ToArray();
             BeginChange();
-            foreach (var h in hitObjects)
-                Remove(h);
-            EndChange();
+            try
+            {
+                foreach (var h in objectsToRemove)
+                    Remove(h);
+            }
+            finally
+            {
+                EndChange();
+            }
         }
 
         /// <summary>
@@ -456,12 +475,18 @@ namespace osu.Game.Screens.Edit
 
             mutableHitObjects.RemoveAt(index);
 
-            var bindable = startTimeBindables[hitObject];
-            bindable.UnbindAll();
-            startTimeBindables.Remove(hitObject);
+            if (startTimeBindables.Remove(hitObject, out var bindable))
+                bindable.UnbindAll();
 
             BeginChange();
-            batchPendingDeletes.Add(hitObject);
+            if (batchPendingInserts.Remove(hitObject))
+            {
+                batchPendingUpdates.Remove(hitObject);
+            }
+            else
+            {
+                batchPendingDeletes.Add(hitObject);
+            }
             EndChange();
         }
 
@@ -469,10 +494,10 @@ namespace osu.Game.Screens.Edit
         {
             base.Update();
 
-            if (batchPendingUpdates.Count > 0)
+            if (batchPendingUpdates.Count > 0 || batchPendingInserts.Count > 0 || batchPendingDeletes.Count > 0)
                 UpdateState();
 
-            hasTiming.Value = !ReferenceEquals(ControlPointInfo.TimingPointAt(editorClock.CurrentTime), TimingControlPoint.DEFAULT);
+            hasTiming.Value = double.IsFinite(editorClock.CurrentTime) && !ReferenceEquals(ControlPointInfo.TimingPointAt(editorClock.CurrentTime), TimingControlPoint.DEFAULT);
         }
 
         protected override void UpdateState()
@@ -492,9 +517,7 @@ namespace osu.Game.Screens.Edit
 
             beatmapProcessor.PostProcess();
 
-            BeatmapReprocessed?.Invoke();
-
-            // callbacks may modify the lists so let's be safe about it
+            // Snapshot and clear the pending lists before invoking any callbacks, so changes triggered by callbacks are preserved for the next update.
             var deletes = batchPendingDeletes.ToArray();
             batchPendingDeletes.Clear();
 
@@ -504,13 +527,19 @@ namespace osu.Game.Screens.Edit
             var updates = batchPendingUpdates.ToArray();
             batchPendingUpdates.Clear();
 
-            foreach (var h in deletes) SelectedHitObjects.Remove(h);
+            BeatmapReprocessed?.Invoke();
+
+            if (SelectedHitObjects.Count > 0)
+            {
+                for (int i = 0; i < deletes.Length; i++)
+                    SelectedHitObjects.Remove(deletes[i]);
+            }
 
             foreach (var h in deletes) HitObjectRemoved?.Invoke(h);
             foreach (var h in inserts) HitObjectAdded?.Invoke(h);
             foreach (var h in updates) HitObjectUpdated?.Invoke(h);
 
-            updateInProgress.Value = false;
+            updateInProgress.Value = batchPendingUpdates.Count > 0 || batchPendingInserts.Count > 0 || batchPendingDeletes.Count > 0;
         }
 
         /// <summary>
@@ -537,16 +566,42 @@ namespace osu.Game.Screens.Edit
 
         private int findInsertionIndex(IReadOnlyList<HitObject> list, double startTime)
         {
-            for (int i = 0; i < list.Count; i++)
+            if (!double.IsFinite(startTime))
+                startTime = 0;
+
+            int low = 0;
+            int high = list.Count - 1;
+            int result = -1;
+
+            while (low <= high)
             {
-                if (list[i].StartTime > startTime)
-                    return i - 1;
+                int mid = low + ((high - low) >> 1);
+
+                if (list[mid].StartTime <= startTime)
+                {
+                    result = mid;
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
             }
 
-            return list.Count - 1;
+            return result;
         }
 
-        public double SnapTime(double time, double? referenceTime) => ControlPointInfo.GetClosestSnappedTime(time, BeatDivisor, referenceTime);
+        public double SnapTime(double time, double? referenceTime)
+        {
+            if (!double.IsFinite(time))
+                return 0;
+
+            if (referenceTime.HasValue && !double.IsFinite(referenceTime.Value))
+                referenceTime = null;
+
+            double result = ControlPointInfo.GetClosestSnappedTime(time, Math.Max(1, BeatDivisor), referenceTime);
+            return double.IsFinite(result) ? result : time;
+        }
 
         /// <summary>
         /// Snaps every hit object's start time (and end time when applicable) to the current snap divisor.
@@ -558,48 +613,86 @@ namespace osu.Game.Screens.Edit
 
             BeginChange();
 
-            foreach (var hitObject in HitObjects.ToArray())
+            try
             {
-                double oldStart = hitObject.StartTime;
-                double oldEnd = hitObject.GetEndTime();
-
-                double newStart = SnapTime(oldStart, null);
-                double newEnd = Math.Max(newStart + GetBeatLengthAtTime(newStart), SnapTime(oldEnd, newStart));
-
-                hitObject.StartTime = newStart;
-
-                switch (hitObject)
+                foreach (var hitObject in HitObjects.ToArray())
                 {
-                    // Sliders and juice streams: end time comes from path length and velocity, so scale slider velocity to match the snapped duration.
-                    case IHasPathWithRepeats and IHasSliderVelocity sv:
+                    double oldStart = hitObject.StartTime;
+                    double oldEnd = hitObject.GetEndTime();
+
+                    double newStart = SnapTime(oldStart, null);
+                    double newEnd = Math.Max(newStart + GetBeatLengthAtTime(newStart), SnapTime(oldEnd, newStart));
+
+                    if (!double.IsFinite(newStart) || !double.IsFinite(newEnd))
+                        continue;
+
+                    hitObject.StartTime = newStart;
+
+                    switch (hitObject)
                     {
-                        double oldDuration = oldEnd - oldStart;
-                        double newDurationTarget = newEnd - newStart;
+                        // Sliders and juice streams: end time comes from path length and velocity, so scale slider velocity to match the snapped duration.
+                        case IHasPathWithRepeats and IHasSliderVelocity sv:
+                        {
+                            double oldDuration = oldEnd - oldStart;
+                            double newDurationTarget = newEnd - newStart;
 
-                        if (oldDuration > 0)
-                            sv.SliderVelocityMultiplier *= oldDuration / newDurationTarget;
+                            if (oldDuration > 0 && newDurationTarget > 0 && double.IsFinite(oldDuration) && double.IsFinite(newDurationTarget))
+                            {
+                                double targetMultiplier = sv.SliderVelocityMultiplier * (oldDuration / newDurationTarget);
+                                if (double.IsFinite(targetMultiplier))
+                                    sv.SliderVelocityMultiplier = Math.Clamp(targetMultiplier, sv.SliderVelocityMultiplierBindable.MinValue, sv.SliderVelocityMultiplierBindable.MaxValue);
+                            }
 
-                        break;
+                            break;
+                        }
+
+                        // Long notes with a real duration (spinners, hold notes, swells, etc.).
+                        case IHasDuration hasDuration:
+                            hasDuration.Duration = Math.Max(0, newEnd - newStart);
+                            break;
                     }
-
-                    // Long notes with a real duration (spinners, hold notes, swells, etc.).
-                    case IHasDuration hasDuration:
-                        hasDuration.Duration = newEnd - newStart;
-                        break;
                 }
+
+                UpdateAllHitObjects();
             }
-
-            UpdateAllHitObjects();
-
-            EndChange();
+            finally
+            {
+                EndChange();
+            }
         }
 
-        public double GetBeatLengthAtTime(double referenceTime) => ControlPointInfo.TimingPointAt(referenceTime).BeatLength / BeatDivisor;
+        public double GetBeatLengthAtTime(double referenceTime)
+        {
+            if (!double.IsFinite(referenceTime))
+                referenceTime = 0;
 
-        public int BeatDivisor => beatDivisor?.Value ?? 1;
+            int divisor = Math.Max(1, BeatDivisor);
+            double beatLength = ControlPointInfo.TimingPointAt(referenceTime).BeatLength;
+            return beatLength > 0 && double.IsFinite(beatLength) ? beatLength / divisor : 500.0 / divisor;
+        }
+
+        public int BeatDivisor => Math.Max(1, beatDivisor?.Value ?? 1);
 
         protected override void Dispose(bool isDisposing)
         {
+            HitObjectAdded = null;
+            HitObjectRemoved = null;
+            HitObjectUpdated = null;
+            BeatmapReprocessed = null;
+
+            foreach (var bindable in startTimeBindables.Values)
+                bindable.UnbindAll();
+            startTimeBindables.Clear();
+
+            Breaks?.UnbindAll();
+            Bookmarks?.UnbindAll();
+            SliderVelocityPresets?.UnbindAll();
+            PreviewTime?.UnbindAll();
+            SelectedHitObjects?.UnbindAll();
+            PlacementObject?.UnbindAll();
+            hasTiming?.UnbindAll();
+            updateInProgress?.UnbindAll();
+
             BeatmapSkin?.Dispose();
             base.Dispose(isDisposing);
         }

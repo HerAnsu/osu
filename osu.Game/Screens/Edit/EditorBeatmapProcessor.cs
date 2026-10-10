@@ -88,7 +88,11 @@ namespace osu.Game.Screens.Edit
                 if (nextObject is IHasTimePreempt hasTimePreempt)
                     breakEndTime -= hasTimePreempt.TimePreempt;
                 else
-                    breakEndTime -= Math.Max(BreakPeriod.GAP_AFTER_BREAK, Beatmap.ControlPointInfo.TimingPointAt(nextObject.StartTime).BeatLength * 2);
+                {
+                    double beatLength = Beatmap.ControlPointInfo.TimingPointAt(nextObject.StartTime).BeatLength;
+                    double safeBeatLength = beatLength > 0 && double.IsFinite(beatLength) ? beatLength : 500;
+                    breakEndTime -= Math.Max(BreakPeriod.GAP_AFTER_BREAK, safeBeatLength * 2);
+                }
 
                 if (breakEndTime - breakStartTime < BreakPeriod.MIN_BREAK_DURATION)
                     continue;
@@ -119,15 +123,20 @@ namespace osu.Game.Screens.Edit
                 if (hitObject is not IHasComboInformation hasCombo)
                     continue;
 
-                if (currentBreak < breakEnds.Count && hitObject.StartTime >= breakEnds[currentBreak])
+                bool hadBreak = false;
+                while (currentBreak < breakEnds.Count && hitObject.StartTime >= breakEnds[currentBreak])
+                {
+                    hadBreak = true;
+                    currentBreak += 1;
+                }
+
+                if (hadBreak)
                 {
                     if (!hasCombo.NewCombo)
                     {
                         hasCombo.NewCombo = true;
                         comboInformationUpdateRequired = true;
                     }
-
-                    currentBreak += 1;
                 }
 
                 if (comboInformationUpdateRequired)

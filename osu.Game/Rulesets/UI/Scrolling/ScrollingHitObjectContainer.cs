@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -88,8 +88,14 @@ namespace osu.Game.Rulesets.UI.Scrolling
         /// </remarks>
         public double TimeAtScreenSpacePosition(Vector2 screenSpacePosition)
         {
+            if (!float.IsFinite(screenSpacePosition.X) || !float.IsFinite(screenSpacePosition.Y))
+                return Time.Current;
+
             Vector2 pos = ToLocalSpace(screenSpacePosition);
             float localPosition = scrollingAxis == Direction.Horizontal ? pos.X : pos.Y;
+            if (!float.IsFinite(localPosition))
+                return Time.Current;
+
             localPosition -= axisInverted ? scrollLength : 0;
             return TimeAtPosition(localPosition, Time.Current);
         }
@@ -114,7 +120,13 @@ namespace osu.Game.Rulesets.UI.Scrolling
         /// </summary>
         public Vector2 ScreenSpacePositionAtTime(double time)
         {
+            if (!double.IsFinite(time))
+                return Vector2.Zero;
+
             float localPosition = PositionAtTime(time, Time.Current);
+            if (!float.IsFinite(localPosition))
+                localPosition = 0;
+
             localPosition += axisInverted ? scrollLength : 0;
             return scrollingAxis == Direction.Horizontal
                 ? ToScreenSpace(new Vector2(localPosition, DrawHeight / 2))
@@ -262,10 +274,13 @@ namespace osu.Game.Rulesets.UI.Scrolling
             if (hitObject.HitObject is IHasDuration e)
             {
                 float length = LengthAtTime(hitObject.HitObject.StartTime, e.EndTime);
-                if (scrollingAxis == Direction.Horizontal)
-                    hitObject.Width = length;
-                else
-                    hitObject.Height = length;
+                if (float.IsFinite(length) && length >= 0)
+                {
+                    if (scrollingAxis == Direction.Horizontal)
+                        hitObject.Width = length;
+                    else
+                        hitObject.Height = length;
+                }
             }
 
             foreach (var obj in hitObject.NestedHitObjects)
@@ -282,10 +297,23 @@ namespace osu.Game.Rulesets.UI.Scrolling
         {
             float position = PositionAtTime(hitObject.HitObject.StartTime, currentTime, parentHitObjectStartTime);
 
+            if (!float.IsFinite(position))
+                return;
+
             if (scrollingAxis == Direction.Horizontal)
                 hitObject.X = position;
             else
                 hitObject.Y = position;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            direction.UnbindAll();
+            timeRange.UnbindAll();
+            algorithm.UnbindAll();
+            layoutComputed.Clear();
         }
     }
 }

@@ -154,7 +154,29 @@ namespace osu.Game.Screens.Edit.Compose.Components
             if (hitObjects.Length == 0)
                 return null;
 
-            return editorBeatmap.HitObjects.TakeWhile(h => h.StartTime < hitObjects.First().GetEndTime()).LastOrDefault();
+            double targetTime = hitObjects[0].GetEndTime();
+            var allObjects = editorBeatmap.HitObjects;
+
+            int low = 0;
+            int high = allObjects.Count - 1;
+            int result = -1;
+
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+
+                if (allObjects[mid].StartTime < targetTime)
+                {
+                    result = mid;
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
+
+            return result >= 0 ? allObjects[result] : null;
         }
 
         /// <summary>

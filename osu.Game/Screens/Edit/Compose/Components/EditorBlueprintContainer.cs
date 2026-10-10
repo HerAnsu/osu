@@ -74,13 +74,13 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         protected void ApplySnapResultTime(SnapResult result, double referenceTime)
         {
-            if (!result.Time.HasValue)
+            if (!result.Time.HasValue || !double.IsFinite(result.Time.Value) || !double.IsFinite(referenceTime))
                 return;
 
             // Apply the start time at the newly snapped-to position
             double offset = result.Time.Value - referenceTime;
 
-            if (offset != 0)
+            if (offset != 0 && double.IsFinite(offset))
                 Beatmap.PerformOnSelection(obj => obj.StartTime += offset);
         }
 
@@ -106,8 +106,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
             base.DragOperationCompleted();
 
             // handle positional change etc.
-            foreach (var blueprint in SelectionBlueprints)
-                Beatmap.Update(blueprint.Item);
+            foreach (var item in SelectedItems)
+                Beatmap.Update(item);
         }
 
         protected override bool OnDoubleClick(DoubleClickEvent e)
@@ -115,7 +115,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
             if (!base.OnDoubleClick(e))
                 return false;
 
-            EditorClock?.SeekSmoothlyTo(ClickedBlueprint.Item.StartTime);
+            if (ClickedBlueprint?.Item != null && double.IsFinite(ClickedBlueprint.Item.StartTime))
+                EditorClock?.SeekSmoothlyTo(ClickedBlueprint.Item.StartTime);
             return true;
         }
 
@@ -123,10 +124,26 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         protected override SelectionHandler<HitObject> CreateSelectionHandler() => new EditorSelectionHandler();
 
+        private const int max_bulk_keep_alive = 64;
+        private readonly HashSet<HitObject> keptAliveObjects = new HashSet<HitObject>();
+
         protected override void SelectAll()
         {
-            Composer.Playfield.KeepAllAlive();
-            SelectedItems.AddRange(Beatmap.HitObjects.Except(SelectedItems).ToArray());
+            // Do not KeepAllAlive() on large beatmaps as holding all DHOs alive simultaneously
+            // across an entire song forces GPU overdraw of thousands of sliders and drops FPS to single digits.
+            if (Beatmap.HitObjects.Count <= max_bulk_keep_alive)
+                Composer.Playfield.KeepAllAlive();
+
+            if (SelectedItems.Count == 0)
+            {
+                SelectedItems.AddRange(Beatmap.HitObjects);
+            }
+            else
+            {
+                var unselected = Beatmap.HitObjects.Except(SelectedItems).ToArray();
+                if (unselected.Length > 0)
+                    SelectedItems.AddRange(unselected);
+            }
         }
 
         /// <summary>
@@ -135,16 +152,47 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// </summary>
         private void updateSelectionLifetime(object sender, NotifyCollectionChangedEventArgs e)
         {
+            // For large selections (e.g. Select All or large pattern editing),
+            // do not force thousands of HitObjects to stay alive across the entire beatmap simultaneously,
+            // as this keeps thousands of DrawableHitObjects loaded in the Playfield and crushes frame rate.
+            // When selection exceeds threshold, only objects naturally in view will have active drawables/blueprints.
+            if (Beatmap.SelectedHitObjects.Count > max_bulk_keep_alive)
+            {
+                if (keptAliveObjects.Count > 0)
+                {
+                    foreach (var obj in keptAliveObjects)
+                        Composer.Playfield.SetKeepAlive(obj, false);
+                    keptAliveObjects.Clear();
+                }
+
+                return;
+            }
+
             if (e.NewItems != null)
             {
-                foreach (HitObject newSelection in e.NewItems)
-                    Composer.Playfield.SetKeepAlive(newSelection, true);
+                for (int i = 0; i < e.NewItems.Count; i++)
+                {
+                    var hitObject = (HitObject)e.NewItems[i]!;
+                    if (keptAliveObjects.Add(hitObject))
+                        Composer.Playfield.SetKeepAlive(hitObject, true);
+                }
             }
 
             if (e.OldItems != null)
             {
-                foreach (HitObject oldSelection in e.OldItems)
-                    Composer.Playfield.SetKeepAlive(oldSelection, false);
+                for (int i = 0; i < e.OldItems.Count; i++)
+                {
+                    var hitObject = (HitObject)e.OldItems[i]!;
+                    if (keptAliveObjects.Remove(hitObject))
+                        Composer.Playfield.SetKeepAlive(hitObject, false);
+                }
+            }
+
+            if (e.Action == NotifyCollectionChangedAction.Reset)
+            {
+                foreach (var obj in keptAliveObjects)
+                    Composer.Playfield.SetKeepAlive(obj, false);
+                keptAliveObjects.Clear();
             }
         }
 
@@ -152,25 +200,36 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             base.OnBlueprintSelected(blueprint);
 
-            Composer.Playfield.SetKeepAlive(blueprint.Item, true);
+            if (Beatmap.SelectedHitObjects.Count <= max_bulk_keep_alive && keptAliveObjects.Add(blueprint.Item))
+                Composer.Playfield.SetKeepAlive(blueprint.Item, true);
         }
 
         protected override void OnBlueprintDeselected(SelectionBlueprint<HitObject> blueprint)
         {
             base.OnBlueprintDeselected(blueprint);
 
-            Composer.Playfield.SetKeepAlive(blueprint.Item, false);
+            if (keptAliveObjects.Remove(blueprint.Item))
+                Composer.Playfield.SetKeepAlive(blueprint.Item, false);
         }
 
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
 
+            SelectedItems.UnbindAll();
+
             if (Beatmap != null)
             {
                 Beatmap.HitObjectAdded -= AddBlueprintFor;
                 Beatmap.HitObjectRemoved -= RemoveBlueprintFor;
                 Beatmap.SelectedHitObjects.CollectionChanged -= updateSelectionLifetime;
+            }
+
+            if (Composer != null)
+            {
+                foreach (var obj in keptAliveObjects)
+                    Composer.Playfield.SetKeepAlive(obj, false);
+                keptAliveObjects.Clear();
             }
 
             usageEventBuffer?.Dispose();

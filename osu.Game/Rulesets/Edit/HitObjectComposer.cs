@@ -295,13 +295,10 @@ namespace osu.Game.Rulesets.Edit
                 // it's important this is performed before the similar code in EditorRadioButton disables the button.
                 if (!timing.NewValue)
                     SetSelectTool();
-            });
 
-            EditorBeatmap.HasTiming.BindValueChanged(hasTiming =>
-            {
                 foreach (var item in toolboxCollection.Items)
                 {
-                    item.Selected.Disabled = !hasTiming.NewValue;
+                    item.Selected.Disabled = !timing.NewValue;
                 }
             }, true);
 
@@ -343,16 +340,23 @@ namespace osu.Game.Rulesets.Edit
                 PlayfieldContentContainer.X = LeftToolbox.DrawWidth;
             }
 
-            composerFocusMode.Value = PlayfieldContentContainer.Contains(InputManager.CurrentState.Mouse.Position)
-                                      && !LeftToolbox.Contains(InputManager.CurrentState.Mouse.Position)
-                                      && !RightToolbox.Contains(InputManager.CurrentState.Mouse.Position);
+            if (InputManager != null)
+            {
+                var mousePos = InputManager.CurrentState.Mouse.Position;
+                if (float.IsFinite(mousePos.X) && float.IsFinite(mousePos.Y))
+                {
+                    composerFocusMode.Value = PlayfieldContentContainer.Contains(mousePos)
+                                              && !LeftToolbox.Contains(mousePos)
+                                              && !RightToolbox.Contains(mousePos);
+                }
+            }
         }
 
         public override Playfield Playfield => drawableRulesetWrapper.Playfield;
 
         public override IEnumerable<DrawableHitObject> HitObjects => drawableRulesetWrapper.Playfield.AllHitObjects;
 
-        public override bool CursorInPlacementArea => drawableRulesetWrapper.Playfield.ReceivePositionalInputAt(InputManager.CurrentState.Mouse.Position);
+        public override bool CursorInPlacementArea => InputManager != null && float.IsFinite(InputManager.CurrentState.Mouse.Position.X) && float.IsFinite(InputManager.CurrentState.Mouse.Position.Y) && drawableRulesetWrapper?.Playfield?.ReceivePositionalInputAt(InputManager.CurrentState.Mouse.Position) == true;
 
         /// <summary>
         /// Defines all available composition tools, listed on the left side of the editor screen as button controls.
@@ -542,13 +546,18 @@ namespace osu.Game.Rulesets.Edit
             EditorBeatmap.PlacementObject.Value = null;
 
             EditorBeatmap.BeginChange();
+            try
+            {
+                foreach (var h in EditorBeatmap.HitObjects.Where(ho => blueprintContainer.CurrentHitObjectPlacement?.ReplacesExistingObject(ho) == true).ToArray())
+                    EditorBeatmap.Remove(h);
+                EditorBeatmap.Add(hitObject);
+            }
+            finally
+            {
+                EditorBeatmap.EndChange();
+            }
 
-            foreach (var h in EditorBeatmap.HitObjects.Where(ho => blueprintContainer.CurrentHitObjectPlacement?.ReplacesExistingObject(ho) == true).ToArray())
-                EditorBeatmap.Remove(h);
-            EditorBeatmap.Add(hitObject);
-            EditorBeatmap.EndChange();
-
-            if (autoSeekOnPlacement.Value && EditorClock.CurrentTime < hitObject.StartTime)
+            if (autoSeekOnPlacement.Value && double.IsFinite(EditorClock.CurrentTime) && double.IsFinite(hitObject.StartTime) && EditorClock.CurrentTime < hitObject.StartTime)
                 EditorClock.SeekSmoothlyTo(hitObject.StartTime);
         }
 
@@ -565,9 +574,22 @@ namespace osu.Game.Rulesets.Edit
         /// </summary>
         /// <param name="screenSpacePosition">The screen-space position to query.</param>
         /// <returns>The most relevant <see cref="Playfield"/>.</returns>
-        protected virtual Playfield PlayfieldAtScreenSpacePosition(Vector2 screenSpacePosition) => drawableRulesetWrapper.Playfield;
+        protected virtual Playfield PlayfieldAtScreenSpacePosition(Vector2 screenSpacePosition) =>
+            float.IsFinite(screenSpacePosition.X) && float.IsFinite(screenSpacePosition.Y) ? drawableRulesetWrapper?.Playfield : null;
 
         #endregion
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (EditorBeatmap != null)
+                EditorBeatmap.SelectedHitObjects.CollectionChanged -= selectionChanged;
+
+            hasTiming?.UnbindAll();
+            composerFocusMode.UnbindAll();
+            autoSeekOnPlacement?.UnbindAll();
+        }
     }
 
     /// <summary>

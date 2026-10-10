@@ -20,8 +20,10 @@ using osuTK.Graphics;
 
 namespace osu.Game.Screens.Edit.Components
 {
-    public partial class EditorToolButton : OsuButton, IHasPopover
+    public partial class EditorToolButton : OsuButton, IHasPopover, IHasTooltip
     {
+        public LocalisableString TooltipText { get; set; }
+
         public BindableBool Selected { get; } = new BindableBool();
 
         private readonly Func<Drawable> createIcon;

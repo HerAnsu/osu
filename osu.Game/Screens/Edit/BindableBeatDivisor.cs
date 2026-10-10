@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -58,19 +58,31 @@ namespace osu.Game.Screens.Edit
         {
             ensureValidDivisor();
 
-            MinValue = ValidDivisors.Value.Presets.Min();
-            MaxValue = ValidDivisors.Value.Presets.Max();
+            var presets = ValidDivisors.Value.Presets;
+            if (presets != null && presets.Count > 0)
+            {
+                MinValue = presets.Min();
+                MaxValue = presets.Max();
+            }
+            else
+            {
+                MinValue = 1;
+                MaxValue = 1;
+            }
         }
 
         private void ensureValidDivisor()
         {
-            if (!ValidDivisors.Value.Presets.Contains(Value))
+            if (ValidDivisors.Value.Presets == null || !ValidDivisors.Value.Presets.Contains(Value))
                 Value = 1;
         }
 
         public void SelectNext()
         {
             var presets = ValidDivisors.Value.Presets;
+            if (presets == null || presets.Count == 0)
+                return;
+
             if (presets.Cast<int?>().SkipWhile(preset => preset != Value).ElementAtOrDefault(1) is int newValue)
                 Value = newValue;
         }
@@ -78,6 +90,9 @@ namespace osu.Game.Screens.Edit
         public void SelectPrevious()
         {
             var presets = ValidDivisors.Value.Presets;
+            if (presets == null || presets.Count == 0)
+                return;
+
             if (presets.Cast<int?>().TakeWhile(preset => preset != Value).LastOrDefault() is int newValue)
                 Value = newValue;
         }
@@ -91,6 +106,18 @@ namespace osu.Game.Screens.Edit
                 ValidDivisors.BindTo(otherBeatDivisor.ValidDivisors);
 
             base.BindTo(them);
+        }
+
+        public new void UnbindBindings()
+        {
+            base.UnbindBindings();
+            ValidDivisors.UnbindBindings();
+        }
+
+        public new void UnbindAll()
+        {
+            base.UnbindAll();
+            ValidDivisors.UnbindAll();
         }
 
         protected override Bindable<int> CreateInstance() => new BindableBeatDivisor();
@@ -174,9 +201,12 @@ namespace osu.Game.Screens.Edit
         /// <returns>The applicable divisor.</returns>
         public static int GetDivisorForBeatIndex(int index, int beatDivisor, int[] validDivisors = null)
         {
+            if (beatDivisor <= 0)
+                return 0;
+
             validDivisors ??= PREDEFINED_DIVISORS;
 
-            int beat = index % beatDivisor;
+            int beat = (index % beatDivisor + beatDivisor) % beatDivisor;
 
             foreach (int divisor in validDivisors)
             {

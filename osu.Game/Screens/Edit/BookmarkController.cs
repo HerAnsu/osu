@@ -90,6 +90,9 @@ namespace osu.Game.Screens.Edit
 
         private void addBookmarkAtCurrentTime()
         {
+            if (!double.IsFinite(clock.CurrentTimeAccurate))
+                return;
+
             int bookmark = (int)clock.CurrentTimeAccurate;
             int idx = bookmarks.BinarySearch(bookmark);
             if (idx < 0)
@@ -98,7 +101,7 @@ namespace osu.Game.Screens.Edit
 
         private void removeClosestBookmark()
         {
-            if (removeBookmarkMenuItem.Action.Disabled)
+            if (removeBookmarkMenuItem.Action.Disabled || bookmarks.Count == 0 || !double.IsFinite(clock.CurrentTimeAccurate))
                 return;
 
             int closestBookmark = bookmarks.MinBy(b => Math.Abs(b - clock.CurrentTimeAccurate));
@@ -107,6 +110,9 @@ namespace osu.Game.Screens.Edit
 
         private void seekBookmark(int direction)
         {
+            if (bookmarks.Count == 0 || !double.IsFinite(clock.CurrentTimeAccurate))
+                return;
+
             // In the case of a backwards seek while playing, it can be hard to jump before a bookmark.
             // Adding some lenience here makes it more user-friendly.
             double seekLenience = clock.IsRunning ? 1000 * ((IAdjustableClock)clock).Rate : 0;
@@ -151,6 +157,12 @@ namespace osu.Game.Screens.Edit
 
         public void OnReleased(KeyBindingReleaseEvent<GlobalAction> e)
         {
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            bookmarks.UnbindAll();
         }
     }
 }

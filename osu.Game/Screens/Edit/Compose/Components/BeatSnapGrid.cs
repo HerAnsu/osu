@@ -98,19 +98,38 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             var range = selectionTimeRange.Value;
 
+            int divisor = Math.Max(1, beatDivisor.Value);
             var timingPoint = beatmap.ControlPointInfo.TimingPointAt(range.start - visible_range);
+            double beatLength = timingPoint.BeatLength > 0 && double.IsFinite(timingPoint.BeatLength) ? timingPoint.BeatLength : 500;
+            double step = beatLength / divisor;
+
+            if (step <= 0 || !double.IsFinite(step))
+                return;
 
             double time = timingPoint.Time;
             int beat = 0;
 
             // progress time until in the visible range.
+            if (range.start - visible_range > time)
+            {
+                int skippedBeats = (int)Math.Floor((range.start - visible_range - time) / step);
+                if (skippedBeats > 0)
+                {
+                    beat += skippedBeats;
+                    time += skippedBeats * step;
+                }
+            }
+
             while (time < range.start - visible_range)
             {
-                time += timingPoint.BeatLength / beatDivisor.Value;
+                time += step;
                 beat++;
             }
 
-            while (time < range.end + visible_range)
+            const int max_lines = 1000;
+            int generatedLines = 0;
+
+            while (time < range.end + visible_range && generatedLines++ < max_lines)
             {
                 var nextTimingPoint = beatmap.ControlPointInfo.TimingPointAt(time);
 
@@ -120,10 +139,14 @@ namespace osu.Game.Screens.Edit.Compose.Components
                     beat = 0;
                     time = nextTimingPoint.Time;
                     timingPoint = nextTimingPoint;
+                    double nextBeatLength = timingPoint.BeatLength > 0 && double.IsFinite(timingPoint.BeatLength) ? timingPoint.BeatLength : 500;
+                    step = nextBeatLength / divisor;
+                    if (step <= 0 || !double.IsFinite(step))
+                        break;
                 }
 
                 Color4 colour = BindableBeatDivisor.GetColourFor(
-                    BindableBeatDivisor.GetDivisorForBeatIndex(beat, beatDivisor.Value), colours);
+                    BindableBeatDivisor.GetDivisorForBeatIndex(beat, divisor), colours);
 
                 foreach (var grid in grids)
                 {
@@ -140,7 +163,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 }
 
                 beat++;
-                time += timingPoint.BeatLength / beatDivisor.Value;
+                time += step;
             }
 
             foreach (var grid in grids)

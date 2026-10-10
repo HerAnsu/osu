@@ -2,7 +2,9 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Specialized;
 using System.Linq;
+using osu.Framework.Bindables;
 using osu.Framework.Threading;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
@@ -11,12 +13,21 @@ namespace osu.Game.Screens.Edit.Compose.Components
 {
     public partial class HitObjectInspector : EditorInspector
     {
+        private readonly NotifyCollectionChangedEventHandler onSelectedHitObjectsChanged;
+        private IBindable<HitObject>? placementObject;
+
+        public HitObjectInspector()
+        {
+            onSelectedHitObjectsChanged = (_, _) => updateInspectorText();
+        }
+
         protected override void LoadComplete()
         {
             base.LoadComplete();
 
-            EditorBeatmap.SelectedHitObjects.CollectionChanged += (_, _) => updateInspectorText();
-            EditorBeatmap.PlacementObject.BindValueChanged(_ => updateInspectorText());
+            EditorBeatmap.SelectedHitObjects.CollectionChanged += onSelectedHitObjectsChanged;
+            placementObject = EditorBeatmap.PlacementObject.GetBoundCopy();
+            placementObject.BindValueChanged(_ => updateInspectorText());
             EditorBeatmap.TransactionBegan += updateInspectorText;
             EditorBeatmap.TransactionEnded += updateInspectorText;
             updateInspectorText();
@@ -41,9 +52,9 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             AddInspectorValues(objects);
 
-            // I'd hope there's a better way to do this, but I don't want to bind to each and every property above to watch for changes.
-            // This is a good middle-ground for the time being.
-            if (objects.Length > 0)
+            // Only continuously roll updates when actively placing or examining a single object whose properties might be modified live.
+            // For multi-object selections, the displayed range and count are static and already update via collection changed and transaction events.
+            if (objects.Length == 1 || EditorBeatmap.PlacementObject.Value != null)
                 rollingTextUpdate ??= Scheduler.AddDelayed(updateInspectorText, 250);
         }
 
@@ -119,8 +130,36 @@ namespace osu.Game.Screens.Edit.Compose.Components
                     AddValue($"{objects.Length:#,0.##}");
 
                     AddHeader("Selection");
-                    AddValue($"{objects.Min(o => o.StartTime):#,0.##} ms - {objects.Max(o => o.GetEndTime()):#,0.##} ms");
+                    double minStartTime = double.PositiveInfinity;
+                    double maxEndTime = double.NegativeInfinity;
+                    for (int i = 0; i < objects.Length; i++)
+                    {
+                        var ho = objects[i];
+                        if (double.IsFinite(ho.StartTime) && ho.StartTime < minStartTime) minStartTime = ho.StartTime;
+                        double end = ho.GetEndTime();
+                        if (double.IsFinite(end) && end > maxEndTime) maxEndTime = end;
+                    }
+                    if (!double.IsFinite(minStartTime)) minStartTime = 0;
+                    if (!double.IsFinite(maxEndTime)) maxEndTime = 0;
+                    AddValue($"{minStartTime:#,0.##} ms - {maxEndTime:#,0.##} ms");
                     break;
+            }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            rollingTextUpdate?.Cancel();
+            rollingTextUpdate = null;
+
+            placementObject?.UnbindAll();
+
+            if (EditorBeatmap != null)
+            {
+                EditorBeatmap.SelectedHitObjects.CollectionChanged -= onSelectedHitObjectsChanged;
+                EditorBeatmap.TransactionBegan -= updateInspectorText;
+                EditorBeatmap.TransactionEnded -= updateInspectorText;
             }
         }
     }

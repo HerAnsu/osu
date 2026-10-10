@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -118,7 +118,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
             bool handled = performMouseDownActions(e);
             bool movementPossible = prepareSelectionMovement(e);
 
-            if (SelectedItems.Any())
+            if (SelectedItems.Count > 0)
             {
                 // if there is a selection and there are no modifiers pressed, don't block so the context menu still shows.
                 bool shouldShowContextMenu = e.Button == MouseButton.Right && !e.ShiftPressed && !e.AltPressed && !e.SuperPressed;
@@ -134,13 +134,26 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         protected SelectionBlueprint<T> ClickedBlueprint { get; private set; }
 
+        [CanBeNull]
+        private SelectionBlueprint<T> getHoveredSelectedBlueprint()
+        {
+            var blueprints = SelectionHandler.SelectedBlueprints;
+            for (int i = 0; i < blueprints.Count; i++)
+            {
+                if (blueprints[i].IsHovered)
+                    return blueprints[i];
+            }
+
+            return null;
+        }
+
         protected override bool OnClick(ClickEvent e)
         {
             if (e.Button == MouseButton.Right)
                 return false;
 
             // store for double-click handling
-            ClickedBlueprint = SelectionHandler.SelectedBlueprints.FirstOrDefault(b => b.IsHovered);
+            ClickedBlueprint = getHoveredSelectedBlueprint()!;
 
             // Deselection should only occur if no selected blueprints are hovered
             // A special case for when a blueprint was selected via this click is added since OnClick() may occur outside the item and should not trigger deselection
@@ -157,7 +170,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 return false;
 
             // ensure the blueprint which was hovered for the first click is still the hovered blueprint.
-            if (ClickedBlueprint == null || SelectionHandler.SelectedBlueprints.FirstOrDefault(b => b.IsHovered) != ClickedBlueprint)
+            if (ClickedBlueprint == null || getHoveredSelectedBlueprint() != ClickedBlueprint)
                 return false;
 
             doubleClickHandled = true;
@@ -256,7 +269,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
             switch (e.Key)
             {
                 case Key.Escape:
-                    if (!SelectionHandler.SelectedBlueprints.Any())
+                    if (SelectionHandler.SelectedBlueprints.Count == 0)
                         return false;
 
                     DeselectAll();
@@ -327,7 +340,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             SelectionBlueprints.Add(blueprint);
 
-            if (SelectionHandler.SelectedItems.Contains(item))
+            if (SelectionHandler.IsSelected(item))
                 blueprint.Select();
 
             OnBlueprintAdded(blueprint.Item);
@@ -407,13 +420,15 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             // Iterate from the top of the input stack (blueprints closest to the front of the screen first).
             // Priority is given to already-selected blueprints.
-            foreach (SelectionBlueprint<T> blueprint in SelectionBlueprints.AliveChildren.Where(b => b.IsSelected))
+            var alive = SelectionBlueprints.AliveChildren;
+            for (int i = 0; i < alive.Count; i++)
             {
-                if (runForBlueprint(blueprint))
+                var blueprint = alive[i];
+                if (blueprint.IsSelected && runForBlueprint(blueprint))
                     return true;
             }
 
-            foreach (SelectionBlueprint<T> blueprint in ApplySelectionOrder(SelectionBlueprints.AliveChildren))
+            foreach (SelectionBlueprint<T> blueprint in ApplySelectionOrder(alive))
             {
                 if (runForBlueprint(blueprint))
                     return true;
@@ -450,8 +465,28 @@ namespace osu.Game.Screens.Edit.Compose.Components
             {
                 // Iterate from the top of the input stack (blueprints closest to the front of the screen first).
                 // Priority is given to already-selected blueprints.
-                foreach (SelectionBlueprint<T> blueprint in SelectionBlueprints.AliveChildren.Where(b => b.IsHovered).OrderByDescending(b => b.IsSelected))
-                    return clickSelectionHandled = SelectionHandler.MouseUpSelectionRequested(blueprint, e);
+                SelectionBlueprint<T> selectedCandidate = null;
+                SelectionBlueprint<T> unselectedCandidate = null;
+
+                var alive = SelectionBlueprints.AliveChildren;
+                for (int i = 0; i < alive.Count; i++)
+                {
+                    var b = alive[i];
+                    if (b.IsHovered)
+                    {
+                        if (b.IsSelected)
+                        {
+                            selectedCandidate = b;
+                            break;
+                        }
+
+                        unselectedCandidate ??= b;
+                    }
+                }
+
+                var target = selectedCandidate ?? unselectedCandidate;
+                if (target != null)
+                    return clickSelectionHandled = SelectionHandler.MouseUpSelectionRequested(target, e);
 
                 // can only be reached if there are no hovered blueprints.
                 // in that case, we still want to suppress mouse up / click handling, because when control is pressed,
@@ -530,7 +565,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         protected virtual void OnBlueprintDeselected(SelectionBlueprint<T> blueprint)
         {
-            if (SelectionBlueprints.Contains(blueprint))
+            if (blueprint.Depth != 0 && SelectionBlueprints.Contains(blueprint))
                 SelectionBlueprints.ChangeChildDepth(blueprint, 0);
 
             SelectionHandler.HandleDeselected(blueprint);
@@ -564,16 +599,30 @@ namespace osu.Game.Screens.Edit.Compose.Components
             if (e.Button == MouseButton.Right)
                 return false;
 
-            if (!SelectionHandler.SelectedBlueprints.Any())
+            var selectedBlueprints = SelectionHandler.SelectedBlueprints;
+            if (selectedBlueprints.Count == 0)
                 return false;
 
             // Any selected blueprint that is hovered can begin the movement of the group, however only the first item (according to SortForMovement) is used for movement.
             // A special case is added for when a click selection occurred before the drag
-            if (!clickSelectionHandled && !SelectionHandler.SelectedBlueprints.Any(b => b.IsHovered))
-                return false;
+            if (!clickSelectionHandled)
+            {
+                bool anyHovered = false;
+                for (int i = 0; i < selectedBlueprints.Count; i++)
+                {
+                    if (selectedBlueprints[i].IsHovered)
+                    {
+                        anyHovered = true;
+                        break;
+                    }
+                }
+
+                if (!anyHovered)
+                    return false;
+            }
 
             // Movement is tracked from the blueprint of the earliest item, since it only makes sense to distance snap from that item
-            movementBlueprints = SortForMovement(SelectionHandler.SelectedBlueprints).Select(b => (b, b.ScreenSpaceSnapPoints)).ToArray();
+            movementBlueprints = SortForMovement(selectedBlueprints).Select(b => (b, b.ScreenSpaceSnapPoints)).ToArray();
             return true;
         }
 

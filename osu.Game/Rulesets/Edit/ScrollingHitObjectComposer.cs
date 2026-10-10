@@ -100,9 +100,22 @@ namespace osu.Game.Rulesets.Edit
 
             if (BlueprintContainer.CurrentTool is SelectTool)
             {
-                if (EditorBeatmap.SelectedHitObjects.Any())
+                int count = EditorBeatmap.SelectedHitObjects.Count;
+                if (count > 0)
                 {
-                    beatSnapGrid.SelectionTimeRange = (EditorBeatmap.SelectedHitObjects.Min(h => h.StartTime), EditorBeatmap.SelectedHitObjects.Max(h => h.GetEndTime()));
+                    var selected = EditorBeatmap.SelectedHitObjects;
+                    double minStartTime = selected[0].StartTime;
+                    double maxEndTime = selected[0].GetEndTime();
+
+                    for (int i = 1; i < count; i++)
+                    {
+                        var ho = selected[i];
+                        if (ho.StartTime < minStartTime) minStartTime = ho.StartTime;
+                        double end = ho.GetEndTime();
+                        if (end > maxEndTime) maxEndTime = end;
+                    }
+
+                    beatSnapGrid.SelectionTimeRange = (minStartTime, maxEndTime);
                 }
                 else
                     beatSnapGrid.SelectionTimeRange = null;

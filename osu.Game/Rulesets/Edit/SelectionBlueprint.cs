@@ -146,7 +146,20 @@ namespace osu.Game.Rulesets.Edit
         /// The screen-space collection of base points on this <see cref="HitObjectSelectionBlueprint"/> that other objects can be snapped to.
         /// The first element of this collection is <see cref="ScreenSpaceSelectionPoint"/>
         /// </summary>
-        public Vector2[] ScreenSpaceSnapPoints => ScreenSpaceAdditionalNodes.Prepend(ScreenSpaceSelectionPoint).ToArray();
+        public Vector2[] ScreenSpaceSnapPoints
+        {
+            get
+            {
+                var nodes = ScreenSpaceAdditionalNodes;
+                if (nodes.Length == 0)
+                    return [ScreenSpaceSelectionPoint];
+
+                var points = new Vector2[nodes.Length + 1];
+                points[0] = ScreenSpaceSelectionPoint;
+                Array.Copy(nodes, 0, points, 1, nodes.Length);
+                return points;
+            }
+        }
 
         /// <summary>
         /// The screen-space quad that outlines this <see cref="HitObjectSelectionBlueprint"/> for selections.
@@ -158,5 +171,14 @@ namespace osu.Game.Rulesets.Edit
         /// </summary>
         /// <returns>True if the deletion operation was handled by this blueprint. Returning false will delete the full blueprint.</returns>
         public virtual bool HandleQuickDeletion() => false;
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            Selected = null;
+            Deselected = null;
+            StateChanged = null;
+        }
     }
 }

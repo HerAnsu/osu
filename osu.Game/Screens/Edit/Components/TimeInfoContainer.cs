@@ -1,6 +1,7 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using osu.Framework.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Framework.Allocation;
@@ -61,13 +62,17 @@ namespace osu.Game.Screens.Edit.Components
         {
             base.Update();
 
-            double newBPM = editorBeatmap.ControlPointInfo.TimingPointAt(editorClock.CurrentTime).BPM;
-            double newProgress = (int)(editorClock.CurrentTime / editorClock.TrackLength * 100);
+            double currentBpm = editorBeatmap.ControlPointInfo.TimingPointAt(editorClock.CurrentTime).BPM;
+            double newBPM = double.IsFinite(currentBpm) && currentBpm > 0 ? currentBpm : 0;
+            double trackLength = editorClock.TrackLength;
+            double newProgress = trackLength > 0 && double.IsFinite(trackLength) && double.IsFinite(editorClock.CurrentTime)
+                ? Math.Clamp((int)(editorClock.CurrentTime / trackLength * 100), 0, 100)
+                : 0;
 
             if (lastBPM != newBPM)
             {
                 lastBPM = newBPM;
-                bpm.Text = @$"{newBPM:0} BPM";
+                bpm.Text = newBPM > 0 ? @$"{newBPM:0} BPM" : "- BPM";
             }
 
             if (lastProgress != newProgress)

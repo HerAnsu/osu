@@ -47,7 +47,7 @@ namespace osu.Game.Rulesets.Edit
 
         private Bindable<double> startTimeBindable = null!;
 
-        protected override bool IsValidForPlacement => HitObject.StartTime >= beatmap.ControlPointInfo.TimingPoints.FirstOrDefault()?.Time;
+        protected override bool IsValidForPlacement => double.IsFinite(HitObject.StartTime) && HitObject.StartTime >= beatmap.ControlPointInfo.TimingPoints.FirstOrDefault()?.Time;
 
         [Resolved]
         private IPlacementHandler placementHandler { get; set; } = null!;
@@ -120,6 +120,12 @@ namespace osu.Game.Rulesets.Edit
         /// </summary>
         public override SnapResult UpdateTimeAndPosition(Vector2 screenSpacePosition, double time)
         {
+            if (!float.IsFinite(screenSpacePosition.X) || !float.IsFinite(screenSpacePosition.Y))
+                screenSpacePosition = Vector2.Zero;
+
+            if (!double.IsFinite(time))
+                time = EditorClock?.CurrentTime ?? 0;
+
             if (PlacementActive == PlacementState.Waiting)
                 HitObject.StartTime = time;
 
@@ -146,6 +152,13 @@ namespace osu.Game.Rulesets.Edit
         {
             base.PopOut();
             placementHandler.HidePlacement();
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            startTimeBindable?.UnbindAll();
         }
     }
 }

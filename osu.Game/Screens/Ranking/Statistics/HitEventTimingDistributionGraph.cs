@@ -253,7 +253,7 @@ namespace osu.Game.Screens.Ranking.Statistics
                     // The bars of the stacked bar graph will be processed (stacked) from the bottom, which is the base position,
                     // to the top, and the bottom bar should be drawn more toward the front by design,
                     // while the drawing order is from the back to the front, so the order passed to `InternalChildren` is the opposite.
-                    InternalChildren = boxOriginals.Reverse().ToArray();
+                    InternalChildren = boxOriginals.AsEnumerable().Reverse().ToArray();
                 }
                 else
                 {

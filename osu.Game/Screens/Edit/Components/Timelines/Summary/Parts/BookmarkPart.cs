@@ -48,6 +48,13 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             }, true);
         }
 
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            bookmarks.UnbindAll();
+        }
+
         private partial class BookmarkVisualisation : PoolableDrawable, IHasTooltip
         {
             private int startTime;

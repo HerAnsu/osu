@@ -179,6 +179,14 @@ namespace osu.Game.Screens.Edit.Components.TernaryButtons
             }
 
             public Popover GetPopover() => new ComboColourPalettePopover(ComboColours, SelectedHitObject.Value.AsNonNull(), editorBeatmap);
+
+            protected override void Dispose(bool isDisposing)
+            {
+                base.Dispose(isDisposing);
+
+                if (SelectedHitObject.Value != null)
+                    SelectedHitObject.Value.ComboIndexWithOffsetsBindable.ValueChanged -= onComboIndexChanged;
+            }
         }
 
         private partial class ComboColourPalettePopover : OsuPopover
@@ -288,6 +296,6 @@ namespace osu.Game.Screens.Edit.Components.TernaryButtons
 
         // compare `EditorBeatmapSkin.updateColours()` et al. for reasoning behind the off-by-one index rotation
         private static int comboIndexFor(IHasComboInformation hasComboInformation, IReadOnlyCollection<Colour4> comboColours)
-            => (hasComboInformation.ComboIndexWithOffsets + comboColours.Count - 1) % comboColours.Count;
+            => comboColours.Count > 0 ? (hasComboInformation.ComboIndexWithOffsets + comboColours.Count - 1) % comboColours.Count : 0;
     }
 }

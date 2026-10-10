@@ -17,6 +17,9 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Visualisations
 
         public PointVisualisation(double startTime)
         {
+            if (!double.IsFinite(startTime))
+                startTime = 0;
+
             RelativePositionAxes = Axes.Both;
             RelativeSizeAxes = Axes.Y;
 

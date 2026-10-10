@@ -3,10 +3,14 @@
 
 #nullable disable
 
+using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
+using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Platform;
@@ -16,6 +20,7 @@ using osu.Game.Extensions;
 using osu.Game.IO.Serialization;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Edit;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Screens.Edit.Compose.Components.Timeline;
 
 namespace osu.Game.Screens.Edit.Compose
@@ -115,11 +120,13 @@ namespace osu.Game.Screens.Edit.Compose
             if (composer == null)
                 return;
 
-            EditorBeatmap.SelectedHitObjects.BindCollectionChanged((_, _) => updateClipboardActionAvailability());
+            EditorBeatmap.SelectedHitObjects.CollectionChanged += onSelectedHitObjectsChanged;
             clipboard.BindValueChanged(_ => updateClipboardActionAvailability());
             composer.OnLoadComplete += _ => updateClipboardActionAvailability();
             updateClipboardActionAvailability();
         }
+
+        private void onSelectedHitObjectsChanged(object sender, NotifyCollectionChangedEventArgs e) => updateClipboardActionAvailability();
 
         #region Clipboard operations
 
@@ -151,14 +158,34 @@ namespace osu.Game.Screens.Edit.Compose
             if (!CanPaste.Value)
                 return;
 
-            var objects = clipboard.Value.Deserialize<ClipboardContent>().HitObjects;
+            IList<HitObject> objects;
 
-            Debug.Assert(objects.Any());
+            try
+            {
+                objects = clipboard.Value.Deserialize<ClipboardContent>()?.HitObjects;
+            }
+            catch
+            {
+                return;
+            }
 
-            double timeOffset = beatSnapProvider.SnapTime(clock.CurrentTime) - objects.Min(o => o.StartTime);
+            if (objects == null || objects.Count == 0)
+                return;
+
+            double minStartTime = objects.Min(o => o.StartTime);
+            if (!double.IsFinite(minStartTime) || !double.IsFinite(clock.CurrentTime))
+                return;
+
+            double targetTime = Math.Max(0, beatSnapProvider.SnapTime(clock.CurrentTime));
+            double timeOffset = targetTime - minStartTime;
+            if (!double.IsFinite(timeOffset))
+                return;
+
+            if (minStartTime + timeOffset < 0)
+                timeOffset = -minStartTime;
 
             foreach (var h in objects)
-                h.StartTime += timeOffset;
+                h.StartTime = Math.Max(0, h.StartTime + timeOffset);
 
             EditorBeatmap.BeginChange();
 
@@ -172,8 +199,18 @@ namespace osu.Game.Screens.Edit.Compose
 
         private void updateClipboardActionAvailability()
         {
-            CanCut.Value = CanCopy.Value = EditorBeatmap.SelectedHitObjects.Any();
-            CanPaste.Value = composer.IsLoaded && !string.IsNullOrEmpty(clipboard.Value);
+            CanCut.Value = CanCopy.Value = EditorBeatmap.SelectedHitObjects.Count > 0;
+            CanPaste.Value = composer != null && composer.IsLoaded && !string.IsNullOrEmpty(clipboard.Value);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (EditorBeatmap.IsNotNull())
+                EditorBeatmap.SelectedHitObjects.CollectionChanged -= onSelectedHitObjectsChanged;
+
+            clipboard?.UnbindAll();
         }
 
         private string getTimestamp()
@@ -182,6 +219,9 @@ namespace osu.Game.Screens.Edit.Compose
                 return string.Empty;
 
             double displayTime = EditorBeatmap.SelectedHitObjects.MinBy(h => h.StartTime)?.StartTime ?? clock.CurrentTime;
+            if (!double.IsFinite(displayTime))
+                displayTime = 0;
+
             string selectionAsString = composer.ConvertSelectionToString();
 
             return !string.IsNullOrEmpty(selectionAsString)
