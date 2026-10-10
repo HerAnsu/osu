@@ -237,8 +237,15 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             if (isDraggingBlueprint)
             {
-                DragOperationCompleted();
-                changeHandler?.EndChange();
+                try
+                {
+                    DragOperationCompleted();
+                }
+                finally
+                {
+                    changeHandler?.EndChange();
+                    isDraggingBlueprint = false;
+                }
             }
 
             DragBox.Hide();
@@ -663,5 +670,16 @@ namespace osu.Game.Screens.Edit.Compose.Components
         }
 
         #endregion
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (isDraggingBlueprint)
+            {
+                changeHandler?.EndChange();
+                isDraggingBlueprint = false;
+            }
+        }
     }
 }

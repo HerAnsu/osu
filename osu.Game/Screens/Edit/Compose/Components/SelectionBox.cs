@@ -363,6 +363,9 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         private void operationEnded()
         {
+            if (activeOperations <= 0)
+                return;
+
             if (--activeOperations == 0)
                 OperationEnded?.Invoke();
         }
@@ -487,6 +490,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
             canScaleX.UnbindAll();
             canScaleY.UnbindAll();
             canScaleDiagonally.UnbindAll();
+
+            if (activeOperations > 0)
+            {
+                activeOperations = 0;
+                OperationEnded?.Invoke();
+            }
 
             OnFlip = null;
             OnReverse = null;

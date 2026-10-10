@@ -69,8 +69,14 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                     OnDeleted = b =>
                     {
                         editorChangeHandler?.BeginChange();
-                        breaks.Remove(b);
-                        editorChangeHandler?.EndChange();
+                        try
+                        {
+                            breaks.Remove(b);
+                        }
+                        finally
+                        {
+                            editorChangeHandler?.EndChange();
+                        }
                     },
                 });
             }

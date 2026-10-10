@@ -486,14 +486,18 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             private void updateAllRelevantSamples(Action<HitObject, IList<HitSampleInfo>> updateAction)
             {
                 beatmap.BeginChange();
-
-                foreach (var (relevantHitObject, relevantSamples) in GetRelevantSamples(relevantObjects))
+                try
                 {
-                    updateAction(relevantHitObject, relevantSamples);
-                    beatmap.Update(relevantHitObject);
+                    foreach (var (relevantHitObject, relevantSamples) in GetRelevantSamples(relevantObjects))
+                    {
+                        updateAction(relevantHitObject, relevantSamples);
+                        beatmap.Update(relevantHitObject);
+                    }
                 }
-
-                beatmap.EndChange();
+                finally
+                {
+                    beatmap.EndChange();
+                }
             }
 
             /// <remarks>

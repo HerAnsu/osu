@@ -176,9 +176,12 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 base.OnHoverLost(e);
             }
 
+            private bool isDragging;
+
             protected override bool OnDragStart(DragStartEvent e)
             {
                 changeHandler?.BeginChange();
+                isDragging = true;
                 updateState();
 
                 double min = beatmap.HitObjects.LastOrDefault(ho => ho.GetEndTime() <= Break.Value.StartTime)?.GetEndTime() ?? 0;
@@ -225,9 +228,25 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             protected override void OnDragEnd(DragEndEvent e)
             {
-                changeHandler?.EndChange();
+                if (isDragging)
+                {
+                    changeHandler?.EndChange();
+                    isDragging = false;
+                }
+
                 updateState();
                 base.OnDragEnd(e);
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                base.Dispose(isDisposing);
+
+                if (isDragging)
+                {
+                    changeHandler?.EndChange();
+                    isDragging = false;
+                }
             }
 
             private void updateState()

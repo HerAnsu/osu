@@ -52,8 +52,11 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints.Components
             base.OnHoverLost(e);
         }
 
+        private bool isDragging;
+
         protected override bool OnDragStart(DragStartEvent e)
         {
+            isDragging = true;
             DragStarted?.Invoke();
             return true;
         }
@@ -68,8 +71,24 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints.Components
         protected override void OnDragEnd(DragEndEvent e)
         {
             base.OnDragEnd(e);
-            DragEnded?.Invoke();
+            if (isDragging)
+            {
+                isDragging = false;
+                DragEnded?.Invoke();
+            }
+
             updateState();
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (isDragging)
+            {
+                isDragging = false;
+                DragEnded?.Invoke();
+            }
         }
 
         private void updateState()

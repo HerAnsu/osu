@@ -8,6 +8,7 @@ using osu.Framework.Audio.Sample;
 using osu.Framework.Graphics;
 using osu.Framework.Input.Events;
 using osu.Framework.Threading;
+using osuTK.Input;
 
 namespace osu.Game.Screens.Edit.Timing
 {
@@ -47,6 +48,12 @@ namespace osu.Game.Screens.Edit.Timing
 
         protected override bool OnMouseDown(MouseDownEvent e)
         {
+            if (e.Button != MouseButton.Left)
+                return false;
+
+            if (adjustDelegate != null)
+                return true;
+
             RepeatBegan?.Invoke();
             beginRepeat();
             return true;
@@ -54,6 +61,9 @@ namespace osu.Game.Screens.Edit.Timing
 
         protected override void OnMouseUp(MouseUpEvent e)
         {
+            if (e.Button != MouseButton.Left)
+                return;
+
             if (adjustDelegate != null)
             {
                 adjustDelegate.Cancel();

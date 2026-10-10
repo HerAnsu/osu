@@ -160,6 +160,9 @@ namespace osu.Game.Rulesets.Edit
         {
             base.Dispose(isDisposing);
 
+            if (PlacementActive == PlacementState.Active)
+                EndPlacement(false);
+
             startTimeBindable?.UnbindAll();
         }
     }

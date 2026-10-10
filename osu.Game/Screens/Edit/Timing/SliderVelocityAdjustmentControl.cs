@@ -193,17 +193,21 @@ namespace osu.Game.Screens.Edit.Timing
             }
 
             beatmap.BeginChange();
-
-            foreach (var h in ObjectsToAdjust)
+            try
             {
-                if (h is IHasSliderVelocity sv)
+                foreach (var h in ObjectsToAdjust)
                 {
-                    sv.SliderVelocityMultiplier = velocity;
-                    beatmap.Update(h);
+                    if (h is IHasSliderVelocity sv)
+                    {
+                        sv.SliderVelocityMultiplier = velocity;
+                        beatmap.Update(h);
+                    }
                 }
             }
-
-            beatmap.EndChange();
+            finally
+            {
+                beatmap.EndChange();
+            }
         }
 
         public bool TakeFocus()

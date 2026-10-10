@@ -30,7 +30,7 @@ namespace osu.Game.Screens.Edit
 
         private readonly Bindable<Track> track = new Bindable<Track>();
 
-        public double TrackLength => track.Value?.IsLoaded == true ? track.Value.Length : 60000;
+        public double TrackLength => track.Value?.IsLoaded == true && double.IsFinite(track.Value.Length) && track.Value.Length > 0 ? track.Value.Length : 60000;
 
         public AudioAdjustments AudioAdjustments { get; } = new AudioAdjustments();
 

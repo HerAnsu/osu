@@ -32,13 +32,17 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints.Components
         public void AddVertex(Vector2 relativePosition)
         {
             EditorBeatmap?.BeginChange();
-
-            double time = Math.Max(0, PositionToTime(relativePosition.Y));
-            int index = AddVertex(time, relativePosition.X);
-            UpdateHitObjectFromPath(juiceStream);
-            selectOnly(index);
-
-            EditorBeatmap?.EndChange();
+            try
+            {
+                double time = Math.Max(0, PositionToTime(relativePosition.Y));
+                int index = AddVertex(time, relativePosition.X);
+                UpdateHitObjectFromPath(juiceStream);
+                selectOnly(index);
+            }
+            finally
+            {
+                EditorBeatmap?.EndChange();
+            }
         }
 
         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => InternalChildren.Any(d => d.ReceivePositionalInputAt(screenSpacePos));
@@ -52,9 +56,15 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints.Components
             if (e.Button == MouseButton.Right && e.ShiftPressed)
             {
                 EditorBeatmap?.BeginChange();
-                RemoveVertex(index);
-                UpdateHitObjectFromPath(juiceStream);
-                EditorBeatmap?.EndChange();
+                try
+                {
+                    RemoveVertex(index);
+                    UpdateHitObjectFromPath(juiceStream);
+                }
+                finally
+                {
+                    EditorBeatmap?.EndChange();
+                }
 
                 return true;
             }
@@ -67,6 +77,8 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints.Components
             // Don't inhibit right click, to show the context menu
             return e.Button != MouseButton.Right;
         }
+
+        private bool isDragging;
 
         protected override bool OnDragStart(DragStartEvent e)
         {
@@ -82,6 +94,7 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints.Components
             for (int i = 0; i < VertexCount; i++)
                 VertexStates[i].VertexBeforeChange = Vertices[i];
 
+            isDragging = true;
             EditorBeatmap?.BeginChange();
             return true;
         }
@@ -96,7 +109,11 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints.Components
 
         protected override void OnDragEnd(DragEndEvent e)
         {
-            EditorBeatmap?.EndChange();
+            if (isDragging)
+            {
+                isDragging = false;
+                EditorBeatmap?.EndChange();
+            }
         }
 
         private int getMouseTargetVertex(Vector2 screenSpacePosition)
@@ -127,16 +144,20 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints.Components
         private void deleteSelectedVertices()
         {
             EditorBeatmap?.BeginChange();
-
-            for (int i = VertexCount - 1; i >= 0; i--)
+            try
             {
-                if (VertexStates[i].IsSelected)
-                    RemoveVertex(i);
+                for (int i = VertexCount - 1; i >= 0; i--)
+                {
+                    if (VertexStates[i].IsSelected)
+                        RemoveVertex(i);
+                }
+
+                UpdateHitObjectFromPath(juiceStream);
             }
-
-            UpdateHitObjectFromPath(juiceStream);
-
-            EditorBeatmap?.EndChange();
+            finally
+            {
+                EditorBeatmap?.EndChange();
+            }
         }
 
         public override void UpdateHitObjectFromPath(JuiceStream hitObject)
@@ -145,6 +166,17 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints.Components
 
             if (hitObject.Path.ControlPoints.Count <= 1 || !hitObject.Path.HasValidLengthForPlacement)
                 EditorBeatmap?.Remove(hitObject);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (isDragging)
+            {
+                isDragging = false;
+                EditorBeatmap?.EndChange();
+            }
         }
     }
 }

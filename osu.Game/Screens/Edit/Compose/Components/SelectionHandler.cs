@@ -151,12 +151,18 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 OnReverse = HandleReverse,
             };
 
+        private bool operationInProgress;
+
         /// <summary>
         /// Fired when a drag operation ends from the selection box.
         /// </summary>
         protected virtual void OnOperationBegan()
         {
-            ChangeHandler?.BeginChange();
+            if (!operationInProgress)
+            {
+                operationInProgress = true;
+                ChangeHandler?.BeginChange();
+            }
         }
 
         /// <summary>
@@ -164,7 +170,11 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// </summary>
         protected virtual void OnOperationEnded()
         {
-            ChangeHandler?.EndChange();
+            if (operationInProgress)
+            {
+                operationInProgress = false;
+                ChangeHandler?.EndChange();
+            }
         }
 
         #region User Input Handling
@@ -232,15 +242,27 @@ namespace osu.Game.Screens.Edit.Compose.Components
             {
                 case GlobalAction.EditorFlipHorizontally:
                     ChangeHandler?.BeginChange();
-                    handled = HandleFlip(Direction.Horizontal, true);
-                    ChangeHandler?.EndChange();
+                    try
+                    {
+                        handled = HandleFlip(Direction.Horizontal, true);
+                    }
+                    finally
+                    {
+                        ChangeHandler?.EndChange();
+                    }
 
                     return handled;
 
                 case GlobalAction.EditorFlipVertically:
                     ChangeHandler?.BeginChange();
-                    handled = HandleFlip(Direction.Vertical, true);
-                    ChangeHandler?.EndChange();
+                    try
+                    {
+                        handled = HandleFlip(Direction.Vertical, true);
+                    }
+                    finally
+                    {
+                        ChangeHandler?.EndChange();
+                    }
 
                     return handled;
 
@@ -249,8 +271,14 @@ namespace osu.Game.Screens.Edit.Compose.Components
                         return false;
 
                     ChangeHandler?.BeginChange();
-                    handled = HandleReverse();
-                    ChangeHandler?.EndChange();
+                    try
+                    {
+                        handled = HandleReverse();
+                    }
+                    finally
+                    {
+                        ChangeHandler?.EndChange();
+                    }
 
                     return handled;
 
@@ -568,6 +596,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+
+            if (operationInProgress)
+            {
+                operationInProgress = false;
+                ChangeHandler?.EndChange();
+            }
 
             SelectedItems.CollectionChanged -= onSelectedItemsCollectionChanged;
             SelectedItems.UnbindAll();

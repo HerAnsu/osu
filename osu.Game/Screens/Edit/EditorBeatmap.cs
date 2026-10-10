@@ -121,33 +121,57 @@ namespace osu.Game.Screens.Edit
             Breaks.BindCollectionChanged((_, _) =>
             {
                 BeginChange();
-                playableBeatmap.Breaks.Clear();
-                playableBeatmap.Breaks.AddRange(Breaks);
-                EndChange();
+                try
+                {
+                    playableBeatmap.Breaks.Clear();
+                    playableBeatmap.Breaks.AddRange(Breaks);
+                }
+                finally
+                {
+                    EndChange();
+                }
             });
 
-            Bookmarks = new BindableList<int>(playableBeatmap.Bookmarks);
+            Bookmarks = new BindableList<int>(playableBeatmap.Bookmarks.OrderBy(x => x).Distinct());
             Bookmarks.BindCollectionChanged((_, _) =>
             {
                 BeginChange();
-                playableBeatmap.Bookmarks = Bookmarks.OrderBy(x => x).Distinct().ToArray();
-                EndChange();
+                try
+                {
+                    playableBeatmap.Bookmarks = Bookmarks.OrderBy(x => x).Distinct().ToArray();
+                }
+                finally
+                {
+                    EndChange();
+                }
             });
 
-            SliderVelocityPresets = new BindableList<double>(playableBeatmap.SliderVelocityPresets);
+            SliderVelocityPresets = new BindableList<double>(playableBeatmap.SliderVelocityPresets.OrderBy(x => x).Distinct());
             SliderVelocityPresets.BindCollectionChanged((_, _) =>
             {
                 BeginChange();
-                playableBeatmap.SliderVelocityPresets = SliderVelocityPresets.OrderBy(x => x).Distinct().ToArray();
-                EndChange();
+                try
+                {
+                    playableBeatmap.SliderVelocityPresets = SliderVelocityPresets.OrderBy(x => x).Distinct().ToArray();
+                }
+                finally
+                {
+                    EndChange();
+                }
             });
 
             PreviewTime = new BindableInt(BeatmapInfo.Metadata.PreviewTime);
             PreviewTime.BindValueChanged(s =>
             {
                 BeginChange();
-                BeatmapInfo.Metadata.PreviewTime = s.NewValue;
-                EndChange();
+                try
+                {
+                    BeatmapInfo.Metadata.PreviewTime = s.NewValue;
+                }
+                finally
+                {
+                    EndChange();
+                }
             });
 
             BeatmapVersion = PlayableBeatmap.BeatmapVersion;
@@ -396,8 +420,14 @@ namespace osu.Game.Screens.Edit
             mutableHitObjects.Insert(index, hitObject);
 
             BeginChange();
-            batchPendingInserts.Add(hitObject);
-            EndChange();
+            try
+            {
+                batchPendingInserts.Add(hitObject);
+            }
+            finally
+            {
+                EndChange();
+            }
         }
 
         /// <summary>
@@ -479,15 +509,21 @@ namespace osu.Game.Screens.Edit
                 bindable.UnbindAll();
 
             BeginChange();
-            if (batchPendingInserts.Remove(hitObject))
+            try
             {
-                batchPendingUpdates.Remove(hitObject);
+                if (batchPendingInserts.Remove(hitObject))
+                {
+                    batchPendingUpdates.Remove(hitObject);
+                }
+                else
+                {
+                    batchPendingDeletes.Add(hitObject);
+                }
             }
-            else
+            finally
             {
-                batchPendingDeletes.Add(hitObject);
+                EndChange();
             }
-            EndChange();
         }
 
         protected override void Update()

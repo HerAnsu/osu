@@ -93,7 +93,7 @@ namespace osu.Game.Screens.Edit
             if (!double.IsFinite(clock.CurrentTimeAccurate))
                 return;
 
-            int bookmark = (int)clock.CurrentTimeAccurate;
+            int bookmark = Math.Max(0, (int)clock.CurrentTimeAccurate);
             int idx = bookmarks.BinarySearch(bookmark);
             if (idx < 0)
                 bookmarks.Insert(~idx, bookmark);
@@ -118,8 +118,8 @@ namespace osu.Game.Screens.Edit
             double seekLenience = clock.IsRunning ? 1000 * ((IAdjustableClock)clock).Rate : 0;
 
             int? targetBookmark = direction < 1
-                ? bookmarks.Cast<int?>().LastOrDefault(b => b < clock.CurrentTimeAccurate - seekLenience)
-                : bookmarks.Cast<int?>().FirstOrDefault(b => b > clock.CurrentTimeAccurate);
+                ? bookmarks.Where(b => b < clock.CurrentTimeAccurate - seekLenience).Cast<int?>().Max()
+                : bookmarks.Where(b => b > clock.CurrentTimeAccurate).Cast<int?>().Min();
 
             if (targetBookmark != null)
                 clock.SeekSmoothlyTo(targetBookmark.Value);

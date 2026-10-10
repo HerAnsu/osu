@@ -158,15 +158,19 @@ namespace osu.Game.Screens.Edit.Timing
                 return;
 
             editorChangeHandler?.BeginChange();
+            try
+            {
+                Beatmap.ControlPointInfo.RemoveGroup(selectedGroup.Value);
 
-            Beatmap.ControlPointInfo.RemoveGroup(selectedGroup.Value);
-
-            double clockTime = clock.CurrentTime;
-            selectedGroup.Value = double.IsFinite(clockTime)
-                ? Beatmap.ControlPointInfo.Groups.FirstOrDefault(g => g.Time >= clockTime)
-                : null;
-
-            editorChangeHandler?.EndChange();
+                double clockTime = clock.CurrentTime;
+                selectedGroup.Value = double.IsFinite(clockTime)
+                    ? Beatmap.ControlPointInfo.Groups.FirstOrDefault(g => g.Time >= clockTime)
+                    : null;
+            }
+            finally
+            {
+                editorChangeHandler?.EndChange();
+            }
         }
 
         private void addNew()
@@ -175,36 +179,40 @@ namespace osu.Game.Screens.Edit.Timing
                 return;
 
             editorChangeHandler?.BeginChange();
-
-            bool isFirstControlPoint = !Beatmap.ControlPointInfo.TimingPoints.Any();
-
-            var group = Beatmap.ControlPointInfo.GroupAt(clock.CurrentTime, true);
-
-            if (isFirstControlPoint)
-                group.Add(new TimingControlPoint());
-            else
+            try
             {
-                // Try and create matching types from the currently selected control point.
-                var selected = selectedGroup.Value;
+                bool isFirstControlPoint = !Beatmap.ControlPointInfo.TimingPoints.Any();
 
-                if (selected != null && !ReferenceEquals(selected, group))
+                var group = Beatmap.ControlPointInfo.GroupAt(clock.CurrentTime, true);
+
+                if (isFirstControlPoint)
+                    group.Add(new TimingControlPoint());
+                else
                 {
-                    foreach (var controlPoint in selected.ControlPoints)
+                    // Try and create matching types from the currently selected control point.
+                    var selected = selectedGroup.Value;
+
+                    if (selected != null && !ReferenceEquals(selected, group))
                     {
-                        group.Add(controlPoint.DeepClone());
+                        foreach (var controlPoint in selected.ControlPoints)
+                        {
+                            group.Add(controlPoint.DeepClone());
+                        }
+                    }
+                    else if (selected == null && group.ControlPoints.Count == 0)
+                    {
+                        // If no group was selected and the new group is empty, clone the active timing point at current time to prevent ghost empty groups.
+                        var activeTimingPoint = Beatmap.ControlPointInfo.TimingPointAt(clock.CurrentTime);
+                        group.Add(activeTimingPoint.DeepClone());
                     }
                 }
-                else if (selected == null && group.ControlPoints.Count == 0)
-                {
-                    // If no group was selected and the new group is empty, clone the active timing point at current time to prevent ghost empty groups.
-                    var activeTimingPoint = Beatmap.ControlPointInfo.TimingPointAt(clock.CurrentTime);
-                    group.Add(activeTimingPoint.DeepClone());
-                }
+
+                selectedGroup.Value = group;
             }
-
-            selectedGroup.Value = group;
-
-            editorChangeHandler?.EndChange();
+            finally
+            {
+                editorChangeHandler?.EndChange();
+            }
         }
 
         private void onUndoRedo()

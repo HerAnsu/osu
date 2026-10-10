@@ -115,6 +115,9 @@ namespace osu.Game.Screens.Edit
 
                 if (timingPointsChanged || hitObjectsChanged)
                     processHitObjectLocalData(() => newBeatmap ??= readBeatmap(newState));
+
+                if (timingPointsChanged)
+                    editorBeatmap.UpdateAllHitObjects();
             }
             finally
             {

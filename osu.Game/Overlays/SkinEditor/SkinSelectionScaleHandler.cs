@@ -173,5 +173,19 @@ namespace osu.Game.Overlays.SkinEditor
                 ScreenSpaceOriginPosition = drawable.ToScreenSpace(drawable.OriginPosition);
             }
         }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (objectsInScale != null)
+            {
+                changeHandler?.EndChange();
+                objectsInScale = null;
+                defaultOrigin = null;
+            }
+
+            selectedItems.UnbindAll();
+        }
     }
 }

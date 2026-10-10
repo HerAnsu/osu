@@ -305,16 +305,20 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         protected override bool OnMouseDown(MouseDownEvent e)
         {
+            if (e.Button != MouseButton.Left)
+                return false;
+
             if (base.OnMouseDown(e))
                 beginUserDrag();
 
-            // handling right button as well breaks context menus inside the timeline, only handle left button for now.
-            return e.Button == MouseButton.Left;
+            return true;
         }
 
         protected override void OnMouseUp(MouseUpEvent e)
         {
-            endUserDrag();
+            if (e.Button == MouseButton.Left && handlingDragInput)
+                endUserDrag();
+
             base.OnMouseUp(e);
         }
 

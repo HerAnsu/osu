@@ -1058,7 +1058,8 @@ namespace osu.Game.Screens.Edit
 
         protected void SetPreviewPointToCurrentTime()
         {
-            editorBeatmap.PreviewTime.Value = (int)clock.CurrentTime;
+            if (double.IsFinite(clock.CurrentTime))
+                editorBeatmap.PreviewTime.Value = Math.Max(0, (int)clock.CurrentTime);
         }
 
         private void confirmSyncTimingAttributes()

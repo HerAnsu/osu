@@ -115,31 +115,36 @@ namespace osu.Game.Screens.Edit.Timing
             }
 
             changeHandler?.BeginChange();
-
-            var currentGroupItems = SelectedGroup.Value.ControlPoints.ToArray();
-
-            Beatmap.ControlPointInfo.RemoveGroup(SelectedGroup.Value);
-
-            foreach (var cp in currentGroupItems)
+            try
             {
-                // Only adjust hit object offsets if the group contains a timing control point
-                if (cp is TimingControlPoint tp && configManager.Get<bool>(OsuSetting.EditorAdjustExistingObjectsOnTimingChanges))
+                double oldTime = SelectedGroup.Value.Time;
+                var currentGroupItems = SelectedGroup.Value.ControlPoints.ToArray();
+
+                Beatmap.ControlPointInfo.RemoveGroup(SelectedGroup.Value);
+
+                foreach (var cp in currentGroupItems)
                 {
-                    double delta = time - SelectedGroup.Value.Time;
-                    if (double.IsFinite(delta))
+                    // Only adjust hit object offsets if the group contains a timing control point
+                    if (cp is TimingControlPoint tp && configManager.Get<bool>(OsuSetting.EditorAdjustExistingObjectsOnTimingChanges))
                     {
-                        TimingSectionAdjustments.AdjustHitObjectOffset(Beatmap, tp, delta);
-                        Beatmap.UpdateAllHitObjects();
+                        double delta = time - oldTime;
+                        if (double.IsFinite(delta))
+                        {
+                            TimingSectionAdjustments.AdjustHitObjectOffset(Beatmap, tp, delta);
+                            Beatmap.UpdateAllHitObjects();
+                        }
                     }
+
+                    Beatmap.ControlPointInfo.Add(time, cp);
                 }
 
-                Beatmap.ControlPointInfo.Add(time, cp);
+                // the control point might not necessarily exist yet, if currentGroupItems was empty.
+                SelectedGroup.Value = Beatmap.ControlPointInfo.GroupAt(time, true);
             }
-
-            // the control point might not necessarily exist yet, if currentGroupItems was empty.
-            SelectedGroup.Value = Beatmap.ControlPointInfo.GroupAt(time, true);
-
-            changeHandler?.EndChange();
+            finally
+            {
+                changeHandler?.EndChange();
+            }
         }
 
         protected override void Dispose(bool isDisposing)

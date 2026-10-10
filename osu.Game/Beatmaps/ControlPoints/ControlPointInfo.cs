@@ -162,6 +162,9 @@ namespace osu.Game.Beatmaps.ControlPoints
 
         public void RemoveGroup(ControlPointGroup group)
         {
+            if (group == null)
+                return;
+
             foreach (var item in group.ControlPoints.ToArray())
                 group.Remove(item);
 

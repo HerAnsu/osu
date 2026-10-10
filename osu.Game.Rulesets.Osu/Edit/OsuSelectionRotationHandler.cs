@@ -108,25 +108,30 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (!OperationInProgress.Value)
                 return;
 
-            if (objectsInRotation != null)
+            try
             {
-                moveSelectionInBounds();
+                if (objectsInRotation != null)
+                {
+                    moveSelectionInBounds();
 
-                foreach (var ho in objectsInRotation)
-                    editorBeatmap?.Update(ho);
+                    foreach (var ho in objectsInRotation)
+                        editorBeatmap?.Update(ho);
 
-                if (editorBeatmap != null)
-                    Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+                    if (editorBeatmap != null)
+                        Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+                }
             }
+            finally
+            {
+                changeHandler?.EndChange();
 
-            changeHandler?.EndChange();
+                base.Commit();
 
-            base.Commit();
-
-            objectsInRotation = null;
-            originalPositions = null;
-            originalPathControlPointPositions = null;
-            DefaultOrigin = null;
+                objectsInRotation = null;
+                originalPositions = null;
+                originalPathControlPointPositions = null;
+                DefaultOrigin = null;
+            }
         }
 
         private void moveSelectionInBounds()

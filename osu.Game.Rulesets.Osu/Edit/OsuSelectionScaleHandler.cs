@@ -150,21 +150,26 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (!OperationInProgress.Value)
                 return;
 
-            if (objectsInScale != null)
+            try
             {
-                foreach (var ho in objectsInScale.Keys)
-                    editorBeatmap.Update(ho);
+                if (objectsInScale != null)
+                {
+                    foreach (var ho in objectsInScale.Keys)
+                        editorBeatmap.Update(ho);
 
-                Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+                    Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+                }
             }
+            finally
+            {
+                changeHandler?.EndChange();
 
-            changeHandler?.EndChange();
+                base.Commit();
 
-            base.Commit();
-
-            objectsInScale = null;
-            OriginalSurroundingQuad = null;
-            defaultOrigin = null;
+                objectsInScale = null;
+                OriginalSurroundingQuad = null;
+                defaultOrigin = null;
+            }
         }
 
         private IEnumerable<OsuHitObject> selectedMovableObjects => selectedItems.OfType<OsuHitObject>()

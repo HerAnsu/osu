@@ -89,33 +89,36 @@ namespace osu.Game.Rulesets.Taiko.Edit.Blueprints
 
             if (PlacementActive == PlacementState.Active)
             {
-                if (result.Time is double dragTime)
+                if (result.Time is double dragTime && double.IsFinite(dragTime))
                 {
+                    dragTime = Math.Max(0, dragTime);
+
                     if (dragTime < originalStartTime)
                     {
                         HitObject.StartTime = dragTime;
-                        spanPlacementObject.Duration = Math.Abs(dragTime - originalStartTime);
+                        spanPlacementObject.Duration = Math.Max(0, originalStartTime - dragTime);
                         headPiece.Position = ToLocalSpace(result.ScreenSpacePosition);
                         tailPiece.Position = originalPosition;
                     }
                     else
                     {
                         HitObject.StartTime = originalStartTime;
-                        spanPlacementObject.Duration = Math.Abs(dragTime - originalStartTime);
+                        spanPlacementObject.Duration = Math.Max(0, dragTime - originalStartTime);
                         tailPiece.Position = ToLocalSpace(result.ScreenSpacePosition);
                         headPiece.Position = originalPosition;
                     }
 
                     lengthPiece.X = headPiece.X;
-                    lengthPiece.Width = tailPiece.X - headPiece.X;
+                    lengthPiece.Width = Math.Max(0, tailPiece.X - headPiece.X);
                 }
             }
             else
             {
                 lengthPiece.Position = headPiece.Position = tailPiece.Position = ToLocalSpace(result.ScreenSpacePosition);
 
-                if (result.Time is double startTime)
+                if (result.Time is double startTime && double.IsFinite(startTime))
                 {
+                    startTime = Math.Max(0, startTime);
                     originalStartTime = HitObject.StartTime = startTime;
                     originalPosition = ToLocalSpace(result.ScreenSpacePosition);
                 }
