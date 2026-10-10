@@ -56,7 +56,18 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         protected override Color4 GetRepresentingColour(OsuColour colours) => AlternativeColor ? colours.Pink2 : colours.Pink1;
 
-        protected virtual double GetTime() => HitObject is IHasRepeats r ? HitObject.StartTime + r.Duration / r.SpanCount() / 2 : HitObject.StartTime;
+        protected virtual double GetTime()
+        {
+            double startTime = double.IsFinite(HitObject.StartTime) ? HitObject.StartTime : 0;
+            if (HitObject is IHasRepeats r)
+            {
+                double duration = double.IsFinite(r.Duration) ? Math.Max(0, r.Duration) : 0;
+                int spanCount = Math.Max(1, r.SpanCount());
+                return startTime + duration / spanCount / 2;
+            }
+
+            return startTime;
+        }
 
         [BackgroundDependencyLoader]
         private void load()
@@ -107,6 +118,8 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+
+            contracted.UnbindAll();
 
             if (editor != null)
                 editor.ShowSampleEditPopoverRequested -= onShowSampleEditPopoverRequested;
@@ -446,15 +459,21 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 if (sampleSetDropdown != null)
                 {
-                    sampleSetDropdown.Current.Value = activeSets.Count == 1
-                        ? sampleSetDropdown.Items.Single(i => i.SampleSetIndex == activeSets.Single())
-                        : new EditorBeatmapSkin.SampleSet(-1, "(multiple)");
+                    EditorBeatmapSkin.SampleSet? matchingSet = null;
+                    if (activeSets.Count == 1)
+                        matchingSet = sampleSetDropdown.Items.FirstOrDefault(i => i.SampleSetIndex == activeSets.Single());
+
+                    sampleSetDropdown.Current.Value = matchingSet ?? new EditorBeatmapSkin.SampleSet(-1, "(multiple)");
                 }
             }
 
             private void playDemoSample() => Scheduler.AddOnce(() =>
             {
-                demoSample.Samples = allRelevantSamples.First().samples.Cast<ISampleInfo>().ToArray();
+                var first = allRelevantSamples.FirstOrDefault();
+                if (first.samples == null || first.samples.Count == 0)
+                    return;
+
+                demoSample.Samples = first.samples.Cast<ISampleInfo>().ToArray();
                 demoSample.Play();
             });
 

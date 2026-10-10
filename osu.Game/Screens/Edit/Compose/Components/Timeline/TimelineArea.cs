@@ -141,5 +141,12 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                     timelineBackground.Delay(600).FadeTo(0.5f, 4000, Easing.OutQuint);
             }, true);
         }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            composerFocusMode.UnbindAll();
+        }
     }
 }

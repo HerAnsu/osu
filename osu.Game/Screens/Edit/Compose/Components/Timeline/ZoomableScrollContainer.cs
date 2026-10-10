@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -117,7 +117,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         private void updateZoom(float value)
         {
-            if (!isZoomSetUp)
+            if (!isZoomSetUp || !float.IsFinite(value))
                 return;
 
             float newZoom = Math.Clamp(value, minZoom, maxZoom);
@@ -161,7 +161,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         public void AdjustZoomRelatively(float change, float? focusPoint = null)
         {
-            if (!isZoomSetUp)
+            if (!isZoomSetUp || !float.IsFinite(change))
                 return;
 
             const float zoom_change_sensitivity = 0.02f;
@@ -173,12 +173,25 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         private void setZoomTarget(float newZoom, float? focusPoint = null)
         {
+            if (!float.IsFinite(newZoom))
+                return;
+
             zoomTarget = Math.Clamp(newZoom, minZoom, maxZoom);
             focusPoint ??= zoomedContent.ToLocalSpace(ToScreenSpace(new Vector2(DrawWidth / 2, 0))).X;
+
+            if (!float.IsFinite(focusPoint.Value))
+                focusPoint = 0;
 
             transformZoomTo(zoomTarget, focusPoint.Value, ZoomDuration, ZoomEasing);
 
             OnZoomChanged();
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            CurrentZoom.UnbindAll();
         }
 
         private void transformZoomTo(float newZoom, float focusPoint, double duration = 0, Easing easing = Easing.None)
@@ -234,10 +247,14 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             protected override void Apply(ZoomableScrollContainer d, double time)
             {
                 float newZoom = valueAt(time);
+                if (!float.IsFinite(newZoom))
+                    return;
 
                 float focusOffset = focusPoint - scrollOffset;
                 float expectedWidth = d.DrawWidth * newZoom;
-                float targetOffset = expectedWidth * (focusPoint / contentSize) - focusOffset;
+                float targetOffset = contentSize > 0 && float.IsFinite(contentSize) && float.IsFinite(focusPoint)
+                    ? expectedWidth * (focusPoint / contentSize) - focusOffset
+                    : 0;
 
                 d.CurrentZoom.Value = newZoom;
                 d.updateZoomedContentWidth();
@@ -245,7 +262,8 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 // Temporarily here to make sure ScrollTo gets the correct DrawSize for scrollable area.
                 // TODO: Make sure draw size gets invalidated properly on the framework side, and remove this once it is.
                 d.Invalidate(Invalidation.DrawSize);
-                d.ScrollTo(targetOffset, false);
+                if (float.IsFinite(targetOffset))
+                    d.ScrollTo(targetOffset, false);
             }
 
             protected override void ReadIntoStartValue(ZoomableScrollContainer d) => StartValue = d.CurrentZoom.Value;

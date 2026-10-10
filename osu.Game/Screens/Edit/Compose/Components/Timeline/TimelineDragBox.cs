@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -28,14 +28,27 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         public override void HandleDrag(MouseButtonEvent e)
         {
-            startTime ??= timeline.TimeAtPosition(e.MouseDownPosition.X);
+            if (!float.IsFinite(e.MouseDownPosition.X) || !float.IsFinite(e.MousePosition.X))
+                return;
+
+            double calculatedStart = startTime ?? timeline.TimeAtPosition(e.MouseDownPosition.X);
             double endTime = timeline.TimeAtPosition(e.MousePosition.X);
 
-            MinTime = Math.Min(startTime.Value, endTime);
-            MaxTime = Math.Max(startTime.Value, endTime);
+            if (!double.IsFinite(calculatedStart) || !double.IsFinite(endTime))
+                return;
 
-            Box.X = timeline.PositionAtTime(MinTime);
-            Box.Width = timeline.PositionAtTime(MaxTime) - Box.X;
+            startTime = calculatedStart;
+            MinTime = Math.Min(calculatedStart, endTime);
+            MaxTime = Math.Max(calculatedStart, endTime);
+
+            float startX = timeline.PositionAtTime(MinTime);
+            float endX = timeline.PositionAtTime(MaxTime);
+
+            if (float.IsFinite(startX) && float.IsFinite(endX))
+            {
+                Box.X = startX;
+                Box.Width = Math.Max(0, endX - startX);
+            }
         }
 
         public override void Hide()

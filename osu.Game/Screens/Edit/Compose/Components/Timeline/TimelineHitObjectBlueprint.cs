@@ -69,7 +69,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             Origin = Anchor.CentreLeft;
 
             startTime = item.StartTimeBindable.GetBoundCopy();
-            startTime.BindValueChanged(time => X = (float)time.NewValue, true);
+            startTime.BindValueChanged(time => X = float.IsFinite((float)time.NewValue) ? (float)time.NewValue : 0f, true);
 
             RelativePositionAxes = Axes.X;
 
@@ -216,7 +216,8 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             base.Update();
 
             // no bindable so we perform this every update
-            float duration = (float)(Item.GetEndTime() - Item.StartTime);
+            double rawDuration = Item.GetEndTime() - Item.StartTime;
+            float duration = double.IsFinite(rawDuration) && rawDuration > 0 ? (float)rawDuration : 0f;
 
             if (Width != duration)
             {
@@ -237,29 +238,31 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 RelativeSizeAxes = Axes.Both,
             });
 
-            for (int i = 0; i < repeats.RepeatCount; i++)
+            int repeatCount = Math.Clamp(repeats.RepeatCount, 0, 1000);
+
+            for (int i = 0; i < repeatCount; i++)
             {
                 repeatsContainer.Add(new Tick
                 {
-                    X = (float)(i + 1) / (repeats.RepeatCount + 1)
+                    X = (float)(i + 1) / (repeatCount + 1)
                 });
             }
 
             // Add node sample pieces
             sampleComponents.Clear();
 
-            for (int i = 0; i < repeats.RepeatCount + 2; i++)
+            for (int i = 0; i < repeatCount + 2; i++)
             {
                 sampleComponents.Add(new NodeSamplePointPiece(Item, i)
                 {
-                    X = (float)i / (repeats.RepeatCount + 1),
+                    X = (float)i / (repeatCount + 1),
                     RelativePositionAxes = Axes.X,
                     Anchor = Anchor.BottomLeft,
                     Origin = Anchor.TopCentre
                 });
             }
 
-            samplePointPiece.X = 1f / (repeats.RepeatCount + 1) / 2;
+            samplePointPiece.X = 1f / (repeatCount + 1) / 2;
         }
 
         protected override bool ShouldBeConsideredForInput(Drawable child) => true;
@@ -296,6 +299,13 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             if (skin.IsNotNull())
                 skin.SourceChanged -= updateColour;
+
+            OnDragHandled = null;
+            startTime.UnbindAll();
+            displayColourBindable?.UnbindAll();
+            indexInCurrentComboBindable?.UnbindAll();
+            comboIndexBindable?.UnbindAll();
+            comboIndexWithOffsetsBindable?.UnbindAll();
         }
 
         private partial class Tick : Circle
@@ -328,6 +338,8 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             private IEditorChangeHandler? changeHandler { get; set; }
 
             private ScheduledDelegate? dragOperation;
+
+            private bool isDragging;
 
             public Action<DragEvent?>? OnDragHandled;
 
@@ -407,6 +419,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             protected override bool OnDragStart(DragStartEvent e)
             {
                 changeHandler?.BeginChange();
+                isDragging = true;
 
                 var selectionItems = beatmap.SelectedHitObjects;
 
@@ -445,11 +458,14 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                             case IHasRepeats repeatHitObject:
                                 double proposedDuration = time - hitObject.StartTime;
 
+                                if (proposedDuration <= 0 || !double.IsFinite(proposedDuration))
+                                    return;
+
                                 if (e.CurrentState.Keyboard.ShiftPressed && hitObject is IHasSliderVelocity hasSliderVelocity)
                                 {
                                     double newVelocity = hasSliderVelocity.SliderVelocityMultiplier * (repeatHitObject.Duration / proposedDuration);
 
-                                    if (Precision.AlmostEquals(newVelocity, hasSliderVelocity.SliderVelocityMultiplier))
+                                    if (!double.IsFinite(newVelocity) || newVelocity <= 0 || Precision.AlmostEquals(newVelocity, hasSliderVelocity.SliderVelocityMultiplier))
                                         return;
 
                                     hasSliderVelocity.SliderVelocityMultiplier = newVelocity;
@@ -459,9 +475,16 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                                 {
                                     // find the number of repeats which can fit in the requested time.
                                     double lengthOfOneRepeat = repeatHitObject.Duration / (repeatHitObject.RepeatCount + 1);
-                                    int proposedCount = Math.Max(0, (int)Math.Round(proposedDuration / lengthOfOneRepeat) - 1);
+                                    if (lengthOfOneRepeat <= 0 || !double.IsFinite(lengthOfOneRepeat) || Precision.AlmostEquals(lengthOfOneRepeat, 0, 1))
+                                        return;
 
-                                    if (proposedCount == repeatHitObject.RepeatCount || Precision.AlmostEquals(lengthOfOneRepeat, 0, 1))
+                                    double repeats = proposedDuration / lengthOfOneRepeat;
+                                    if (!double.IsFinite(repeats))
+                                        return;
+
+                                    int proposedCount = Math.Clamp((int)Math.Round(repeats) - 1, 0, 9000);
+
+                                    if (proposedCount == repeatHitObject.RepeatCount)
                                         return;
 
                                     repeatHitObject.RepeatCount = proposedCount;
@@ -471,9 +494,12 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                                 break;
 
                             case IHasDuration endTimeHitObject:
+                                if (!double.IsFinite(time))
+                                    return;
+
                                 double snappedTime = Math.Max(hitObject.StartTime + beatSnapProvider.GetBeatLengthAtTime(hitObject.StartTime), beatSnapProvider.SnapTime(time));
 
-                                if (endTimeHitObject.EndTime == snappedTime)
+                                if (!double.IsFinite(snappedTime) || endTimeHitObject.EndTime == snappedTime)
                                     return;
 
                                 if (!objsToAdjust.Contains(hitObject))
@@ -481,8 +507,12 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                                 foreach (var obj in objsToAdjust)
                                 {
-                                    (obj as IHasDuration)!.Duration = snappedTime - obj.StartTime;
-                                    beatmap.Update(obj);
+                                    double newDuration = snappedTime - obj.StartTime;
+                                    if (newDuration > 0 && double.IsFinite(newDuration))
+                                    {
+                                        (obj as IHasDuration)!.Duration = newDuration;
+                                        beatmap.Update(obj);
+                                    }
                                 }
 
                                 break;
@@ -498,8 +528,30 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 dragOperation?.Cancel();
                 dragOperation = null;
 
-                changeHandler?.EndChange();
+                if (isDragging)
+                {
+                    changeHandler?.EndChange();
+                    isDragging = false;
+                }
+
                 OnDragHandled?.Invoke(null);
+                objsToAdjust.Clear();
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                base.Dispose(isDisposing);
+
+                dragOperation?.Cancel();
+                dragOperation = null;
+
+                if (isDragging)
+                {
+                    changeHandler?.EndChange();
+                    isDragging = false;
+                }
+
+                OnDragHandled = null;
                 objsToAdjust.Clear();
             }
         }

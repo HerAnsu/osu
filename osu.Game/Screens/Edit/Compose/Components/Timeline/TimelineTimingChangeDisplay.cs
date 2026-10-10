@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Linq;
@@ -37,19 +37,35 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         {
             base.LoadBeatmap(beatmap);
 
-            beatmap.ControlPointInfo.ControlPointsChanged += () => groupCache.Invalidate();
+            if (controlPointInfo != null)
+                controlPointInfo.ControlPointsChanged -= onControlPointsChanged;
+
             controlPointInfo = beatmap.ControlPointInfo;
+            controlPointInfo.ControlPointsChanged += onControlPointsChanged;
+        }
+
+        private void onControlPointsChanged() => groupCache.Invalidate();
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (controlPointInfo != null)
+                controlPointInfo.ControlPointsChanged -= onControlPointsChanged;
         }
 
         protected override void Update()
         {
             base.Update();
 
-            if (DrawWidth <= 0) return;
+            if (timeline == null || DrawWidth <= 0 || !float.IsFinite(DrawWidth)) return;
 
             (float, float) newRange = (
                 (ToLocalSpace(timeline.ScreenSpaceDrawQuad.TopLeft).X - TimingPointPiece.WIDTH) / DrawWidth * Content.RelativeChildSize.X,
                 (ToLocalSpace(timeline.ScreenSpaceDrawQuad.TopRight).X + TimingPointPiece.WIDTH) / DrawWidth * Content.RelativeChildSize.X);
+
+            if (!float.IsFinite(newRange.Item1) || !float.IsFinite(newRange.Item2))
+                return;
 
             if (visibleRange != newRange)
             {
@@ -147,14 +163,26 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 beatLength.BindValueChanged(beatLength =>
                 {
-                    Label.Text = $"{60000 / beatLength.NewValue:n1} BPM";
+                    double bpm = beatLength.NewValue > 0 && double.IsFinite(beatLength.NewValue)
+                        ? 60000 / beatLength.NewValue
+                        : 0;
+                    Label.Text = $"{bpm:n1} BPM";
                 }, true);
             }
 
             protected override void Update()
             {
                 base.Update();
-                X = (float)Point.Time;
+
+                if (double.IsFinite(Point.Time))
+                    X = (float)Point.Time;
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                base.Dispose(isDisposing);
+
+                beatLength.UnbindAll();
             }
         }
     }

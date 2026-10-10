@@ -112,10 +112,17 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         protected override bool TryMoveBlueprints(DragEvent e, IList<(SelectionBlueprint<HitObject> blueprint, Vector2[] originalSnapPositions)> blueprints)
         {
+            if (blueprints.Count == 0 || blueprints[0].originalSnapPositions.Length == 0)
+                return false;
+
             Vector2 distanceTravelled = e.ScreenSpaceMousePosition - e.ScreenSpaceMouseDownPosition;
+            if (!float.IsFinite(distanceTravelled.X) || !float.IsFinite(distanceTravelled.Y))
+                return false;
 
             // The final movement position, relative to movementBlueprintOriginalPosition.
             Vector2 movePosition = blueprints.First().originalSnapPositions.First() + distanceTravelled;
+            if (!float.IsFinite(movePosition.X) || !float.IsFinite(movePosition.Y))
+                return false;
 
             // Retrieve a snapped position.
             var result = timeline?.FindSnappedPositionAndTime(movePosition) ?? new SnapResult(movePosition, null);
@@ -155,7 +162,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             const double absolute_minimum_gap = 31; // assumes single letter bank name for default banks
             double minimumGap = absolute_minimum_gap;
 
-            if (timeline == null || editorClock == null)
+            if (timeline == null || editorClock == null || !double.IsFinite(editorClock.CurrentTime))
                 return;
 
             // Find the smallest time gap between any two sample point pieces
@@ -185,7 +192,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 if (hitObject is IHasRepeats hasRepeats)
                 {
-                    smallestTimeGap = Math.Min(smallestTimeGap, hasRepeats.Duration / hasRepeats.SpanCount() / 2);
+                    smallestTimeGap = Math.Min(smallestTimeGap, hasRepeats.Duration / Math.Max(1, hasRepeats.SpanCount()) / 2);
 
                     for (int i = 0; i < hasRepeats.NodeSamples.Count; i++)
                     {
@@ -211,7 +218,20 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 lastTime = hitObject.StartTime;
             }
 
-            double smallestAbsoluteGap = ((TimelineSelectionBlueprintContainer)SelectionBlueprints).ContentRelativeToAbsoluteFactor.X * smallestTimeGap;
+            if (double.IsPositiveInfinity(smallestTimeGap) || !double.IsFinite(smallestTimeGap))
+            {
+                SamplePointContracted.Value = false;
+                return;
+            }
+
+            double factor = ((TimelineSelectionBlueprintContainer)SelectionBlueprints).ContentRelativeToAbsoluteFactor.X;
+            if (!double.IsFinite(factor))
+            {
+                SamplePointContracted.Value = false;
+                return;
+            }
+
+            double smallestAbsoluteGap = factor * smallestTimeGap;
             SamplePointContracted.Value = smallestAbsoluteGap < minimumGap;
         }
 
@@ -231,11 +251,15 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             for (int i = SelectionBlueprints.Count - 1; i >= 0; i--)
             {
                 var b = SelectionBlueprints[i];
+                double bStartTime = b.Item.StartTime;
+                if (!double.IsFinite(bStartTime))
+                    continue;
 
                 // remove objects from the stack as long as their end time is in the past.
                 while (currentConcurrentObjects.TryPeek(out HitObject hitObject))
                 {
-                    if (Precision.AlmostBigger(hitObject.GetEndTime(), b.Item.StartTime, 1))
+                    double hitObjectEndTime = hitObject.GetEndTime();
+                    if (double.IsFinite(hitObjectEndTime) && Precision.AlmostBigger(hitObjectEndTime, bStartTime, 1))
                         break;
 
                     currentConcurrentObjects.Pop();
@@ -243,7 +267,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 // if the stack gets too high, we should have space below it to display the next batch of objects.
                 // importantly, we only do this if time has incremented, else a stack of hitobjects all at the same time value would start to overlap themselves.
-                if (currentConcurrentObjects.TryPeek(out HitObject h) && !Precision.AlmostEquals(h.StartTime, b.Item.StartTime, 1))
+                if (currentConcurrentObjects.TryPeek(out HitObject h) && !Precision.AlmostEquals(h.StartTime, bStartTime, 1))
                 {
                     if (currentConcurrentObjects.Count >= stack_reset_count)
                         currentConcurrentObjects.Clear();
@@ -275,12 +299,46 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             double minTime = dragBox.MinTime;
             double maxTime = dragBox.MaxTime;
 
+            if (!double.IsFinite(minTime) || !double.IsFinite(maxTime))
+                return;
+
             SelectedItems.RemoveAll(hitObject => !shouldBeSelected(hitObject));
 
-            foreach (var hitObject in Beatmap.HitObjects.Except(SelectedItems).Where(shouldBeSelected))
+            var hitObjects = Beatmap.HitObjects;
+            int total = hitObjects.Count;
+            if (total > 0)
             {
-                Composer.Playfield.SetKeepAlive(hitObject, true);
-                SelectedItems.Add(hitObject);
+                int low = 0;
+                int high = total - 1;
+                int startIndex = 0;
+                double searchTime = minTime - 30000.0;
+
+                while (low <= high)
+                {
+                    int mid = low + ((high - low) >> 1);
+                    if (hitObjects[mid].StartTime >= searchTime)
+                    {
+                        startIndex = mid;
+                        high = mid - 1;
+                    }
+                    else
+                    {
+                        low = mid + 1;
+                    }
+                }
+
+                for (int i = startIndex; i < total; i++)
+                {
+                    var hitObject = hitObjects[i];
+                    if (hitObject.StartTime > maxTime)
+                        break;
+
+                    if (!SelectionHandler.IsSelected(hitObject) && shouldBeSelected(hitObject))
+                    {
+                        Composer.Playfield.SetKeepAlive(hitObject, true);
+                        SelectedItems.Add(hitObject);
+                    }
+                }
             }
 
             bool shouldBeSelected(HitObject hitObject)
@@ -288,7 +346,12 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 if (selectionBeforeDrag.Contains(hitObject))
                     return true;
 
-                double midTime = (hitObject.StartTime + hitObject.GetEndTime()) / 2;
+                double startTime = hitObject.StartTime;
+                double endTime = hitObject.GetEndTime();
+                if (!double.IsFinite(startTime) || !double.IsFinite(endTime))
+                    return false;
+
+                double midTime = (startTime + endTime) / 2;
                 return minTime <= midTime && midTime <= maxTime;
             }
         }
@@ -304,6 +367,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             if (timeline == null) return;
 
             var mousePos = timeline.ToLocalSpace(InputManager.CurrentState.Mouse.Position);
+            if (!float.IsFinite(mousePos.X)) return;
 
             // for better UX do not require the user to drag all the way to the edge and beyond to initiate a drag-scroll.
             // this is especially important in scenarios like fullscreen, where mouse confine will usually be on
@@ -321,16 +385,33 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             else if (mousePos.X < leftBound)
                 amount = mousePos.X - leftBound;
 
-            if (amount == 0)
+            if (amount == 0 || !float.IsFinite(amount))
             {
                 dragTimeAccumulated = 0;
                 return;
             }
 
             amount = Math.Sign(amount) * Math.Min(max_velocity, MathF.Pow(Math.Clamp(Math.Abs(amount), 0, scroll_tolerance), 2));
-            dragTimeAccumulated += (float)Clock.ElapsedFrameTime;
+            float elapsed = (float)Clock.ElapsedFrameTime;
+            if (!float.IsFinite(elapsed) || elapsed <= 0)
+                return;
 
-            timeline.ScrollBy(amount * (float)Clock.ElapsedFrameTime * Math.Min(1, dragTimeAccumulated / time_ramp_multiplier));
+            dragTimeAccumulated += elapsed;
+
+            timeline.ScrollBy(amount * elapsed * Math.Min(1, dragTimeAccumulated / time_ramp_multiplier));
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (placement != null)
+            {
+                placement.ValueChanged -= placementChanged;
+                placement.UnbindAll();
+            }
+
+            SamplePointContracted.UnbindAll();
         }
 
         private partial class SelectableAreaBackground : CompositeDrawable

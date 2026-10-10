@@ -14,15 +14,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
     public partial class TimelineBreakDisplay : TimelinePart<TimelineBreak>
     {
         [Resolved]
-        private Timeline timeline { get; set; } = null!;
-
-        [Resolved]
         private IEditorChangeHandler? editorChangeHandler { get; set; }
-
-        /// <summary>
-        /// The visible time/position range of the timeline.
-        /// </summary>
-        private (float min, float max) visibleRange = (float.MinValue, float.MaxValue);
 
         private readonly Cached breakCache = new Cached();
 
@@ -54,18 +46,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         {
             base.Update();
 
-            if (DrawWidth <= 0) return;
-
-            (float, float) newRange = (
-                (ToLocalSpace(timeline.ScreenSpaceDrawQuad.TopLeft).X) / DrawWidth * Content.RelativeChildSize.X,
-                (ToLocalSpace(timeline.ScreenSpaceDrawQuad.TopRight).X) / DrawWidth * Content.RelativeChildSize.X);
-
-            if (visibleRange != newRange)
-            {
-                visibleRange = newRange;
-                breakCache.Invalidate();
-            }
-
             if (!breakCache.IsValid)
             {
                 recreateBreaks();
@@ -84,9 +64,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             {
                 var breakPeriod = breaks[i];
 
-                if (!shouldBeVisible(breakPeriod))
-                    continue;
-
                 Add(new TimelineBreak(breakPeriod)
                 {
                     OnDeleted = b =>
@@ -98,7 +75,5 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 });
             }
         }
-
-        private bool shouldBeVisible(BreakPeriod breakPeriod) => breakPeriod.EndTime >= visibleRange.min && breakPeriod.StartTime <= visibleRange.max;
     }
 }

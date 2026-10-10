@@ -37,9 +37,21 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             return base.OnPressed(e);
         }
 
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+            EditorBeatmap.HitObjectRemoved += onHitObjectRemoved;
+        }
+
+        private void onHitObjectRemoved(HitObject hitObject)
+        {
+            if (ReferenceEquals(pivot, hitObject))
+                pivot = null;
+        }
+
         /// <summary>
         /// Nudge the current selection by the specified multiple of beat divisor lengths,
-        /// based on the timing at the first object in the selection.
+        /// based on the timing at each object in the selection.
         /// </summary>
         /// <param name="amount">The direction and count of beat divisor lengths to adjust.</param>
         private void nudgeSelection(int amount)
@@ -49,12 +61,30 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             if (selected.Count == 0)
                 return;
 
-            var timingPoint = EditorBeatmap.ControlPointInfo.TimingPointAt(selected.First().StartTime);
-            double adjustment = timingPoint.BeatLength / EditorBeatmap.BeatDivisor * amount;
+            int divisor = Math.Max(1, EditorBeatmap.BeatDivisor);
+
+            // Prevent nudging into negative time
+            if (amount < 0 && selected.Any(h =>
+            {
+                var tp = EditorBeatmap.ControlPointInfo.TimingPointAt(h.StartTime);
+                double adj = tp.BeatLength / divisor * amount;
+                return h.StartTime + adj < 0;
+            }))
+            {
+                return;
+            }
 
             EditorBeatmap.PerformOnSelection(h =>
             {
-                h.StartTime += adjustment;
+                var tp = EditorBeatmap.ControlPointInfo.TimingPointAt(h.StartTime);
+                if (tp.BeatLength <= 0 || !double.IsFinite(tp.BeatLength))
+                    return;
+
+                double adjustment = tp.BeatLength / divisor * amount;
+                if (!double.IsFinite(adjustment))
+                    return;
+
+                h.StartTime = Math.Max(0, h.StartTime + adjustment);
                 EditorBeatmap.Update(h);
             });
         }
@@ -70,6 +100,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         internal override bool MouseDownSelectionRequested(SelectionBlueprint<HitObject> blueprint, MouseButtonEvent e)
         {
+            if (pivot != null && !EditorBeatmap.HitObjects.Contains(pivot))
+                pivot = null;
+
             if (e.ShiftPressed && e.Button == MouseButton.Left && pivot != null)
             {
                 handleRangeSelection(blueprint, e.ControlPressed);
@@ -98,8 +131,13 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             Debug.Assert(pivot != null);
 
+            if (!double.IsFinite(clickedObject.StartTime) || !double.IsFinite(clickedObject.GetEndTime())
+                || !double.IsFinite(pivot.StartTime) || !double.IsFinite(pivot.GetEndTime()))
+                return;
+
             double rangeStart = Math.Min(clickedObject.StartTime, pivot.StartTime);
             double rangeEnd = Math.Max(clickedObject.GetEndTime(), pivot.GetEndTime());
+            double maxStartTime = Math.Max(clickedObject.StartTime, pivot.StartTime);
 
             var newSelection = new HashSet<HitObject>(EditorBeatmap.HitObjects.Where(obj => isInRange(obj, rangeStart, rangeEnd)));
 
@@ -113,7 +151,15 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             EditorBeatmap.SelectedHitObjects.AddRange(newSelection);
 
             bool isInRange(HitObject hitObject, double start, double end)
-                => hitObject.StartTime >= start && hitObject.GetEndTime() <= end;
+                => hitObject.StartTime >= start && (hitObject.StartTime <= maxStartTime || hitObject.GetEndTime() <= end);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (EditorBeatmap != null)
+                EditorBeatmap.HitObjectRemoved -= onHitObjectRemoved;
         }
     }
 }

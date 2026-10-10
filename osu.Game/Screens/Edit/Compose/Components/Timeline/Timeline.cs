@@ -154,9 +154,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 },
             });
 
-            waveformOpacity = config.GetBindable<float>(OsuSetting.EditorWaveformOpacity);
-            controlPointsVisible = config.GetBindable<bool>(OsuSetting.EditorTimelineShowTimingChanges);
-            ticksVisible = config.GetBindable<bool>(OsuSetting.EditorTimelineShowTicks);
+            waveformOpacity = config.GetBindable<float>(OsuSetting.EditorWaveformOpacity).GetBoundCopy();
+            controlPointsVisible = config.GetBindable<bool>(OsuSetting.EditorTimelineShowTimingChanges).GetBoundCopy();
+            ticksVisible = config.GetBindable<bool>(OsuSetting.EditorTimelineShowTicks).GetBoundCopy();
 
             editorClock.TrackChanged += updateWaveform;
             updateWaveform();
@@ -170,13 +170,18 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             Scheduler.AddOnce(applyVisualOffset, beatmap);
         }
 
+        private int applyVisualOffsetRetries;
+
         private void applyVisualOffset(IBindable<WorkingBeatmap> beatmap)
         {
             waveform.RelativePositionAxes = Axes.X;
 
-            if (beatmap.Value.Track.Length > 0)
+            if (beatmap.Value.Track.Length > 0 && double.IsFinite(beatmap.Value.Track.Length))
+            {
+                applyVisualOffsetRetries = 0;
                 waveform.X = -(float)(Editor.WAVEFORM_VISUAL_OFFSET / beatmap.Value.Track.Length);
-            else
+            }
+            else if (++applyVisualOffsetRetries < 60)
             {
                 // sometimes this can be the case immediately after a track switch.
                 // reschedule with the hope that the track length eventually populates.
@@ -209,13 +214,13 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             base.Update();
 
             // The extrema of track time should be positioned at the centre of the container when scrolled to the start or end
-            Content.Margin = new MarginPadding { Horizontal = DrawWidth / 2 };
+            Content.Margin = new MarginPadding { Horizontal = float.IsFinite(DrawWidth) ? DrawWidth / 2 : 0 };
 
             // This needs to happen after transforms are updated, but before the scroll position is updated in base.UpdateAfterChildren
             if (editorClock.IsRunning)
                 scrollToTrackTime();
 
-            if (editorClock.TrackLength != trackLengthForZoom)
+            if (editorClock.TrackLength != trackLengthForZoom && editorClock.TrackLength > 0 && double.IsFinite(editorClock.TrackLength))
             {
                 defaultTimelineZoom = getZoomLevelForVisibleMilliseconds(6000);
 
@@ -244,7 +249,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         protected override void OnZoomChanged()
         {
             base.OnZoomChanged();
-            editorBeatmap.TimelineZoom = Zoom / defaultTimelineZoom;
+
+            if (defaultTimelineZoom > 0 && float.IsFinite(defaultTimelineZoom) && float.IsFinite(Zoom))
+                editorBeatmap.TimelineZoom = Zoom / defaultTimelineZoom;
         }
 
         protected override void UpdateAfterChildren()
@@ -275,12 +282,15 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         private void seekTrackToCurrent()
         {
             double target = TimeAtPosition(Current);
+            if (!double.IsFinite(target) || !double.IsFinite(editorClock.TrackLength))
+                return;
+
             editorClock.Seek(Math.Min(editorClock.TrackLength, target));
         }
 
         private void scrollToTrackTime()
         {
-            if (editorClock.TrackLength == 0)
+            if (editorClock.TrackLength <= 0 || !double.IsFinite(editorClock.TrackLength) || !double.IsFinite(editorClock.CurrentTime))
                 return;
 
             // covers the case where the user starts playback after a drag is in progress.
@@ -289,7 +299,8 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 editorClock.Stop();
 
             float position = PositionAtTime(editorClock.CurrentTime);
-            ScrollTo(position, false);
+            if (float.IsFinite(position))
+                ScrollTo(position, false);
         }
 
         protected override bool OnMouseDown(MouseDownEvent e)
@@ -327,27 +338,45 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         /// <summary>
         /// The total amount of time visible on the timeline.
         /// </summary>
-        public double VisibleRange => editorClock.TrackLength / Zoom;
+        public double VisibleRange => Zoom > 0 && double.IsFinite(Zoom) && double.IsFinite(editorClock.TrackLength) ? editorClock.TrackLength / Zoom : 0;
 
         public double TimeAtPosition(double x)
         {
-            return x / Content.DrawWidth * editorClock.TrackLength;
+            return Content.DrawWidth > 0 && float.IsFinite(Content.DrawWidth) && double.IsFinite(x) && double.IsFinite(editorClock.TrackLength) ? x / Content.DrawWidth * editorClock.TrackLength : 0;
         }
 
         public float PositionAtTime(double time)
         {
-            return (float)(time / editorClock.TrackLength * Content.DrawWidth);
+            return editorClock.TrackLength > 0 && double.IsFinite(editorClock.TrackLength) && double.IsFinite(time) && float.IsFinite(Content.DrawWidth) ? (float)(time / editorClock.TrackLength * Content.DrawWidth) : 0;
         }
 
         public SnapResult FindSnappedPositionAndTime(Vector2 screenSpacePosition)
         {
-            double time = TimeAtPosition(Content.ToLocalSpace(screenSpacePosition).X);
-            return new SnapResult(screenSpacePosition, beatSnapProvider.SnapTime(time));
+            if (!float.IsFinite(screenSpacePosition.X) || !float.IsFinite(screenSpacePosition.Y))
+                return new SnapResult(screenSpacePosition, editorClock?.CurrentTime ?? 0);
+
+            var localPos = Content.ToLocalSpace(screenSpacePosition);
+            if (!float.IsFinite(localPos.X))
+                return new SnapResult(screenSpacePosition, editorClock?.CurrentTime ?? 0);
+
+            double time = TimeAtPosition(localPos.X);
+            double snappedTime = beatSnapProvider?.SnapTime(time) ?? time;
+            if (!double.IsFinite(snappedTime))
+                snappedTime = 0;
+
+            return new SnapResult(screenSpacePosition, snappedTime);
         }
 
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+
+            if (handlingDragInput)
+                endUserDrag();
+
+            waveformOpacity.UnbindAll();
+            controlPointsVisible.UnbindAll();
+            ticksVisible.UnbindAll();
 
             if (editorClock.IsNotNull())
                 editorClock.TrackChanged -= updateWaveform;

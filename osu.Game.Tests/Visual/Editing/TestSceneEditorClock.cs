@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Linq;
@@ -113,6 +113,25 @@ namespace osu.Game.Tests.Visual.Editing
                 EditorClock.SeekSmoothlyTo(2000);
                 return 2000 == EditorClock.CurrentTimeAccurate;
             });
+        }
+
+        [Test]
+        public void TestSeekNaNAndInfiniteIgnored()
+        {
+            AddStep("seek to valid time", () => EditorClock.Seek(500));
+            AddAssert("time is 500", () => EditorClock.CurrentTime, () => Is.EqualTo(500));
+
+            AddStep("seek to NaN", () => EditorClock.Seek(double.NaN));
+            AddAssert("time remains 500", () => EditorClock.CurrentTime, () => Is.EqualTo(500));
+
+            AddStep("seek smoothly to NaN", () => EditorClock.SeekSmoothlyTo(double.NaN));
+            AddAssert("time remains 500", () => EditorClock.CurrentTime, () => Is.EqualTo(500));
+
+            AddStep("seek to positive infinity", () => EditorClock.Seek(double.PositiveInfinity));
+            AddAssert("time remains 500", () => EditorClock.CurrentTime, () => Is.EqualTo(500));
+
+            AddStep("seek to negative infinity", () => EditorClock.Seek(double.NegativeInfinity));
+            AddAssert("time remains 500", () => EditorClock.CurrentTime, () => Is.EqualTo(500));
         }
 
         [Test]

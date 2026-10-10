@@ -181,8 +181,18 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 changeHandler?.BeginChange();
                 updateState();
 
-                double min = beatmap.HitObjects.LastOrDefault(ho => ho.GetEndTime() <= Break.Value.StartTime)?.GetEndTime() ?? double.NegativeInfinity;
+                double min = beatmap.HitObjects.LastOrDefault(ho => ho.GetEndTime() <= Break.Value.StartTime)?.GetEndTime() ?? 0;
                 double max = beatmap.HitObjects.FirstOrDefault(ho => ho.StartTime >= Break.Value.EndTime)?.StartTime ?? double.PositiveInfinity;
+
+                var prevBreak = beatmap.Breaks.Where(b => b.EndTime <= Break.Value.StartTime).OrderBy(b => b.EndTime).LastOrDefault();
+                if (prevBreak != null && prevBreak.EndTime > 0)
+                    min = Math.Max(min, prevBreak.EndTime);
+
+                var nextBreak = beatmap.Breaks.Where(b => b.StartTime >= Break.Value.EndTime).OrderBy(b => b.StartTime).FirstOrDefault();
+                if (nextBreak != null && nextBreak.StartTime > 0)
+                    max = Math.Min(max, nextBreak.StartTime);
+
+                min = Math.Max(0, min);
 
                 if (isStartHandle)
                     max = Math.Min(max, Break.Value.EndTime - BreakPeriod.MIN_BREAK_DURATION);

@@ -45,13 +45,24 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         {
             base.LoadComplete();
 
-            speedMultiplier.BindValueChanged(multiplier => Label.Text = $"{multiplier.NewValue:n2}x", true);
+            speedMultiplier?.BindValueChanged(multiplier =>
+            {
+                double val = multiplier.NewValue;
+                Label.Text = double.IsFinite(val) ? $"{val:n2}x" : "1.00x";
+            }, true);
         }
 
         protected override bool OnClick(ClickEvent e)
         {
             this.ShowPopover();
             return true;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            speedMultiplier?.UnbindAll();
         }
 
         public Popover GetPopover() => new DifficultyEditPopover(HitObject);
@@ -102,7 +113,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 // if the piece belongs to a currently selected object, assume that the user wants to change all selected objects.
                 // if the piece belongs to an unselected object, operate on that object alone, independently of the selection.
-                var relevantObjects = (beatmap.SelectedHitObjects.Contains(hitObject) ? beatmap.SelectedHitObjects : hitObject.Yield()).Where(o => o is IHasSliderVelocity).ToArray();
+                var relevantObjects = (beatmap != null && beatmap.SelectedHitObjects.Contains(hitObject) ? beatmap.SelectedHitObjects : hitObject.Yield()).Where(o => o is IHasSliderVelocity).ToArray();
 
                 adjustmentControl.ObjectsToAdjust.Clear();
                 adjustmentControl.ObjectsToAdjust.AddRange(relevantObjects);
@@ -145,10 +156,11 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             double[] sliderVelocities = EditorBeatmap.HitObjects.OfType<IHasSliderVelocity>().Select(sv => sv.SliderVelocityMultiplier).Order().ToArray();
 
             AddHeader("Base velocity (from beatmap setup)");
-            AddValue($"{beatmapVelocity:#,0.00}x");
+            AddValue(double.IsFinite(beatmapVelocity) ? $"{beatmapVelocity:#,0.00}x" : "1.00x");
 
             AddHeader("Final velocity");
-            AddValue($"{beatmapVelocity * current.Value:#,0.00}x");
+            double finalVelocity = beatmapVelocity * current.Value;
+            AddValue(double.IsFinite(finalVelocity) ? $"{finalVelocity:#,0.00}x" : "1.00x");
 
             if (sliderVelocities.Length == 0)
             {
@@ -171,9 +183,12 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         {
             base.Dispose(isDisposing);
 
-            EditorBeatmap.TransactionBegan -= updateInspectorText;
-            EditorBeatmap.TransactionEnded -= updateInspectorText;
-            EditorBeatmap.BeatmapReprocessed -= updateInspectorText;
+            if (EditorBeatmap != null)
+            {
+                EditorBeatmap.TransactionBegan -= updateInspectorText;
+                EditorBeatmap.TransactionEnded -= updateInspectorText;
+                EditorBeatmap.BeatmapReprocessed -= updateInspectorText;
+            }
         }
     }
 }

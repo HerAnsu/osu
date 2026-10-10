@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using osu.Framework.Graphics.UserInterface;
 using osu.Game.Audio;
@@ -25,7 +26,10 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         protected override double GetTime()
         {
             var hasRepeats = (IHasRepeats)HitObject;
-            return HitObject.StartTime + hasRepeats.Duration * NodeIndex / hasRepeats.SpanCount();
+            int spanCount = Math.Max(1, hasRepeats.SpanCount());
+            double duration = double.IsFinite(hasRepeats.Duration) ? Math.Max(0, hasRepeats.Duration) : 0;
+            double startTime = double.IsFinite(HitObject.StartTime) ? HitObject.StartTime : 0;
+            return startTime + duration * NodeIndex / spanCount;
         }
 
         protected override IList<HitSampleInfo> GetSamples()

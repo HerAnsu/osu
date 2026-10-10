@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -47,13 +47,17 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         [BackgroundDependencyLoader]
         private void load(OsuConfigManager configManager)
         {
-            beatDivisor.BindValueChanged(_ => invalidateTicks());
+            beatDivisor.ValueChanged += onBeatDivisorChanged;
 
             beatmap.ControlPointInfo.ControlPointsChanged += invalidateTicks;
 
             configManager.BindWith(OsuSetting.EditorTimelineShowTimingChanges, showTimingChanges);
-            showTimingChanges.BindValueChanged(_ => invalidateTicks());
+            showTimingChanges.ValueChanged += onShowTimingChangesChanged;
         }
+
+        private void onBeatDivisorChanged(ValueChangedEvent<int> _) => invalidateTicks();
+
+        private void onShowTimingChangesChanged(ValueChangedEvent<bool> _) => invalidateTicks();
 
         private void invalidateTicks()
         {
@@ -88,6 +92,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 (ToLocalSpace(timeline.ScreenSpaceDrawQuad.TopLeft).X - PointVisualisation.MAX_WIDTH * 2) / DrawWidth * Content.RelativeChildSize.X,
                 (ToLocalSpace(timeline.ScreenSpaceDrawQuad.TopRight).X + PointVisualisation.MAX_WIDTH * 2) / DrawWidth * Content.RelativeChildSize.X);
 
+            if (!float.IsFinite(newRange.Item1) || !float.IsFinite(newRange.Item2))
+                return;
+
             if (visibleRange != newRange)
             {
                 visibleRange = newRange;
@@ -112,26 +119,56 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             {
                 var point = beatmap.ControlPointInfo.TimingPoints[i];
                 double until = i + 1 < beatmap.ControlPointInfo.TimingPoints.Count ? beatmap.ControlPointInfo.TimingPoints[i + 1].Time : working.Value.Track.Length;
+                if (!double.IsFinite(until))
+                    until = working.Value.Track.Length > 0 && double.IsFinite(working.Value.Track.Length) ? working.Value.Track.Length : point.Time + 60000;
+
+                int divisorValue = Math.Max(1, beatDivisor.Value);
+                if (point.BeatLength <= 0 || !double.IsFinite(point.BeatLength))
+                    continue;
+
+                double step = point.BeatLength / divisorValue;
+                if (step <= 0 || !double.IsFinite(step))
+                    continue;
+
+                int barDivisor = Math.Max(1, point.TimeSignature.Numerator * divisorValue);
 
                 int beat = 0;
+                double t = point.Time;
 
-                for (double t = point.Time; t < until; t += point.BeatLength / beatDivisor.Value)
+                if (t < visibleRange.min)
+                {
+                    double skippedBeatsDouble = (visibleRange.min - t) / step;
+                    if (double.IsFinite(skippedBeatsDouble) && skippedBeatsDouble > 0)
+                    {
+                        int skippedBeats = (int)Math.Clamp(Math.Floor(skippedBeatsDouble), 0, 1_000_000);
+                        beat += skippedBeats;
+                        t += skippedBeats * step;
+                        nextMinTick = (float)(t - step);
+                    }
+                }
+
+                int generatedLines = 0;
+
+                for (; t < until && generatedLines < 2000; t += step)
                 {
                     float xPos = (float)t;
 
                     if (t < visibleRange.min)
                         nextMinTick = xPos;
                     else if (t > visibleRange.max)
+                    {
                         nextMaxTick ??= xPos;
+                        break;
+                    }
                     else
                     {
                         // if this is the first beat in the beatmap, there is no next min tick
                         if (beat == 0 && i == 0)
                             nextMinTick = float.MinValue;
 
-                        int indexInBar = beat % (point.TimeSignature.Numerator * beatDivisor.Value);
+                        int indexInBar = (beat % barDivisor + barDivisor) % barDivisor;
 
-                        int divisor = BindableBeatDivisor.GetDivisorForBeatIndex(beat, beatDivisor.Value);
+                        int divisor = BindableBeatDivisor.GetDivisorForBeatIndex(beat, divisorValue);
                         var colour = BindableBeatDivisor.GetColourFor(divisor, colours);
 
                         // even though "bar lines" take up the full vertical space, we render them in two pieces because it allows for less anchor/origin churn.
@@ -146,11 +183,15 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                         line.Width = TICK_WIDTH * size.X;
                         line.Height = size.Y;
                         line.Colour = colour;
+                        generatedLines++;
                     }
 
                     beat++;
                 }
             }
+
+            nextMinTick ??= float.MinValue;
+            nextMaxTick ??= float.MaxValue;
 
             int usedDrawables = drawableIndex;
 
@@ -189,6 +230,11 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+
+            if (beatDivisor.IsNotNull())
+                beatDivisor.ValueChanged -= onBeatDivisorChanged;
+
+            showTimingChanges.UnbindAll();
 
             if (beatmap.IsNotNull())
                 beatmap.ControlPointInfo.ControlPointsChanged -= invalidateTicks;

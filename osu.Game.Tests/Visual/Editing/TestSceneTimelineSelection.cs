@@ -286,6 +286,41 @@ namespace osu.Game.Tests.Visual.Editing
         }
 
         [Test]
+        public void TestRangeSelectIncludesSliderExtendingPastEnd()
+        {
+            HitCircle circle1 = null;
+            Slider slider = null;
+            HitCircle circle2 = null;
+
+            AddStep("add hitobjects", () =>
+            {
+                circle1 = new HitCircle { StartTime = 500 };
+                slider = new Slider
+                {
+                    StartTime = 1000,
+                    Path = new SliderPath(new[]
+                    {
+                        new PathControlPoint(Vector2.Zero),
+                        new PathControlPoint(new Vector2(200, 0))
+                    })
+                };
+                circle2 = new HitCircle { StartTime = 1200, Position = new Vector2(100) };
+
+                EditorBeatmap.AddRange(new HitObject[] { circle1, slider, circle2 });
+            });
+
+            moveMouseToObject(() => circle1);
+            AddStep("click circle1", () => InputManager.Click(MouseButton.Left));
+
+            AddStep("hold shift", () => InputManager.PressKey(Key.ShiftLeft));
+            moveMouseToObject(() => circle2);
+            AddStep("click circle2", () => InputManager.Click(MouseButton.Left));
+            AddStep("release shift", () => InputManager.ReleaseKey(Key.ShiftLeft));
+
+            AddAssert("all 3 objects selected including slider", () => EditorBeatmap.SelectedHitObjects.Count == 3 && EditorBeatmap.SelectedHitObjects.Contains(slider));
+        }
+
+        [Test]
         public void TestRangeSelectAfterExternalSelection()
         {
             var addedObjects = new[]

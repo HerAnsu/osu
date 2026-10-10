@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -72,8 +72,18 @@ namespace osu.Game.Screens.Edit
         /// <returns>Whether the seek could be performed.</returns>
         public bool SeekSnapped(double position)
         {
+            if (!double.IsFinite(position))
+                return false;
+
             var timingPoint = ControlPointInfo.TimingPointAt(position);
-            double beatSnapLength = timingPoint.BeatLength / beatDivisor.Value;
+            int divisor = Math.Max(1, beatDivisor.Value);
+
+            if (timingPoint.BeatLength <= 0)
+                return Seek(position);
+
+            double beatSnapLength = timingPoint.BeatLength / divisor;
+            if (beatSnapLength <= 0 || !double.IsFinite(beatSnapLength))
+                return Seek(position);
 
             // We will be snapping to beats within the timing point
             position -= timingPoint.Time;
@@ -84,7 +94,7 @@ namespace osu.Game.Screens.Edit
 
             // Depending on beatSnapLength, we may snap to a beat that is beyond timingPoint's end time, but we want to instead snap to
             // the next timing point's start time
-            var nextTimingPoint = ControlPointInfo.TimingPoints.FirstOrDefault(t => t.Time > timingPoint.Time);
+            var nextTimingPoint = ControlPointInfo.TimingPointAfter(timingPoint.Time);
             if (position > nextTimingPoint?.Time)
                 position = nextTimingPoint.Time;
 
@@ -109,9 +119,13 @@ namespace osu.Game.Screens.Edit
         {
             double current = CurrentTimeAccurate;
 
-            if (amount <= 0) throw new ArgumentException("Value should be greater than zero", nameof(amount));
+            if (!double.IsFinite(current) || !double.IsFinite(amount) || amount <= 0)
+                return;
 
             var timingPoint = ControlPointInfo.TimingPointAt(current);
+
+            double rawBeatLength = timingPoint.BeatLength;
+            double beatLength = double.IsFinite(rawBeatLength) && rawBeatLength > 0 ? rawBeatLength : 500;
 
             if (IsRunning)
             {
@@ -120,14 +134,21 @@ namespace osu.Game.Screens.Edit
                 // https://github.com/peppy/osu-stable-reference/blob/7519cafd1823f1879c0d9c991ba0e5c7fd3bfa02/osu!/GameModes/Edit/Editor.cs#L1639-L1640
                 //
                 // ReSharper disable once PossibleLossOfFraction
-                amount *= 1 + 250 / (int)timingPoint.BeatLength;
+                amount *= 1 + 250 / Math.Max(1, (int)beatLength);
             }
 
-            if (direction < 0 && timingPoint.Time == current)
+            if (direction < 0 && (timingPoint.Time == current || Precision.AlmostEquals(timingPoint.Time, current, 0.5f)))
+            {
                 // When going backwards and we're at the boundary of two timing points, we compute the seek distance with the timing point which we are seeking into
                 timingPoint = ControlPointInfo.TimingPointAt(current - 1);
+                rawBeatLength = timingPoint.BeatLength;
+                beatLength = double.IsFinite(rawBeatLength) && rawBeatLength > 0 ? rawBeatLength : 500;
+            }
 
-            double seekAmount = timingPoint.BeatLength / beatDivisor.Value * amount;
+            int divisor = Math.Max(1, beatDivisor.Value);
+            double seekAmount = beatLength / divisor * amount;
+            if (!double.IsFinite(seekAmount) || seekAmount <= 0)
+                seekAmount = 1;
             double seekTime = current + seekAmount * direction;
 
             if (!snapped || ControlPointInfo.TimingPoints.Count == 0)
@@ -161,7 +182,7 @@ namespace osu.Game.Screens.Edit
                 seekTime = timingPoint.Time + closestBeat * seekAmount;
             }
 
-            if (seekTime < timingPoint.Time && !ReferenceEquals(timingPoint, ControlPointInfo.TimingPoints.First()))
+            if (seekTime < timingPoint.Time && ControlPointInfo.TimingPoints.Count > 0 && !ReferenceEquals(timingPoint, ControlPointInfo.TimingPoints[0]))
                 seekTime = timingPoint.Time;
 
             SeekSmoothlyTo(seekTime);
@@ -199,12 +220,15 @@ namespace osu.Game.Screens.Edit
 
         public bool Seek(double position)
         {
+            if (!double.IsFinite(position))
+                return false;
+
             seekingOrStopped.Value = IsSeeking = true;
 
             ClearTransforms();
 
             // Ensure the sought point is within the boundaries
-            position = Math.Clamp(position, 0, TrackLength);
+            position = Math.Clamp(position, 0, Math.Max(0, TrackLength));
             return underlyingClock.Seek(position);
         }
 
@@ -215,7 +239,10 @@ namespace osu.Game.Screens.Edit
         /// <param name="seekDestination"></param>
         public void SeekSmoothlyTo(double seekDestination)
         {
-            seekingOrStopped.Value = true;
+            if (!double.IsFinite(seekDestination))
+                return;
+
+            seekingOrStopped.Value = IsSeeking = true;
 
             // The whole point of seeking smoothly is to maintain continuity for the user.
             // Above a certain proximity, there's little reason to do this as the jump is already huge.
@@ -315,8 +342,17 @@ namespace osu.Game.Screens.Edit
             }
         }
 
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            UnbindAdjustments();
+            track.UnbindAll();
+            seekingOrStopped.UnbindAll();
+        }
+
         private void transformSeekTo(double seek, double duration = 0, Easing easing = Easing.None)
-            => this.TransformTo(this.PopulateTransform(new TransformSeek(), Math.Clamp(seek, 0, TrackLength), duration, easing));
+            => this.TransformTo(this.PopulateTransform(new TransformSeek(), Math.Clamp(seek, 0, Math.Max(0, TrackLength)), duration, easing));
 
         private double currentTime
         {
