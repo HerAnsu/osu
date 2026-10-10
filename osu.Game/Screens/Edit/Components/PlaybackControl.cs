@@ -21,7 +21,6 @@ using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Localisation;
 using osu.Game.Overlays;
-using osuTK.Input;
 
 namespace osu.Game.Screens.Edit.Components
 {

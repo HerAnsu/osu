@@ -16,7 +16,7 @@ namespace osu.Game.Tests.Editing
     [TestFixture]
     public class EditorKeyBindingsTest
     {
-        private static readonly GlobalAction[] new_editor_actions =
+        private static readonly GlobalAction[] custom_mapping_actions =
         {
             GlobalAction.EditorReverseSelection,
             GlobalAction.EditorRotateClockwise,
@@ -24,12 +24,22 @@ namespace osu.Game.Tests.Editing
             GlobalAction.EditorMergeSelection,
             GlobalAction.EditorIncreaseSliderVelocity,
             GlobalAction.EditorDecreaseSliderVelocity,
-            GlobalAction.EditorTogglePlayPause,
-            GlobalAction.EditorStepBackward,
-            GlobalAction.EditorStepForward,
+        };
+
+        private static readonly GlobalAction[] all_editor_actions =
+        {
+            GlobalAction.EditorReverseSelection,
+            GlobalAction.EditorRotateClockwise,
+            GlobalAction.EditorRotateCounterClockwise,
+            GlobalAction.EditorMergeSelection,
+            GlobalAction.EditorIncreaseSliderVelocity,
+            GlobalAction.EditorDecreaseSliderVelocity,
+            GlobalAction.EditorTogglePause,
+            GlobalAction.EditorSeekBackwards,
+            GlobalAction.EditorSeekForwards,
             GlobalAction.EditorSeekToPreviousTimingPoint,
             GlobalAction.EditorSeekToNextTimingPoint,
-            GlobalAction.EditorRestartPlayback,
+            GlobalAction.EditorPlayFromStart,
             GlobalAction.EditorSeekToStart,
             GlobalAction.EditorSeekToEnd,
         };
@@ -39,7 +49,7 @@ namespace osu.Game.Tests.Editing
         {
             var editorActions = GlobalActionContainer.GetGlobalActionsFor(GlobalActionCategory.Editor).ToArray();
 
-            foreach (var action in new_editor_actions)
+            foreach (var action in all_editor_actions)
             {
                 Assert.That(editorActions, Contains.Item(action), $"Action {action} should be in GlobalActionCategory.Editor");
             }
@@ -50,7 +60,7 @@ namespace osu.Game.Tests.Editing
         {
             var defaultBindings = GlobalActionContainer.GetDefaultBindingsFor(GlobalActionCategory.Editor).ToArray();
 
-            foreach (var action in new_editor_actions)
+            foreach (var action in all_editor_actions)
             {
                 Assert.That(defaultBindings.Any(b => (GlobalAction)b.Action == action), Is.True, $"Action {action} should have at least one default keybinding");
             }
@@ -59,7 +69,7 @@ namespace osu.Game.Tests.Editing
         [Test]
         public void TestNewEditorActionsHaveEnglishDescriptions()
         {
-            foreach (var action in new_editor_actions)
+            foreach (var action in all_editor_actions)
             {
                 LocalisableString description = action.GetLocalisableDescription();
                 Assert.That(description.ToString(), Is.Not.Null.And.Not.Empty, $"Action {action} should have an English description");
@@ -75,7 +85,7 @@ namespace osu.Game.Tests.Editing
         {
             var ruStore = new ResourceManagerLocalisationStore("ru");
 
-            foreach (var action in new_editor_actions)
+            foreach (var action in custom_mapping_actions)
             {
                 var translatable = getTranslatableString(action.GetLocalisableDescription());
                 Assert.That(translatable, Is.Not.Null, $"Action {action} should be backed by a TranslatableString");
@@ -91,7 +101,7 @@ namespace osu.Game.Tests.Editing
         {
             var enStore = new ResourceManagerLocalisationStore("en");
 
-            foreach (var action in new_editor_actions)
+            foreach (var action in custom_mapping_actions)
             {
                 var translatable = getTranslatableString(action.GetLocalisableDescription());
                 Assert.That(translatable, Is.Not.Null, $"Action {action} should be backed by a TranslatableString");
