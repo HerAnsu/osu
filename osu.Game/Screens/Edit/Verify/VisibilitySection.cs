@@ -51,5 +51,12 @@ namespace osu.Game.Screens.Edit.Verify
                 Flow.Add(checkbox);
             }
         }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            hiddenIssueTypes?.UnbindAll();
+        }
     }
 }

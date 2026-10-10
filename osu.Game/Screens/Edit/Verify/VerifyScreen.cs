@@ -60,5 +60,15 @@ namespace osu.Game.Screens.Edit.Verify
             base.PopIn();
             IssueList.Refresh();
         }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            SelectedIssue.UnbindAll();
+            InterpretedDifficulty.UnbindAll();
+            VerifyChecksScope.UnbindAll();
+            HiddenIssueTypes.UnbindAll();
+        }
     }
 }

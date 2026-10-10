@@ -40,20 +40,26 @@ namespace osu.Game.Screens.Edit.Verify
         private BeatmapVerifier generalVerifier;
         private BeatmapVerifierContext context;
 
+        private readonly Bindable<DifficultyRating> interpretedDifficulty = new Bindable<DifficultyRating>();
+        private readonly Bindable<CheckScope> verifyChecksScope = new Bindable<CheckScope>();
+        private readonly BindableList<IssueType> hiddenIssueTypes = new BindableList<IssueType>();
+
         [BackgroundDependencyLoader]
         private void load(OverlayColourProvider colours)
         {
             generalVerifier = new BeatmapVerifier();
             rulesetVerifier = beatmap.BeatmapInfo.Ruleset.CreateInstance().CreateBeatmapVerifier();
 
+            interpretedDifficulty.BindTo(verify.InterpretedDifficulty);
+            verifyChecksScope.BindTo(verify.VerifyChecksScope);
+            hiddenIssueTypes.BindTo(verify.HiddenIssueTypes);
+
             context = BeatmapVerifierContext.Create(
                 beatmap,
                 workingBeatmap.Value,
-                verify.InterpretedDifficulty.Value,
+                interpretedDifficulty.Value,
                 beatmapManager
             );
-
-            verify.InterpretedDifficulty.BindValueChanged(difficulty => context.InterpretedDifficulty = difficulty.NewValue);
 
             RelativeSizeAxes = Axes.Both;
 
@@ -93,9 +99,15 @@ namespace osu.Game.Screens.Edit.Verify
         {
             base.LoadComplete();
 
-            verify.InterpretedDifficulty.BindValueChanged(_ => Refresh());
-            verify.VerifyChecksScope.BindValueChanged(_ => Refresh());
-            verify.HiddenIssueTypes.BindCollectionChanged((_, _) => Refresh());
+            interpretedDifficulty.BindValueChanged(difficulty =>
+            {
+                if (context != null)
+                    context.InterpretedDifficulty = difficulty.NewValue;
+
+                Refresh();
+            });
+            verifyChecksScope.BindValueChanged(_ => Refresh());
+            hiddenIssueTypes.BindCollectionChanged((_, _) => Refresh());
 
             Refresh();
         }
@@ -118,8 +130,17 @@ namespace osu.Game.Screens.Edit.Verify
         private IEnumerable<Issue> filter(IEnumerable<Issue> issues)
         {
             return issues.Where(issue =>
-                !verify.HiddenIssueTypes.Contains(issue.Template.Type) &&
-                issue.Check.Metadata.Scope == verify.VerifyChecksScope.Value);
+                !hiddenIssueTypes.Contains(issue.Template.Type) &&
+                issue.Check.Metadata.Scope == verifyChecksScope.Value);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            interpretedDifficulty.UnbindAll();
+            verifyChecksScope.UnbindAll();
+            hiddenIssueTypes.UnbindAll();
         }
     }
 }

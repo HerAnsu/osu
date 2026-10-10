@@ -33,6 +33,9 @@ namespace osu.Game.Screens.Edit
             {
                 ensureStateSaved();
 
+                if (currentState < 0 || currentState >= savedStates.Count)
+                    return string.Empty;
+
                 using (var stream = new MemoryStream(savedStates[currentState]))
                     return stream.ComputeSHA2Hash();
             }
@@ -66,7 +69,7 @@ namespace osu.Game.Screens.Edit
                 byte[] newState = stream.ToArray();
 
                 // if the previous state is binary equal we don't need to push a new one, unless this is the initial state.
-                if (savedStates.Count > 0 && newState.SequenceEqual(savedStates[currentState])) return;
+                if (savedStates.Count > 0 && currentState >= 0 && currentState < savedStates.Count && newState.SequenceEqual(savedStates[currentState])) return;
 
                 if (currentState < savedStates.Count - 1)
                     savedStates.RemoveRange(currentState + 1, savedStates.Count - currentState - 1);
@@ -92,16 +95,20 @@ namespace osu.Game.Screens.Edit
                 return;
 
             int newState = Math.Clamp(currentState + direction, 0, savedStates.Count - 1);
-            if (currentState == newState)
+            if (currentState == newState || currentState < 0 || currentState >= savedStates.Count)
                 return;
 
             isRestoring = true;
 
-            ApplyStateChange(savedStates[currentState], savedStates[newState]);
-
-            currentState = newState;
-
-            isRestoring = false;
+            try
+            {
+                ApplyStateChange(savedStates[currentState], savedStates[newState]);
+                currentState = newState;
+            }
+            finally
+            {
+                isRestoring = false;
+            }
 
             OnStateChange?.Invoke();
             updateBindables();
@@ -125,6 +132,16 @@ namespace osu.Game.Screens.Edit
         {
             CanUndo.Value = savedStates.Count > 0 && currentState > 0;
             CanRedo.Value = currentState < savedStates.Count - 1;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            OnStateChange = null;
+            CanUndo.UnbindAll();
+            CanRedo.UnbindAll();
+            savedStates.Clear();
         }
     }
 }

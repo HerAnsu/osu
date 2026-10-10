@@ -33,6 +33,8 @@ namespace osu.Game.Screens.Edit.Setup
         private bool reloading;
         private bool dirty;
 
+        private SetupScreen? setupScreen;
+
         public override LocalisableString Title => EditorSetupStrings.MetadataHeader;
 
         [Resolved]
@@ -50,6 +52,8 @@ namespace osu.Game.Screens.Edit.Setup
         [BackgroundDependencyLoader]
         private void load(SetupScreen? setupScreen)
         {
+            this.setupScreen = setupScreen;
+
             Children = new Drawable[]
             {
                 ArtistTextBox = createTextBox<FormTextBox>(EditorSetupStrings.Artist),
@@ -148,10 +152,12 @@ namespace osu.Game.Screens.Edit.Setup
             }
 
             if (editor != null)
-                editor.Saved += () => dirty = false;
+                editor.Saved += onEditorSaved;
 
             updateReadOnlyState();
         }
+
+        private void onEditorSaved() => dirty = false;
 
         private void transferIfRomanised(string value, FormTextBox target)
         {
@@ -205,6 +211,26 @@ namespace osu.Game.Screens.Edit.Setup
             Beatmap.Metadata.Tags = tagsTextBox.Current.Value;
 
             dirty = true;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (setupScreen != null)
+                setupScreen.MetadataChanged -= reloadMetadata;
+
+            if (editor != null)
+                editor.Saved -= onEditorSaved;
+
+            ArtistTextBox?.Current.UnbindAll();
+            RomanisedArtistTextBox?.Current.UnbindAll();
+            TitleTextBox?.Current.UnbindAll();
+            RomanisedTitleTextBox?.Current.UnbindAll();
+            creatorTextBox?.Current.UnbindAll();
+            difficultyTextBox?.Current.UnbindAll();
+            sourceTextBox?.Current.UnbindAll();
+            tagsTextBox?.Current.UnbindAll();
         }
 
         private partial class FormRomanisedTextBox : FormTextBox

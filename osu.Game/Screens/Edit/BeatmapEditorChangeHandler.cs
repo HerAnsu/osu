@@ -36,5 +36,17 @@ namespace osu.Game.Screens.Edit
 
         protected override void ApplyStateChange(byte[] previousState, byte[] newState) =>
             patcher.Patch(previousState, newState);
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (editorBeatmap != null)
+            {
+                editorBeatmap.TransactionBegan -= BeginChange;
+                editorBeatmap.TransactionEnded -= EndChange;
+                editorBeatmap.SaveStateTriggered -= SaveState;
+            }
+        }
     }
 }

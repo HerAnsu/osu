@@ -12,16 +12,25 @@ namespace osu.Game.Screens.Edit.Verify
     {
         protected override string HeaderText => "Scope";
 
+        private SettingsEnumDropdown<CheckScope>? scopeDropdown;
+
         [BackgroundDependencyLoader]
         private void load(VerifyScreen verify)
         {
-            Flow.Add(new SettingsEnumDropdown<CheckScope>
+            Flow.Add(scopeDropdown = new SettingsEnumDropdown<CheckScope>
             {
                 Anchor = Anchor.CentreLeft,
                 Origin = Anchor.CentreLeft,
                 TooltipText = "Select which type of checks to display",
                 Current = verify.VerifyChecksScope.GetBoundCopy()
             });
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            scopeDropdown?.Current.UnbindAll();
         }
     }
 }

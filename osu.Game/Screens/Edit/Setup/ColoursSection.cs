@@ -26,12 +26,18 @@ namespace osu.Game.Screens.Edit.Setup
 
         private CancellationTokenSource? cancellationSource;
 
+        private readonly BindableList<Colour4> beatmapSkinComboColours = new BindableList<Colour4>();
+
+        private SetupScreen? setupScreen;
+
         [Resolved]
         private IBindable<WorkingBeatmap> working { get; set; } = null!;
 
         [BackgroundDependencyLoader]
         private void load(SetupScreen? setupScreen)
         {
+            this.setupScreen = setupScreen;
+
             Children = new Drawable[]
             {
                 comboColours = new FormColourPalette
@@ -77,24 +83,30 @@ namespace osu.Game.Screens.Edit.Setup
 
                     updateAddButtonVisibility();
 
+                    Beatmap.SaveState();
+
                     syncingColours = false;
                 }
             });
 
-            Beatmap.BeatmapSkin?.ComboColours.BindCollectionChanged((_, _) =>
+            if (Beatmap.BeatmapSkin != null)
             {
-                if (syncingColours)
-                    return;
+                beatmapSkinComboColours.BindTo(Beatmap.BeatmapSkin.ComboColours);
+                beatmapSkinComboColours.BindCollectionChanged((_, _) =>
+                {
+                    if (syncingColours)
+                        return;
 
-                syncingColours = true;
+                    syncingColours = true;
 
-                comboColours.Colours.Clear();
-                comboColours.Colours.AddRange(Beatmap.BeatmapSkin?.ComboColours);
+                    comboColours.Colours.Clear();
+                    comboColours.Colours.AddRange(beatmapSkinComboColours);
 
-                updateAddButtonVisibility();
+                    updateAddButtonVisibility();
 
-                syncingColours = false;
-            });
+                    syncingColours = false;
+                });
+            }
 
             updateAddButtonVisibility();
 
@@ -151,6 +163,21 @@ namespace osu.Game.Screens.Edit.Setup
                     Logger.Error(e, @"Failed to extract combo colours from background");
                 }
             }, cancellationToken);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            beatmapSkinComboColours.UnbindAll();
+            comboColours?.Colours.UnbindAll();
+            comboColours?.Suggestions.UnbindAll();
+
+            if (setupScreen != null)
+                setupScreen.BackgroundChanged -= refreshSuggestions;
+
+            cancellationSource?.Cancel();
+            cancellationSource?.Dispose();
         }
     }
 }

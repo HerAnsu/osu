@@ -340,5 +340,17 @@ namespace osu.Game.Screens.Edit.Setup
                 rollingBackAudioChange = false;
             }
         }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            currentSampleSet.UnbindAll();
+            backgroundChooser?.Current.UnbindAll();
+            videoChooser?.Current.UnbindAll();
+            audioTrackChooser?.Current.UnbindAll();
+            backgroundChooser?.ApplyToAllDifficulties.UnbindAll();
+            videoChooser?.ApplyToAllDifficulties.UnbindAll();
+            audioTrackChooser?.ApplyToAllDifficulties.UnbindAll();
+        }
     }
 }

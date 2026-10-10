@@ -7,6 +7,7 @@ using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Localisation;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics.UserInterfaceV2;
@@ -99,7 +100,7 @@ namespace osu.Game.Screens.Edit.Setup
 
             EnableCountdown.Current.BindValueChanged(_ => updateBeatmap());
             CountdownSpeed.Current.BindValueChanged(_ => updateBeatmap());
-            CountdownOffset.OnCommit += (_, _) => onOffsetCommitted();
+            CountdownOffset.OnCommit += onOffsetCommitted;
 
             widescreenSupport.Current.BindValueChanged(_ => updateBeatmap());
             epilepsyWarning.Current.BindValueChanged(_ => updateBeatmap());
@@ -109,7 +110,7 @@ namespace osu.Game.Screens.Edit.Setup
 
         private void updateCountdownSettingsVisibility() => CountdownSettings.FadeTo(EnableCountdown.Current.Value ? 1 : 0);
 
-        private void onOffsetCommitted()
+        private void onOffsetCommitted(TextBox sender, bool newText)
         {
             updateBeatmap();
             // update displayed text to ensure parsed value matches display (i.e. if empty string was provided).
@@ -119,7 +120,7 @@ namespace osu.Game.Screens.Edit.Setup
         private void updateBeatmap()
         {
             Beatmap.Countdown = EnableCountdown.Current.Value ? CountdownSpeed.Current.Value : CountdownType.None;
-            Beatmap.CountdownOffset = int.TryParse(CountdownOffset.Current.Value, NumberStyles.None, CultureInfo.InvariantCulture, out int offset) ? offset : 0;
+            Beatmap.CountdownOffset = int.TryParse(CountdownOffset.Current.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int offset) ? offset : 0;
 
             Beatmap.WidescreenStoryboard = widescreenSupport.Current.Value;
             Beatmap.EpilepsyWarning = epilepsyWarning.Current.Value;
@@ -127,6 +128,20 @@ namespace osu.Game.Screens.Edit.Setup
             Beatmap.SamplesMatchPlaybackRate = samplesMatchPlaybackRate.Current.Value;
 
             Beatmap.SaveState();
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            CountdownOffset.OnCommit -= onOffsetCommitted;
+            CountdownOffset.Current.UnbindAll();
+            EnableCountdown.Current.UnbindAll();
+            CountdownSpeed.Current.UnbindAll();
+            widescreenSupport.Current.UnbindAll();
+            epilepsyWarning.Current.UnbindAll();
+            letterboxDuringBreaks.Current.UnbindAll();
+            samplesMatchPlaybackRate.Current.UnbindAll();
         }
     }
 }
