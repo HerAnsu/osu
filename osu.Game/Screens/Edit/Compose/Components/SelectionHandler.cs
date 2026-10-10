@@ -1,8 +1,9 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -47,9 +48,16 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// </summary>
         public readonly BindableList<T> SelectedItems = new BindableList<T>();
 
+        private readonly HashSet<T> selectedItemsSet = new HashSet<T>();
         private readonly List<SelectionBlueprint<T>> selectedBlueprints;
+        private readonly HashSet<SelectionBlueprint<T>> selectedBlueprintsSet = new HashSet<SelectionBlueprint<T>>();
 
-        protected SelectionBox SelectionBox { get; private set; } = null!;
+        /// <summary>
+        /// Whether the specified item is currently selected in this handler in O(1) time.
+        /// </summary>
+        public bool IsSelected(T item) => selectedItemsSet.Contains(item);
+
+        public SelectionBox SelectionBox { get; private set; } = null!;
 
         [Resolved(CanBeNull = true)]
         protected IEditorChangeHandler? ChangeHandler { get; private set; }
@@ -67,6 +75,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             RelativeSizeAxes = Axes.Both;
             AlwaysPresent = true;
+
+            SelectedItems.CollectionChanged += onSelectedItemsCollectionChanged;
         }
 
         protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnlyDependencyContainer parent)
@@ -88,6 +98,47 @@ namespace osu.Game.Screens.Edit.Compose.Components
             });
 
             SelectedItems.BindCollectionChanged((_, _) => Scheduler.AddOnce(updateVisibility), true);
+        }
+
+        private void onSelectedItemsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            switch (e.Action)
+            {
+                case NotifyCollectionChangedAction.Add:
+                    if (e.NewItems != null)
+                    {
+                        for (int i = 0; i < e.NewItems.Count; i++)
+                            selectedItemsSet.Add((T)e.NewItems[i]!);
+                    }
+                    break;
+
+                case NotifyCollectionChangedAction.Remove:
+                    if (e.OldItems != null)
+                    {
+                        for (int i = 0; i < e.OldItems.Count; i++)
+                            selectedItemsSet.Remove((T)e.OldItems[i]!);
+                    }
+                    break;
+
+                case NotifyCollectionChangedAction.Reset:
+                    selectedItemsSet.Clear();
+                    for (int i = 0; i < SelectedItems.Count; i++)
+                        selectedItemsSet.Add(SelectedItems[i]);
+                    break;
+
+                case NotifyCollectionChangedAction.Replace:
+                    if (e.OldItems != null)
+                    {
+                        for (int i = 0; i < e.OldItems.Count; i++)
+                            selectedItemsSet.Remove((T)e.OldItems[i]!);
+                    }
+                    if (e.NewItems != null)
+                    {
+                        for (int i = 0; i < e.NewItems.Count; i++)
+                            selectedItemsSet.Add((T)e.NewItems[i]!);
+                    }
+                    break;
+            }
         }
 
         public SelectionBox CreateSelectionBox()
@@ -192,6 +243,30 @@ namespace osu.Game.Screens.Edit.Compose.Components
                     ChangeHandler?.EndChange();
 
                     return handled;
+
+                case GlobalAction.EditorReverseSelection:
+                    if (!SelectionBox.CanReverse)
+                        return false;
+
+                    ChangeHandler?.BeginChange();
+                    handled = HandleReverse();
+                    ChangeHandler?.EndChange();
+
+                    return handled;
+
+                case GlobalAction.EditorRotateClockwise:
+                    if (RotationHandler?.CanRotateAroundSelectionOrigin.Value != true)
+                        return false;
+
+                    RotationHandler.Rotate(90);
+                    return true;
+
+                case GlobalAction.EditorRotateCounterClockwise:
+                    if (RotationHandler?.CanRotateAroundSelectionOrigin.Value != true)
+                        return false;
+
+                    RotationHandler.Rotate(-90);
+                    return true;
             }
 
             return false;
@@ -226,6 +301,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// </summary>
         protected void DeselectAll()
         {
+            selectedBlueprints.Clear();
+            selectedBlueprintsSet.Clear();
             SelectedItems.Clear();
             ContextMenuContainer?.CloseMenu();
         }
@@ -240,7 +317,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
             if (!SelectedItems.Contains(blueprint.Item))
                 SelectedItems.Add(blueprint.Item);
 
-            selectedBlueprints.Add(blueprint);
+            if (selectedBlueprintsSet.Add(blueprint))
+                selectedBlueprints.Add(blueprint);
 
             ContextMenuContainer?.CloseMenu();
         }
@@ -252,7 +330,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
         internal virtual void HandleDeselected(SelectionBlueprint<T> blueprint)
         {
             SelectedItems.Remove(blueprint.Item);
-            selectedBlueprints.Remove(blueprint);
+            if (selectedBlueprintsSet.Remove(blueprint))
+                selectedBlueprints.Remove(blueprint);
         }
 
         protected virtual bool ShouldQuickDelete(MouseButtonEvent e) => e.Button == MouseButton.Middle || (e.ShiftPressed && e.Button == MouseButton.Right);
@@ -312,12 +391,58 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// <summary>
         /// Given a selection target and a function of truth, retrieve the correct ternary state for display.
         /// </summary>
+        public static TernaryState GetStateFromSelection<TObject>(IReadOnlyList<TObject> selection, Func<TObject, bool> func)
+        {
+            int count = selection.Count;
+            if (count == 0)
+                return TernaryState.False;
+
+            bool hasAny = false;
+            bool hasAll = true;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (func(selection[i]))
+                    hasAny = true;
+                else
+                    hasAll = false;
+
+                if (hasAny && !hasAll)
+                    return TernaryState.Indeterminate;
+            }
+
+            if (!hasAny)
+                return TernaryState.False;
+
+            return hasAll ? TernaryState.True : TernaryState.False;
+        }
+
+        /// <summary>
+        /// Given a selection target and a function of truth, retrieve the correct ternary state for display.
+        /// </summary>
         public static TernaryState GetStateFromSelection<TObject>(IEnumerable<TObject> selection, Func<TObject, bool> func)
         {
-            if (selection.Any(func))
-                return selection.All(func) ? TernaryState.True : TernaryState.Indeterminate;
+            if (selection is IReadOnlyList<TObject> list)
+                return GetStateFromSelection(list, func);
 
-            return TernaryState.False;
+            bool hasAny = false;
+            bool hasAll = true;
+
+            foreach (var item in selection)
+            {
+                if (func(item))
+                    hasAny = true;
+                else
+                    hasAll = false;
+
+                if (hasAny && !hasAll)
+                    return TernaryState.Indeterminate;
+            }
+
+            if (!hasAny)
+                return TernaryState.False;
+
+            return hasAll ? TernaryState.True : TernaryState.False;
         }
 
         /// <summary>
@@ -376,19 +501,76 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             base.Update();
 
-            if (selectedBlueprints.Count == 0)
+            int count = selectedBlueprints.Count;
+            if (count == 0)
                 return;
 
-            // Move the rectangle to cover the items
-            RectangleF selectionRect = ToLocalSpace(selectedBlueprints[0].SelectionQuad).AABBFloat;
+            RectangleF selectionRect;
 
-            for (int i = 1; i < selectedBlueprints.Count; i++)
-                selectionRect = RectangleF.Union(selectionRect, ToLocalSpace(selectedBlueprints[i].SelectionQuad).AABBFloat);
+            // Fast path: for non-rotated coordinate spaces (standard editor composer),
+            // calculate the axis-aligned bounding box in screen space once across all blueprints,
+            // and transform only the resulting bounds to local space. This avoids thousands of matrix transformations per frame.
+            if (DrawInfo.MatrixInverse.M12 == 0 && DrawInfo.MatrixInverse.M21 == 0)
+            {
+                float minX = float.PositiveInfinity;
+                float minY = float.PositiveInfinity;
+                float maxX = float.NegativeInfinity;
+                float maxY = float.NegativeInfinity;
+                bool hasValid = false;
+
+                for (int i = 0; i < count; i++)
+                {
+                    var aabb = selectedBlueprints[i].SelectionQuad.AABBFloat;
+                    if (!float.IsFinite(aabb.Left) || !float.IsFinite(aabb.Top) || !float.IsFinite(aabb.Right) || !float.IsFinite(aabb.Bottom))
+                        continue;
+
+                    hasValid = true;
+                    if (aabb.Left < minX) minX = aabb.Left;
+                    if (aabb.Top < minY) minY = aabb.Top;
+                    if (aabb.Right > maxX) maxX = aabb.Right;
+                    if (aabb.Bottom > maxY) maxY = aabb.Bottom;
+                }
+
+                if (!hasValid)
+                    return;
+
+                selectionRect = ToLocalSpace(new Quad(minX, minY, maxX - minX, maxY - minY)).AABBFloat;
+            }
+            else
+            {
+                RectangleF? totalRect = null;
+
+                for (int i = 0; i < count; i++)
+                {
+                    var quad = selectedBlueprints[i].SelectionQuad;
+                    var localAabb = ToLocalSpace(quad).AABBFloat;
+                    if (!float.IsFinite(localAabb.Left) || !float.IsFinite(localAabb.Top) || !float.IsFinite(localAabb.Right) || !float.IsFinite(localAabb.Bottom))
+                        continue;
+
+                    totalRect = totalRect.HasValue ? RectangleF.Union(totalRect.Value, localAabb) : localAabb;
+                }
+
+                if (!totalRect.HasValue)
+                    return;
+
+                selectionRect = totalRect.Value;
+            }
 
             selectionRect = selectionRect.Inflate(INFLATE_SIZE);
 
+            if (!float.IsFinite(selectionRect.X) || !float.IsFinite(selectionRect.Y) || !float.IsFinite(selectionRect.Width) || !float.IsFinite(selectionRect.Height))
+                return;
+
             SelectionBox.Position = selectionRect.Location;
             SelectionBox.Size = selectionRect.Size;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            SelectedItems.CollectionChanged -= onSelectedItemsCollectionChanged;
+            SelectedItems.UnbindAll();
         }
 
         #endregion
@@ -399,7 +581,17 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             get
             {
-                if (!SelectedBlueprints.Any(b => b.IsHovered))
+                bool anyHovered = false;
+                for (int i = 0; i < selectedBlueprints.Count; i++)
+                {
+                    if (selectedBlueprints[i].IsHovered)
+                    {
+                        anyHovered = true;
+                        break;
+                    }
+                }
+
+                if (!anyHovered)
                     return Array.Empty<MenuItem>();
 
                 var items = new List<MenuItem>();

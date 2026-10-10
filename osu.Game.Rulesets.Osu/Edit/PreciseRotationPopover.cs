@@ -140,7 +140,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             }, true);
 
             if (!didSelect)
-                rotationOrigin.Items.First(b => !b.Selected.Disabled).Select();
+                rotationOrigin.Items.FirstOrDefault(b => !b.Selected.Disabled)?.Select();
 
             gridCentreButton.Selected.BindValueChanged(b =>
             {
@@ -161,6 +161,9 @@ namespace osu.Game.Rulesets.Osu.Edit
                 if (!rotationHandler.OperationInProgress.Value)
                     return;
 
+                if (!float.IsFinite(rotation.NewValue.Degrees))
+                    return;
+
                 rotationHandler.Update(rotation.NewValue.Degrees, getOriginPosition(rotation.NewValue));
             });
         }
@@ -174,18 +177,28 @@ namespace osu.Game.Rulesets.Osu.Edit
                 _ => throw new ArgumentOutOfRangeException(nameof(rotation))
             };
 
+        private bool operationActive;
+
         protected override void PopIn()
         {
             base.PopIn();
-            rotationHandler.Begin();
+
+            if (!operationActive)
+            {
+                rotationHandler.Begin();
+                operationActive = true;
+            }
         }
 
         protected override void PopOut()
         {
             base.PopOut();
 
-            if (IsLoaded)
+            if (operationActive)
+            {
                 rotationHandler.Commit();
+                operationActive = false;
+            }
         }
 
         public override bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
@@ -197,6 +210,20 @@ namespace osu.Game.Rulesets.Osu.Edit
             }
 
             return base.OnPressed(e);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            if (operationActive && rotationHandler?.OperationInProgress.Value == true)
+            {
+                rotationHandler.Commit();
+                operationActive = false;
+            }
+
+            configRotationOrigin.UnbindAll();
+            rotationInfo.UnbindAll();
+
+            base.Dispose(isDisposing);
         }
     }
 

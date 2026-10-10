@@ -119,5 +119,29 @@ namespace osu.Game.Rulesets.Osu.Edit
         public void OnReleased(KeyBindingReleaseEvent<GlobalAction> e)
         {
         }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            selectedHitObjects.UnbindAll();
+            canMove.UnbindAll();
+
+            if (RotationHandler != null)
+            {
+                canRotate.RemoveSource(RotationHandler.CanRotateAroundPlayfieldOrigin);
+                canRotate.RemoveSource(RotationHandler.CanRotateAroundSelectionOrigin);
+            }
+
+            if (ScaleHandler != null)
+            {
+                canScale.RemoveSource(ScaleHandler.CanScaleX);
+                canScale.RemoveSource(ScaleHandler.CanScaleY);
+                canScale.RemoveSource(ScaleHandler.CanScaleFromPlayfieldOrigin);
+            }
+
+            canRotate.Result.UnbindAll();
+            canScale.Result.UnbindAll();
+        }
     }
 }

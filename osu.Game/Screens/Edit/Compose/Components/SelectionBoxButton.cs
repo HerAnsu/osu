@@ -17,7 +17,18 @@ namespace osu.Game.Screens.Edit.Compose.Components
     {
         private SpriteIcon icon = null!;
 
-        private readonly IconUsage iconUsage;
+        private IconUsage iconUsage;
+
+        public IconUsage Icon
+        {
+            get => icon?.Icon ?? iconUsage;
+            set
+            {
+                iconUsage = value;
+                if (icon != null)
+                    icon.Icon = value;
+            }
+        }
 
         public Action? Action;
 
@@ -25,7 +36,9 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         public event Action? HoverLost;
 
-        public SelectionBoxButton(IconUsage iconUsage, string tooltip)
+        public LocalisableString TooltipText { get; set; }
+
+        public SelectionBoxButton(IconUsage iconUsage, LocalisableString tooltip)
         {
             this.iconUsage = iconUsage;
 
@@ -71,11 +84,10 @@ namespace osu.Game.Screens.Edit.Compose.Components
             HoverLost?.Invoke();
         }
 
-        public LocalisableString TooltipText { get; }
-
         public void TriggerAction()
         {
-            Circle.FlashColour(Colours.GrayF, 300);
+            if (Circle != null && Colours != null)
+                Circle.FlashColour(Colours.GrayF, 300);
 
             TriggerOperationStarted();
             Action?.Invoke();

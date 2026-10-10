@@ -37,7 +37,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
             originalAnchor = Anchor;
 
             scaleHandler.Begin();
-            return true;
+            return base.OnDragStart(e);
         }
 
         private Vector2 rawScale;
@@ -75,6 +75,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
         protected override void OnDragEnd(DragEndEvent e)
         {
             scaleHandler?.Commit();
+            base.OnDragEnd(e);
         }
 
         private Vector2 convertDragEventToScaleMultiplier(DragEvent e)
@@ -82,9 +83,18 @@ namespace osu.Game.Screens.Edit.Compose.Components
             Vector2 scale = e.MousePosition - e.MouseDownPosition;
             adjustScaleFromAnchor(ref scale);
 
-            var surroundingQuad = scaleHandler!.OriginalSurroundingQuad!.Value;
+            if (scaleHandler?.OriginalSurroundingQuad == null)
+                return Vector2.One;
+
+            var surroundingQuad = scaleHandler.OriginalSurroundingQuad.Value;
+            if (!float.IsFinite(surroundingQuad.Width) || !float.IsFinite(surroundingQuad.Height))
+                return Vector2.One;
+
             scale.X = Precision.AlmostEquals(surroundingQuad.Width, 0) ? 0 : scale.X / surroundingQuad.Width;
             scale.Y = Precision.AlmostEquals(surroundingQuad.Height, 0) ? 0 : scale.Y / surroundingQuad.Height;
+
+            if (!float.IsFinite(scale.X) || !float.IsFinite(scale.Y))
+                return Vector2.One;
 
             return scale + Vector2.One;
         }
@@ -102,12 +112,20 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         private void applyScale(bool shouldLockAspectRatio, bool useDefaultOrigin = false)
         {
+            if (scaleHandler?.OriginalSurroundingQuad == null) return;
+
             var newScale = shouldLockAspectRatio
                 ? new Vector2((rawScale.X + rawScale.Y) * 0.5f)
                 : rawScale;
 
-            Vector2? scaleOrigin = useDefaultOrigin ? null : originalAnchor.Opposite().PositionOnQuad(scaleHandler!.OriginalSurroundingQuad!.Value);
-            scaleHandler!.Update(newScale, scaleOrigin, getAdjustAxis());
+            if (!float.IsFinite(newScale.X) || !float.IsFinite(newScale.Y))
+                return;
+
+            Vector2? scaleOrigin = useDefaultOrigin ? null : originalAnchor.Opposite().PositionOnQuad(scaleHandler.OriginalSurroundingQuad.Value);
+            if (scaleOrigin != null && (!float.IsFinite(scaleOrigin.Value.X) || !float.IsFinite(scaleOrigin.Value.Y)))
+                return;
+
+            scaleHandler.Update(newScale, scaleOrigin, getAdjustAxis());
         }
 
         private Axes getAdjustAxis()

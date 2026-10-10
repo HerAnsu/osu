@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -73,6 +73,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
         [CanBeNull]
         public event Action<Visibility> StateChanged;
 
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            StateChanged = null;
+        }
+
         public partial class BoxWithBorders : CompositeDrawable
         {
             private readonly LayoutValue cache = new LayoutValue(Invalidation.RequiredParentSizeToFit);
@@ -102,9 +108,13 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 }
 
                 // Make lines the same width independent of display resolution.
-                float lineThickness = DrawWidth > 0
-                    ? DrawWidth / ScreenSpaceDrawQuad.Width * 2
-                    : DrawHeight / ScreenSpaceDrawQuad.Height * 2;
+                float quadDim = DrawWidth > 0 ? ScreenSpaceDrawQuad.Width : ScreenSpaceDrawQuad.Height;
+                float lineThickness = quadDim > 0 && float.IsFinite(quadDim)
+                    ? (DrawWidth > 0 ? DrawWidth : DrawHeight) / quadDim * 2
+                    : 2;
+
+                if (!float.IsFinite(lineThickness) || lineThickness <= 0)
+                    lineThickness = 2;
 
                 Padding = new MarginPadding(-lineThickness / 2);
 

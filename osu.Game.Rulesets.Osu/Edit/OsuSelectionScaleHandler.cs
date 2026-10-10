@@ -14,6 +14,7 @@ using osu.Framework.Utils;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Screens.Edit;
@@ -71,11 +72,25 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             var quad = GeometryUtils.GetSurroundingQuad(selectedMovableObjects);
 
+            int movableCount = 0;
+            OsuHitObject? firstMovable = null;
+
+            for (int i = 0; i < selectedItems.Count; i++)
+            {
+                if (selectedItems[i] is OsuHitObject osuHo and not Spinner)
+                {
+                    firstMovable ??= osuHo;
+                    movableCount++;
+                    if (movableCount > 1)
+                        break;
+                }
+            }
+
             CanScaleX.Value = Precision.DefinitelyBigger(quad.Width, 0);
             CanScaleY.Value = Precision.DefinitelyBigger(quad.Height, 0);
             CanScaleDiagonally.Value = CanScaleX.Value && CanScaleY.Value;
-            CanScaleFromPlayfieldOrigin.Value = selectedMovableObjects.Any();
-            IsScalingSlider.Value = selectedMovableObjects.Count() == 1 && selectedMovableObjects.First() is Slider;
+            CanScaleFromPlayfieldOrigin.Value = movableCount > 0;
+            IsScalingSlider.Value = movableCount == 1 && firstMovable is Slider;
         }
 
         private Dictionary<OsuHitObject, OriginalHitObjectState>? objectsInScale;
@@ -101,6 +116,9 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             if (!OperationInProgress.Value)
                 throw new InvalidOperationException($"Cannot {nameof(Update)} a scale operation without calling {nameof(Begin)} first!");
+
+            if (!float.IsFinite(scale.X) || !float.IsFinite(scale.Y) || !float.IsFinite(axisRotation) || (origin.HasValue && (!float.IsFinite(origin.Value.X) || !float.IsFinite(origin.Value.Y))))
+                return;
 
             Debug.Assert(objectsInScale != null && defaultOrigin != null && OriginalSurroundingQuad != null);
 
@@ -130,7 +148,15 @@ namespace osu.Game.Rulesets.Osu.Edit
         public override void Commit()
         {
             if (!OperationInProgress.Value)
-                throw new InvalidOperationException($"Cannot {nameof(Commit)} a rotate operation without calling {nameof(Begin)} first!");
+                return;
+
+            if (objectsInScale != null)
+            {
+                foreach (var ho in objectsInScale.Keys)
+                    editorBeatmap.Update(ho);
+
+                Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+            }
 
             changeHandler?.EndChange();
 
@@ -141,7 +167,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             defaultOrigin = null;
         }
 
-        private IEnumerable<OsuHitObject> selectedMovableObjects => selectedItems.Cast<OsuHitObject>()
+        private IEnumerable<OsuHitObject> selectedMovableObjects => selectedItems.OfType<OsuHitObject>()
                                                                                  .Where(h => h is not Spinner);
 
         private Vector2 clampScaleToAdjustAxis(Vector2 scale, Axes adjustAxis)
@@ -170,8 +196,10 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             scale = Vector2.ComponentMax(scale, new Vector2(Precision.FLOAT_EPSILON));
 
+            int count = Math.Min(slider.Path.ControlPoints.Count, originalInfo.PathControlPointPositions.Length);
+
             // Maintain the path types in case they were defaulted to bezier at some point during scaling
-            for (int i = 0; i < slider.Path.ControlPoints.Count; i++)
+            for (int i = 0; i < count; i++)
             {
                 slider.Path.ControlPoints[i].Position = GeometryUtils.GetScaledPosition(scale, Vector2.Zero, originalInfo.PathControlPointPositions[i], axisRotation);
                 slider.Path.ControlPoints[i].Type = originalInfo.PathControlPointTypes[i];
@@ -190,7 +218,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (xInBounds && yInBounds && slider.Path.HasValidLengthForPlacement)
                 return;
 
-            for (int i = 0; i < slider.Path.ControlPoints.Count; i++)
+            for (int i = 0; i < count; i++)
                 slider.Path.ControlPoints[i].Position = originalInfo.PathControlPointPositions[i];
 
             slider.Position = originalInfo.Position;
@@ -313,7 +341,18 @@ namespace osu.Game.Rulesets.Osu.Edit
                 if (Precision.AlmostEquals(p.Y, 0))
                     (sLowerBounds.Y, sUpperBounds.Y) = (float.NegativeInfinity, float.PositiveInfinity);
 
-                return (MathF.Max(sLowerBounds.X, sLowerBounds.Y), MathF.Min(sUpperBounds.X, sUpperBounds.Y));
+                float lower = MathF.Max(sLowerBounds.X, sLowerBounds.Y);
+                float upper = MathF.Min(sUpperBounds.X, sUpperBounds.Y);
+
+                if (float.IsNaN(lower))
+                    lower = float.NegativeInfinity;
+                if (float.IsNaN(upper))
+                    upper = float.PositiveInfinity;
+
+                if (lower > upper)
+                    lower = upper;
+
+                return (lower, upper);
             }
         }
 
@@ -332,6 +371,9 @@ namespace osu.Game.Rulesets.Osu.Edit
                 delta.X -= quad.BottomRight.X - OsuPlayfield.BASE_SIZE.X;
             if (quad.BottomRight.Y > OsuPlayfield.BASE_SIZE.Y)
                 delta.Y -= quad.BottomRight.Y - OsuPlayfield.BASE_SIZE.Y;
+
+            if (!float.IsFinite(delta.X) || !float.IsFinite(delta.Y) || Precision.AlmostEquals(delta, Vector2.Zero))
+                return;
 
             foreach (var (h, _) in objectsInScale!)
                 h.Position += delta;
@@ -354,6 +396,16 @@ namespace osu.Game.Rulesets.Osu.Edit
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+
+            if (OperationInProgress.Value)
+            {
+                changeHandler?.EndChange();
+                OperationInProgress.Value = false;
+            }
+
+            selectedItems.UnbindAll();
+            CanScaleFromPlayfieldOrigin.UnbindAll();
+            IsScalingSlider.UnbindAll();
 
             if (editorBeatmap.IsNotNull())
                 editorBeatmap.HitObjectUpdated -= hitObjectUpdated;

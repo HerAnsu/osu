@@ -82,12 +82,16 @@ namespace osu.Game.Screens.Edit.Compose.Components
             UpdateHoverState();
         }
 
+        public Colour4? CustomBackgroundColour { get; set; }
+
+        public void RefreshState() => UpdateHoverState();
+
         protected virtual void UpdateHoverState()
         {
             if (IsHeld)
                 Circle.FadeColour(Colours.GrayF, TRANSFORM_DURATION, Easing.OutQuint);
             else
-                Circle.FadeColour(IsHovered ? Colours.Red : Colours.YellowDark, TRANSFORM_DURATION, Easing.OutQuint);
+                Circle.FadeColour(IsHovered ? Colours.Red : (CustomBackgroundColour ?? Colours.YellowDark), TRANSFORM_DURATION, Easing.OutQuint);
 
             this.ScaleTo(IsHeld || IsHovered ? 1.5f : 1, TRANSFORM_DURATION, Easing.OutQuint);
         }

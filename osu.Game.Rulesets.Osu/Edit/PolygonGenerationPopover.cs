@@ -14,6 +14,7 @@ using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Legacy;
 using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Screens.Edit;
@@ -146,13 +147,45 @@ namespace osu.Game.Rulesets.Osu.Edit
         private void tryCreatePolygon()
         {
             double startTime = beatSnapProvider.SnapTime(editorClock.CurrentTime);
+            if (!double.IsFinite(startTime))
+                return;
+
             TimingControlPoint timingPoint = editorBeatmap.ControlPointInfo.TimingPointAt(startTime);
             double timeSpacing = timingPoint.BeatLength / editorBeatmap.BeatDivisor;
-            IHasSliderVelocity lastWithSliderVelocity = editorBeatmap.HitObjects.Where(ho => ho.GetEndTime() <= startTime).OfType<IHasSliderVelocity>().LastOrDefault() ?? new Slider();
-            double velocity = OsuHitObject.BASE_SCORING_DISTANCE * editorBeatmap.Difficulty.SliderMultiplier
-                              / LegacyRulesetExtensions.GetPrecisionAdjustedBeatLength(lastWithSliderVelocity, timingPoint, OsuRuleset.SHORT_NAME);
+            IHasSliderVelocity? lastWithSliderVelocity = null;
+            var hitObjects = editorBeatmap.HitObjects;
+            for (int j = hitObjects.Count - 1; j >= 0; j--)
+            {
+                if (hitObjects[j].GetEndTime() <= startTime && hitObjects[j] is IHasSliderVelocity sv)
+                {
+                    lastWithSliderVelocity = sv;
+                    break;
+                }
+            }
+            lastWithSliderVelocity ??= new Slider();
+
+            double adjustedBeatLength = LegacyRulesetExtensions.GetPrecisionAdjustedBeatLength(lastWithSliderVelocity, timingPoint, OsuRuleset.SHORT_NAME);
+            if (adjustedBeatLength <= 0)
+            {
+                commitButton.Enabled.Value = false;
+                editorBeatmap.RemoveRange(insertedCircles);
+                insertedCircles.Clear();
+                placementStateManager?.RemoveAndDisposeImmediately();
+                return;
+            }
+
+            double velocity = OsuHitObject.BASE_SCORING_DISTANCE * editorBeatmap.Difficulty.SliderMultiplier / adjustedBeatLength;
             double length = distanceSnapInput.Current.Value * velocity * timeSpacing;
             float polygonRadius = (float)(length / (2 * Math.Sin(double.Pi / pointInput.Current.Value)));
+
+            if (!float.IsFinite(polygonRadius) || polygonRadius <= 0)
+            {
+                commitButton.Enabled.Value = false;
+                editorBeatmap.RemoveRange(insertedCircles);
+                insertedCircles.Clear();
+                placementStateManager?.RemoveAndDisposeImmediately();
+                return;
+            }
 
             int totalPoints = pointInput.Current.Value * repeatCountInput.Current.Value;
 
@@ -177,6 +210,7 @@ namespace osu.Game.Rulesets.Osu.Edit
 
                     circle.Position = position;
                     circle.StartTime = startTime;
+                    editorBeatmap.Update(circle);
                 }
                 else
                 {
@@ -191,11 +225,12 @@ namespace osu.Game.Rulesets.Osu.Edit
                     circle.Samples.Add(circle.CreateHitSampleInfo());
                 }
 
-                if (position.X < 0 || position.Y < 0 || position.X > OsuPlayfield.BASE_SIZE.X || position.Y > OsuPlayfield.BASE_SIZE.Y)
+                if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || position.X < 0 || position.Y < 0 || position.X > OsuPlayfield.BASE_SIZE.X || position.Y > OsuPlayfield.BASE_SIZE.Y)
                 {
                     commitButton.Enabled.Value = false;
                     editorBeatmap.RemoveRange(insertedCircles);
                     insertedCircles.Clear();
+                    placementStateManager?.RemoveAndDisposeImmediately();
                     return;
                 }
 
@@ -216,6 +251,13 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         private void commit()
         {
+            if (insertedCircles.Count > 0)
+            {
+                editorBeatmap.SelectedHitObjects.Clear();
+                editorBeatmap.SelectedHitObjects.AddRange(insertedCircles);
+                Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+            }
+
             changeHandler?.EndChange();
             committed = true;
             Hide();
@@ -228,8 +270,23 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (began && !committed)
             {
                 editorBeatmap.RemoveRange(insertedCircles);
+                insertedCircles.Clear();
                 changeHandler?.EndChange();
+                began = false;
             }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            if (began && !committed)
+            {
+                editorBeatmap.RemoveRange(insertedCircles);
+                insertedCircles.Clear();
+                changeHandler?.EndChange();
+                began = false;
+            }
+
+            base.Dispose(isDisposing);
         }
     }
 }

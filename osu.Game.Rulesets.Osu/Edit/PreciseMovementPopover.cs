@@ -18,6 +18,7 @@ using osu.Game.Graphics.UserInterface;
 using osu.Game.Input.Bindings;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Screens.Edit;
@@ -89,14 +90,28 @@ namespace osu.Game.Rulesets.Osu.Edit
             ScheduleAfterChildren(() => xInput.TakeFocus());
         }
 
+        private bool transactionActive;
+
         protected override void PopIn()
         {
             base.PopIn();
-            editorBeatmap.BeginChange();
-            initialPositions.AddRange(editorBeatmap.SelectedHitObjects.Where(ho => ho is not Spinner).Select(ho => new KeyValuePair<HitObject, Vector2>(ho, ((IHasPosition)ho).Position)));
-            initialSurroundingQuad = GeometryUtils.GetSurroundingQuad(initialPositions.Keys.Cast<IHasPosition>()).AABBFloat;
 
-            Debug.Assert(initialPositions.Count > 0);
+            initialPositions.Clear();
+            initialPositions.AddRange(editorBeatmap.SelectedHitObjects.Where(ho => ho is not Spinner).Select(ho => new KeyValuePair<HitObject, Vector2>(ho, ((IHasPosition)ho).Position)));
+
+            if (initialPositions.Count == 0)
+            {
+                this.HidePopover();
+                return;
+            }
+
+            if (!transactionActive)
+            {
+                editorBeatmap.BeginChange();
+                transactionActive = true;
+            }
+
+            initialSurroundingQuad = GeometryUtils.GetSurroundingQuad(initialPositions.Keys.Cast<IHasPosition>()).AABBFloat;
 
             if (initialPositions.Count > 1)
             {
@@ -112,11 +127,20 @@ namespace osu.Game.Rulesets.Osu.Edit
         protected override void PopOut()
         {
             base.PopOut();
-            if (IsLoaded) editorBeatmap.EndChange();
+
+            if (transactionActive)
+            {
+                editorBeatmap.EndChange();
+                transactionActive = false;
+                Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+            }
         }
 
         private void relativeChanged()
         {
+            if (initialPositions.Count == 0)
+                return;
+
             // reset bindable bounds to something that is guaranteed to be larger than any previous value.
             // this prevents crashes that can happen in the middle of changing the bounds, as updating both bound ends at the same is not atomic -
             // if the old and new bounds are disjoint, assigning X first can produce a situation where MinValue > MaxValue.
@@ -178,7 +202,11 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             // can happen if popover is dismissed by a keyboard key press while dragging UI controls
             // it doesn't cause a crash, but it looks wrong
-            if (!editorBeatmap.TransactionActive)
+            if (!transactionActive || !editorBeatmap.TransactionActive)
+                return;
+
+            var pos = new Vector2(xBindable.Value, yBindable.Value);
+            if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y))
                 return;
 
             editorBeatmap.PerformOnSelection(ho =>
@@ -186,7 +214,6 @@ namespace osu.Game.Rulesets.Osu.Edit
                 if (!initialPositions.TryGetValue(ho, out var initialPosition))
                     return;
 
-                var pos = new Vector2(xBindable.Value, yBindable.Value);
                 if (relativeCheckbox.Current.Value)
                     ((IHasPosition)ho).Position = initialPosition + pos;
                 else
@@ -203,6 +230,17 @@ namespace osu.Game.Rulesets.Osu.Edit
             }
 
             return base.OnPressed(e);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            if (transactionActive && editorBeatmap?.TransactionActive == true)
+            {
+                editorBeatmap.EndChange();
+                transactionActive = false;
+            }
+
+            base.Dispose(isDisposing);
         }
     }
 }

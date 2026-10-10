@@ -10,8 +10,10 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Events;
+using osu.Framework.Localisation;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
+using osu.Game.Localisation;
 using osuTK;
 using osuTK.Input;
 
@@ -23,6 +25,17 @@ namespace osu.Game.Screens.Edit.Compose.Components
         public const float BORDER_RADIUS = 3;
 
         private const float button_padding = 5;
+
+        public SelectionBox()
+        {
+            buttons = new FillFlowContainer<SelectionBoxButton>
+            {
+                AutoSizeAxes = Axes.X,
+                Height = 30,
+                Direction = FillDirection.Horizontal,
+                Margin = new MarginPadding(button_padding),
+            };
+        }
 
         [Resolved]
         private SelectionRotationHandler? rotationHandler { get; set; }
@@ -36,9 +49,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
         public Action? OperationStarted;
         public Action? OperationEnded;
 
-        private SelectionBoxButton? reverseButton;
-        private SelectionBoxButton? rotateClockwiseButton;
-        private SelectionBoxButton? rotateCounterClockwiseButton;
+        /// <summary>
+        /// Invoked when buttons are recreated, allowing rulesets or tools to append custom action buttons.
+        /// </summary>
+        public Action<SelectionBox>? ExtraButtonsRequested;
+
+        public void RecreateButtons() => recreateButtons();
 
         private bool canReverse;
 
@@ -57,13 +73,13 @@ namespace osu.Game.Screens.Edit.Compose.Components
             }
         }
 
-        private readonly IBindable<bool> canRotate = new BindableBool();
+        private readonly BindableBool canRotate = new BindableBool();
 
-        private readonly IBindable<bool> canScaleX = new BindableBool();
+        private readonly BindableBool canScaleX = new BindableBool();
 
-        private readonly IBindable<bool> canScaleY = new BindableBool();
+        private readonly BindableBool canScaleY = new BindableBool();
 
-        private readonly IBindable<bool> canScaleDiagonally = new BindableBool();
+        private readonly BindableBool canScaleDiagonally = new BindableBool();
 
         private bool canFlipX;
 
@@ -171,13 +187,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
                     // ensures that the centres of all drag handles line up with the middle of the selection box border.
                     Padding = new MarginPadding(BORDER_RADIUS / 2)
                 },
-                buttons = new FillFlowContainer<SelectionBoxButton>
-                {
-                    AutoSizeAxes = Axes.X,
-                    Height = 30,
-                    Direction = FillDirection.Horizontal,
-                    Margin = new MarginPadding(button_padding),
-                }
+                buttons
             };
 
             if (rotationHandler != null)
@@ -198,38 +208,6 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 recreateRotationHandles();
                 recreateButtons();
             }, true);
-        }
-
-        protected override bool OnKeyDown(KeyDownEvent e)
-        {
-            if (e.Repeat || !e.ControlPressed)
-                return false;
-
-            switch (e.Key)
-            {
-                case Key.G:
-                    if (!CanReverse || reverseButton == null)
-                        return false;
-
-                    reverseButton.TriggerAction();
-                    return true;
-
-                case Key.Comma:
-                    if (!canRotate.Value || rotateCounterClockwiseButton == null)
-                        return false;
-
-                    rotateCounterClockwiseButton.TriggerAction();
-                    return true;
-
-                case Key.Period:
-                    if (!canRotate.Value || rotateClockwiseButton == null)
-                        return false;
-
-                    rotateClockwiseButton.TriggerAction();
-                    return true;
-            }
-
-            return base.OnKeyDown(e);
         }
 
         protected override void Update()
@@ -316,21 +294,23 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             if (canRotate.Value)
             {
-                rotateCounterClockwiseButton = addButton(FontAwesome.Solid.Undo, "Rotate 90 degrees counter-clockwise (Ctrl-<)", () => rotationHandler?.Rotate(-90));
-                rotateClockwiseButton = addButton(FontAwesome.Solid.Redo, "Rotate 90 degrees clockwise (Ctrl->)", () => rotationHandler?.Rotate(90));
+                AddButton(FontAwesome.Solid.Undo, GlobalActionKeyBindingStrings.EditorRotateCounterClockwise, () => rotationHandler?.Rotate(-90));
+                AddButton(FontAwesome.Solid.Redo, GlobalActionKeyBindingStrings.EditorRotateClockwise, () => rotationHandler?.Rotate(90));
             }
 
             if (CanFlipX)
-                addButton(FontAwesome.Solid.ArrowsAltH, "Flip horizontally", () => OnFlip?.Invoke(Direction.Horizontal, false));
+                AddButton(FontAwesome.Solid.ArrowsAltH, GlobalActionKeyBindingStrings.EditorFlipHorizontally, () => OnFlip?.Invoke(Direction.Horizontal, false));
 
             if (CanFlipY)
-                addButton(FontAwesome.Solid.ArrowsAltV, "Flip vertically", () => OnFlip?.Invoke(Direction.Vertical, false));
+                AddButton(FontAwesome.Solid.ArrowsAltV, GlobalActionKeyBindingStrings.EditorFlipVertically, () => OnFlip?.Invoke(Direction.Vertical, false));
 
             if (CanReverse)
-                reverseButton = addButton(FontAwesome.Solid.Backward, "Reverse pattern (Ctrl-G)", () => OnReverse?.Invoke());
+                AddButton(FontAwesome.Solid.Backward, GlobalActionKeyBindingStrings.EditorReverseSelection, () => OnReverse?.Invoke());
+
+            ExtraButtonsRequested?.Invoke(this);
         }
 
-        private SelectionBoxButton addButton(IconUsage icon, string tooltip, Action action)
+        public SelectionBoxButton AddButton(IconUsage icon, LocalisableString tooltip, Action action)
         {
             var button = new SelectionBoxButton(icon, tooltip)
             {
@@ -419,18 +399,23 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 buttons.Anchor = Anchor.TopLeft;
                 buttons.Origin = Anchor.TopLeft;
 
-                buttons.Position = ToLocalSpace(frozenButtonsPosition.Value) - new Vector2(button_padding);
+                var localPos = ToLocalSpace(frozenButtonsPosition.Value);
+                if (float.IsFinite(localPos.X) && float.IsFinite(localPos.Y))
+                    buttons.Position = localPos - new Vector2(button_padding);
                 return;
             }
 
             if (!animated && buttons.Transforms.Any())
                 return;
 
+            if (Parent == null)
+                return;
+
             var thisQuad = ScreenSpaceDrawQuad;
 
             // Shrink the parent quad to give a bit of padding so the buttons don't stick *right* on the border.
             // AABBFloat assumes no rotation. one would hope the whole editor is not being rotated.
-            var parentQuad = Parent!.ScreenSpaceDrawQuad.AABBFloat.Shrink(ToLocalSpace(thisQuad.TopLeft + new Vector2(button_padding * 2)));
+            var parentQuad = Parent.ScreenSpaceDrawQuad.AABBFloat.Shrink(ToLocalSpace(thisQuad.TopLeft + new Vector2(button_padding * 2)));
 
             float topExcess = thisQuad.TopLeft.Y - parentQuad.TopLeft.Y;
             float bottomExcess = parentQuad.BottomLeft.Y - thisQuad.BottomLeft.Y;
@@ -438,6 +423,9 @@ namespace osu.Game.Screens.Edit.Compose.Components
             float rightExcess = parentQuad.TopRight.X - thisQuad.TopRight.X;
 
             float minHeight = buttons.ScreenSpaceDrawQuad.Height;
+
+            if (!float.IsFinite(topExcess) || !float.IsFinite(bottomExcess) || !float.IsFinite(leftExcess) || !float.IsFinite(rightExcess) || !float.IsFinite(minHeight))
+                return;
 
             Anchor targetAnchor;
             Anchor targetOrigin;
@@ -447,7 +435,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
             {
                 targetAnchor = Anchor.BottomCentre;
                 targetOrigin = Anchor.BottomCentre;
-                targetPosition.Y = Math.Min(0, ToLocalSpace(Parent!.ScreenSpaceDrawQuad.BottomLeft).Y - DrawHeight);
+                targetPosition.Y = Math.Min(0, ToLocalSpace(Parent.ScreenSpaceDrawQuad.BottomLeft).Y - DrawHeight);
             }
             else if (topExcess > bottomExcess)
             {
@@ -460,7 +448,14 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 targetOrigin = Anchor.TopCentre;
             }
 
-            targetPosition.X += ToLocalSpace(thisQuad.TopLeft - new Vector2(Math.Min(0, leftExcess)) + new Vector2(Math.Min(0, rightExcess))).X;
+            float posXAdjustment = ToLocalSpace(thisQuad.TopLeft - new Vector2(Math.Min(0, leftExcess)) + new Vector2(Math.Min(0, rightExcess))).X;
+            if (!float.IsFinite(posXAdjustment))
+                return;
+
+            targetPosition.X += posXAdjustment;
+
+            if (!float.IsFinite(targetPosition.X) || !float.IsFinite(targetPosition.Y))
+                return;
 
             if (animated)
             {
@@ -474,7 +469,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
                 var delta = newPosition - originalPosition;
 
-                buttons.Position -= delta;
+                if (float.IsFinite(delta.X) && float.IsFinite(delta.Y))
+                    buttons.Position -= delta;
 
                 buttons.MoveTo(targetPosition, 300, Easing.OutQuint);
             }
@@ -483,6 +479,34 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 buttons.Anchor = targetAnchor;
                 buttons.Origin = targetOrigin;
                 buttons.Position = targetPosition;
+            }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            canRotate.UnbindAll();
+            canScaleX.UnbindAll();
+            canScaleY.UnbindAll();
+            canScaleDiagonally.UnbindAll();
+
+            OnFlip = null;
+            OnReverse = null;
+            OperationStarted = null;
+            OperationEnded = null;
+            ExtraButtonsRequested = null;
+
+            if (isDisposing && buttons != null)
+            {
+                foreach (var button in buttons)
+                {
+                    button.Clicked -= freezeButtonPosition;
+                    button.HoverLost -= unfreezeButtonPosition;
+
+                    button.OperationStarted -= operationStarted;
+                    button.OperationEnded -= operationEnded;
+                }
             }
         }
     }

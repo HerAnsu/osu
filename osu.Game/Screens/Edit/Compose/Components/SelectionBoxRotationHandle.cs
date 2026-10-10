@@ -70,7 +70,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 return false;
 
             rotationHandler.Begin();
-            return true;
+            return base.OnDragStart(e);
         }
 
         protected override void OnDrag(DragEvent e)
@@ -106,7 +106,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
         protected override void OnDragEnd(DragEndEvent e)
         {
             rotationHandler?.Commit();
-            UpdateHoverState();
+            base.OnDragEnd(e);
 
             cumulativeRotation.Value = null;
             rawCumulativeRotation = 0;
@@ -115,21 +115,37 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         private float convertDragEventToAngleOfRotation(DragEvent e)
         {
+            if (rotationHandler?.DefaultOrigin == null)
+                return 0;
+
             // Adjust coordinate system to the center of the selection
-            Vector2 center = selectionBox.ToLocalSpace(rotationHandler!.ToScreenSpace(rotationHandler!.DefaultOrigin!.Value));
+            Vector2 center = selectionBox.ToLocalSpace(rotationHandler.ToScreenSpace(rotationHandler.DefaultOrigin.Value));
+
+            if (!float.IsFinite(center.X) || !float.IsFinite(center.Y))
+                return 0;
 
             float startAngle = MathF.Atan2(e.LastMousePosition.Y - center.Y, e.LastMousePosition.X - center.X);
             float endAngle = MathF.Atan2(e.MousePosition.Y - center.Y, e.MousePosition.X - center.X);
 
-            return (endAngle - startAngle) * 180 / MathF.PI;
+            float delta = (endAngle - startAngle) * 180 / MathF.PI;
+            return float.IsFinite(delta) ? delta : 0;
         }
 
         private void applyRotation(bool shouldSnap)
         {
+            if (!float.IsFinite(rawCumulativeRotation))
+            {
+                rawCumulativeRotation = 0;
+                return;
+            }
+
             float newRotation = shouldSnap ? snap(rawCumulativeRotation, snap_step) : MathF.Round(rawCumulativeRotation);
             newRotation = ((newRotation + 360 + 180) % 360) - 180;
             if (MathF.Abs(newRotation) == 180)
                 newRotation = 180;
+
+            if (!float.IsFinite(newRotation))
+                return;
 
             cumulativeRotation.Value = newRotation;
 
@@ -138,5 +154,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
         }
 
         private float snap(float value, float step) => MathF.Round(value / step) * step;
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            cumulativeRotation.UnbindAll();
+        }
     }
 }

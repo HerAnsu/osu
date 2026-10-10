@@ -203,7 +203,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             }, true);
 
             if (!didSelect)
-                scaleOrigin.Items.First(b => !b.Selected.Disabled).Select();
+                scaleOrigin.Items.FirstOrDefault(b => !b.Selected.Disabled)?.Select();
 
             gridCentreButton.Selected.BindValueChanged(b =>
             {
@@ -222,6 +222,9 @@ namespace osu.Game.Rulesets.Osu.Edit
             {
                 // can happen if the popover is dismissed by a keyboard key press while dragging UI controls
                 if (!scaleHandler.OperationInProgress.Value)
+                    return;
+
+                if (!float.IsFinite(scale.NewValue.Scale))
                     return;
 
                 var newScale = new Vector2(scale.NewValue.Scale, scale.NewValue.Scale);
@@ -273,7 +276,8 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (!scaleInfo.Value.YAxis)
                 scale.Y = max_scale;
 
-            scaleInputBindable.MaxValue = MathF.Max(1, MathF.Min(scale.X, scale.Y));
+            float rawMax = MathF.Min(scale.X, scale.Y);
+            float newMax = float.IsFinite(rawMax) ? MathF.Max(1, rawMax) : max_scale;
 
             scale = scaleHandler.ClampScaleToPlayfieldBounds(new Vector2(min_scale), getOriginPosition(scaleInfo.Value), getAdjustAxis(scaleInfo.Value), getRotation(scaleInfo.Value));
 
@@ -282,7 +286,16 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (!scaleInfo.Value.YAxis)
                 scale.Y = min_scale;
 
-            scaleInputBindable.MinValue = MathF.Min(1, MathF.Max(scale.X, scale.Y));
+            float rawMin = MathF.Max(scale.X, scale.Y);
+            float newMin = float.IsFinite(rawMin) ? MathF.Min(1, rawMin) : min_scale;
+
+            if (newMin > newMax)
+                newMin = newMax;
+
+            // Reset bindable bounds first to prevent ArgumentException if MinValue > MaxValue during reassignment.
+            (scaleInputBindable.MinValue, scaleInputBindable.MaxValue) = (float.MinValue, float.MaxValue);
+            scaleInputBindable.MinValue = newMin;
+            scaleInputBindable.MaxValue = newMax;
         }
 
         private void setOrigin(EditorOrigin origin)
@@ -328,10 +341,18 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         private float getRotation(PreciseScaleInfo scale) => scale.Origin == EditorOrigin.GridCentre ? gridToolbox.GridLinesRotation.Value : 0;
 
+        private bool operationActive;
+
         protected override void PopIn()
         {
             base.PopIn();
-            scaleHandler.Begin();
+
+            if (!operationActive)
+            {
+                scaleHandler.Begin();
+                operationActive = true;
+            }
+
             updateMinMaxScale();
         }
 
@@ -339,7 +360,11 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             base.PopOut();
 
-            if (IsLoaded) scaleHandler.Commit();
+            if (operationActive)
+            {
+                scaleHandler.Commit();
+                operationActive = false;
+            }
         }
 
         public override bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
@@ -351,6 +376,21 @@ namespace osu.Game.Rulesets.Osu.Edit
             }
 
             return base.OnPressed(e);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            if (operationActive && scaleHandler?.OperationInProgress.Value == true)
+            {
+                scaleHandler.Commit();
+                operationActive = false;
+            }
+
+            selectedItems.UnbindAll();
+            configScaleOrigin.UnbindAll();
+            scaleInfo.UnbindAll();
+
+            base.Dispose(isDisposing);
         }
     }
 

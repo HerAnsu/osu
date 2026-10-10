@@ -22,6 +22,9 @@ namespace osu.Game.Utils
         /// <param name="angle">The angle to rotate (in degrees).</param>
         public static Vector2 RotatePointAroundOrigin(Vector2 point, Vector2 origin, float angle)
         {
+            if (!float.IsFinite(angle) || !float.IsFinite(point.X) || !float.IsFinite(point.Y) || !float.IsFinite(origin.X) || !float.IsFinite(origin.Y))
+                return point;
+
             angle = -angle;
 
             point.X -= origin.X;
@@ -42,6 +45,9 @@ namespace osu.Game.Utils
         /// <param name="angle">The angle to rotate (in degrees).</param>
         public static Vector2 RotateVector(Vector2 vector, float angle)
         {
+            if (!float.IsFinite(angle) || !float.IsFinite(vector.X) || !float.IsFinite(vector.Y))
+                return vector;
+
             return new Vector2(
                 vector.X * MathF.Cos(float.DegreesToRadians(angle)) + vector.Y * MathF.Sin(float.DegreesToRadians(angle)),
                 vector.X * -MathF.Sin(float.DegreesToRadians(angle)) + vector.Y * MathF.Cos(float.DegreesToRadians(angle))
@@ -58,6 +64,8 @@ namespace osu.Game.Utils
         public static Vector2 GetFlippedPosition(Direction direction, Quad quad, Vector2 position)
         {
             var centre = quad.Centre;
+            if (!float.IsFinite(centre.X) || !float.IsFinite(centre.Y) || !float.IsFinite(position.X) || !float.IsFinite(position.Y))
+                return position;
 
             switch (direction)
             {
@@ -83,6 +91,8 @@ namespace osu.Game.Utils
         public static Vector2 GetFlippedPosition(Vector2 axis, Quad quad, Vector2 position)
         {
             var centre = quad.Centre;
+            if (!float.IsFinite(centre.X) || !float.IsFinite(centre.Y) || !float.IsFinite(position.X) || !float.IsFinite(position.Y) || !float.IsFinite(axis.X) || !float.IsFinite(axis.Y))
+                return position;
 
             return position - 2 * Vector2.Dot(position - centre, axis) * axis;
         }
@@ -93,15 +103,18 @@ namespace osu.Game.Utils
         /// </summary>
         public static Vector2 GetScaledPosition(Anchor reference, Vector2 scale, Quad selectionQuad, Vector2 position)
         {
+            if (!float.IsFinite(scale.X) || !float.IsFinite(scale.Y) || !float.IsFinite(position.X) || !float.IsFinite(position.Y))
+                return position;
+
             // adjust the direction of scale depending on which side the user is dragging.
             float xOffset = ((reference & Anchor.x0) > 0) ? -scale.X : 0;
             float yOffset = ((reference & Anchor.y0) > 0) ? -scale.Y : 0;
 
             // guard against no-ops and NaN.
-            if (scale.X != 0 && selectionQuad.Width > 0)
+            if (scale.X != 0 && selectionQuad.Width > 0 && float.IsFinite(selectionQuad.Width) && float.IsFinite(selectionQuad.TopLeft.X))
                 position.X = selectionQuad.TopLeft.X + xOffset + (position.X - selectionQuad.TopLeft.X) / selectionQuad.Width * (selectionQuad.Width + scale.X);
 
-            if (scale.Y != 0 && selectionQuad.Height > 0)
+            if (scale.Y != 0 && selectionQuad.Height > 0 && float.IsFinite(selectionQuad.Height) && float.IsFinite(selectionQuad.TopLeft.Y))
                 position.Y = selectionQuad.TopLeft.Y + yOffset + (position.Y - selectionQuad.TopLeft.Y) / selectionQuad.Height * (selectionQuad.Height + scale.Y);
 
             return position;
@@ -113,6 +126,9 @@ namespace osu.Game.Utils
         /// </summary>
         public static Vector2 GetScaledPosition(Vector2 scale, Vector2 origin, Vector2 position, float axisRotation = 0)
         {
+            if (!float.IsFinite(scale.X) || !float.IsFinite(scale.Y) || !float.IsFinite(origin.X) || !float.IsFinite(origin.Y) || !float.IsFinite(position.X) || !float.IsFinite(position.Y) || !float.IsFinite(axisRotation))
+                return position;
+
             return origin + RotateVector(RotateVector(position - origin, axisRotation) * scale, -axisRotation);
         }
 
@@ -122,18 +138,23 @@ namespace osu.Game.Utils
         /// <param name="points">The points to calculate a quad for.</param>
         public static Quad GetSurroundingQuad(IEnumerable<Vector2> points)
         {
-            if (!points.Any())
-                return new Quad();
-
             Vector2 minPosition = new Vector2(float.MaxValue, float.MaxValue);
             Vector2 maxPosition = new Vector2(float.MinValue, float.MinValue);
+            bool any = false;
 
             // Go through all hitobjects to make sure they would remain in the bounds of the editor after movement, before any movement is attempted
             foreach (var p in points)
             {
+                if (!float.IsFinite(p.X) || !float.IsFinite(p.Y))
+                    continue;
+
+                any = true;
                 minPosition = Vector2.ComponentMin(minPosition, p);
                 maxPosition = Vector2.ComponentMax(maxPosition, p);
             }
+
+            if (!any)
+                return new Quad();
 
             Vector2 size = maxPosition - minPosition;
 
@@ -145,8 +166,58 @@ namespace osu.Game.Utils
         /// </summary>
         /// <param name="hitObjects">The hit objects to calculate a quad for.</param>
         /// <param name="startAndEndOnly">Whether to only include the start and end positions of the slider, or include every control point in the slider.</param>
-        public static Quad GetSurroundingQuad(IEnumerable<IHasPosition> hitObjects, bool startAndEndOnly = false) =>
-            GetSurroundingQuad(startAndEndOnly ? enumerateStartAndEndPositions(hitObjects) : enumeratePositions(hitObjects));
+        public static Quad GetSurroundingQuad(IEnumerable<IHasPosition> hitObjects, bool startAndEndOnly = false)
+        {
+            Vector2 minPosition = new Vector2(float.MaxValue, float.MaxValue);
+            Vector2 maxPosition = new Vector2(float.MinValue, float.MinValue);
+            bool any = false;
+
+            foreach (var h in hitObjects)
+            {
+                var hPos = h.Position;
+                if (float.IsFinite(hPos.X) && float.IsFinite(hPos.Y))
+                {
+                    any = true;
+                    minPosition = Vector2.ComponentMin(minPosition, hPos);
+                    maxPosition = Vector2.ComponentMax(maxPosition, hPos);
+                }
+
+                if (h is IHasPath path)
+                {
+                    if (startAndEndOnly)
+                    {
+                        var endPos = h.Position + (Vector2)path.Path.PositionAt(1);
+                        if (float.IsFinite(endPos.X) && float.IsFinite(endPos.Y))
+                        {
+                            any = true;
+                            minPosition = Vector2.ComponentMin(minPosition, endPos);
+                            maxPosition = Vector2.ComponentMax(maxPosition, endPos);
+                        }
+                    }
+                    else
+                    {
+                        var cps = path.Path.ControlPoints;
+                        var pos = h.Position;
+                        for (int i = 0; i < cps.Count; i++)
+                        {
+                            var cpPos = pos + cps[i].Position;
+                            if (float.IsFinite(cpPos.X) && float.IsFinite(cpPos.Y))
+                            {
+                                any = true;
+                                minPosition = Vector2.ComponentMin(minPosition, cpPos);
+                                maxPosition = Vector2.ComponentMax(maxPosition, cpPos);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!any)
+                return new Quad();
+
+            Vector2 size = maxPosition - minPosition;
+            return new Quad(minPosition.X, minPosition.Y, size.X, size.Y);
+        }
 
         /// <summary>
         /// Returns the points that make up the convex hull of the provided points.
@@ -154,10 +225,16 @@ namespace osu.Game.Utils
         /// <param name="points">The points to calculate a convex hull.</param>
         public static List<Vector2> GetConvexHull(IEnumerable<Vector2> points)
         {
-            var pointsList = points.OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
+            var pointsList = points.Where(p => float.IsFinite(p.X) && float.IsFinite(p.Y)).ToList();
 
             if (pointsList.Count < 3)
                 return pointsList;
+
+            pointsList.Sort(static (a, b) =>
+            {
+                int cmp = a.X.CompareTo(b.X);
+                return cmp != 0 ? cmp : a.Y.CompareTo(b.Y);
+            });
 
             var convexHullLower = new List<Vector2>
             {
@@ -197,13 +274,31 @@ namespace osu.Game.Utils
 
             return convexHullLower;
 
-            float crossProduct(Vector2 v1, Vector2 v2) => v1.X * v2.Y - v1.Y * v2.X;
+            static float crossProduct(Vector2 v1, Vector2 v2) => v1.X * v2.Y - v1.Y * v2.X;
 
-            bool isClockwise(Vector2 a, Vector2 b, Vector2 c) => crossProduct(b - a, c - a) >= 0;
+            static bool isClockwise(Vector2 a, Vector2 b, Vector2 c) => crossProduct(b - a, c - a) >= 0;
         }
 
-        public static List<Vector2> GetConvexHull(IEnumerable<IHasPosition> hitObjects) =>
-            GetConvexHull(enumeratePositions(hitObjects));
+        public static List<Vector2> GetConvexHull(IEnumerable<IHasPosition> hitObjects)
+        {
+            var points = new List<Vector2>();
+            foreach (var h in hitObjects)
+            {
+                if (h is IHasPath path)
+                {
+                    var cps = path.Path.ControlPoints;
+                    var pos = h.Position;
+                    for (int i = 0; i < cps.Count; i++)
+                        points.Add(pos + cps[i].Position);
+                }
+                else
+                {
+                    points.Add(h.Position);
+                }
+            }
+
+            return GetConvexHull(points);
+        }
 
         private static IEnumerable<Vector2> enumerateStartAndEndPositions(IEnumerable<IHasPosition> hitObjects) =>
             hitObjects.SelectMany(h =>
@@ -243,11 +338,23 @@ namespace osu.Game.Utils
         // Function to return a unique circle that intersects three points
         private static (Vector2, float) circleFrom(Vector2 a, Vector2 b, Vector2 c)
         {
-            if (Precision.AlmostEquals(0, (b.Y - a.Y) * (c.X - a.X) - (b.X - a.X) * (c.Y - a.Y)))
-                return circleFrom(a, b);
-
             // See: https://en.wikipedia.org/wiki/Circumcircle#Cartesian_coordinates
             float d = 2 * (a.X * (b - c).Y + b.X * (c - a).Y + c.X * (a - b).Y);
+
+            if (!float.IsFinite(d) || Precision.AlmostEquals(d, 0, 1e-4f))
+            {
+                float dab = Vector2.DistanceSquared(a, b);
+                float dbc = Vector2.DistanceSquared(b, c);
+                float dac = Vector2.DistanceSquared(a, c);
+
+                if (dab >= dbc && dab >= dac)
+                    return circleFrom(a, b);
+                if (dbc >= dab && dbc >= dac)
+                    return circleFrom(b, c);
+
+                return circleFrom(a, c);
+            }
+
             float aSq = a.LengthSquared;
             float bSq = b.LengthSquared;
             float cSq = c.LengthSquared;
@@ -256,14 +363,26 @@ namespace osu.Game.Utils
                 aSq * (b - c).Y + bSq * (c - a).Y + cSq * (a - b).Y,
                 aSq * (c - b).X + bSq * (a - c).X + cSq * (b - a).X) / d;
 
-            return (centre, Vector2.Distance(a, centre));
+            if (!float.IsFinite(centre.X) || !float.IsFinite(centre.Y))
+                return circleFrom(a, b);
+
+            float radius = Vector2.Distance(a, centre);
+            if (!float.IsFinite(radius))
+                return (Vector2.Zero, 0);
+
+            return (centre, radius);
         }
 
         // Function to return the smallest circle that intersects 2 points
         private static (Vector2, float) circleFrom(Vector2 a, Vector2 b)
         {
             var centre = (a + b) / 2.0f;
-            return (centre, Vector2.Distance(a, b) / 2.0f);
+            float radius = Vector2.Distance(a, b) / 2.0f;
+
+            if (!float.IsFinite(centre.X) || !float.IsFinite(centre.Y) || !float.IsFinite(radius))
+                return (Vector2.Zero, 0);
+
+            return (centre, radius);
         }
 
         // Function to check whether a circle encloses the given points
@@ -321,7 +440,7 @@ namespace osu.Game.Utils
         {
             // Using Welzl's algorithm to find the minimum enclosing circle
             // https://www.geeksforgeeks.org/minimum-enclosing-circle-using-welzls-algorithm/
-            List<Vector2> p = points.ToList();
+            List<Vector2> p = points.Where(pt => float.IsFinite(pt.X) && float.IsFinite(pt.Y)).ToList();
 
             var stack = new Stack<(Vector2?, int)>();
             var r = new List<Vector2>(3);
@@ -382,7 +501,17 @@ namespace osu.Game.Utils
         /// Function to find the minimum enclosing circle for a collection of hit objects.
         /// </summary>
         /// <returns>A tuple containing the circle centre and radius.</returns>
-        public static (Vector2, float) MinimumEnclosingCircle(IEnumerable<IHasPosition> hitObjects) =>
-            MinimumEnclosingCircle(enumerateStartAndEndPositions(hitObjects));
+        public static (Vector2, float) MinimumEnclosingCircle(IEnumerable<IHasPosition> hitObjects)
+        {
+            var points = new List<Vector2>();
+            foreach (var h in hitObjects)
+            {
+                points.Add(h.Position);
+                if (h is IHasPath path)
+                    points.Add(h.Position + (Vector2)path.Path.PositionAt(1));
+            }
+
+            return MinimumEnclosingCircle(points);
+        }
     }
 }

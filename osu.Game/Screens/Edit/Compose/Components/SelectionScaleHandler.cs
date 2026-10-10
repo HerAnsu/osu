@@ -55,6 +55,11 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// <param name="axisRotation">The rotation of the axes in degrees.</param>
         public void ScaleSelection(Vector2 scale, Vector2? origin = null, Axes adjustAxis = Axes.Both, float axisRotation = 0)
         {
+            if (!float.IsFinite(scale.X) || !float.IsFinite(scale.Y) || !float.IsFinite(axisRotation))
+                return;
+            if (origin != null && (!float.IsFinite(origin.Value.X) || !float.IsFinite(origin.Value.Y)))
+                return;
+
             Begin();
             Update(scale, origin, adjustAxis, axisRotation);
             Commit();
@@ -108,6 +113,16 @@ namespace osu.Game.Screens.Edit.Compose.Components
         public virtual void Commit()
         {
             OperationInProgress.Value = false;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            OperationInProgress.UnbindAll();
+            CanScaleX.UnbindAll();
+            CanScaleY.UnbindAll();
+            CanScaleDiagonally.UnbindAll();
         }
     }
 }

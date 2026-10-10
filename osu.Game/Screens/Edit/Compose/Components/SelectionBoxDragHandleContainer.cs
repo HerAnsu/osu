@@ -141,5 +141,23 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             return rotationHandles.SingleOrDefault(r => r.Anchor == handle.Anchor);
         }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (isDisposing)
+            {
+                foreach (var handle in allDragHandles)
+                {
+                    handle.HoverGained -= updateRotationHandlesVisibility;
+                    handle.HoverLost -= updateRotationHandlesVisibility;
+                    handle.MouseDown -= updateRotationHandlesVisibility;
+                    handle.MouseUp -= updateRotationHandlesVisibility;
+                }
+
+                allDragHandles.Clear();
+            }
+        }
     }
 }

@@ -49,6 +49,11 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// </param>
         public void Rotate(float rotation, Vector2? origin = null)
         {
+            if (!float.IsFinite(rotation))
+                return;
+            if (origin != null && (!float.IsFinite(origin.Value.X) || !float.IsFinite(origin.Value.Y)))
+                return;
+
             Begin();
             Update(rotation, origin);
             Commit();
@@ -100,6 +105,15 @@ namespace osu.Game.Screens.Edit.Compose.Components
         public virtual void Commit()
         {
             OperationInProgress.Value = false;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            OperationInProgress.UnbindAll();
+            CanRotateAroundSelectionOrigin.UnbindAll();
+            CanRotateAroundPlayfieldOrigin.UnbindAll();
         }
     }
 }

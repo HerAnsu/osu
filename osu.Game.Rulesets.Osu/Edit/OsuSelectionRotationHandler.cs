@@ -9,7 +9,11 @@ using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Objects;
+using osu.Game.Rulesets.Osu.UI;
+using osu.Framework.Graphics.Primitives;
+using osu.Framework.Utils;
 using osu.Game.Screens.Edit;
 using osu.Game.Screens.Edit.Compose.Components;
 using osu.Game.Utils;
@@ -22,11 +26,15 @@ namespace osu.Game.Rulesets.Osu.Edit
         [Resolved]
         private IEditorChangeHandler? changeHandler { get; set; }
 
+        [Resolved]
+        private EditorBeatmap? editorBeatmap { get; set; }
+
         private BindableList<HitObject> selectedItems { get; } = new BindableList<HitObject>();
 
         [BackgroundDependencyLoader]
         private void load(EditorBeatmap editorBeatmap)
         {
+            this.editorBeatmap = editorBeatmap;
             selectedItems.BindTo(editorBeatmap.SelectedHitObjects);
         }
 
@@ -72,6 +80,9 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (!OperationInProgress.Value)
                 throw new InvalidOperationException($"Cannot {nameof(Update)} a rotate operation without calling {nameof(Begin)} first!");
 
+            if (!float.IsFinite(rotation) || (origin.HasValue && (!float.IsFinite(origin.Value.X) || !float.IsFinite(origin.Value.Y))))
+                return;
+
             Debug.Assert(objectsInRotation != null && originalPositions != null && originalPathControlPointPositions != null && DefaultOrigin != null);
 
             Vector2 actualOrigin = origin ?? DefaultOrigin.Value;
@@ -84,7 +95,9 @@ namespace osu.Game.Rulesets.Osu.Edit
                 {
                     var originalPath = originalPathControlPointPositions[withPath];
 
-                    for (int i = 0; i < withPath.Path.ControlPoints.Count; ++i)
+                    int count = Math.Min(withPath.Path.ControlPoints.Count, originalPath.Length);
+
+                    for (int i = 0; i < count; ++i)
                         withPath.Path.ControlPoints[i].Position = GeometryUtils.RotatePointAroundOrigin(originalPath[i], Vector2.Zero, rotation);
                 }
             }
@@ -93,7 +106,18 @@ namespace osu.Game.Rulesets.Osu.Edit
         public override void Commit()
         {
             if (!OperationInProgress.Value)
-                throw new InvalidOperationException($"Cannot {nameof(Commit)} a rotate operation without calling {nameof(Begin)} first!");
+                return;
+
+            if (objectsInRotation != null)
+            {
+                moveSelectionInBounds();
+
+                foreach (var ho in objectsInRotation)
+                    editorBeatmap?.Update(ho);
+
+                if (editorBeatmap != null)
+                    Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+            }
 
             changeHandler?.EndChange();
 
@@ -105,7 +129,46 @@ namespace osu.Game.Rulesets.Osu.Edit
             DefaultOrigin = null;
         }
 
-        private IEnumerable<OsuHitObject> selectedMovableObjects => selectedItems.Cast<OsuHitObject>()
+        private void moveSelectionInBounds()
+        {
+            if (objectsInRotation == null || objectsInRotation.Length == 0)
+                return;
+
+            Quad quad = GeometryUtils.GetSurroundingQuad(objectsInRotation, true);
+
+            Vector2 delta = Vector2.Zero;
+
+            if (quad.TopLeft.X < 0)
+                delta.X -= quad.TopLeft.X;
+            if (quad.TopLeft.Y < 0)
+                delta.Y -= quad.TopLeft.Y;
+
+            if (quad.BottomRight.X > OsuPlayfield.BASE_SIZE.X)
+                delta.X -= quad.BottomRight.X - OsuPlayfield.BASE_SIZE.X;
+            if (quad.BottomRight.Y > OsuPlayfield.BASE_SIZE.Y)
+                delta.Y -= quad.BottomRight.Y - OsuPlayfield.BASE_SIZE.Y;
+
+            if (!float.IsFinite(delta.X) || !float.IsFinite(delta.Y) || Precision.AlmostEquals(delta, Vector2.Zero))
+                return;
+
+            foreach (var h in objectsInRotation)
+                h.Position += delta;
+        }
+
+        private IEnumerable<OsuHitObject> selectedMovableObjects => selectedItems.OfType<OsuHitObject>()
                                                                                  .Where(h => h is not Spinner);
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (OperationInProgress.Value)
+            {
+                changeHandler?.EndChange();
+                OperationInProgress.Value = false;
+            }
+
+            selectedItems.UnbindAll();
+        }
     }
 }
