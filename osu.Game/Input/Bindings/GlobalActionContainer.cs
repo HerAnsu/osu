@@ -139,13 +139,27 @@ namespace osu.Game.Input.Bindings
             new KeyBinding(new[] { InputKey.T }, GlobalAction.EditorTapForBPM),
             new KeyBinding(new[] { InputKey.Control, InputKey.H }, GlobalAction.EditorFlipHorizontally),
             new KeyBinding(new[] { InputKey.Control, InputKey.J }, GlobalAction.EditorFlipVertically),
+            new KeyBinding(new[] { InputKey.Control, InputKey.G }, GlobalAction.EditorReverseSelection),
+            new KeyBinding(new[] { InputKey.Control, InputKey.Period }, GlobalAction.EditorRotateClockwise),
+            new KeyBinding(new[] { InputKey.Control, InputKey.Comma }, GlobalAction.EditorRotateCounterClockwise),
+            new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.M }, GlobalAction.EditorMergeSelection),
             new KeyBinding(new[] { InputKey.Control, InputKey.Alt, InputKey.MouseWheelDown }, GlobalAction.EditorDecreaseDistanceSpacing),
             new KeyBinding(new[] { InputKey.Control, InputKey.Alt, InputKey.MouseWheelUp }, GlobalAction.EditorIncreaseDistanceSpacing),
+            new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.MouseWheelDown }, GlobalAction.EditorDecreaseSliderVelocity),
+            new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.MouseWheelUp }, GlobalAction.EditorIncreaseSliderVelocity),
+            new KeyBinding(new[] { InputKey.Control, InputKey.Alt, InputKey.Down }, GlobalAction.EditorDecreaseSliderVelocity),
+            new KeyBinding(new[] { InputKey.Control, InputKey.Alt, InputKey.Up }, GlobalAction.EditorIncreaseSliderVelocity),
             new KeyBinding(new[] { InputKey.Control, InputKey.MouseWheelDown }, GlobalAction.EditorCyclePreviousBeatSnapDivisor),
             new KeyBinding(new[] { InputKey.Control, InputKey.MouseWheelUp }, GlobalAction.EditorCycleNextBeatSnapDivisor),
             new KeyBinding(InputKey.None, GlobalAction.EditorToggleMoveControl),
             new KeyBinding(new[] { InputKey.Control, InputKey.R }, GlobalAction.EditorToggleRotateControl),
             new KeyBinding(new[] { InputKey.Control, InputKey.E }, GlobalAction.EditorToggleScaleControl),
+            new KeyBinding(InputKey.Space, GlobalAction.EditorTogglePlayPause),
+            new KeyBinding(InputKey.C, GlobalAction.EditorTogglePlayPause),
+            new KeyBinding(InputKey.Left, GlobalAction.EditorStepBackward),
+            new KeyBinding(InputKey.Right, GlobalAction.EditorStepForward),
+            new KeyBinding(InputKey.Up, GlobalAction.EditorSeekToPreviousTimingPoint),
+            new KeyBinding(InputKey.Down, GlobalAction.EditorSeekToNextTimingPoint),
             new KeyBinding(new[] { InputKey.Control, InputKey.Left }, GlobalAction.EditorSeekToPreviousHitObject),
             new KeyBinding(new[] { InputKey.Control, InputKey.Right }, GlobalAction.EditorSeekToNextHitObject),
             new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.Left }, GlobalAction.EditorSeekToPreviousSamplePoint),
@@ -154,6 +168,9 @@ namespace osu.Game.Input.Bindings
             new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.B }, GlobalAction.EditorRemoveClosestBookmark),
             new KeyBinding(new[] { InputKey.Alt, InputKey.Left }, GlobalAction.EditorSeekToPreviousBookmark),
             new KeyBinding(new[] { InputKey.Alt, InputKey.Right }, GlobalAction.EditorSeekToNextBookmark),
+            new KeyBinding(InputKey.X, GlobalAction.EditorRestartPlayback),
+            new KeyBinding(InputKey.Z, GlobalAction.EditorSeekToStart),
+            new KeyBinding(InputKey.V, GlobalAction.EditorSeekToEnd),
             new KeyBinding(new[] { InputKey.Control, InputKey.L }, GlobalAction.EditorDiscardUnsavedChanges),
             new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.U }, GlobalAction.EditorSubmitBeatmap),
             new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.O }, GlobalAction.EditorEditExternally),
@@ -539,7 +556,49 @@ namespace osu.Game.Input.Bindings
         EditorEditExternally,
 
         [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.FastForwardReplay))]
-        FastForwardReplay
+        FastForwardReplay,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorReverseSelection))]
+        EditorReverseSelection,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorRotateClockwise))]
+        EditorRotateClockwise,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorRotateCounterClockwise))]
+        EditorRotateCounterClockwise,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorMergeSelection))]
+        EditorMergeSelection,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorIncreaseSliderVelocity))]
+        EditorIncreaseSliderVelocity,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorDecreaseSliderVelocity))]
+        EditorDecreaseSliderVelocity,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorTogglePlayPause))]
+        EditorTogglePlayPause,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorStepBackward))]
+        EditorStepBackward,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorStepForward))]
+        EditorStepForward,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorSeekToPreviousTimingPoint))]
+        EditorSeekToPreviousTimingPoint,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorSeekToNextTimingPoint))]
+        EditorSeekToNextTimingPoint,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorRestartPlayback))]
+        EditorRestartPlayback,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorSeekToStart))]
+        EditorSeekToStart,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorSeekToEnd))]
+        EditorSeekToEnd,
     }
 
     public enum GlobalActionCategory

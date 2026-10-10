@@ -1,0 +1,110 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using System;
+using System.Linq;
+using System.Reflection;
+using NUnit.Framework;
+using osu.Framework.Bindables;
+using osu.Framework.Extensions;
+using osu.Framework.Localisation;
+using osu.Game.Input.Bindings;
+using osu.Game.Localisation;
+
+namespace osu.Game.Tests.Editing
+{
+    [TestFixture]
+    public class EditorKeyBindingsTest
+    {
+        private static readonly GlobalAction[] new_editor_actions =
+        {
+            GlobalAction.EditorReverseSelection,
+            GlobalAction.EditorRotateClockwise,
+            GlobalAction.EditorRotateCounterClockwise,
+            GlobalAction.EditorMergeSelection,
+            GlobalAction.EditorIncreaseSliderVelocity,
+            GlobalAction.EditorDecreaseSliderVelocity,
+            GlobalAction.EditorTogglePlayPause,
+            GlobalAction.EditorStepBackward,
+            GlobalAction.EditorStepForward,
+            GlobalAction.EditorSeekToPreviousTimingPoint,
+            GlobalAction.EditorSeekToNextTimingPoint,
+            GlobalAction.EditorRestartPlayback,
+            GlobalAction.EditorSeekToStart,
+            GlobalAction.EditorSeekToEnd,
+        };
+
+        [Test]
+        public void TestNewEditorActionsPresentInEditorCategory()
+        {
+            var editorActions = GlobalActionContainer.GetGlobalActionsFor(GlobalActionCategory.Editor).ToArray();
+
+            foreach (var action in new_editor_actions)
+            {
+                Assert.That(editorActions, Contains.Item(action), $"Action {action} should be in GlobalActionCategory.Editor");
+            }
+        }
+
+        [Test]
+        public void TestNewEditorActionsHaveDefaultKeyBindings()
+        {
+            var defaultBindings = GlobalActionContainer.GetDefaultBindingsFor(GlobalActionCategory.Editor).ToArray();
+
+            foreach (var action in new_editor_actions)
+            {
+                Assert.That(defaultBindings.Any(b => (GlobalAction)b.Action == action), Is.True, $"Action {action} should have at least one default keybinding");
+            }
+        }
+
+        [Test]
+        public void TestNewEditorActionsHaveEnglishDescriptions()
+        {
+            foreach (var action in new_editor_actions)
+            {
+                LocalisableString description = action.GetLocalisableDescription();
+                Assert.That(description.ToString(), Is.Not.Null.And.Not.Empty, $"Action {action} should have an English description");
+
+                var translatable = getTranslatableString(description);
+                Assert.That(translatable, Is.Not.Null, $"Action {action} should be backed by a TranslatableString");
+                Assert.That(translatable!.Format, Is.Not.Null.And.Not.Empty, $"Action {action} should have a fallback format");
+            }
+        }
+
+        [Test]
+        public void TestRussianLocalisationsResolve()
+        {
+            var ruStore = new ResourceManagerLocalisationStore("ru");
+
+            foreach (var action in new_editor_actions)
+            {
+                var translatable = getTranslatableString(action.GetLocalisableDescription());
+                Assert.That(translatable, Is.Not.Null, $"Action {action} should be backed by a TranslatableString");
+
+                string? ruText = ruStore.Get(translatable!.Key);
+                Assert.That(ruText, Is.Not.Null.And.Not.Empty, $"Action {action} should have a Russian translation for key '{translatable.Key}'");
+                Assert.That(ruText, Is.Not.EqualTo(translatable.Format), $"Action {action} Russian translation should differ from English format");
+            }
+        }
+
+        [Test]
+        public void TestEnglishCultureUsesFallbacks()
+        {
+            var enStore = new ResourceManagerLocalisationStore("en");
+
+            foreach (var action in new_editor_actions)
+            {
+                var translatable = getTranslatableString(action.GetLocalisableDescription());
+                Assert.That(translatable, Is.Not.Null, $"Action {action} should be backed by a TranslatableString");
+
+                // In osu!, enStore.Get returns null so the system falls back to code-first TranslatableString.Format
+                Assert.That(enStore.Get(translatable!.Key), Is.Null);
+            }
+        }
+
+        private static TranslatableString? getTranslatableString(LocalisableString localisableString)
+        {
+            var field = typeof(LocalisableString).GetField("Data", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            return field?.GetValue(localisableString) as TranslatableString;
+        }
+    }
+}

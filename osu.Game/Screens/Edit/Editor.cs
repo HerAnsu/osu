@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -172,6 +172,8 @@ namespace osu.Game.Screens.Edit
         private readonly EditorLoader loader;
 
         private EditorScreen currentScreen;
+
+        private Action difficultyMenuSaveStateAction;
 
         private readonly BindableBeatDivisor beatDivisor = new BindableBeatDivisor();
         private EditorClock clock;
@@ -501,6 +503,14 @@ namespace osu.Game.Screens.Edit
 
             // redundant (should have happened via a `resetTrack()` call in `OnExiting()`), but done for safety
             musicController.TrackChanged -= onTrackChanged;
+
+            if (difficultyMenuSaveStateAction != null && editorBeatmap != null)
+                editorBeatmap.SaveStateTriggered -= difficultyMenuSaveStateAction;
+
+            Saved = null;
+            Mode.UnbindAll();
+            samplePlaybackDisabled.UnbindAll();
+            MutationTracker.InProgress.UnbindAll();
         }
 
         private void onTrackChanged(WorkingBeatmap working, TrackChangeDirection direction) => clock.ChangeSource(working.Track);
@@ -658,80 +668,6 @@ namespace osu.Game.Screens.Edit
 
         protected override bool OnKeyDown(KeyDownEvent e)
         {
-            if (e.ControlPressed || e.AltPressed || e.SuperPressed) return false;
-
-            switch (e.Key)
-            {
-                case Key.Left:
-                    seek(e, -1);
-                    return true;
-
-                case Key.Right:
-                    seek(e, 1);
-                    return true;
-
-                // Of those, these two keys are reversed from stable because it feels more natural (and matches mouse wheel scroll directionality).
-                case Key.Up:
-                    seekControlPoint(-1);
-                    return true;
-
-                case Key.Down:
-                    seekControlPoint(1);
-                    return true;
-
-                // Track traversal keys.
-                // Matching osu-stable implementations.
-                case Key.Z:
-                    if (e.Repeat)
-                        return false;
-
-                    // Seek to first object time, or track start if already there.
-                    double? firstObjectTime = editorBeatmap.HitObjects.FirstOrDefault()?.StartTime;
-
-                    if (firstObjectTime == null || clock.CurrentTime == firstObjectTime)
-                        clock.Seek(0);
-                    else
-                        clock.Seek(firstObjectTime.Value);
-                    return true;
-
-                case Key.X:
-                    if (e.Repeat)
-                        return false;
-
-                    // Restart playback from beginning of track.
-                    clock.Seek(0);
-                    clock.Start();
-                    return true;
-
-                case Key.C:
-                    if (e.Repeat)
-                        return false;
-
-                    // Pause or resume.
-                    if (clock.IsRunning)
-                        clock.Stop();
-                    else
-                        clock.Start();
-                    return true;
-
-                case Key.V:
-                    if (e.Repeat)
-                        return false;
-
-                    // Seek to last object time, or track end if already there.
-                    // Note that in osu-stable subsequent presses when at track end won't return to last object.
-                    // This has intentionally been changed to make it more useful.
-                    if (!editorBeatmap.HitObjects.Any())
-                    {
-                        clock.Seek(clock.TrackLength);
-                        return true;
-                    }
-
-                    double lastObjectTime = editorBeatmap.GetLastObjectTime();
-                    clock.Seek(clock.CurrentTime == lastObjectTime ? clock.TrackLength : lastObjectTime);
-                    return true;
-            }
-
             return base.OnKeyDown(e);
         }
 
@@ -796,6 +732,22 @@ namespace osu.Game.Screens.Edit
                 case GlobalAction.EditorSeekToNextSamplePoint:
                     seekSamplePoint(1);
                     return true;
+
+                case GlobalAction.EditorStepBackward:
+                    seek(e, -1);
+                    return true;
+
+                case GlobalAction.EditorStepForward:
+                    seek(e, 1);
+                    return true;
+
+                case GlobalAction.EditorSeekToPreviousTimingPoint:
+                    seekControlPoint(-1);
+                    return true;
+
+                case GlobalAction.EditorSeekToNextTimingPoint:
+                    seekControlPoint(1);
+                    return true;
             }
 
             if (e.Repeat)
@@ -841,6 +793,37 @@ namespace osu.Game.Screens.Edit
 
                 case GlobalAction.EditorSubmitBeatmap:
                     submitBeatmap();
+                    return true;
+
+                case GlobalAction.EditorTogglePlayPause:
+                    if (clock.IsRunning)
+                        clock.Stop();
+                    else
+                        clock.Start();
+                    return true;
+
+                case GlobalAction.EditorRestartPlayback:
+                    clock.Seek(0);
+                    clock.Start();
+                    return true;
+
+                case GlobalAction.EditorSeekToStart:
+                    double? firstObjectTime = editorBeatmap.HitObjects.FirstOrDefault()?.StartTime;
+                    if (firstObjectTime == null || clock.CurrentTime == firstObjectTime)
+                        clock.Seek(0);
+                    else
+                        clock.Seek(firstObjectTime.Value);
+                    return true;
+
+                case GlobalAction.EditorSeekToEnd:
+                    if (!editorBeatmap.HitObjects.Any())
+                    {
+                        clock.Seek(clock.TrackLength);
+                        return true;
+                    }
+
+                    double lastObjectTime = editorBeatmap.GetLastObjectTime();
+                    clock.Seek(clock.CurrentTime == lastObjectTime ? clock.TrackLength : lastObjectTime);
                     return true;
             }
 
@@ -1063,7 +1046,7 @@ namespace osu.Game.Screens.Edit
                     targetTime -= Beatmap.Value.Beatmap.ControlPointInfo.TimingPointAt(targetTime).BeatLength;
                 }
 
-                clock.Seek(Math.Max(0, targetTime));
+                clock.Seek(double.IsFinite(targetTime) ? Math.Max(0, targetTime) : 0);
             }
 
             clock.BindAdjustments();
@@ -1193,9 +1176,35 @@ namespace osu.Game.Screens.Edit
 
         private void seekHitObject(int direction)
         {
-            var found = direction < 1
-                ? editorBeatmap.HitObjects.LastOrDefault(p => p.StartTime < clock.CurrentTimeAccurate)
-                : editorBeatmap.HitObjects.FirstOrDefault(p => p.StartTime > clock.CurrentTimeAccurate);
+            var hitObjects = editorBeatmap.HitObjects;
+            if (hitObjects.Count == 0)
+                return;
+
+            double currentTime = clock.CurrentTimeAccurate;
+            HitObject found = null;
+
+            if (direction < 1)
+            {
+                for (int i = hitObjects.Count - 1; i >= 0; i--)
+                {
+                    if (hitObjects[i].StartTime < currentTime)
+                    {
+                        found = hitObjects[i];
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < hitObjects.Count; i++)
+                {
+                    if (hitObjects[i].StartTime > currentTime)
+                    {
+                        found = hitObjects[i];
+                        break;
+                    }
+                }
+            }
 
             if (found != null)
                 clock.SeekSmoothlyTo(found.StartTime);
@@ -1214,37 +1223,57 @@ namespace osu.Game.Screens.Edit
             {
                 // Find the next node sample point
                 var r = (IHasRepeats)current;
+                int spanCount = Math.Max(1, r.SpanCount());
                 double[] nodeSamplePointTimes = new double[r.RepeatCount + 3];
 
                 nodeSamplePointTimes[0] = current.StartTime;
                 // The sample point for the main samples is sandwiched between the head and the first repeat
-                nodeSamplePointTimes[1] = current.StartTime + r.Duration / r.SpanCount() / 2;
+                nodeSamplePointTimes[1] = current.StartTime + r.Duration / spanCount / 2;
 
-                for (int i = 0; i < r.SpanCount(); i++)
+                for (int i = 0; i < spanCount; i++)
                 {
-                    nodeSamplePointTimes[i + 2] = current.StartTime + r.Duration * (i + 1) / r.SpanCount();
+                    nodeSamplePointTimes[i + 2] = current.StartTime + r.Duration * (i + 1) / spanCount;
                 }
 
-                double found = direction < 1
-                    ? nodeSamplePointTimes.Last(p => p < currentTime)
-                    : nodeSamplePointTimes.First(p => p > currentTime);
+                double? found = direction < 1
+                    ? nodeSamplePointTimes.Where(p => p < currentTime).Cast<double?>().LastOrDefault()
+                    : nodeSamplePointTimes.Where(p => p > currentTime).Cast<double?>().FirstOrDefault();
 
-                clock.SeekSmoothlyTo(found);
+                if (found != null)
+                {
+                    clock.SeekSmoothlyTo(found.Value);
+                    ShowSampleEditPopoverRequested?.Invoke(clock.CurrentTimeAccurate);
+                    return;
+                }
+            }
+
+            if (direction < 1)
+            {
+                for (int i = editorBeatmap.HitObjects.Count - 1; i >= 0; i--)
+                {
+                    if (editorBeatmap.HitObjects[i].StartTime < currentTime)
+                    {
+                        current = editorBeatmap.HitObjects[i];
+                        break;
+                    }
+                }
+
+                if (current != null)
+                    clock.SeekSmoothlyTo(current is IHasRepeats r ? r.EndTime : current.StartTime);
             }
             else
             {
-                if (direction < 1)
+                for (int i = 0; i < editorBeatmap.HitObjects.Count; i++)
                 {
-                    current = editorBeatmap.HitObjects.LastOrDefault(p => p.StartTime < currentTime);
-                    if (current != null)
-                        clock.SeekSmoothlyTo(current is IHasRepeats r ? r.EndTime : current.StartTime);
+                    if (editorBeatmap.HitObjects[i].StartTime > currentTime)
+                    {
+                        current = editorBeatmap.HitObjects[i];
+                        break;
+                    }
                 }
-                else
-                {
-                    current = editorBeatmap.HitObjects.FirstOrDefault(p => p.StartTime > currentTime);
-                    if (current != null)
-                        clock.SeekSmoothlyTo(current.StartTime);
-                }
+
+                if (current != null)
+                    clock.SeekSmoothlyTo(current.StartTime);
             }
 
             // Show the sample edit popover at the current time
@@ -1263,8 +1292,13 @@ namespace osu.Game.Screens.Edit
                 // this multiplication undoes the division that will be applied in the underlying seek operation.
                 // scale by BPM to keep the seek amount constant across all BPMs.
                 var timingPoint = editorBeatmap.ControlPointInfo.TimingPointAt(clock.CurrentTimeAccurate);
-                amount *= beatDivisor.Value * (timingPoint.BPM / 120);
+                int divisor = Math.Max(1, beatDivisor.Value);
+                double bpmScale = timingPoint.BPM > 0 ? timingPoint.BPM / 120 : 1;
+                amount *= divisor * bpmScale;
             }
+
+            if (amount <= 0 || !double.IsFinite(amount))
+                amount = 1;
 
             if (direction < 1)
                 clock.SeekBackward(!trackPlaying, amount);
@@ -1528,7 +1562,10 @@ namespace osu.Game.Screens.Edit
 
             // Ensure difficulty names are updated when modified in the editor.
             // Maybe we could trigger less often but this seems to work well enough.
-            editorBeatmap.SaveStateTriggered += () =>
+            if (difficultyMenuSaveStateAction != null && editorBeatmap != null)
+                editorBeatmap.SaveStateTriggered -= difficultyMenuSaveStateAction;
+
+            editorBeatmap.SaveStateTriggered += difficultyMenuSaveStateAction = () =>
             {
                 foreach (var beatmapInfo in Beatmap.Value.BeatmapSetInfo.Beatmaps)
                 {
@@ -1605,6 +1642,8 @@ namespace osu.Game.Screens.Edit
                 clock.Stop();
 
             double position = timeSpan.Value.TotalMilliseconds;
+            if (!double.IsFinite(position))
+                return false;
 
             if (string.IsNullOrEmpty(selection))
             {
@@ -1615,7 +1654,7 @@ namespace osu.Game.Screens.Edit
             // Seek to the next closest HitObject instead
             HitObject nextObject = editorBeatmap.HitObjects.FirstOrDefault(x => x.StartTime >= position);
 
-            if (nextObject != null)
+            if (nextObject != null && double.IsFinite(nextObject.StartTime))
                 position = nextObject.StartTime;
 
             clock.SeekSmoothlyTo(position);
@@ -1623,7 +1662,15 @@ namespace osu.Game.Screens.Edit
             Mode.Value = EditorScreenMode.Compose;
 
             // Delegate handling the selection to the ruleset.
-            currentScreen.Dependencies.Get<HitObjectComposer>().SelectFromTimestamp(position, selection);
+            try
+            {
+                currentScreen?.Dependencies?.Get<HitObjectComposer>()?.SelectFromTimestamp(position, selection);
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"Could not select from timestamp: {ex.Message}");
+            }
+
             return true;
         }
 
