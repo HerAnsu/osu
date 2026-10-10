@@ -12,6 +12,7 @@ using System.Text;
 using DiffPlex;
 using osu.Framework.Audio.Track;
 using osu.Framework.Graphics.Textures;
+using osu.Game.Audio;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Beatmaps.Formats;
@@ -81,7 +82,7 @@ namespace osu.Game.Screens.Edit
             if (bookmarksChanged)
                 processBookmarks(() => newBeatmap ??= readBeatmap(newState));
 
-            if (timingPointsChanged)
+            if (timingPointsChanged || hitObjectsChanged)
                 processHitObjectLocalData(() => newBeatmap ??= readBeatmap(newState));
 
             editorBeatmap.EndChange();
@@ -204,7 +205,7 @@ namespace osu.Game.Screens.Edit
                     }
                 }
 
-                if (!oldObject.Samples.SequenceEqual(newObject.Samples))
+                if (!samplesEqual(oldObject.Samples, newObject.Samples))
                 {
                     oldObject.Samples = newObject.Samples;
                     changed = true;
@@ -212,7 +213,7 @@ namespace osu.Game.Screens.Edit
 
                 if (oldObject is IHasRepeats oldWithRepeats && newObject is IHasRepeats newWithRepeats)
                 {
-                    if (!oldWithRepeats.NodeSamples.SequenceEqual(newWithRepeats.NodeSamples))
+                    if (!nodeSamplesEqual(oldWithRepeats.NodeSamples, newWithRepeats.NodeSamples))
                     {
                         oldWithRepeats.NodeSamples.Clear();
                         oldWithRepeats.NodeSamples.AddRange(newWithRepeats.NodeSamples);
@@ -223,6 +224,44 @@ namespace osu.Game.Screens.Edit
                 if (changed)
                     editorBeatmap.Update(oldObject);
             }
+        }
+
+        private static bool samplesEqual(IList<HitSampleInfo> first, IList<HitSampleInfo> second)
+        {
+            if (first.Count != second.Count)
+                return false;
+
+            for (int i = 0; i < first.Count; i++)
+            {
+                var a = first[i];
+                var b = second[i];
+
+                if (a.Volume != b.Volume ||
+                    a.Name != b.Name ||
+                    a.Bank != b.Bank ||
+                    a.Suffix != b.Suffix ||
+                    a.UseBeatmapSamples != b.UseBeatmapSamples ||
+                    a.EditorAutoBank != b.EditorAutoBank)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool nodeSamplesEqual(IList<IList<HitSampleInfo>> first, IList<IList<HitSampleInfo>> second)
+        {
+            if (first.Count != second.Count)
+                return false;
+
+            for (int i = 0; i < first.Count; i++)
+            {
+                if (!samplesEqual(first[i], second[i]))
+                    return false;
+            }
+
+            return true;
         }
 
         private static void findChangedHitObjectIndices(
