@@ -83,6 +83,9 @@ namespace osu.Game.Rulesets.Catch.Edit
                 && BlueprintContainer.CurrentHitObjectPlacement?.PlacementActive == PlacementBlueprint.PlacementState.Waiting)
             {
                 var playfield = (CatchPlayfield)Playfield;
+                if (!double.IsFinite(EditorClock.CurrentTime))
+                    return base.FindSnappedPositionAndTime(screenSpacePosition);
+
                 double time = BeatSnapProvider.SnapTime(EditorClock.CurrentTime);
                 return new SnapResult(playfield.ScreenSpacePositionAtTime(time), time, playfield);
             }
@@ -190,6 +193,9 @@ namespace osu.Game.Rulesets.Catch.Edit
                         return null;
 
                     double minTime = EditorBeatmap.SelectedHitObjects.Min(hitObject => hitObject.StartTime);
+                    if (!double.IsFinite(minTime))
+                        return null;
+
                     return getLastSnappableHitObject(minTime);
 
                 case FruitCompositionTool:
@@ -205,6 +211,9 @@ namespace osu.Game.Rulesets.Catch.Edit
                     }
 
                     double timeAtCursor = ((CatchPlayfield)Playfield).TimeAtScreenSpacePosition(InputManager.CurrentState.Mouse.Position);
+                    if (!double.IsFinite(timeAtCursor))
+                        return null;
+
                     return getLastSnappableHitObject(timeAtCursor);
 
                 default:
@@ -235,15 +244,24 @@ namespace osu.Game.Rulesets.Catch.Edit
                 return;
             }
 
+            double endTime = sourceHitObject.GetEndTime();
+            float effectiveX = sourceHitObject.EffectiveX;
+
+            if (!double.IsFinite(endTime) || !float.IsFinite(effectiveX))
+            {
+                distanceSnapGrid.Hide();
+                return;
+            }
+
             distanceSnapGrid.Show();
-            distanceSnapGrid.StartTime = sourceHitObject.GetEndTime();
-            distanceSnapGrid.StartX = sourceHitObject.EffectiveX;
+            distanceSnapGrid.StartTime = endTime;
+            distanceSnapGrid.StartX = effectiveX;
         }
 
         #region Clipboard handling
 
         public override string ConvertSelectionToString()
-            => string.Join(',', EditorBeatmap.SelectedHitObjects.Cast<CatchHitObject>().OrderBy(h => h.StartTime)
+            => string.Join(',', EditorBeatmap.SelectedHitObjects.OfType<CatchHitObject>().OrderBy(h => h.StartTime)
                                              .Select(h => (h.IndexInCurrentCombo + 1).ToString(CultureInfo.InvariantCulture)));
 
         // 1,2,3,4 ...
@@ -254,7 +272,7 @@ namespace osu.Game.Rulesets.Catch.Edit
             if (!selection_regex.IsMatch(objectDescription))
                 return;
 
-            List<CatchHitObject> remainingHitObjects = EditorBeatmap.HitObjects.Cast<CatchHitObject>().Where(h => h.StartTime >= timestamp).ToList();
+            List<CatchHitObject> remainingHitObjects = EditorBeatmap.HitObjects.OfType<CatchHitObject>().Where(h => h.StartTime >= timestamp).ToList();
             string[] splitDescription = objectDescription.Split(',');
 
             for (int i = 0; i < splitDescription.Length; i++)
@@ -275,5 +293,13 @@ namespace osu.Game.Rulesets.Catch.Edit
         }
 
         #endregion
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            limitPlacementToCurrentTime?.UnbindAll();
+            timeRangeMultiplier.UnbindAll();
+        }
     }
 }

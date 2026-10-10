@@ -27,11 +27,17 @@ namespace osu.Game.Rulesets.Catch.Edit
 
         public override bool HandleMovement(MoveSelectionEvent<HitObject> moveEvent)
         {
+            if (!float.IsFinite(moveEvent.ScreenSpaceDelta.X) || !float.IsFinite(moveEvent.ScreenSpaceDelta.Y))
+                return true;
+
             var blueprint = moveEvent.Blueprint;
             Vector2 originalPosition = HitObjectContainer.ToLocalSpace(blueprint.ScreenSpaceSelectionPoint);
             Vector2 targetPosition = HitObjectContainer.ToLocalSpace(blueprint.ScreenSpaceSelectionPoint + moveEvent.ScreenSpaceDelta);
 
             float deltaX = targetPosition.X - originalPosition.X;
+            if (!float.IsFinite(deltaX))
+                return true;
+
             deltaX = limitMovement(deltaX, SelectedItems);
 
             if (deltaX == 0)
@@ -47,6 +53,9 @@ namespace osu.Game.Rulesets.Catch.Edit
 
         private void moveSelection(float deltaX)
         {
+            if (!float.IsFinite(deltaX) || deltaX == 0)
+                return;
+
             EditorBeatmap.PerformOnSelection(h =>
             {
                 if (!(h is CatchHitObject catchObject)) return;
@@ -94,21 +103,32 @@ namespace osu.Game.Rulesets.Catch.Edit
             }
         }
 
+        protected override void OnFocusLost(FocusLostEvent e)
+        {
+            base.OnFocusLost(e);
+
+            if (nudgeMovementActive)
+            {
+                EditorBeatmap.EndChange();
+                nudgeMovementActive = false;
+            }
+        }
+
         /// <summary>
         /// Move the current selection spatially by the specified delta, in gamefield coordinates (ie. the same coordinates as the blueprints).
         /// </summary>
         private bool nudgeSelection(float deltaX)
         {
+            var firstBlueprint = SelectedBlueprints.FirstOrDefault();
+
+            if (firstBlueprint == null || SelectedItems.Count == 0)
+                return false;
+
             if (!nudgeMovementActive)
             {
                 nudgeMovementActive = true;
                 EditorBeatmap.BeginChange();
             }
-
-            var firstBlueprint = SelectedBlueprints.FirstOrDefault();
-
-            if (firstBlueprint == null)
-                return false;
 
             moveSelection(deltaX);
             return true;
@@ -143,24 +163,41 @@ namespace osu.Game.Rulesets.Catch.Edit
                                           .OrderBy(obj => obj.StartTime)
                                           .ToList();
 
-            double selectionStartTime = SelectedItems.Min(h => h.StartTime);
-            double selectionEndTime = SelectedItems.Max(h => h.GetEndTime());
+            if (hitObjects.Count == 0)
+                return false;
+
+            double selectionStartTime = hitObjects.Min(h => h.StartTime);
+            double selectionEndTime = hitObjects.Max(h => h.GetEndTime());
+
+            if (!double.IsFinite(selectionStartTime) || !double.IsFinite(selectionEndTime))
+                return false;
+
+            bool moreThanOneObject = hitObjects.Count > 1;
 
             // the expectation is that even if the objects themselves are reversed temporally,
             // the position of new combos in the selection should remain the same.
             // preserve it for later before doing the reversal.
             var newComboOrder = hitObjects.Select(obj => obj.NewCombo).ToList();
 
+            EditorBeatmap.BeginChange();
+
             foreach (var h in hitObjects)
             {
-                h.StartTime = selectionEndTime - (h.GetEndTime() - selectionStartTime);
+                if (moreThanOneObject)
+                {
+                    double flippedTime = selectionEndTime - (h.GetEndTime() - selectionStartTime);
+                    if (double.IsFinite(flippedTime))
+                        h.StartTime = flippedTime;
+                }
 
                 if (h is JuiceStream juiceStream)
                 {
                     juiceStream.Path.Reverse(out Vector2 positionalOffset);
-                    juiceStream.OriginalX += positionalOffset.X;
-                    juiceStream.LegacyConvertedY += positionalOffset.Y;
-                    EditorBeatmap.Update(juiceStream);
+                    if (float.IsFinite(positionalOffset.X) && float.IsFinite(positionalOffset.Y))
+                    {
+                        juiceStream.OriginalX += positionalOffset.X;
+                        juiceStream.LegacyConvertedY += positionalOffset.Y;
+                    }
                 }
             }
 
@@ -169,6 +206,11 @@ namespace osu.Game.Rulesets.Catch.Edit
 
             for (int i = 0; i < hitObjects.Count; ++i)
                 hitObjects[i].NewCombo = newComboOrder[i];
+
+            foreach (var h in hitObjects)
+                EditorBeatmap.Update(h);
+
+            EditorBeatmap.EndChange();
 
             return true;
         }
@@ -190,6 +232,9 @@ namespace osu.Game.Rulesets.Catch.Edit
         /// <returns>The positional movement with the restriction applied.</returns>
         private float limitMovement(float deltaX, IEnumerable<HitObject> movingObjects)
         {
+            if (!float.IsFinite(deltaX))
+                return 0;
+
             var range = CatchHitObjectUtils.GetPositionRange(movingObjects);
             // To make an object with position `x` stay in bounds after `deltaX` movement, `0 <= x + deltaX <= WIDTH` should be satisfied.
             // Subtracting `x`, we get `-x <= deltaX <= WIDTH - x`.
@@ -226,6 +271,17 @@ namespace osu.Game.Rulesets.Catch.Edit
             }
 
             float getFlippedPosition(float original) => flipOverOrigin ? CatchPlayfield.WIDTH - original : selectionRange.GetFlippedPosition(original);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (nudgeMovementActive)
+            {
+                EditorBeatmap.EndChange();
+                nudgeMovementActive = false;
+            }
         }
     }
 }

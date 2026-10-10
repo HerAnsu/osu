@@ -41,6 +41,9 @@ namespace osu.Game.Rulesets.Taiko.Edit
                 && BlueprintContainer.CurrentHitObjectPlacement?.PlacementActive == PlacementBlueprint.PlacementState.Waiting)
             {
                 var playfield = (TaikoPlayfield)Playfield;
+                if (!double.IsFinite(EditorClock.CurrentTime))
+                    return base.FindSnappedPositionAndTime(screenSpacePosition);
+
                 double time = BeatSnapProvider.SnapTime(EditorClock.CurrentTime);
                 return new SnapResult(playfield.ScreenSpacePositionAtTime(time), time, playfield);
             }
@@ -62,5 +65,12 @@ namespace osu.Game.Rulesets.Taiko.Edit
             => new TaikoBlueprintContainer(this);
 
         protected override BeatSnapGrid CreateBeatSnapGrid() => new TaikoBeatSnapGrid();
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            limitPlacementToCurrentTime?.UnbindAll();
+        }
     }
 }

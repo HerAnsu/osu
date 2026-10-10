@@ -19,6 +19,9 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints
         {
             get
             {
+                if (HitObjectContainer == null)
+                    return Vector2.Zero;
+
                 Vector2 position = CatchHitObjectUtils.GetStartPosition(HitObjectContainer, HitObject);
                 return HitObjectContainer.ToScreenSpace(position + new Vector2(0, HitObjectContainer.DrawHeight));
             }
@@ -26,7 +29,7 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints
 
         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => SelectionQuad.Contains(screenSpacePos);
 
-        protected ScrollingHitObjectContainer HitObjectContainer => (ScrollingHitObjectContainer)playfield.HitObjectContainer;
+        protected ScrollingHitObjectContainer? HitObjectContainer => playfield?.HitObjectContainer as ScrollingHitObjectContainer;
 
         [Resolved]
         private Playfield playfield { get; set; } = null!;

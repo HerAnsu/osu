@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
@@ -56,16 +56,27 @@ namespace osu.Game.Rulesets.Taiko.Edit
 
         protected override bool TryMoveBlueprints(DragEvent e, IList<(SelectionBlueprint<HitObject> blueprint, Vector2[] originalSnapPositions)> blueprints)
         {
+            if (blueprints.Count == 0 || blueprints[0].originalSnapPositions.Length == 0)
+                return false;
+
             Vector2 distanceTravelled = e.ScreenSpaceMousePosition - e.ScreenSpaceMouseDownPosition;
+            if (!float.IsFinite(distanceTravelled.X) || !float.IsFinite(distanceTravelled.Y))
+                return false;
 
             // The final movement position, relative to movementBlueprintOriginalPosition.
             Vector2 movePosition = blueprints.First().originalSnapPositions.First() + distanceTravelled;
+            if (!float.IsFinite(movePosition.X) || !float.IsFinite(movePosition.Y))
+                return false;
 
             // Retrieve a snapped position.
             var result = Composer.FindSnappedPositionAndTime(movePosition);
 
             var referenceBlueprint = blueprints.First().blueprint;
-            bool moved = SelectionHandler.HandleMovement(new MoveSelectionEvent<HitObject>(referenceBlueprint, result.ScreenSpacePosition - referenceBlueprint.ScreenSpaceSelectionPoint));
+            Vector2 delta = result.ScreenSpacePosition - referenceBlueprint.ScreenSpaceSelectionPoint;
+            if (!float.IsFinite(delta.X) || !float.IsFinite(delta.Y))
+                return false;
+
+            bool moved = SelectionHandler.HandleMovement(new MoveSelectionEvent<HitObject>(referenceBlueprint, delta));
             if (moved)
                 ApplySnapResultTime(result, referenceBlueprint.Item.StartTime);
             return moved;

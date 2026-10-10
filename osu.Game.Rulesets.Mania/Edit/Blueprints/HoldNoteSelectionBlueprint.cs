@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
@@ -29,7 +29,7 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints
         private EditHoldNoteEndPiece head = null!;
         private EditHoldNoteEndPiece tail = null!;
 
-        protected new DrawableHoldNote DrawableObject => (DrawableHoldNote)base.DrawableObject;
+        protected new DrawableHoldNote? DrawableObject => base.DrawableObject as DrawableHoldNote;
 
         public HoldNoteSelectionBlueprint(HoldNote hold)
             : base(hold)
@@ -56,10 +56,10 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints
                     Dragging = pos =>
                     {
                         double endTimeBeforeDrag = HitObject.EndTime;
-                        double proposedStartTime = positionSnapProvider?.FindSnappedPositionAndTime(pos).Time ?? HitObjectContainer.TimeAtScreenSpacePosition(pos);
+                        double proposedStartTime = positionSnapProvider?.FindSnappedPositionAndTime(pos).Time ?? (HitObjectContainer?.TimeAtScreenSpacePosition(pos) ?? double.NaN);
                         double proposedEndTime = endTimeBeforeDrag;
 
-                        if (proposedStartTime >= proposedEndTime)
+                        if (!double.IsFinite(proposedStartTime) || !double.IsFinite(proposedEndTime) || proposedStartTime >= proposedEndTime)
                             return;
 
                         HitObject.StartTime = proposedStartTime;
@@ -77,9 +77,9 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints
                     Dragging = pos =>
                     {
                         double proposedStartTime = HitObject.StartTime;
-                        double proposedEndTime = positionSnapProvider?.FindSnappedPositionAndTime(pos).Time ?? HitObjectContainer.TimeAtScreenSpacePosition(pos);
+                        double proposedEndTime = positionSnapProvider?.FindSnappedPositionAndTime(pos).Time ?? (HitObjectContainer?.TimeAtScreenSpacePosition(pos) ?? double.NaN);
 
-                        if (proposedStartTime >= proposedEndTime)
+                        if (!double.IsFinite(proposedStartTime) || !double.IsFinite(proposedEndTime) || proposedStartTime >= proposedEndTime)
                             return;
 
                         HitObject.StartTime = proposedStartTime;
@@ -94,6 +94,9 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints
         protected override void Update()
         {
             base.Update();
+
+            if (DrawableObject == null || HitObjectContainer == null)
+                return;
 
             head.Height = DrawableObject.Head.DrawHeight;
             head.Y = HitObjectContainer.PositionAtTime(HitObject.Head.StartTime, HitObject.StartTime);
@@ -115,5 +118,24 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints
         public override Quad SelectionQuad => ScreenSpaceDrawQuad;
 
         public override Vector2 ScreenSpaceSelectionPoint => head.ScreenSpaceDrawQuad.Centre;
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (head != null)
+            {
+                head.DragStarted = null;
+                head.Dragging = null;
+                head.DragEnded = null;
+            }
+
+            if (tail != null)
+            {
+                tail.DragStarted = null;
+                tail.Dragging = null;
+                tail.DragEnded = null;
+            }
+        }
     }
 }

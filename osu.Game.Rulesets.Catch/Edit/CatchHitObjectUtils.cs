@@ -19,9 +19,12 @@ namespace osu.Game.Rulesets.Catch.Edit
         /// <summary>
         /// Get the position of the hit object in the playfield based on <see cref="CatchHitObject.OriginalX"/> and <see cref="HitObject.StartTime"/>.
         /// </summary>
-        public static Vector2 GetStartPosition(ScrollingHitObjectContainer hitObjectContainer, CatchHitObject hitObject)
+        public static Vector2 GetStartPosition(ScrollingHitObjectContainer? hitObjectContainer, CatchHitObject? hitObject)
         {
-            return new Vector2(hitObject.OriginalX, hitObjectContainer.PositionAtTime(hitObject.StartTime));
+            if (hitObject == null) return Vector2.Zero;
+            float x = float.IsFinite(hitObject.OriginalX) ? hitObject.OriginalX : 0;
+            float y = hitObjectContainer != null && double.IsFinite(hitObject.StartTime) ? hitObjectContainer.PositionAtTime(hitObject.StartTime) : 0;
+            return new Vector2(x, y);
         }
 
         /// <summary>
@@ -35,10 +38,10 @@ namespace osu.Game.Rulesets.Catch.Edit
             switch (hitObject)
             {
                 case Fruit fruit:
-                    return new PositionRange(fruit.OriginalX);
+                    return float.IsFinite(fruit.OriginalX) ? new PositionRange(fruit.OriginalX) : PositionRange.EMPTY;
 
                 case Droplet droplet:
-                    return droplet is TinyDroplet ? PositionRange.EMPTY : new PositionRange(droplet.OriginalX);
+                    return droplet is TinyDroplet || !float.IsFinite(droplet.OriginalX) ? PositionRange.EMPTY : new PositionRange(droplet.OriginalX);
 
                 case JuiceStream:
                     return GetPositionRange(hitObject.NestedHitObjects);

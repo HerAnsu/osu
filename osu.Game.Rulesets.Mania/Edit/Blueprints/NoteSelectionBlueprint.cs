@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Bindables;
@@ -31,7 +31,8 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints
         {
             base.Update();
 
-            notePiece.Height = DrawableObject.DrawHeight;
+            if (DrawableObject != null)
+                notePiece.Height = DrawableObject.DrawHeight;
         }
 
         protected override void OnDirectionChanged(ValueChangedEvent<ScrollingDirection> direction)

@@ -19,6 +19,9 @@ namespace osu.Game.Rulesets.Catch.Edit
 
             float expectedDistance = DurationToDistance(after.StartTime - before.GetEndTime(), before.StartTime);
 
+            if (expectedDistance <= 0)
+                return 0;
+
             float previousEndX = (before as JuiceStream)?.EndX ?? ((CatchHitObject)before).EffectiveX;
             float actualDistance = Math.Abs(previousEndX - ((CatchHitObject)after).EffectiveX);
 

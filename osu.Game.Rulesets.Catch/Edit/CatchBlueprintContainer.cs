@@ -73,10 +73,17 @@ namespace osu.Game.Rulesets.Catch.Edit
 
         protected override bool TryMoveBlueprints(DragEvent e, IList<(SelectionBlueprint<HitObject> blueprint, Vector2[] originalSnapPositions)> blueprints)
         {
+            if (blueprints.Count == 0 || blueprints[0].originalSnapPositions.Length == 0)
+                return false;
+
             Vector2 distanceTravelled = e.ScreenSpaceMousePosition - e.ScreenSpaceMouseDownPosition;
+            if (!float.IsFinite(distanceTravelled.X) || !float.IsFinite(distanceTravelled.Y))
+                return false;
 
             // The final movement position, relative to movementBlueprintOriginalPosition.
             Vector2 movePosition = blueprints.First().originalSnapPositions.First() + distanceTravelled;
+            if (!float.IsFinite(movePosition.X) || !float.IsFinite(movePosition.Y))
+                return false;
 
             // Retrieve a snapped position.
             var gridSnapResult = Composer.FindSnappedPositionAndTime(movePosition);
@@ -88,7 +95,11 @@ namespace osu.Game.Rulesets.Catch.Edit
                 : gridSnapResult;
 
             var referenceBlueprint = blueprints.First().blueprint;
-            bool moved = SelectionHandler.HandleMovement(new MoveSelectionEvent<HitObject>(referenceBlueprint, result.ScreenSpacePosition - referenceBlueprint.ScreenSpaceSelectionPoint));
+            Vector2 delta = result.ScreenSpacePosition - referenceBlueprint.ScreenSpaceSelectionPoint;
+            if (!float.IsFinite(delta.X) || !float.IsFinite(delta.Y))
+                return false;
+
+            bool moved = SelectionHandler.HandleMovement(new MoveSelectionEvent<HitObject>(referenceBlueprint, delta));
             if (moved)
                 ApplySnapResultTime(result, referenceBlueprint.Item.StartTime);
             return moved;

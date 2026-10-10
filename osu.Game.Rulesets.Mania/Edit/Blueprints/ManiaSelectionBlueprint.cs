@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
@@ -18,7 +18,20 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints
         [Resolved]
         private Playfield playfield { get; set; } = null!;
 
-        protected ScrollingHitObjectContainer HitObjectContainer => ((ManiaPlayfield)playfield).GetColumn(HitObject.Column).HitObjectContainer;
+        protected ScrollingHitObjectContainer? HitObjectContainer
+        {
+            get
+            {
+                if (playfield is not ManiaPlayfield maniaPlayfield)
+                    return null;
+
+                int column = HitObject.Column;
+                if (column < 0 || column >= maniaPlayfield.TotalColumns)
+                    return null;
+
+                return maniaPlayfield.GetColumn(column)?.HitObjectContainer;
+            }
+        }
 
         protected ManiaSelectionBlueprint(T hitObject)
             : base(hitObject)
@@ -46,8 +59,17 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints
         {
             base.Update();
 
-            Position = Parent!.ToLocalSpace(HitObjectContainer.ScreenSpacePositionAtTime(HitObject.StartTime)) - AnchorPosition;
+            if (Parent == null || HitObjectContainer == null || !double.IsFinite(HitObject.StartTime))
+                return;
+
+            Position = Parent.ToLocalSpace(HitObjectContainer.ScreenSpacePositionAtTime(HitObject.StartTime)) - AnchorPosition;
             Width = HitObjectContainer.DrawWidth;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            directionBindable.UnbindAll();
         }
     }
 }

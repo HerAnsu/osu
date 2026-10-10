@@ -14,7 +14,7 @@ namespace osu.Game.Rulesets.Catch.Edit
         public readonly float Min;
         public readonly float Max;
 
-        public float Length => Math.Max(0, Max - Min);
+        public float Length => float.IsFinite(Min) && float.IsFinite(Max) ? Math.Max(0, Max - Min) : 0;
 
         public PositionRange(float value)
             : this(value, value)
@@ -33,7 +33,7 @@ namespace osu.Game.Rulesets.Catch.Edit
         /// Get the given position flipped (mirrored) for the axis at the center of this range.
         /// Returns the given position unchanged if the range was empty.
         /// </summary>
-        public float GetFlippedPosition(float x) => Min <= Max ? Max - (x - Min) : x;
+        public float GetFlippedPosition(float x) => float.IsFinite(x) && Min <= Max ? Max - (x - Min) : x;
 
         public static readonly PositionRange EMPTY = new PositionRange(float.PositiveInfinity, float.NegativeInfinity);
     }

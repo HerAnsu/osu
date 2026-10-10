@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -51,8 +51,11 @@ namespace osu.Game.Rulesets.Mania.Edit
             {
                 if (PlayfieldAtScreenSpacePosition(screenSpacePosition) is ScrollingPlayfield playfield)
                 {
-                    double time = BeatSnapProvider.SnapTime(EditorClock.CurrentTime);
-                    return base.FindSnappedPositionAndTime(playfield.ScreenSpacePositionAtTime(time));
+                    if (double.IsFinite(EditorClock.CurrentTime))
+                    {
+                        double time = BeatSnapProvider.SnapTime(EditorClock.CurrentTime);
+                        return base.FindSnappedPositionAndTime(playfield.ScreenSpacePositionAtTime(time));
+                    }
                 }
             }
 
@@ -81,7 +84,7 @@ namespace osu.Game.Rulesets.Mania.Edit
         };
 
         public override string ConvertSelectionToString()
-            => string.Join(',', EditorBeatmap.SelectedHitObjects.Cast<ManiaHitObject>().OrderBy(h => h.StartTime)
+            => string.Join(',', EditorBeatmap.SelectedHitObjects.OfType<ManiaHitObject>().OrderBy(h => h.StartTime)
                                              .Select(h => FormattableString.Invariant($"{Math.Round(h.StartTime)}|{h.Column}")));
 
         // 123|0,456|1,789|2 ...
@@ -92,7 +95,7 @@ namespace osu.Game.Rulesets.Mania.Edit
             if (!selection_regex.IsMatch(objectDescription))
                 return;
 
-            List<ManiaHitObject> remainingHitObjects = EditorBeatmap.HitObjects.Cast<ManiaHitObject>().Where(h => h.StartTime >= timestamp).ToList();
+            List<ManiaHitObject> remainingHitObjects = EditorBeatmap.HitObjects.OfType<ManiaHitObject>().Where(h => h.StartTime >= timestamp).ToList();
             string[] objectDescriptions = objectDescription.Split(',');
 
             for (int i = 0; i < objectDescriptions.Length; i++)
@@ -121,7 +124,20 @@ namespace osu.Game.Rulesets.Mania.Edit
             base.Update();
 
             if (screenWithTimeline?.TimelineArea.Timeline != null)
-                drawableRuleset.TimelineTimeRange = EditorClock.TrackLength / screenWithTimeline.TimelineArea.Timeline.CurrentZoom.Value / 2;
+            {
+                double trackLength = EditorClock.TrackLength;
+                double zoom = screenWithTimeline.TimelineArea.Timeline.CurrentZoom.Value;
+
+                if (trackLength > 0 && double.IsFinite(trackLength) && zoom > 0 && double.IsFinite(zoom))
+                    drawableRuleset.TimelineTimeRange = trackLength / zoom / 2;
+            }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            limitPlacementToCurrentTime?.UnbindAll();
         }
     }
 }

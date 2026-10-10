@@ -24,7 +24,7 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints
 {
     public partial class JuiceStreamSelectionBlueprint : CatchSelectionBlueprint<JuiceStream>
     {
-        public override Quad SelectionQuad => HitObjectContainer.ToScreenSpace(getBoundingBox().Offset(new Vector2(0, HitObjectContainer.DrawHeight)));
+        public override Quad SelectionQuad => HitObjectContainer != null ? HitObjectContainer.ToScreenSpace(getBoundingBox().Offset(new Vector2(0, HitObjectContainer.DrawHeight))) : new Quad();
 
         public override MenuItem[] ContextMenuItems => getContextMenuItems().ToArray();
 
@@ -84,7 +84,7 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints
         {
             base.Update();
 
-            if (!IsSelected) return;
+            if (!IsSelected || HitObjectContainer == null) return;
 
             if (editablePath.PathId != lastEditablePathId)
                 updateHitObjectFromPath();
@@ -160,15 +160,15 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints
         {
             float left = HitObject.OriginalX + minNestedX;
             float right = HitObject.OriginalX + maxNestedX;
-            float top = HitObjectContainer.PositionAtTime(HitObject.EndTime);
-            float bottom = HitObjectContainer.PositionAtTime(HitObject.StartTime);
+            float top = HitObjectContainer?.PositionAtTime(HitObject.EndTime) ?? 0;
+            float bottom = HitObjectContainer?.PositionAtTime(HitObject.StartTime) ?? 0;
             float objectRadius = CatchHitObject.OBJECT_RADIUS * HitObject.Scale;
             return new RectangleF(left, top, right - left, bottom - top).Inflate(objectRadius);
         }
 
         private double positionToTime(float relativeYPosition)
         {
-            double time = HitObjectContainer.TimeAtPosition(relativeYPosition, HitObject.StartTime);
+            double time = HitObjectContainer?.TimeAtPosition(relativeYPosition, HitObject.StartTime) ?? HitObject.StartTime;
             return time - HitObject.StartTime;
         }
 
@@ -194,44 +194,70 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints
         // consider extracting common helper when applying changes here
         private void convertToStream()
         {
-            if (editorBeatmap == null || beatDivisor == null)
+            if (editorBeatmap == null || beatDivisor == null || beatDivisor.Value <= 0)
                 return;
 
             var timingPoint = editorBeatmap.ControlPointInfo.TimingPointAt(HitObject.StartTime);
+            if (timingPoint.BeatLength <= 0 || HitObject.Duration <= 0)
+                return;
+
+            if (!double.IsFinite(HitObject.StartTime) || !double.IsFinite(HitObject.Duration))
+                return;
+
             double streamSpacing = timingPoint.BeatLength / beatDivisor.Value;
+            if (streamSpacing < 1 || !double.IsFinite(streamSpacing))
+                return;
+
+            double endTime = HitObject.GetEndTime();
+            if (!double.IsFinite(endTime))
+                return;
 
             changeHandler?.BeginChange();
-
-            int i = 0;
-            double time = HitObject.StartTime;
-
-            while (!Precision.DefinitelyBigger(time, HitObject.GetEndTime(), 1))
+            try
             {
-                // positionWithRepeats is a fractional number in the range of [0, HitObject.SpanCount()]
-                // and indicates how many fractional spans of a slider have passed up to time.
-                double positionWithRepeats = (time - HitObject.StartTime) / HitObject.Duration * HitObject.SpanCount();
-                double pathPosition = positionWithRepeats - (int)positionWithRepeats;
-                // every second span is in the reverse direction - need to reverse the path position.
-                if (positionWithRepeats % 2 >= 1)
-                    pathPosition = 1 - pathPosition;
+                var newFruits = new List<Fruit>();
+                int i = 0;
+                double time = HitObject.StartTime;
 
-                float fruitXValue = HitObject.OriginalX + HitObject.Path.PositionAt(pathPosition).X;
-
-                editorBeatmap.Add(new Fruit
+                while (!Precision.DefinitelyBigger(time, endTime, 1))
                 {
-                    StartTime = time,
-                    OriginalX = fruitXValue,
-                    NewCombo = i == 0 && HitObject.NewCombo,
-                    Samples = HitObject.Samples.Select(s => s.With()).ToList()
-                });
+                    // positionWithRepeats is a fractional number in the range of [0, HitObject.SpanCount()]
+                    // and indicates how many fractional spans of a slider have passed up to time.
+                    double positionWithRepeats = (time - HitObject.StartTime) / HitObject.Duration * HitObject.SpanCount();
+                    double pathPosition = positionWithRepeats - (int)positionWithRepeats;
+                    // every second span is in the reverse direction - need to reverse the path position.
+                    if (positionWithRepeats % 2 >= 1)
+                        pathPosition = 1 - pathPosition;
 
-                i += 1;
-                time = HitObject.StartTime + i * streamSpacing;
+                    float fruitXValue = HitObject.OriginalX + HitObject.Path.PositionAt(pathPosition).X;
+                    if (!float.IsFinite(fruitXValue))
+                        fruitXValue = HitObject.OriginalX;
+
+                    var fruit = new Fruit
+                    {
+                        StartTime = time,
+                        OriginalX = fruitXValue,
+                        NewCombo = i == 0 && HitObject.NewCombo,
+                        ComboOffset = i == 0 ? HitObject.ComboOffset : 0,
+                        Samples = HitObject.Samples.Select(s => s.With()).ToList()
+                    };
+
+                    editorBeatmap.Add(fruit);
+                    newFruits.Add(fruit);
+
+                    i += 1;
+                    time = HitObject.StartTime + i * streamSpacing;
+                }
+
+                editorBeatmap.Remove(HitObject);
+
+                editorBeatmap.SelectedHitObjects.Clear();
+                editorBeatmap.SelectedHitObjects.AddRange(newFruits);
             }
-
-            editorBeatmap.Remove(HitObject);
-
-            changeHandler?.EndChange();
+            finally
+            {
+                changeHandler?.EndChange();
+            }
         }
 
         private IEnumerable<MenuItem> getContextMenuItems()

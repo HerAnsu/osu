@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -15,9 +15,9 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints.Components
 {
     public partial class EditHoldNoteEndPiece : CompositeDrawable
     {
-        public Action? DragStarted { get; init; }
-        public Action<Vector2>? Dragging { get; init; }
-        public Action? DragEnded { get; init; }
+        public Action? DragStarted { get; set; }
+        public Action<Vector2>? Dragging { get; set; }
+        public Action? DragEnded { get; set; }
 
         [Resolved]
         private OsuColour colours { get; set; } = null!;

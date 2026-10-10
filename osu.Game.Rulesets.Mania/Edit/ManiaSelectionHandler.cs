@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -29,8 +29,10 @@ namespace osu.Game.Rulesets.Mania.Edit
 
         public override bool HandleMovement(MoveSelectionEvent<HitObject> moveEvent)
         {
-            var hitObjectBlueprint = (HitObjectSelectionBlueprint)moveEvent.Blueprint;
-            int lastColumn = ((ManiaHitObject)hitObjectBlueprint.Item).Column;
+            if (moveEvent.Blueprint is not HitObjectSelectionBlueprint hitObjectBlueprint || hitObjectBlueprint.Item is not ManiaHitObject maniaHitObject)
+                return false;
+
+            int lastColumn = maniaHitObject.Column;
 
             performColumnMovement(lastColumn, moveEvent);
 
@@ -51,13 +53,15 @@ namespace osu.Game.Rulesets.Mania.Edit
                     if (!canFlipX(selectedObjects))
                         return false;
 
+                    int totalColumns = maniaPlayfield.TotalColumns > 0 ? maniaPlayfield.TotalColumns : Math.Max(1, (int)EditorBeatmap.BeatmapInfo.Difficulty.CircleSize);
                     int firstColumn = flipOverOrigin ? 0 : selectedObjects.Min(ho => ho.Column);
-                    int lastColumn = flipOverOrigin ? (int)EditorBeatmap.BeatmapInfo.Difficulty.CircleSize - 1 : selectedObjects.Max(ho => ho.Column);
+                    int lastColumn = flipOverOrigin ? totalColumns - 1 : selectedObjects.Max(ho => ho.Column);
+                    int maxPlayfieldColumn = Math.Max(0, maniaPlayfield.TotalColumns - 1);
 
                     performOnSelection(maniaObject =>
                     {
                         maniaPlayfield.Remove(maniaObject);
-                        maniaObject.Column = firstColumn + (lastColumn - maniaObject.Column);
+                        maniaObject.Column = Math.Clamp(firstColumn + (lastColumn - maniaObject.Column), 0, maxPlayfieldColumn);
                         maniaPlayfield.Add(maniaObject);
                     });
 
@@ -70,9 +74,14 @@ namespace osu.Game.Rulesets.Mania.Edit
                     double selectionStartTime = selectedObjects.Min(ho => ho.StartTime);
                     double selectionEndTime = selectedObjects.Max(ho => ho.GetEndTime());
 
+                    if (!double.IsFinite(selectionStartTime) || !double.IsFinite(selectionEndTime))
+                        return false;
+
                     performOnSelection(hitObject =>
                     {
-                        hitObject.StartTime = selectionStartTime + (selectionEndTime - hitObject.GetEndTime());
+                        double flippedTime = selectionStartTime + (selectionEndTime - hitObject.GetEndTime());
+                        if (double.IsFinite(flippedTime))
+                            hitObject.StartTime = flippedTime;
                     });
 
                     return true;
@@ -90,6 +99,9 @@ namespace osu.Game.Rulesets.Mania.Edit
 
         private void performColumnMovement(int lastColumn, MoveSelectionEvent<HitObject> moveEvent)
         {
+            if (!float.IsFinite(moveEvent.ScreenSpaceDelta.X) || !float.IsFinite(moveEvent.ScreenSpaceDelta.Y))
+                return;
+
             var maniaPlayfield = ((ManiaHitObjectComposer)composer).Playfield;
 
             var currentColumn = maniaPlayfield.GetColumnByPosition(moveEvent.Blueprint.ScreenSpaceSelectionPoint + moveEvent.ScreenSpaceDelta);
@@ -100,10 +112,12 @@ namespace osu.Game.Rulesets.Mania.Edit
             if (columnDelta == 0)
                 return;
 
+            var selectedObjects = EditorBeatmap.SelectedHitObjects.OfType<ManiaHitObject>().ToArray();
+            if (selectedObjects.Length == 0)
+                return;
+
             int minColumn = int.MaxValue;
             int maxColumn = int.MinValue;
-
-            var selectedObjects = EditorBeatmap.SelectedHitObjects.OfType<ManiaHitObject>().ToArray();
 
             // find min/max in an initial pass before actually performing the movement.
             foreach (var obj in selectedObjects)
@@ -128,7 +142,11 @@ namespace osu.Game.Rulesets.Mania.Edit
         {
             var selectedObjects = EditorBeatmap.SelectedHitObjects.OfType<ManiaHitObject>().ToArray();
 
-            EditorBeatmap.PerformOnSelection(h => action.Invoke((ManiaHitObject)h));
+            EditorBeatmap.PerformOnSelection(h =>
+            {
+                if (h is ManiaHitObject maniaHitObject)
+                    action.Invoke(maniaHitObject);
+            });
 
             // `HitObjectUsageEventBuffer`'s usage transferal flows and the playfield's `SetKeepAlive()` functionality do not combine well with mania's usage patterns,
             // leading to selections being sometimes partially dropped if some of the objects being moved are off screen

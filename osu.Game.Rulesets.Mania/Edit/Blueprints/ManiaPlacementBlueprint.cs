@@ -94,6 +94,6 @@ namespace osu.Game.Rulesets.Mania.Edit.Blueprints
             resultPlayfield.ToScreenSpace(Vector2.Zero).Y;
 
         public override bool ReplacesExistingObject(HitObject existing)
-            => base.ReplacesExistingObject(existing) && HitObject.Column == ((IHasColumn)existing).Column;
+            => base.ReplacesExistingObject(existing) && existing is IHasColumn col && HitObject.Column == col.Column;
     }
 }
