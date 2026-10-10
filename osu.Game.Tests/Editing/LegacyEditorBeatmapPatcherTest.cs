@@ -12,13 +12,16 @@ using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Formats;
 using osu.Game.Beatmaps.Timing;
 using osu.Game.IO;
+using osu.Framework.Graphics;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Screens.Edit;
+using osu.Game.Skinning;
 using osuTK;
+using osuTK.Graphics;
 using Decoder = osu.Game.Beatmaps.Formats.Decoder;
 
 namespace osu.Game.Tests.Editing
@@ -446,6 +449,93 @@ namespace osu.Game.Tests.Editing
             };
 
             runTest(patch);
+        }
+
+        [Test]
+        public void TestChangeDifficulty()
+        {
+            current.Difficulty.CircleSize = 4;
+            current.Difficulty.ApproachRate = 9;
+            current.Difficulty.OverallDifficulty = 8;
+            current.Difficulty.DrainRate = 6;
+            current.Difficulty.SliderMultiplier = 1.4;
+            current.Difficulty.SliderTickRate = 1;
+
+            var patch = new OsuBeatmap
+            {
+                Difficulty =
+                {
+                    CircleSize = 5.5f,
+                    ApproachRate = 9.8f,
+                    OverallDifficulty = 9.2f,
+                    DrainRate = 7.1f,
+                    SliderMultiplier = 2.0,
+                    SliderTickRate = 2,
+                }
+            };
+
+            runTest(patch);
+        }
+
+        [Test]
+        public void TestChangeGeneral()
+        {
+            current.StackLeniency = 0.7f;
+            current.Countdown = CountdownType.None;
+            current.LetterboxInBreaks = false;
+
+            var patch = new OsuBeatmap
+            {
+                StackLeniency = 0.2f,
+                Countdown = CountdownType.Normal,
+                LetterboxInBreaks = true,
+            };
+
+            runTest(patch);
+        }
+
+        [Test]
+        public void TestChangeColours()
+        {
+            var skin = new LegacyBeatmapSkin(new BeatmapInfo(), null);
+            var editorBeatmap = new EditorBeatmap(new OsuBeatmap
+            {
+                BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo }
+            }, skin);
+            var localPatcher = new LegacyEditorBeatmapPatcher(editorBeatmap);
+
+            editorBeatmap.BeatmapSkin!.ComboColours.Add(new Colour4(255, 0, 0, 255));
+            editorBeatmap.BeatmapSkin.ComboColours.Add(new Colour4(0, 255, 0, 255));
+
+            var patch = new OsuBeatmap
+            {
+                BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo }
+            };
+            var patchSkin = new LegacyBeatmapSkin(new BeatmapInfo(), null);
+            patchSkin.Configuration.CustomComboColours.Add(new Color4(0, 0, 255, 255));
+            patchSkin.Configuration.CustomComboColours.Add(new Color4(255, 255, 0, 255));
+
+            byte[] currentBytes;
+            using (var ms = new MemoryStream())
+            {
+                using (var sw = new StreamWriter(ms))
+                    new LegacyBeatmapEncoder(editorBeatmap, editorBeatmap.BeatmapSkin, null).Encode(sw);
+                currentBytes = ms.ToArray();
+            }
+
+            byte[] patchBytes;
+            using (var ms = new MemoryStream())
+            {
+                using (var sw = new StreamWriter(ms))
+                    new LegacyBeatmapEncoder(patch, patchSkin, null).Encode(sw);
+                patchBytes = ms.ToArray();
+            }
+
+            localPatcher.Patch(currentBytes, patchBytes);
+
+            Assert.That(editorBeatmap.BeatmapSkin.Skin.Configuration.CustomComboColours, Has.Count.EqualTo(2));
+            Assert.That(editorBeatmap.BeatmapSkin.Skin.Configuration.CustomComboColours[0], Is.EqualTo(new Color4(0, 0, 255, 255)));
+            Assert.That(editorBeatmap.BeatmapSkin.Skin.Configuration.CustomComboColours[1], Is.EqualTo(new Color4(255, 255, 0, 255)));
         }
 
         private void runTest(IBeatmap patch)

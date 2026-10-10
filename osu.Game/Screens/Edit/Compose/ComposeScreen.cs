@@ -188,13 +188,17 @@ namespace osu.Game.Screens.Edit.Compose
                 h.StartTime = Math.Max(0, h.StartTime + timeOffset);
 
             EditorBeatmap.BeginChange();
+            try
+            {
+                EditorBeatmap.SelectedHitObjects.Clear();
 
-            EditorBeatmap.SelectedHitObjects.Clear();
-
-            EditorBeatmap.AddRange(objects);
-            EditorBeatmap.SelectedHitObjects.AddRange(objects);
-
-            EditorBeatmap.EndChange();
+                EditorBeatmap.AddRange(objects);
+                EditorBeatmap.SelectedHitObjects.AddRange(objects);
+            }
+            finally
+            {
+                EditorBeatmap.EndChange();
+            }
         }
 
         private void updateClipboardActionAvailability()

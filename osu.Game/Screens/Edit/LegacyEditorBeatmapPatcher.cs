@@ -11,6 +11,7 @@ using System.Linq;
 using System.Text;
 using DiffPlex;
 using osu.Framework.Audio.Track;
+using osu.Framework.Graphics;
 using osu.Framework.Graphics.Textures;
 using osu.Game.Audio;
 using osu.Game.Beatmaps;
@@ -58,34 +59,67 @@ namespace osu.Game.Screens.Edit
             string oldBookmarks = extractBookmarks(oldArr);
             string newBookmarks = extractBookmarks(newArr);
 
+            string[] oldDifficulty = extractSectionLines(oldArr, LegacyDecoder<Beatmap>.Section.Difficulty);
+            string[] newDifficulty = extractSectionLines(newArr, LegacyDecoder<Beatmap>.Section.Difficulty);
+
+            string[] oldColours = extractSectionLines(oldArr, LegacyDecoder<Beatmap>.Section.Colours);
+            string[] newColours = extractSectionLines(newArr, LegacyDecoder<Beatmap>.Section.Colours);
+
+            string[] oldGeneral = extractSectionLines(oldArr, LegacyDecoder<Beatmap>.Section.General);
+            string[] newGeneral = extractSectionLines(newArr, LegacyDecoder<Beatmap>.Section.General);
+
+            string[] oldEditor = extractSectionLines(oldArr, LegacyDecoder<Beatmap>.Section.Editor);
+            string[] newEditor = extractSectionLines(newArr, LegacyDecoder<Beatmap>.Section.Editor);
+
             bool hitObjectsChanged = removedIndices.Count > 0 || addedIndices.Count > 0;
             bool timingPointsChanged = !oldTimingPoints.SequenceEqual(newTimingPoints);
             bool eventsChanged = !oldEvents.SequenceEqual(newEvents);
             bool bookmarksChanged = !string.Equals(oldBookmarks, newBookmarks, StringComparison.Ordinal);
+            bool difficultyChanged = !oldDifficulty.SequenceEqual(newDifficulty);
+            bool coloursChanged = !oldColours.SequenceEqual(newColours);
+            bool generalChanged = !oldGeneral.SequenceEqual(newGeneral);
+            bool editorChanged = !oldEditor.SequenceEqual(newEditor);
 
-            if (!hitObjectsChanged && !timingPointsChanged && !eventsChanged && !bookmarksChanged)
+            if (!hitObjectsChanged && !timingPointsChanged && !eventsChanged && !bookmarksChanged
+                && !difficultyChanged && !coloursChanged && !generalChanged && !editorChanged)
                 return;
 
             IBeatmap newBeatmap = null;
 
             editorBeatmap.BeginChange();
+            try
+            {
+                if (hitObjectsChanged)
+                    processHitObjects(removedIndices, addedIndices, () => newBeatmap ??= readBeatmap(newState));
 
-            if (hitObjectsChanged)
-                processHitObjects(removedIndices, addedIndices, () => newBeatmap ??= readBeatmap(newState));
+                if (timingPointsChanged)
+                    processTimingPoints(() => newBeatmap ??= readBeatmap(newState));
 
-            if (timingPointsChanged)
-                processTimingPoints(() => newBeatmap ??= readBeatmap(newState));
+                if (eventsChanged)
+                    processBreaks(() => newBeatmap ??= readBeatmap(newState));
 
-            if (eventsChanged)
-                processBreaks(() => newBeatmap ??= readBeatmap(newState));
+                if (bookmarksChanged)
+                    processBookmarks(() => newBeatmap ??= readBeatmap(newState));
 
-            if (bookmarksChanged)
-                processBookmarks(() => newBeatmap ??= readBeatmap(newState));
+                if (difficultyChanged)
+                    processDifficulty(() => newBeatmap ??= readBeatmap(newState));
 
-            if (timingPointsChanged || hitObjectsChanged)
-                processHitObjectLocalData(() => newBeatmap ??= readBeatmap(newState));
+                if (coloursChanged)
+                    processColours(newState);
 
-            editorBeatmap.EndChange();
+                if (generalChanged)
+                    processGeneral(() => newBeatmap ??= readBeatmap(newState));
+
+                if (editorChanged)
+                    processEditorSettings(() => newBeatmap ??= readBeatmap(newState));
+
+                if (timingPointsChanged || hitObjectsChanged)
+                    processHitObjectLocalData(() => newBeatmap ??= readBeatmap(newState));
+            }
+            finally
+            {
+                editorBeatmap.EndChange();
+            }
         }
 
         private void processTimingPoints(Func<IBeatmap> getNewBeatmap)
@@ -155,6 +189,101 @@ namespace osu.Game.Screens.Edit
                 int idx = editorBeatmap.Bookmarks.BinarySearch(newBookmark);
                 if (idx < 0)
                     editorBeatmap.Bookmarks.Insert(~idx, newBookmark);
+            }
+        }
+
+        private void processDifficulty(Func<IBeatmap> getNewBeatmap)
+        {
+            var newDiff = getNewBeatmap().Difficulty;
+            if (newDiff == null)
+                return;
+
+            editorBeatmap.Difficulty.CircleSize = newDiff.CircleSize;
+            editorBeatmap.Difficulty.DrainRate = newDiff.DrainRate;
+            editorBeatmap.Difficulty.ApproachRate = newDiff.ApproachRate;
+            editorBeatmap.Difficulty.OverallDifficulty = newDiff.OverallDifficulty;
+            editorBeatmap.Difficulty.SliderMultiplier = newDiff.SliderMultiplier;
+            editorBeatmap.Difficulty.SliderTickRate = newDiff.SliderTickRate;
+
+            if (editorBeatmap.BeatmapInfo?.Difficulty != null && !ReferenceEquals(editorBeatmap.BeatmapInfo.Difficulty, editorBeatmap.Difficulty))
+            {
+                editorBeatmap.BeatmapInfo.Difficulty.CircleSize = newDiff.CircleSize;
+                editorBeatmap.BeatmapInfo.Difficulty.DrainRate = newDiff.DrainRate;
+                editorBeatmap.BeatmapInfo.Difficulty.ApproachRate = newDiff.ApproachRate;
+                editorBeatmap.BeatmapInfo.Difficulty.OverallDifficulty = newDiff.OverallDifficulty;
+                editorBeatmap.BeatmapInfo.Difficulty.SliderMultiplier = newDiff.SliderMultiplier;
+                editorBeatmap.BeatmapInfo.Difficulty.SliderTickRate = newDiff.SliderTickRate;
+            }
+
+            editorBeatmap.UpdateAllHitObjects();
+        }
+
+        private void processColours(byte[] newState)
+        {
+            if (editorBeatmap.BeatmapSkin == null)
+                return;
+
+            SkinConfiguration skinConfig;
+            using (var stream = new MemoryStream(newState))
+            using (var reader = new LineBufferedReader(stream, true))
+                skinConfig = new LegacySkinDecoder().Decode(reader);
+
+            var newColours = new List<Colour4>();
+            if (skinConfig.CustomComboColours.Count > 0)
+            {
+                for (int i = 0; i < skinConfig.CustomComboColours.Count; ++i)
+                    newColours.Add(skinConfig.CustomComboColours[(i + 1) % skinConfig.CustomComboColours.Count]);
+            }
+
+            if (!editorBeatmap.BeatmapSkin.ComboColours.SequenceEqual(newColours))
+            {
+                editorBeatmap.BeatmapSkin.ComboColours.Clear();
+                editorBeatmap.BeatmapSkin.ComboColours.AddRange(newColours);
+            }
+
+            editorBeatmap.BeatmapSkin.Skin.Configuration.CustomColours.Clear();
+            foreach (var kvp in skinConfig.CustomColours)
+                editorBeatmap.BeatmapSkin.Skin.Configuration.CustomColours[kvp.Key] = kvp.Value;
+
+            editorBeatmap.BeatmapSkin.InvokeSkinChanged();
+            editorBeatmap.UpdateAllHitObjects();
+        }
+
+        private void processGeneral(Func<IBeatmap> getNewBeatmap)
+        {
+            var newBeatmap = getNewBeatmap();
+
+            bool stackLeniencyChanged = editorBeatmap.StackLeniency != newBeatmap.StackLeniency;
+
+            editorBeatmap.StackLeniency = newBeatmap.StackLeniency;
+            editorBeatmap.Countdown = newBeatmap.Countdown;
+            editorBeatmap.CountdownOffset = newBeatmap.CountdownOffset;
+            editorBeatmap.LetterboxInBreaks = newBeatmap.LetterboxInBreaks;
+            editorBeatmap.EpilepsyWarning = newBeatmap.EpilepsyWarning;
+            editorBeatmap.SpecialStyle = newBeatmap.SpecialStyle;
+            editorBeatmap.WidescreenStoryboard = newBeatmap.WidescreenStoryboard;
+            editorBeatmap.SamplesMatchPlaybackRate = newBeatmap.SamplesMatchPlaybackRate;
+            editorBeatmap.AudioLeadIn = newBeatmap.AudioLeadIn;
+
+            if (newBeatmap.BeatmapInfo?.Metadata != null && editorBeatmap.BeatmapInfo?.Metadata != null)
+                editorBeatmap.BeatmapInfo.Metadata.PreviewTime = newBeatmap.BeatmapInfo.Metadata.PreviewTime;
+
+            if (stackLeniencyChanged)
+                editorBeatmap.UpdateAllHitObjects();
+        }
+
+        private void processEditorSettings(Func<IBeatmap> getNewBeatmap)
+        {
+            var newBeatmap = getNewBeatmap();
+
+            editorBeatmap.DistanceSpacing = newBeatmap.DistanceSpacing;
+            editorBeatmap.GridSize = newBeatmap.GridSize;
+            editorBeatmap.TimelineZoom = newBeatmap.TimelineZoom;
+
+            if (!editorBeatmap.SliderVelocityPresets.SequenceEqual(newBeatmap.SliderVelocityPresets))
+            {
+                editorBeatmap.SliderVelocityPresets.Clear();
+                editorBeatmap.SliderVelocityPresets.AddRange(newBeatmap.SliderVelocityPresets);
             }
         }
 

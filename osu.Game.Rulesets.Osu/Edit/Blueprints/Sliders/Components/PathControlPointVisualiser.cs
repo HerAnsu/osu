@@ -334,17 +334,21 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                         currentTypeIndex = 0;
 
                     changeHandler?.BeginChange();
-
-                    int attempts = 0;
-
-                    do
+                    try
                     {
-                        currentTypeIndex = (validTypes.Length + currentTypeIndex + (e.ShiftPressed ? -1 : 1)) % validTypes.Length;
+                        int attempts = 0;
 
-                        updatePathTypeOfSelectedPieces(validTypes[currentTypeIndex]);
-                    } while (selectedPoint.Type != validTypes[currentTypeIndex] && ++attempts < validTypes.Length);
+                        do
+                        {
+                            currentTypeIndex = (validTypes.Length + currentTypeIndex + (e.ShiftPressed ? -1 : 1)) % validTypes.Length;
 
-                    changeHandler?.EndChange();
+                            updatePathTypeOfSelectedPieces(validTypes[currentTypeIndex]);
+                        } while (selectedPoint.Type != validTypes[currentTypeIndex] && ++attempts < validTypes.Length);
+                    }
+                    finally
+                    {
+                        changeHandler?.EndChange();
+                    }
 
                     return true;
                 }

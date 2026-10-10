@@ -180,39 +180,43 @@ namespace osu.Game.Rulesets.Catch.Edit
             var newComboOrder = hitObjects.Select(obj => obj.NewCombo).ToList();
 
             EditorBeatmap.BeginChange();
-
-            foreach (var h in hitObjects)
+            try
             {
-                if (moreThanOneObject)
+                foreach (var h in hitObjects)
                 {
-                    double flippedTime = selectionEndTime - (h.GetEndTime() - selectionStartTime);
-                    if (double.IsFinite(flippedTime))
-                        h.StartTime = flippedTime;
-                }
-
-                if (h is JuiceStream juiceStream)
-                {
-                    juiceStream.Path.Reverse(out Vector2 positionalOffset);
-                    if (float.IsFinite(positionalOffset.X) && float.IsFinite(positionalOffset.Y))
+                    if (moreThanOneObject)
                     {
-                        juiceStream.OriginalX += positionalOffset.X;
-                        juiceStream.LegacyConvertedY += positionalOffset.Y;
+                        double flippedTime = Math.Max(0, selectionEndTime - (h.GetEndTime() - selectionStartTime));
+                        if (double.IsFinite(flippedTime))
+                            h.StartTime = flippedTime;
+                    }
+
+                    if (h is JuiceStream juiceStream)
+                    {
+                        juiceStream.Path.Reverse(out Vector2 positionalOffset);
+                        if (float.IsFinite(positionalOffset.X) && float.IsFinite(positionalOffset.Y))
+                        {
+                            juiceStream.OriginalX += positionalOffset.X;
+                            juiceStream.LegacyConvertedY += positionalOffset.Y;
+                        }
                     }
                 }
+
+                // re-order objects by start time again after reversing, and restore new combo flag positioning
+                hitObjects = hitObjects.OrderBy(obj => obj.StartTime).ToList();
+
+                for (int i = 0; i < hitObjects.Count; ++i)
+                    hitObjects[i].NewCombo = newComboOrder[i];
+
+                foreach (var h in hitObjects)
+                    EditorBeatmap.Update(h);
+
+                return true;
             }
-
-            // re-order objects by start time again after reversing, and restore new combo flag positioning
-            hitObjects = hitObjects.OrderBy(obj => obj.StartTime).ToList();
-
-            for (int i = 0; i < hitObjects.Count; ++i)
-                hitObjects[i].NewCombo = newComboOrder[i];
-
-            foreach (var h in hitObjects)
-                EditorBeatmap.Update(h);
-
-            EditorBeatmap.EndChange();
-
-            return true;
+            finally
+            {
+                EditorBeatmap.EndChange();
+            }
         }
 
         protected override void OnSelectionChanged()

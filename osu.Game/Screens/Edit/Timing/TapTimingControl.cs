@@ -256,29 +256,35 @@ namespace osu.Game.Screens.Edit.Timing
             // VERY TEMPORARY
             var currentGroupItems = selectedGroup.Value.ControlPoints.ToArray();
 
-            beatmap.BeginChange();
-            beatmap.ControlPointInfo.RemoveGroup(selectedGroup.Value);
-
             double newOffset = offsetChange.NewValue;
 
-            foreach (var cp in currentGroupItems)
+            beatmap.BeginChange();
+            try
             {
-                if (cp is TimingControlPoint tp && configManager.Get<bool>(OsuSetting.EditorAdjustExistingObjectsOnTimingChanges))
+                beatmap.ControlPointInfo.RemoveGroup(selectedGroup.Value);
+
+                foreach (var cp in currentGroupItems)
                 {
-                    double delta = offsetChange.NewValue - offsetChange.OldValue;
-                    if (double.IsFinite(delta))
+                    if (cp is TimingControlPoint tp && configManager.Get<bool>(OsuSetting.EditorAdjustExistingObjectsOnTimingChanges))
                     {
-                        TimingSectionAdjustments.AdjustHitObjectOffset(beatmap, tp, delta);
-                        beatmap.UpdateAllHitObjects();
+                        double delta = offsetChange.NewValue - offsetChange.OldValue;
+                        if (double.IsFinite(delta))
+                        {
+                            TimingSectionAdjustments.AdjustHitObjectOffset(beatmap, tp, delta);
+                            beatmap.UpdateAllHitObjects();
+                        }
                     }
+
+                    beatmap.ControlPointInfo.Add(newOffset, cp);
                 }
 
-                beatmap.ControlPointInfo.Add(newOffset, cp);
+                // the control point might not necessarily exist yet, if currentGroupItems was empty.
+                selectedGroup.Value = beatmap.ControlPointInfo.GroupAt(newOffset, true);
             }
-
-            // the control point might not necessarily exist yet, if currentGroupItems was empty.
-            selectedGroup.Value = beatmap.ControlPointInfo.GroupAt(newOffset, true);
-            beatmap.EndChange();
+            finally
+            {
+                beatmap.EndChange();
+            }
 
             if (!editorClock.IsRunning && wasAtStart)
                 editorClock.Seek(newOffset);
@@ -295,17 +301,21 @@ namespace osu.Game.Screens.Edit.Timing
                 return;
 
             beatmap.BeginChange();
-
-            double oldBeatLength = timing.BeatLength;
-            timing.BeatLength = Math.Clamp(60000 / Math.Max(0.001, bpmChange.NewValue), 6, 60000);
-
-            if (configManager.Get<bool>(OsuSetting.EditorAdjustExistingObjectsOnTimingChanges))
+            try
             {
-                TimingSectionAdjustments.SetHitObjectBPM(beatmap, timing, oldBeatLength);
-                beatmap.UpdateAllHitObjects();
-            }
+                double oldBeatLength = timing.BeatLength;
+                timing.BeatLength = Math.Clamp(60000 / Math.Max(0.001, bpmChange.NewValue), 6, 60000);
 
-            beatmap.EndChange();
+                if (configManager.Get<bool>(OsuSetting.EditorAdjustExistingObjectsOnTimingChanges))
+                {
+                    TimingSectionAdjustments.SetHitObjectBPM(beatmap, timing, oldBeatLength);
+                    beatmap.UpdateAllHitObjects();
+                }
+            }
+            finally
+            {
+                beatmap.EndChange();
+            }
         }
 
         private partial class InlineButton : OsuButton

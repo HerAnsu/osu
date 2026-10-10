@@ -88,7 +88,7 @@ namespace osu.Game.Rulesets.Objects
                 // propagate types forwards to last null type
                 if (i == points.Length - 1)
                 {
-                    p.Type = lastType;
+                    p.Type = lastType ?? p.Type ?? PathType.BEZIER;
                     p.Position = Vector2.Zero;
                 }
                 else if (p.Type != null)
@@ -96,6 +96,9 @@ namespace osu.Game.Rulesets.Objects
 
                 sliderPath.ControlPoints.Insert(0, p);
             }
+
+            if (sliderPath.ControlPoints.Count > 0 && sliderPath.ControlPoints[0].Type == null)
+                sliderPath.ControlPoints[0].Type = PathType.BEZIER;
         }
     }
 }

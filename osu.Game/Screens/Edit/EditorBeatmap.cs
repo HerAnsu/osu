@@ -551,6 +551,9 @@ namespace osu.Game.Screens.Edit
 
         private void trackStartTime(HitObject hitObject)
         {
+            if (startTimeBindables.Remove(hitObject, out var existing))
+                existing.UnbindAll();
+
             startTimeBindables[hitObject] = hitObject.StartTimeBindable.GetBoundCopy();
             startTimeBindables[hitObject].ValueChanged += _ =>
             {

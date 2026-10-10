@@ -216,7 +216,8 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                     && time < allowedDragRange.Value.max)
                 {
                     int index = beatmap.Breaks.IndexOf(Break.Value);
-                    beatmap.Breaks[index] = Break.Value = Action.Invoke(time, Break.Value);
+                    if (index >= 0)
+                        beatmap.Breaks[index] = Break.Value = Action.Invoke(time, Break.Value);
                 }
 
                 updateState();

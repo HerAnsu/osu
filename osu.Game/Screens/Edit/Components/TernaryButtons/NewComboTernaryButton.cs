@@ -287,8 +287,14 @@ namespace osu.Game.Screens.Edit.Components.TernaryButtons
 
                             hasComboInformation.ComboOffset = newOffset;
                             editorBeatmap.BeginChange();
-                            editorBeatmap.Update((HitObject)hasComboInformation);
-                            editorBeatmap.EndChange();
+                            try
+                            {
+                                editorBeatmap.Update((HitObject)hasComboInformation);
+                            }
+                            finally
+                            {
+                                editorBeatmap.EndChange();
+                            }
                             this.HidePopover();
                         }
                     });
