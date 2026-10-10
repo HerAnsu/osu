@@ -633,8 +633,8 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
 
             Assert.AreEqual(rectBaseline.Left, rectOpt.Left, 0.001f);
             Assert.AreEqual(rectOpt.Width, rectBaseline.Width, 0.001f);
-            TestContext.WriteLine($"[LargeSelectionBoundingBox Baseline (60 frames)] Elapsed: {swBaseline.ElapsedMilliseconds} ms ({swBaseline.ElapsedTicks} ticks)");
-            TestContext.WriteLine($"[LargeSelectionBoundingBox Optimized (60 frames)] Elapsed: {swOpt.ElapsedMilliseconds} ms ({swOpt.ElapsedTicks} ticks)");
+            TestContext.WriteLine($"[LargeSelectionBoundingBox Baseline (60 frames)] Elapsed: {swBaseline.ElapsedMilliseconds} ms ({swBaseline.ElapsedTicks} ticks), Allocated: {allocBaseline} bytes");
+            TestContext.WriteLine($"[LargeSelectionBoundingBox Optimized (60 frames)] Elapsed: {swOpt.ElapsedMilliseconds} ms ({swOpt.ElapsedTicks} ticks), Allocated: {allocOpt} bytes");
         }
     }
 }

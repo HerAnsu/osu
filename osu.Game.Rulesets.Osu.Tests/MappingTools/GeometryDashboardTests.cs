@@ -785,89 +785,31 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestButtonGridDimensions()
         {
-            var root = new Framework.Graphics.Containers.Container
+            var innerGrid = new Framework.Graphics.Containers.GridContainer
             {
-                Size = new Vector2(400, 500)
-            };
-
-            Framework.Graphics.Containers.FillFlowContainer fillFlow;
-            Framework.Graphics.Containers.GridContainer innerGrid;
-
-            var outerGrid = new Framework.Graphics.Containers.GridContainer
-            {
-                RelativeSizeAxes = Axes.Both,
+                RelativeSizeAxes = Axes.X,
+                Height = 26,
                 RowDimensions = new[]
                 {
-                    new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.AutoSize),
-                    new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed)
+                    new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Absolute, 26)
+                },
+                ColumnDimensions = new[]
+                {
+                    new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed),
+                    new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Absolute, 6),
+                    new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed),
+                    new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Absolute, 6),
+                    new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed),
                 },
                 Content = new[]
                 {
                     new Drawable[]
                     {
-                        new Framework.Graphics.Containers.Container
-                        {
-                            RelativeSizeAxes = Axes.X,
-                            AutoSizeAxes = Axes.Y,
-                            Children = new Drawable[]
-                            {
-                                new Framework.Graphics.Shapes.Box
-                                {
-                                    RelativeSizeAxes = Axes.Both,
-                                    BypassAutoSizeAxes = Axes.Both
-                                },
-                                fillFlow = new Framework.Graphics.Containers.FillFlowContainer
-                                {
-                                    RelativeSizeAxes = Axes.X,
-                                    AutoSizeAxes = Axes.Y,
-                                    Direction = Framework.Graphics.Containers.FillDirection.Vertical,
-                                    Spacing = new Vector2(0, 6),
-                                    Children = new Drawable[]
-                                    {
-                                        new Framework.Graphics.Containers.Container
-                                        {
-                                            RelativeSizeAxes = Axes.X,
-                                            Height = 30
-                                        },
-                                        innerGrid = new Framework.Graphics.Containers.GridContainer
-                                        {
-                                            RelativeSizeAxes = Axes.X,
-                                            Height = 26,
-                                            RowDimensions = new[]
-                                            {
-                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Absolute, 26)
-                                            },
-                                            ColumnDimensions = new[]
-                                            {
-                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed),
-                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Absolute, 6),
-                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed),
-                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Absolute, 6),
-                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed),
-                                            },
-                                            Content = new[]
-                                            {
-                                                new Drawable[]
-                                                {
-                                                    new Framework.Graphics.Containers.Container { RelativeSizeAxes = Axes.X, Height = 26 },
-                                                    new Framework.Graphics.Containers.Container(),
-                                                    new Framework.Graphics.Containers.Container { RelativeSizeAxes = Axes.X, Height = 26 },
-                                                    new Framework.Graphics.Containers.Container(),
-                                                    new Framework.Graphics.Containers.Container { RelativeSizeAxes = Axes.X, Height = 26 }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    new Drawable[]
-                    {
-                        new Framework.Graphics.Containers.Container
-                        {
-                            RelativeSizeAxes = Axes.Both
-                        }
+                        new Framework.Graphics.Containers.Container { RelativeSizeAxes = Axes.X, Height = 26 },
+                        new Framework.Graphics.Containers.Container(),
+                        new Framework.Graphics.Containers.Container { RelativeSizeAxes = Axes.X, Height = 26 },
+                        new Framework.Graphics.Containers.Container(),
+                        new Framework.Graphics.Containers.Container { RelativeSizeAxes = Axes.X, Height = 26 }
                     }
                 }
             };
@@ -1242,6 +1184,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
 
             // Test box IsPresent
             Assert.IsFalse(box.IsPresent, "Box without AlwaysPresent should NOT be present when Alpha=0");
+            Assert.IsTrue(container.IsPresent, "CircularContainer with BorderThickness should be present");
 
             var boxAlwaysPresent = new Framework.Graphics.Shapes.Box
             {
@@ -1249,13 +1192,14 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
                 Alpha = 0,
                 AlwaysPresent = true
             };
+            Assert.IsTrue(boxAlwaysPresent.IsPresent, "Box with AlwaysPresent should be present when Alpha=0");
+
             var transparentBox = new Framework.Graphics.Shapes.Box
             {
                 RelativeSizeAxes = Axes.Both,
                 Colour = Colour4.Transparent,
             };
             Assert.IsTrue(transparentBox.IsPresent, "Box with Colour4.Transparent and Alpha=1 MUST be present!");
-            System.Console.WriteLine($"[Test] transparentBox.IsPresent = {transparentBox.IsPresent}, Alpha = {transparentBox.Alpha}");
         }
 
         [Test]
