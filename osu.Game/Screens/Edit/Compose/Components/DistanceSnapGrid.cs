@@ -87,11 +87,14 @@ namespace osu.Game.Screens.Edit.Compose.Components
             AddLayout(gridCache);
         }
 
+        private readonly BindableBeatDivisor localBeatDivisor = new BindableBeatDivisor();
+
         protected override void LoadComplete()
         {
             base.LoadComplete();
 
-            beatDivisor.BindValueChanged(_ => updateSpacing());
+            localBeatDivisor.BindTo(beatDivisor);
+            localBeatDivisor.BindValueChanged(_ => updateSpacing());
 
             DistanceSpacingMultiplier = SnapProvider.DistanceSpacingMultiplier.GetBoundCopy();
             DistanceSpacingMultiplier.BindValueChanged(_ => updateSpacing(), true);
@@ -107,9 +110,22 @@ namespace osu.Game.Screens.Edit.Compose.Components
             if (LatestEndTime == null)
                 MaxIntervals = int.MaxValue;
             else
-                MaxIntervals = (int)((LatestEndTime.Value - StartTime) / SnapProvider.DistanceToDuration(beatSnapDistance, StartTime, SliderVelocitySource));
+            {
+                double duration = SnapProvider.DistanceToDuration(beatSnapDistance, StartTime, SliderVelocitySource);
+                MaxIntervals = duration > 0 && double.IsFinite(duration)
+                    ? Math.Clamp((int)Math.Min(int.MaxValue, (LatestEndTime.Value - StartTime) / duration), 0, 10000)
+                    : 0;
+            }
 
             gridCache.Invalidate();
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            localBeatDivisor.UnbindAll();
+            DistanceSpacingMultiplier?.UnbindAll();
         }
 
         protected override void Update()
@@ -147,10 +163,13 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// <returns>The applicable colour.</returns>
         protected Color4 GetColourForIndexFromPlacement(int placementIndex)
         {
+            int divisor = Math.Max(1, beatDivisor.Value);
             var timingPoint = Beatmap.ControlPointInfo.TimingPointAt(StartTime);
-            double beatLength = timingPoint.BeatLength / beatDivisor.Value;
-            double fractionalBeatIndex = (StartTime - timingPoint.Time) / beatLength;
-            int beatIndex = (int)Math.Round(fractionalBeatIndex);
+            double rawBeatLength = timingPoint.BeatLength > 0 && double.IsFinite(timingPoint.BeatLength) ? timingPoint.BeatLength : 500;
+            double beatLength = rawBeatLength / divisor;
+            double fractionalBeatIndex = beatLength > 0 ? (StartTime - timingPoint.Time) / beatLength : 0;
+            if (!double.IsFinite(fractionalBeatIndex)) fractionalBeatIndex = 0;
+            int beatIndex = (int)Math.Clamp(Math.Round(fractionalBeatIndex), -1_000_000, 1_000_000);
             // `fractionalBeatIndex` could differ from `beatIndex` for two reasons:
             // - rounding errors (which can be exacerbated by timing point start times being truncated by/for stable),
             // - `StartTime` is not snapped to the beat.
@@ -160,11 +179,11 @@ namespace osu.Game.Screens.Edit.Compose.Components
             // because of the rounding snapping forward by a chunk of time significantly too high to be considered a rounding error.
             // the tolerance margin chosen here is arbitrary and can be adjusted if more cases of this are found.
             if (Precision.DefinitelyBigger(beatIndex, fractionalBeatIndex, 0.01))
-                beatIndex = (int)Math.Floor(fractionalBeatIndex);
+                beatIndex = (int)Math.Clamp(Math.Floor(fractionalBeatIndex), -1_000_000, 1_000_000);
 
-            var colour = BindableBeatDivisor.GetColourFor(BindableBeatDivisor.GetDivisorForBeatIndex(beatIndex + placementIndex + 1, beatDivisor.Value), Colours);
+            var colour = BindableBeatDivisor.GetColourFor(BindableBeatDivisor.GetDivisorForBeatIndex(beatIndex + placementIndex + 1, divisor), Colours);
 
-            int repeatIndex = placementIndex / beatDivisor.Value;
+            int repeatIndex = placementIndex / divisor;
             return colour.Opacity(0.5f / (repeatIndex + 1));
         }
     }

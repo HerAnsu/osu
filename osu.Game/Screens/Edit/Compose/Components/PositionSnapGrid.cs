@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Bindables;
@@ -40,7 +40,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             ClearInternal();
 
-            if (DrawWidth > 0 && DrawHeight > 0)
+            if (DrawWidth > 0 && DrawHeight > 0 && float.IsFinite(DrawWidth) && float.IsFinite(DrawHeight))
                 CreateContent();
 
             GridCache.Validate();
@@ -51,8 +51,13 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         protected void GenerateOutline(Vector2 drawSize)
         {
+            if (!float.IsFinite(drawSize.X) || !float.IsFinite(drawSize.Y))
+                return;
+
             // Make lines the same width independent of display resolution.
-            float lineWidth = DrawWidth / ScreenSpaceDrawQuad.Width;
+            float lineWidth = ScreenSpaceDrawQuad.Width > 0 && float.IsFinite(ScreenSpaceDrawQuad.Width) && float.IsFinite(DrawWidth) ? DrawWidth / ScreenSpaceDrawQuad.Width : 1f;
+            if (!float.IsFinite(lineWidth) || lineWidth <= 0)
+                lineWidth = 1f;
 
             AddRangeInternal(new[]
             {
@@ -93,5 +98,11 @@ namespace osu.Game.Screens.Edit.Compose.Components
         }
 
         public abstract Vector2 GetSnappedPosition(Vector2 original);
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            StartPosition.UnbindAll();
+        }
     }
 }

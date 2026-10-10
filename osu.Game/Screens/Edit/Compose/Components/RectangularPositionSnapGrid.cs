@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -29,24 +29,49 @@ namespace osu.Game.Screens.Edit.Compose.Components
         protected override void CreateContent()
         {
             var drawSize = DrawSize;
-            var rot = Quaternion.FromAxisAngle(Vector3.UnitZ, MathHelper.DegreesToRadians(GridLineRotation.Value));
+            float rotation = float.IsFinite(GridLineRotation.Value) ? GridLineRotation.Value : 0f;
+            var rot = Quaternion.FromAxisAngle(Vector3.UnitZ, MathHelper.DegreesToRadians(rotation));
 
-            GenerateGridLines(Vector2.Transform(new Vector2(0, -Spacing.Value.Y), rot), drawSize);
-            GenerateGridLines(Vector2.Transform(new Vector2(0, Spacing.Value.Y), rot), drawSize);
+            Vector2 spacingVal = Spacing.Value;
+            float sx = float.IsFinite(spacingVal.X) && spacingVal.X >= 1f ? spacingVal.X : 1f;
+            float sy = float.IsFinite(spacingVal.Y) && spacingVal.Y >= 1f ? spacingVal.Y : 1f;
+            Vector2 spacing = new Vector2(sx, sy);
 
-            GenerateGridLines(Vector2.Transform(new Vector2(-Spacing.Value.X, 0), rot), drawSize);
-            GenerateGridLines(Vector2.Transform(new Vector2(Spacing.Value.X, 0), rot), drawSize);
+            GenerateGridLines(Vector2.Transform(new Vector2(0, -spacing.Y), rot), drawSize);
+            GenerateGridLines(Vector2.Transform(new Vector2(0, spacing.Y), rot), drawSize);
+
+            GenerateGridLines(Vector2.Transform(new Vector2(-spacing.X, 0), rot), drawSize);
+            GenerateGridLines(Vector2.Transform(new Vector2(spacing.X, 0), rot), drawSize);
 
             GenerateOutline(drawSize);
         }
 
         public override Vector2 GetSnappedPosition(Vector2 original)
         {
-            Vector2 relativeToStart = GeometryUtils.RotateVector(original - StartPosition.Value, GridLineRotation.Value);
-            Vector2 offset = Vector2.Divide(relativeToStart, Spacing.Value);
+            if (!float.IsFinite(original.X) || !float.IsFinite(original.Y))
+                return StartPosition.Value;
+
+            Vector2 spacingVal = Spacing.Value;
+            float sx = float.IsFinite(spacingVal.X) && spacingVal.X >= 1f ? spacingVal.X : 1f;
+            float sy = float.IsFinite(spacingVal.Y) && spacingVal.Y >= 1f ? spacingVal.Y : 1f;
+            Vector2 spacing = new Vector2(sx, sy);
+
+            float rotation = float.IsFinite(GridLineRotation.Value) ? GridLineRotation.Value : 0f;
+            Vector2 relativeToStart = GeometryUtils.RotateVector(original - StartPosition.Value, rotation);
+            Vector2 offset = Vector2.Divide(relativeToStart, spacing);
+            if (!float.IsFinite(offset.X) || !float.IsFinite(offset.Y))
+                return StartPosition.Value;
+
             Vector2 roundedOffset = new Vector2(MathF.Round(offset.X), MathF.Round(offset.Y));
 
-            return StartPosition.Value + GeometryUtils.RotateVector(Vector2.Multiply(roundedOffset, Spacing.Value), -GridLineRotation.Value);
+            return StartPosition.Value + GeometryUtils.RotateVector(Vector2.Multiply(roundedOffset, spacing), -rotation);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            Spacing.UnbindAll();
+            GridLineRotation.UnbindAll();
         }
     }
 }

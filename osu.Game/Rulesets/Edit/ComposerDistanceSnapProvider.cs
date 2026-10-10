@@ -91,8 +91,8 @@ namespace osu.Game.Rulesets.Edit
                         Action = () =>
                         {
                             (HitObject before, HitObject after)? objects = getObjectsOnEitherSideOfCurrentTime();
-
-                            Debug.Assert(objects != null);
+                            if (objects == null)
+                                return;
 
                             DistanceSpacingMultiplier.Value = ReadCurrentDistanceSnap(objects.Value.before, objects.Value.after);
                             DistanceSnapToggle.Value = TernaryState.True;
@@ -127,6 +127,9 @@ namespace osu.Game.Rulesets.Edit
 
         private (HitObject before, HitObject after)? getObjectsOnEitherSideOfCurrentTime()
         {
+            if (!double.IsFinite(editorClock.CurrentTime))
+                return null;
+
             HitObject? lastBefore = null;
 
             foreach (var entry in playfield.HitObjectContainer.AliveEntries)
@@ -177,7 +180,7 @@ namespace osu.Game.Rulesets.Edit
                 ? 0
                 : ReadCurrentDistanceSnap(objects.Value.before, objects.Value.after);
 
-            if (currentSnap > DistanceSpacingMultiplier.MinValue)
+            if (double.IsFinite(currentSnap) && currentSnap > DistanceSpacingMultiplier.MinValue)
             {
                 currentDistanceSpacingButton.Enabled.Value = currentDistanceSpacingButton.Expanded.Value
                                                              && !DistanceSpacingMultiplier.Disabled
@@ -269,39 +272,92 @@ namespace osu.Game.Rulesets.Edit
 
         public virtual float GetBeatSnapDistance(IHasSliderVelocity? withVelocity = null)
         {
-            return (float)(100 * (withVelocity?.SliderVelocityMultiplier ?? 1) * EditorBeatmap.Difficulty.SliderMultiplier * 1
-                           / beatSnapProvider.BeatDivisor);
+            int divisor = beatSnapProvider?.BeatDivisor ?? 1;
+            if (divisor <= 0)
+                divisor = 1;
+
+            double velocity = withVelocity?.SliderVelocityMultiplier ?? 1;
+            if (!double.IsFinite(velocity) || velocity <= 0)
+                velocity = 1;
+
+            double result = 100 * velocity * EditorBeatmap.Difficulty.SliderMultiplier / divisor;
+            return float.IsFinite((float)result) ? (float)result : 100f;
         }
 
         public virtual float DurationToDistance(double duration, double timingReference, IHasSliderVelocity? withVelocity = null)
         {
+            if (!double.IsFinite(duration) || !double.IsFinite(timingReference))
+                return 0;
+
             double beatLength = beatSnapProvider.GetBeatLengthAtTime(timingReference);
-            return (float)(duration / beatLength * GetBeatSnapDistance(withVelocity));
+            if (beatLength <= 0 || !double.IsFinite(beatLength))
+                return 0;
+
+            float beatSnapDistance = GetBeatSnapDistance(withVelocity);
+            if (!float.IsFinite(beatSnapDistance))
+                return 0;
+
+            float result = (float)(duration / beatLength * beatSnapDistance);
+            return float.IsFinite(result) ? result : 0;
         }
 
         public virtual double DistanceToDuration(float distance, double timingReference, IHasSliderVelocity? withVelocity = null)
         {
+            if (!float.IsFinite(distance) || !double.IsFinite(timingReference))
+                return 0;
+
+            float beatSnapDistance = GetBeatSnapDistance(withVelocity);
+            if (beatSnapDistance <= 0 || !float.IsFinite(beatSnapDistance))
+                return 0;
+
             double beatLength = beatSnapProvider.GetBeatLengthAtTime(timingReference);
-            return distance / GetBeatSnapDistance(withVelocity) * beatLength;
+            if (!double.IsFinite(beatLength))
+                return 0;
+
+            double result = distance / beatSnapDistance * beatLength;
+            return double.IsFinite(result) ? result : 0;
         }
 
         public virtual float FindSnappedDistance(float distance, double snapReferenceTime, IHasSliderVelocity? withVelocity = null)
         {
-            double actualDuration = snapReferenceTime + DistanceToDuration(distance, snapReferenceTime, withVelocity);
+            if (!float.IsFinite(distance) || !double.IsFinite(snapReferenceTime))
+                return 0;
+
+            double duration = DistanceToDuration(distance, snapReferenceTime, withVelocity);
+            if (!double.IsFinite(duration))
+                return 0;
+
+            double actualDuration = snapReferenceTime + duration;
+            if (!double.IsFinite(actualDuration))
+                return 0;
 
             double snappedTime = beatSnapProvider.SnapTime(actualDuration, snapReferenceTime);
+            if (!double.IsFinite(snappedTime))
+                return 0;
 
             double beatLength = beatSnapProvider.GetBeatLengthAtTime(snapReferenceTime);
+            if (!double.IsFinite(beatLength))
+                beatLength = 0;
 
             // we don't want to exceed the actual duration and snap to a point in the future.
             // as we are snapping to beat length via SnapTime (which will round-to-nearest), check for snapping in the forward direction and reverse it.
-            if (snappedTime > actualDuration + 1)
+            if (snappedTime > actualDuration + 1 && beatLength > 0)
                 snappedTime -= beatLength;
 
             return DurationToDistance(snappedTime - snapReferenceTime, snapReferenceTime, withVelocity);
         }
 
         #endregion
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            DistanceSpacingMultiplier.UnbindAll();
+            DistanceSnapToggle.UnbindAll();
+            distanceSpacingSlider?.Current.UnbindAll();
+            currentDistanceSpacingButton?.Enabled.UnbindAll();
+        }
 
         private partial class DistanceSpacingToast : Toast
         {

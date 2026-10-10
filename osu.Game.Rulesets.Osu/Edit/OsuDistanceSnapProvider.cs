@@ -17,17 +17,52 @@ namespace osu.Game.Rulesets.Osu.Edit
     {
         public override double ReadCurrentDistanceSnap(HitObject before, HitObject after)
         {
-            // If the pair of hit objects in question here could feasibly be on the same stack, do not provide a distance snap value -
-            // they're likely too close to one another for the distance snap value to be useful anyway even if they somehow are not.
-            if (Vector2.Distance(((OsuHitObject)before).EndPosition, ((OsuHitObject)after).Position) < OsuBeatmapProcessor.STACK_DISTANCE)
+            if (before is not OsuHitObject osuBefore || after is not OsuHitObject osuAfter)
                 return 0;
 
-            var lastObjectWithVelocity = EditorBeatmap.HitObjects.TakeWhile(ho => ho != after).OfType<IHasSliderVelocity>().LastOrDefault();
+            if (!double.IsFinite(osuBefore.StartTime) || !double.IsFinite(osuBefore.GetEndTime()) || !double.IsFinite(osuAfter.StartTime))
+                return 0;
 
-            float expectedDistance = DurationToDistance(after.StartTime - before.GetEndTime(), before.StartTime, lastObjectWithVelocity);
-            float actualDistance = Vector2.Distance(((OsuHitObject)before).StackedEndPosition, ((OsuHitObject)after).StackedPosition);
+            // If the pair of hit objects in question here could feasibly be on the same stack, do not provide a distance snap value -
+            // they're likely too close to one another for the distance snap value to be useful anyway even if they somehow are not.
+            if (!float.IsFinite(osuBefore.EndPosition.X) || !float.IsFinite(osuBefore.EndPosition.Y) ||
+                !float.IsFinite(osuAfter.Position.X) || !float.IsFinite(osuAfter.Position.Y))
+                return 0;
 
-            return actualDistance / expectedDistance;
+            float unstackedDistance = Vector2.Distance(osuBefore.EndPosition, osuAfter.Position);
+            if (!float.IsFinite(unstackedDistance) || unstackedDistance < OsuBeatmapProcessor.STACK_DISTANCE)
+                return 0;
+
+            IHasSliderVelocity? lastObjectWithVelocity = null;
+            var hitObjects = EditorBeatmap.HitObjects;
+            int afterIndex = EditorBeatmap.FindIndex(after);
+            int startIndex = afterIndex >= 0 ? afterIndex - 1 : hitObjects.Count - 1;
+
+            for (int i = startIndex; i >= 0; i--)
+            {
+                if (hitObjects[i] is IHasSliderVelocity sv)
+                {
+                    lastObjectWithVelocity = sv;
+                    break;
+                }
+            }
+
+            float expectedDistance = DurationToDistance(osuAfter.StartTime - osuBefore.GetEndTime(), osuBefore.StartTime, lastObjectWithVelocity);
+
+            if (!float.IsFinite(expectedDistance) || expectedDistance <= 0)
+                return 0;
+
+            if (!float.IsFinite(osuBefore.StackedEndPosition.X) || !float.IsFinite(osuBefore.StackedEndPosition.Y) ||
+                !float.IsFinite(osuAfter.StackedPosition.X) || !float.IsFinite(osuAfter.StackedPosition.Y))
+                return 0;
+
+            float actualDistance = Vector2.Distance(osuBefore.StackedEndPosition, osuAfter.StackedPosition);
+
+            if (!float.IsFinite(actualDistance))
+                return 0;
+
+            double ratio = actualDistance / expectedDistance;
+            return double.IsFinite(ratio) ? ratio : 0;
         }
 
         protected override bool AdjustDistanceSpacing(GlobalAction action, float amount)

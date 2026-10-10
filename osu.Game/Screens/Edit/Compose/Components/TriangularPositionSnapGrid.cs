@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -15,7 +15,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// </summary>
         public BindableFloat Spacing { get; } = new BindableFloat(1f)
         {
-            MinValue = 0f,
+            MinValue = 1f,
         };
 
         /// <summary>
@@ -36,10 +36,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
         protected override void CreateContent()
         {
             var drawSize = DrawSize;
-            float stepSpacing = Spacing.Value * sqrt3_over2;
-            var step1 = GeometryUtils.RotateVector(new Vector2(stepSpacing, 0), -GridLineRotation.Value - 30);
-            var step2 = GeometryUtils.RotateVector(new Vector2(stepSpacing, 0), -GridLineRotation.Value - 90);
-            var step3 = GeometryUtils.RotateVector(new Vector2(stepSpacing, 0), -GridLineRotation.Value - 150);
+            float spacing = float.IsFinite(Spacing.Value) && Spacing.Value >= 1f ? Spacing.Value : 1f;
+            float rotation = float.IsFinite(GridLineRotation.Value) ? GridLineRotation.Value : 0f;
+            float stepSpacing = spacing * sqrt3_over2;
+            var step1 = GeometryUtils.RotateVector(new Vector2(stepSpacing, 0), -rotation - 30);
+            var step2 = GeometryUtils.RotateVector(new Vector2(stepSpacing, 0), -rotation - 90);
+            var step3 = GeometryUtils.RotateVector(new Vector2(stepSpacing, 0), -rotation - 150);
 
             GenerateGridLines(step1, drawSize);
             GenerateGridLines(-step1, drawSize);
@@ -55,16 +57,23 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         public override Vector2 GetSnappedPosition(Vector2 original)
         {
-            Vector2 relativeToStart = GeometryUtils.RotateVector(original - StartPosition.Value, GridLineRotation.Value);
-            Vector2 hex = pixelToHex(relativeToStart);
+            if (!float.IsFinite(original.X) || !float.IsFinite(original.Y))
+                return StartPosition.Value;
 
-            return StartPosition.Value + GeometryUtils.RotateVector(hexToPixel(hex), -GridLineRotation.Value);
+            float spacing = float.IsFinite(Spacing.Value) && Spacing.Value >= 1f ? Spacing.Value : 1f;
+            float rotation = float.IsFinite(GridLineRotation.Value) ? GridLineRotation.Value : 0f;
+            Vector2 relativeToStart = GeometryUtils.RotateVector(original - StartPosition.Value, rotation);
+            Vector2 hex = pixelToHex(relativeToStart, spacing);
+            if (!float.IsFinite(hex.X) || !float.IsFinite(hex.Y))
+                return StartPosition.Value;
+
+            return StartPosition.Value + GeometryUtils.RotateVector(hexToPixel(hex, spacing), -rotation);
         }
 
-        private Vector2 pixelToHex(Vector2 pixel)
+        private static Vector2 pixelToHex(Vector2 pixel, float spacing)
         {
-            float x = pixel.X / Spacing.Value;
-            float y = pixel.Y / Spacing.Value;
+            float x = pixel.X / spacing;
+            float y = pixel.Y / spacing;
             // Algorithm from Charles Chambers
             // with modifications and comments by Chris Cox 2023
             // <https://gitlab.com/chriscox/hex-coordinates>
@@ -79,11 +88,18 @@ namespace osu.Game.Screens.Edit.Compose.Components
             return new Vector2(q, r);
         }
 
-        private Vector2 hexToPixel(Vector2 hex)
+        private static Vector2 hexToPixel(Vector2 hex, float spacing)
         {
             // Taken from <https://www.redblobgames.com/grids/hexagons/#hex-to-pixel>
             // with modifications for the different definition of size.
-            return new Vector2(Spacing.Value * (hex.X - hex.Y / 2), Spacing.Value * one_over_sqrt3 * 1.5f * hex.Y);
+            return new Vector2(spacing * (hex.X - hex.Y / 2), spacing * one_over_sqrt3 * 1.5f * hex.Y);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            Spacing.UnbindAll();
+            GridLineRotation.UnbindAll();
         }
     }
 }

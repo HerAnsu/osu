@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -15,18 +15,24 @@ namespace osu.Game.Screens.Edit.Compose.Components
     {
         protected void GenerateGridLines(Vector2 step, Vector2 drawSize)
         {
-            if (Precision.AlmostEquals(step, Vector2.Zero))
+            if (Precision.AlmostEquals(step, Vector2.Zero) || !float.IsFinite(step.X) || !float.IsFinite(step.Y)
+                || !float.IsFinite(StartPosition.Value.X) || !float.IsFinite(StartPosition.Value.Y)
+                || !float.IsFinite(drawSize.X) || !float.IsFinite(drawSize.Y))
                 return;
 
             int index = 0;
+            const int max_lines = 1000;
 
             // Make lines the same width independent of display resolution.
-            float lineWidth = DrawWidth / ScreenSpaceDrawQuad.Width;
+            float lineWidth = ScreenSpaceDrawQuad.Width > 0 && float.IsFinite(ScreenSpaceDrawQuad.Width) && float.IsFinite(DrawWidth) ? DrawWidth / ScreenSpaceDrawQuad.Width : 1f;
+            if (!float.IsFinite(lineWidth) || lineWidth <= 0)
+                lineWidth = 1f;
+
             float rotation = MathHelper.RadiansToDegrees(MathF.Atan2(step.Y, step.X));
 
             List<Box> generatedLines = new List<Box>();
 
-            while (true)
+            while (index < max_lines)
             {
                 Vector2 currentPosition = StartPosition.Value + index * step;
                 index++;
@@ -82,6 +88,11 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             p1 = Vector2.Zero;
             p2 = Vector2.Zero;
+
+            if (!float.IsFinite(lineStart.X) || !float.IsFinite(lineStart.Y)
+                || !float.IsFinite(lineDir.X) || !float.IsFinite(lineDir.Y)
+                || !float.IsFinite(box.X) || !float.IsFinite(box.Y))
+                return false;
 
             if (Precision.AlmostEquals(lineDir.X, 0))
             {

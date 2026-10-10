@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -7,6 +7,7 @@ using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.UserInterface;
+using osu.Framework.Utils;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects.Types;
 using osuTK;
@@ -46,10 +47,13 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 }
             });
 
+            if (DistanceBetweenTicks <= 0 || !float.IsFinite(DistanceBetweenTicks))
+                return;
+
             float dx = Math.Max(StartPosition.X, DrawWidth - StartPosition.X);
             float dy = Math.Max(StartPosition.Y, DrawHeight - StartPosition.Y);
             float maxDistance = new Vector2(dx, dy).Length;
-            int requiredCircles = Math.Min(MaxIntervals, (int)(maxDistance / DistanceBetweenTicks));
+            int requiredCircles = Math.Clamp(Math.Min(MaxIntervals, (int)(maxDistance / DistanceBetweenTicks)), 0, 1000);
 
             // We need to offset the drawn lines to the next valid snap for the currently selected divisor.
             //
@@ -62,30 +66,34 @@ namespace osu.Game.Screens.Edit.Compose.Components
             {
                 const float thickness = 4;
                 float diameter = (offset + (i + 1) * DistanceBetweenTicks + thickness / 2) * 2;
+                if (diameter <= 0 || !float.IsFinite(diameter))
+                    continue;
 
                 AddInternal(new Ring(StartTime, GetColourForIndexFromPlacement(i), SliderVelocitySource)
                 {
                     Position = StartPosition,
                     Origin = Anchor.Centre,
                     Size = new Vector2(diameter),
-                    InnerRadius = thickness * 1f / diameter,
+                    InnerRadius = Math.Clamp(thickness * 1f / diameter, 0f, 1f),
                 });
             }
         }
 
         public override (Vector2 position, double time) GetSnappedPosition(Vector2 position, double? fixedTime = null)
         {
-            if (MaxIntervals == 0)
+            if (MaxIntervals <= 0 || DistanceBetweenTicks <= 0 || !float.IsFinite(DistanceBetweenTicks) || !float.IsFinite(position.X) || !float.IsFinite(position.Y))
                 return (StartPosition, StartTime);
 
             // This grid implementation factors in the user's distance spacing specification,
             // which is usually not considered by an `IDistanceSnapProvider`.
-            float distanceSpacingMultiplier = (float)DistanceSpacingMultiplier.Value;
+            float distanceSpacingMultiplier = Math.Max(0.01f, (float)DistanceSpacingMultiplier.Value);
+            if (!float.IsFinite(distanceSpacingMultiplier))
+                distanceSpacingMultiplier = 1;
 
-            Vector2 travelVector = (position - StartPosition);
+            Vector2 travelVector = position - StartPosition;
 
             // We need a non-zero travel vector in order to find a valid direction.
-            if (travelVector == Vector2.Zero)
+            if (travelVector.LengthSquared < Precision.FLOAT_EPSILON || !float.IsFinite(travelVector.X) || !float.IsFinite(travelVector.Y))
                 travelVector = new Vector2(0, -1);
 
             float travelLength = travelVector.Length;
@@ -103,18 +111,33 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 // to allow for snapping at a non-multiplied ratio.
                 : SnapProvider.FindSnappedDistance(travelLength / distanceSpacingMultiplier, StartTime, SliderVelocitySource);
 
+            if (!float.IsFinite(snappedDistance) || snappedDistance < 0)
+                snappedDistance = DistanceBetweenTicks;
+
             double snappedTime = StartTime + SnapProvider.DistanceToDuration(snappedDistance, StartTime, SliderVelocitySource);
 
-            if (snappedTime > LatestEndTime)
+            if (LatestEndTime != null && (snappedTime > LatestEndTime || !double.IsFinite(snappedTime)))
             {
                 double tickLength = Beatmap.GetBeatLengthAtTime(StartTime);
+                if (tickLength <= 0 || !double.IsFinite(tickLength))
+                    tickLength = 500;
 
                 snappedDistance = SnapProvider.DurationToDistance(MaxIntervals * tickLength, StartTime, SliderVelocitySource);
+                if (!float.IsFinite(snappedDistance) || snappedDistance < 0)
+                    snappedDistance = DistanceBetweenTicks;
+
                 snappedTime = StartTime + SnapProvider.DistanceToDuration(snappedDistance, StartTime, SliderVelocitySource);
             }
 
+            if (!double.IsFinite(snappedTime))
+                snappedTime = StartTime;
+
             // The multiplier can then be reapplied to the final position.
-            Vector2 snappedPosition = StartPosition + travelVector.Normalized() * snappedDistance * distanceSpacingMultiplier;
+            var dir = travelVector.LengthSquared > Precision.FLOAT_EPSILON ? travelVector.Normalized() : new Vector2(0, -1);
+            Vector2 snappedPosition = StartPosition + dir * snappedDistance * distanceSpacingMultiplier;
+
+            if (!float.IsFinite(snappedPosition.X) || !float.IsFinite(snappedPosition.Y))
+                snappedPosition = StartPosition;
 
             return (snappedPosition, snappedTime);
         }
@@ -152,10 +175,17 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 float distanceSpacingMultiplier = (float)snapProvider.DistanceSpacingMultiplier.Value;
                 double timeFromReferencePoint = editorClock.CurrentTime - startTime;
 
+                if (!double.IsFinite(timeFromReferencePoint) || !float.IsFinite(distanceSpacingMultiplier))
+                    return;
+
                 float distanceForCurrentTime = snapProvider.DurationToDistance(timeFromReferencePoint, startTime, sliderVelocitySource)
                                                * distanceSpacingMultiplier;
 
-                float timeBasedAlpha = 1 - Math.Clamp(Math.Abs(distanceForCurrentTime - Size.X / 2) / 30, 0, 1);
+                if (!float.IsFinite(distanceForCurrentTime))
+                    return;
+
+                float diff = Math.Abs(distanceForCurrentTime - Size.X / 2);
+                float timeBasedAlpha = float.IsFinite(diff) ? 1 - Math.Clamp(diff / 30, 0, 1) : 0;
 
                 Colour = baseColour.Opacity(Math.Max(baseColour.A, timeBasedAlpha));
             }
