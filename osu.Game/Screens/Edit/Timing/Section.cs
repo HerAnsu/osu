@@ -32,6 +32,8 @@ namespace osu.Game.Screens.Edit.Timing
         [Resolved]
         protected Bindable<ControlPointGroup?> SelectedGroup { get; private set; } = null!;
 
+        private IBindable<ControlPointGroup?>? selectedGroupCopy;
+
         [Resolved]
         protected IEditorChangeHandler? ChangeHandler { get; private set; }
 
@@ -117,7 +119,8 @@ namespace osu.Game.Screens.Edit.Timing
                 content.BypassAutoSizeAxes = selected.NewValue ? Axes.None : Axes.Y;
             }, true);
 
-            SelectedGroup.BindValueChanged(OnSelectedGroupChanged, true);
+            selectedGroupCopy = SelectedGroup.GetBoundCopy();
+            selectedGroupCopy.BindValueChanged(OnSelectedGroupChanged, true);
             ControlPoint.BindValueChanged(OnControlPointChanged, true);
         }
 
@@ -130,5 +133,13 @@ namespace osu.Game.Screens.Edit.Timing
         protected abstract void OnControlPointChanged(ValueChangedEvent<T?> point);
 
         protected abstract T CreatePoint(ControlPointGroup selectedGroup);
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            selectedGroupCopy?.UnbindAll();
+            ControlPoint.UnbindAll();
+        }
     }
 }

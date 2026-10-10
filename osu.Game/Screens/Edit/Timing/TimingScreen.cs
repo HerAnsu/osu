@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -75,6 +75,8 @@ namespace osu.Game.Screens.Edit.Timing
                 return;
 
             double accurateTime = editorClock.CurrentTimeAccurate;
+            if (!double.IsFinite(accurateTime))
+                return;
 
             var activeTimingPoint = EditorBeatmap.ControlPointInfo.TimingPointAt(accurateTime);
             var activeEffectPoint = EditorBeatmap.ControlPointInfo.EffectPointAt(accurateTime);
@@ -93,6 +95,14 @@ namespace osu.Game.Screens.Edit.Timing
             base.ConfigureTimeline(timelineArea);
 
             timelineArea.Timeline.AlwaysShowControlPoints = true;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            currentEditorMode.UnbindAll();
+            SelectedGroup.UnbindAll();
         }
     }
 }

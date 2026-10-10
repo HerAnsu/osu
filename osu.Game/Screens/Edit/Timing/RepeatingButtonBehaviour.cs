@@ -54,9 +54,26 @@ namespace osu.Game.Screens.Edit.Timing
 
         protected override void OnMouseUp(MouseUpEvent e)
         {
-            adjustDelegate?.Cancel();
-            RepeatEnded?.Invoke();
+            if (adjustDelegate != null)
+            {
+                adjustDelegate.Cancel();
+                adjustDelegate = null;
+                RepeatEnded?.Invoke();
+            }
+
             base.OnMouseUp(e);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (adjustDelegate != null)
+            {
+                adjustDelegate.Cancel();
+                adjustDelegate = null;
+                RepeatEnded?.Invoke();
+            }
         }
 
         private ScheduledDelegate? adjustDelegate;

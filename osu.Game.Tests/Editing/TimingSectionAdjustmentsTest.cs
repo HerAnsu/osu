@@ -138,6 +138,61 @@ namespace osu.Game.Tests.Editing
             });
         }
 
+        [Test]
+        public void TestInvalidOffsetAdjustmentIgnored()
+        {
+            var controlPoints = new ControlPointInfo();
+            controlPoints.Add(100, new TimingControlPoint { BeatLength = 100 });
+
+            var beatmap = new Beatmap
+            {
+                ControlPointInfo = controlPoints,
+                HitObjects = new List<HitObject>
+                {
+                    new HitCircle { StartTime = 100 },
+                }
+            };
+
+            var timingPoint = controlPoints.TimingPoints.First();
+
+            TimingSectionAdjustments.AdjustHitObjectOffset(beatmap, timingPoint, double.NaN);
+            Assert.That(beatmap.HitObjects[0].StartTime, Is.EqualTo(100));
+
+            TimingSectionAdjustments.AdjustHitObjectOffset(beatmap, timingPoint, double.PositiveInfinity);
+            Assert.That(beatmap.HitObjects[0].StartTime, Is.EqualTo(100));
+        }
+
+        [Test]
+        public void TestInvalidBpmAdjustmentIgnored()
+        {
+            var controlPoints = new ControlPointInfo();
+            controlPoints.Add(100, new TimingControlPoint { BeatLength = 100 });
+
+            var beatmap = new Beatmap
+            {
+                ControlPointInfo = controlPoints,
+                HitObjects = new List<HitObject>
+                {
+                    new HitCircle { StartTime = 100 },
+                }
+            };
+
+            var timingPoint = controlPoints.TimingPoints.First();
+
+            TimingSectionAdjustments.SetHitObjectBPM(beatmap, timingPoint, 0);
+            Assert.That(beatmap.HitObjects[0].StartTime, Is.EqualTo(100));
+
+            TimingSectionAdjustments.SetHitObjectBPM(beatmap, timingPoint, -50);
+            Assert.That(beatmap.HitObjects[0].StartTime, Is.EqualTo(100));
+
+            TimingSectionAdjustments.SetHitObjectBPM(beatmap, timingPoint, double.NaN);
+            Assert.That(beatmap.HitObjects[0].StartTime, Is.EqualTo(100));
+
+            timingPoint.BeatLength = 0;
+            TimingSectionAdjustments.SetHitObjectBPM(beatmap, timingPoint, 100);
+            Assert.That(beatmap.HitObjects[0].StartTime, Is.EqualTo(100));
+        }
+
         private static void moveTimingPoint(IBeatmap beatmap, double originalTime, double adjustment)
         {
             var controlPoints = beatmap.ControlPointInfo;

@@ -22,7 +22,45 @@ namespace osu.Game.Screens.Edit.Timing
             double startTime = beatmap.ControlPointInfo.TimingPoints.Any(x => x.Time < timingControlPoint.Time) ? timingControlPoint.Time : double.MinValue;
             double endTime = beatmap.ControlPointInfo.TimingPoints.FirstOrDefault(x => x.Time > timingControlPoint.Time)?.Time ?? double.MaxValue;
 
-            return beatmap.HitObjects.Where(x => Precision.AlmostBigger(x.StartTime, startTime) && Precision.DefinitelyBigger(endTime, x.StartTime)).ToList();
+            var hitObjects = beatmap.HitObjects;
+            int total = hitObjects.Count;
+            if (total == 0)
+                return new List<HitObject>();
+
+            int startIndex = 0;
+            if (startTime != double.MinValue)
+            {
+                int low = 0;
+                int high = total - 1;
+                startIndex = total;
+
+                while (low <= high)
+                {
+                    int mid = low + ((high - low) >> 1);
+                    if (Precision.AlmostBigger(hitObjects[mid].StartTime, startTime))
+                    {
+                        startIndex = mid;
+                        high = mid - 1;
+                    }
+                    else
+                    {
+                        low = mid + 1;
+                    }
+                }
+            }
+
+            var result = new List<HitObject>();
+
+            for (int i = startIndex; i < total; i++)
+            {
+                var h = hitObjects[i];
+                if (!Precision.DefinitelyBigger(endTime, h.StartTime))
+                    break;
+
+                result.Add(h);
+            }
+
+            return result;
         }
 
         /// <summary>
@@ -30,9 +68,14 @@ namespace osu.Game.Screens.Edit.Timing
         /// </summary>
         public static void AdjustHitObjectOffset(IBeatmap beatmap, TimingControlPoint timingControlPoint, double adjustment)
         {
+            if (!double.IsFinite(adjustment))
+                return;
+
             foreach (HitObject hitObject in HitObjectsInTimingRange(beatmap, timingControlPoint))
             {
-                hitObject.StartTime += adjustment;
+                double newStartTime = hitObject.StartTime + adjustment;
+                if (double.IsFinite(newStartTime))
+                    hitObject.StartTime = newStartTime;
             }
         }
 
@@ -41,14 +84,26 @@ namespace osu.Game.Screens.Edit.Timing
         /// </summary>
         public static void SetHitObjectBPM(IBeatmap beatmap, TimingControlPoint timingControlPoint, double oldBeatLength)
         {
+            if (oldBeatLength <= 0 || !double.IsFinite(oldBeatLength) || timingControlPoint.BeatLength <= 0 || !double.IsFinite(timingControlPoint.BeatLength))
+                return;
+
             foreach (HitObject hitObject in HitObjectsInTimingRange(beatmap, timingControlPoint))
             {
-                double beat = (hitObject.StartTime - timingControlPoint.Time) / oldBeatLength;
+                if (!double.IsFinite(hitObject.StartTime) || !double.IsFinite(timingControlPoint.Time))
+                    continue;
 
-                hitObject.StartTime = (beat * timingControlPoint.BeatLength) + timingControlPoint.Time;
+                double beat = (hitObject.StartTime - timingControlPoint.Time) / oldBeatLength;
+                double newStartTime = (beat * timingControlPoint.BeatLength) + timingControlPoint.Time;
+
+                if (double.IsFinite(newStartTime))
+                    hitObject.StartTime = newStartTime;
 
                 if (hitObject is not IHasRepeats && hitObject is IHasDuration hitObjectWithDuration)
-                    hitObjectWithDuration.Duration *= timingControlPoint.BeatLength / oldBeatLength;
+                {
+                    double newDuration = hitObjectWithDuration.Duration * (timingControlPoint.BeatLength / oldBeatLength);
+                    if (double.IsFinite(newDuration) && newDuration >= 0)
+                        hitObjectWithDuration.Duration = newDuration;
+                }
             }
         }
     }

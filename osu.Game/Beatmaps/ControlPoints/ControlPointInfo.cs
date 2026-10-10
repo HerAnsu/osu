@@ -91,15 +91,27 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// Finds the maximum BPM represented by any timing control point.
         /// </summary>
         [JsonIgnore]
-        public double BPMMaximum =>
-            60000 / (TimingPoints.MinBy(c => c.BeatLength) ?? TimingControlPoint.DEFAULT).BeatLength;
+        public double BPMMaximum
+        {
+            get
+            {
+                var point = TimingPoints.Where(c => c.BeatLength > 0 && double.IsFinite(c.BeatLength)).MinBy(c => c.BeatLength) ?? TimingControlPoint.DEFAULT;
+                return point.BeatLength > 0 && double.IsFinite(point.BeatLength) ? 60000 / point.BeatLength : 60000 / TimingControlPoint.DEFAULT_BEAT_LENGTH;
+            }
+        }
 
         /// <summary>
         /// Finds the minimum BPM represented by any timing control point.
         /// </summary>
         [JsonIgnore]
-        public double BPMMinimum =>
-            60000 / (TimingPoints.MaxBy(c => c.BeatLength) ?? TimingControlPoint.DEFAULT).BeatLength;
+        public double BPMMinimum
+        {
+            get
+            {
+                var point = TimingPoints.Where(c => c.BeatLength > 0 && double.IsFinite(c.BeatLength)).MaxBy(c => c.BeatLength) ?? TimingControlPoint.DEFAULT;
+                return point.BeatLength > 0 && double.IsFinite(point.BeatLength) ? 60000 / point.BeatLength : 60000 / TimingControlPoint.DEFAULT_BEAT_LENGTH;
+            }
+        }
 
         /// <summary>
         /// Remove all <see cref="ControlPointGroup"/>s and return to a pristine state.
@@ -168,6 +180,11 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// <param name="referenceTime">An optional reference point to use for timing point lookup.</param>
         public double GetClosestSnappedTime(double time, int beatDivisor, double? referenceTime = null)
         {
+            if (!double.IsFinite(time))
+                return 0;
+
+            beatDivisor = Math.Max(1, beatDivisor);
+
             var timingPoint = TimingPointAt(referenceTime ?? time);
             double snappedTime = getClosestPositiveSnappedTime(timingPoint, time, beatDivisor);
 
@@ -192,6 +209,9 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// <param name="referenceTime">An optional reference point to use for timing point lookup.</param>
         public int GetClosestBeatDivisor(double time, double? referenceTime = null)
         {
+            if (!double.IsFinite(time))
+                return 1;
+
             TimingControlPoint timingPoint = TimingPointAt(referenceTime ?? time);
 
             int closestDivisor = 0;
@@ -201,10 +221,12 @@ namespace osu.Game.Beatmaps.ControlPoints
             // due to that, if `time` is allowed to be negative, the loop lower below could return bogus results
             // as the "snapped time" will not necessarily be "closest" at that point.
             // compensate for this by moving `time` by enough beat lengths to go back to the positives.
+            double timingBeatLength = timingPoint.BeatLength > 0 && double.IsFinite(timingPoint.BeatLength) ? timingPoint.BeatLength : TimingControlPoint.DEFAULT_BEAT_LENGTH;
+
             if (time < 0)
             {
-                int offsetBeats = (int)Math.Ceiling(-time / timingPoint.BeatLength);
-                time += offsetBeats * timingPoint.BeatLength;
+                int offsetBeats = (int)Math.Ceiling(-time / timingBeatLength);
+                time += offsetBeats * timingBeatLength;
             }
 
             foreach (int divisor in BindableBeatDivisor.PREDEFINED_DIVISORS)
@@ -223,10 +245,15 @@ namespace osu.Game.Beatmaps.ControlPoints
 
         private static double getClosestPositiveSnappedTime(TimingControlPoint timingPoint, double time, int beatDivisor)
         {
-            double beatLength = timingPoint.BeatLength / beatDivisor;
+            beatDivisor = Math.Max(1, beatDivisor);
+            double timingBeatLength = timingPoint.BeatLength > 0 && double.IsFinite(timingPoint.BeatLength) ? timingPoint.BeatLength : TimingControlPoint.DEFAULT_BEAT_LENGTH;
+            double beatLength = timingBeatLength / beatDivisor;
             double beats = (Math.Max(time, 0) - timingPoint.Time) / beatLength;
 
-            int roundedBeats = (int)Math.Round(beats, MidpointRounding.AwayFromZero);
+            if (!double.IsFinite(beats))
+                return Math.Max(time, 0);
+
+            int roundedBeats = (int)Math.Clamp(Math.Round(beats, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
             double snappedTime = timingPoint.Time + roundedBeats * beatLength;
 
             if (snappedTime >= 0)

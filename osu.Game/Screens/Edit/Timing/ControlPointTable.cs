@@ -48,6 +48,8 @@ namespace osu.Game.Screens.Edit.Timing
         [Resolved]
         private Bindable<ControlPointGroup?> selectedGroup { get; set; } = null!;
 
+        private readonly Bindable<ControlPointGroup?> localSelectedGroup = new Bindable<ControlPointGroup?>();
+
         [Resolved]
         private EditorClock editorClock { get; set; } = null!;
 
@@ -112,7 +114,8 @@ namespace osu.Game.Screens.Edit.Timing
         {
             base.LoadComplete();
 
-            selectedGroup.BindValueChanged(_ => scrollToMostRelevantRow(force: true), true);
+            localSelectedGroup.BindTo(selectedGroup);
+            localSelectedGroup.BindValueChanged(_ => scrollToMostRelevantRow(force: true), true);
         }
 
         protected override void Update()
@@ -125,13 +128,25 @@ namespace osu.Game.Screens.Edit.Timing
         private void scrollToMostRelevantRow(bool force)
         {
             double accurateTime = editorClock.CurrentTimeAccurate;
+            if (!double.IsFinite(accurateTime))
+                return;
 
             activeTimingPoint.Value = beatmap.ControlPointInfo.TimingPointAt(accurateTime);
             activeEffectPoint.Value = beatmap.ControlPointInfo.EffectPointAt(accurateTime);
 
             double latestActiveTime = Math.Max(activeTimingPoint.Value?.Time ?? double.NegativeInfinity, activeEffectPoint.Value?.Time ?? double.NegativeInfinity);
-            var groupToShow = selectedGroup.Value ?? beatmap.ControlPointInfo.GroupAt(latestActiveTime);
+            var groupToShow = selectedGroup.Value ?? (double.IsFinite(latestActiveTime) ? beatmap.ControlPointInfo.GroupAt(latestActiveTime) : null);
             list.ScrollTo(groupToShow, force);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            Groups.UnbindAll();
+            localSelectedGroup.UnbindAll();
+            activeTimingPoint.UnbindAll();
+            activeEffectPoint.UnbindAll();
         }
 
         private partial class ControlPointRowList : VirtualisedListContainer<ControlPointGroup, DrawableControlGroup>
@@ -145,21 +160,24 @@ namespace osu.Game.Screens.Edit.Timing
 
             protected new UserTrackingScrollContainer Scroll => (UserTrackingScrollContainer)base.Scroll;
 
-            public void ScrollTo(ControlPointGroup group, bool force)
+            public void ScrollTo(ControlPointGroup? group, bool force)
             {
-                if (Scroll.UserScrolling && !force)
+                if (group == null || (Scroll.UserScrolling && !force))
                     return;
 
                 // can't use `.ScrollIntoView()` here because of the list virtualisation not giving
                 // child items valid coordinates from the start, so ballpark something similar
                 // using estimated row height.
-                var row = Items.FlowingChildren.SingleOrDefault(item => item.Row.Equals(group));
+                var row = Items.FlowingChildren.FirstOrDefault(item => item.Row != null && item.Row.Equals(group));
 
                 if (row == null)
                     return;
 
                 float minPos = row.Y;
                 float maxPos = minPos + row_height;
+
+                if (!float.IsFinite(minPos) || !float.IsFinite(maxPos) || !double.IsFinite(Scroll.Current) || !double.IsFinite(Scroll.DisplayableContent))
+                    return;
 
                 if (minPos < Scroll.Current)
                     Scroll.ScrollTo(minPos);
@@ -198,6 +216,10 @@ namespace osu.Game.Screens.Edit.Timing
 
             [Resolved]
             private EditorClock editorClock { get; set; } = null!;
+
+            private readonly Bindable<ControlPointGroup?> localSelectedGroup = new Bindable<ControlPointGroup?>();
+            private readonly Bindable<TimingControlPoint?> localActiveTimingPoint = new Bindable<TimingControlPoint?>();
+            private readonly Bindable<EffectControlPoint?> localActiveEffectPoint = new Bindable<EffectControlPoint?>();
 
             [BackgroundDependencyLoader]
             private void load()
@@ -254,10 +276,24 @@ namespace osu.Game.Screens.Edit.Timing
             {
                 base.LoadComplete();
 
-                selectedGroup.BindValueChanged(_ => updateState());
-                activeEffectPoint.BindValueChanged(_ => updateState());
-                activeTimingPoint.BindValueChanged(_ => updateState(), true);
+                localSelectedGroup.BindTo(selectedGroup);
+                localActiveEffectPoint.BindTo(activeEffectPoint);
+                localActiveTimingPoint.BindTo(activeTimingPoint);
+
+                localSelectedGroup.BindValueChanged(_ => updateState());
+                localActiveEffectPoint.BindValueChanged(_ => updateState());
+                localActiveTimingPoint.BindValueChanged(_ => updateState(), true);
                 FinishTransforms(true);
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                base.Dispose(isDisposing);
+
+                localSelectedGroup.UnbindAll();
+                localActiveEffectPoint.UnbindAll();
+                localActiveTimingPoint.UnbindAll();
+                current.UnbindAll();
             }
 
             protected override void PrepareForUse()
@@ -283,10 +319,14 @@ namespace osu.Game.Screens.Edit.Timing
             {
                 // schedule to give time for any modified focused text box to lose focus and commit changes (e.g. BPM / time signature textboxes) before switching to new point.
                 var currentGroup = Current.Value;
+                if (currentGroup == null)
+                    return true;
+
                 Schedule(() =>
                 {
                     selectedGroup.Value = currentGroup;
-                    editorClock.SeekSmoothlyTo(currentGroup.Time);
+                    if (double.IsFinite(currentGroup.Time))
+                        editorClock.SeekSmoothlyTo(currentGroup.Time);
                 });
                 return true;
             }
@@ -295,8 +335,8 @@ namespace osu.Game.Screens.Edit.Timing
             {
                 bool isSelected = selectedGroup.Value?.Equals(current.Value) == true;
 
-                bool hasCurrentTimingPoint = activeTimingPoint.Value != null && current.Value.ControlPoints.Contains(activeTimingPoint.Value);
-                bool hasCurrentEffectPoint = activeEffectPoint.Value != null && current.Value.ControlPoints.Contains(activeEffectPoint.Value);
+                bool hasCurrentTimingPoint = activeTimingPoint.Value != null && current.Value?.ControlPoints.Contains(activeTimingPoint.Value) == true;
+                bool hasCurrentEffectPoint = activeEffectPoint.Value != null && current.Value?.ControlPoints.Contains(activeEffectPoint.Value) == true;
 
                 background.FadeTo(IsHovered || isSelected ? 1 : 0, 100, Easing.OutQuint);
                 background.FadeColour(isSelected ? colourProvider.Colour3 : colourProvider.Background1, 100, Easing.OutQuint);
@@ -352,7 +392,18 @@ namespace osu.Game.Screens.Edit.Timing
             {
                 base.LoadComplete();
 
-                Group.BindValueChanged(_ => timeText.Text = Group.Value?.Time.ToEditorFormattedString() ?? default(LocalisableString), true);
+                Group.BindValueChanged(_ =>
+                {
+                    double? time = Group.Value?.Time;
+                    timeText.Text = time != null && double.IsFinite(time.Value) ? time.Value.ToEditorFormattedString() : default(LocalisableString);
+                }, true);
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                base.Dispose(isDisposing);
+
+                Group.UnbindAll();
             }
         }
 
@@ -406,12 +457,14 @@ namespace osu.Game.Screens.Edit.Timing
                 fill.ChildrenEnumerable = controlPoints
                                           .Where(matchFunction)
                                           .Select(createAttribute)
+                                          .Where(c => c != null)
+                                          .Select(c => c!)
                                           // arbitrary ordering to make timing points first.
                                           // probably want to explicitly define order in the future.
                                           .OrderByDescending(c => c.GetType().Name);
             }
 
-            private Drawable createAttribute(ControlPoint controlPoint)
+            private Drawable? createAttribute(ControlPoint controlPoint)
             {
                 switch (controlPoint)
                 {
@@ -420,9 +473,17 @@ namespace osu.Game.Screens.Edit.Timing
 
                     case EffectControlPoint effect:
                         return new EffectRowAttribute(effect);
-                }
 
-                throw new ArgumentOutOfRangeException(nameof(controlPoint), $"Control point type {controlPoint.GetType()} is not supported");
+                    default:
+                        return null;
+                }
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                base.Dispose(isDisposing);
+                Group.UnbindAll();
+                controlPoints.UnbindBindings();
             }
         }
     }

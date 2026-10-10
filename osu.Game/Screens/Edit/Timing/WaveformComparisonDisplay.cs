@@ -42,6 +42,8 @@ namespace osu.Game.Screens.Edit.Timing
         [Resolved]
         private EditorClock editorClock { get; set; } = null!;
 
+        private IBindable<ControlPointGroup?>? selectedGroupCopy;
+
         private TimingControlPoint timingPoint = TimingControlPoint.DEFAULT;
 
         private double displayedTime;
@@ -55,6 +57,8 @@ namespace osu.Game.Screens.Edit.Timing
 
         private LockedOverlay lockedOverlay = null!;
 
+        private WaveformRow[] rows = null!;
+
         public WaveformComparisonDisplay()
         {
             RelativeSizeAxes = Axes.Both;
@@ -67,9 +71,11 @@ namespace osu.Game.Screens.Edit.Timing
         {
             base.LoadComplete();
 
+            rows = new WaveformRow[total_waveforms];
+
             for (int i = 0; i < total_waveforms; i++)
             {
-                AddInternal(new WaveformRow(i == total_waveforms / 2)
+                AddInternal(rows[i] = new WaveformRow(i == total_waveforms / 2)
                 {
                     RelativeSizeAxes = Axes.Both,
                     RelativePositionAxes = Axes.Both,
@@ -89,7 +95,8 @@ namespace osu.Game.Screens.Edit.Timing
 
             AddInternal(lockedOverlay = new LockedOverlay());
 
-            selectedGroup.BindValueChanged(_ => updateTimingGroup(), true);
+            selectedGroupCopy = selectedGroup.GetBoundCopy();
+            selectedGroupCopy.BindValueChanged(_ => updateTimingGroup(), true);
 
             controlPointGroups.BindTo(editorBeatmap.ControlPointInfo.Groups);
             controlPointGroups.BindCollectionChanged((_, _) => updateTimingGroup());
@@ -148,12 +155,16 @@ namespace osu.Game.Screens.Edit.Timing
 
         protected override bool OnMouseMove(MouseMoveEvent e)
         {
-            if (!displayLocked.Value)
+            if (!displayLocked.Value && DrawWidth > 0 && timingPoint.BeatLength > 0 && double.IsFinite(timingPoint.BeatLength))
             {
                 float trackLength = (float)beatmap.Value.Track.Length;
-                int totalBeatsAvailable = (int)((trackLength - timingPoint.Time) / timingPoint.BeatLength);
 
-                Scheduler.AddOnce(showFromBeat, (int)(e.MousePosition.X / DrawWidth * totalBeatsAvailable));
+                if (trackLength > 0 && float.IsFinite(trackLength))
+                {
+                    int totalBeatsAvailable = Math.Max(0, (int)((trackLength - timingPoint.Time) / timingPoint.BeatLength));
+                    int targetBeat = (int)Math.Clamp(e.MousePosition.X / DrawWidth * totalBeatsAvailable, 0, totalBeatsAvailable);
+                    Scheduler.AddOnce(showFromBeat, targetBeat);
+                }
             }
 
             return base.OnMouseMove(e);
@@ -169,9 +180,13 @@ namespace osu.Game.Screens.Edit.Timing
         {
             base.Update();
 
-            if (!IsHovered && !displayLocked.Value)
+            if (!IsHovered && !displayLocked.Value && timingPoint.BeatLength > 0 && double.IsFinite(timingPoint.BeatLength))
             {
-                int currentBeat = (int)Math.Floor((editorClock.CurrentTimeAccurate - selectedGroupStartTime) / timingPoint.BeatLength);
+                double accurateTime = editorClock.CurrentTimeAccurate;
+                if (!double.IsFinite(accurateTime))
+                    return;
+
+                int currentBeat = (int)Math.Floor((accurateTime - selectedGroupStartTime) / timingPoint.BeatLength);
 
                 showFromBeat(currentBeat);
             }
@@ -192,9 +207,10 @@ namespace osu.Game.Screens.Edit.Timing
         private void regenerateDisplay(bool animated)
         {
             // Before a track is loaded, it won't have a valid length, which will break things.
-            if (!beatmap.Value.Track.IsLoaded)
+            if (!beatmap.Value.Track.IsLoaded || timingPoint.BeatLength <= 0 || !double.IsFinite(timingPoint.BeatLength))
             {
-                Scheduler.AddOnce(regenerateDisplay, animated);
+                if (!beatmap.Value.Track.IsLoaded)
+                    Scheduler.AddOnce(regenerateDisplay, animated);
                 return;
             }
 
@@ -207,6 +223,9 @@ namespace osu.Game.Screens.Edit.Timing
             const float visible_width = 300;
 
             float trackLength = (float)beatmap.Value.Track.Length;
+            if (trackLength <= 0 || !float.IsFinite(trackLength))
+                return;
+
             float scale = trackLength / visible_width;
 
             const int start_offset = total_waveforms / 2;
@@ -214,12 +233,14 @@ namespace osu.Game.Screens.Edit.Timing
             // Start displaying from before the current beat
             index -= start_offset;
 
-            foreach (var row in InternalChildren.OfType<WaveformRow>())
+            foreach (var row in rows)
             {
                 // offset to the required beat index.
                 double time = selectedGroupStartTime + index * timingPoint.BeatLength;
 
                 float offset = (float)(time - visible_width / 2 + Editor.WAVEFORM_VISUAL_OFFSET) / trackLength * scale;
+                if (!float.IsFinite(offset))
+                    offset = 0;
 
                 row.Alpha = time < selectedGroupStartTime || time > selectedGroupEndTime ? 0.2f : 1;
                 row.WaveformOffsetTo(-offset, animated);
@@ -228,6 +249,17 @@ namespace osu.Game.Screens.Edit.Timing
 
                 index++;
             }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            selectedGroupCopy?.UnbindAll();
+            controlPointGroups.UnbindAll();
+            beatLength.UnbindBindings();
+            beatLength.UnbindAll();
+            displayLocked.UnbindAll();
         }
 
         internal partial class LockedOverlay : CompositeDrawable

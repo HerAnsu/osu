@@ -16,6 +16,7 @@ namespace osu.Game.Screens.Edit.Timing
     {
         private LabelledTimeSignature timeSignature = null!;
         private LabelledSwitchButton omitBarLine = null!;
+        private LabelledSwitchButton adjustExistingObjectsSwitch = null!;
 
         [Resolved]
         private OsuConfigManager configManager { get; set; } = null!;
@@ -25,7 +26,7 @@ namespace osu.Game.Screens.Edit.Timing
         {
             Flow.AddRange(new Drawable[]
             {
-                new LabelledSwitchButton
+                adjustExistingObjectsSwitch = new LabelledSwitchButton
                 {
                     Label = EditorStrings.AdjustExistingObjectsOnTimingChanges,
                     FixedLabelWidth = 220,
@@ -74,6 +75,11 @@ namespace osu.Game.Screens.Edit.Timing
 
                 isRebinding = false;
             }
+            else
+            {
+                timeSignature.Current.UnbindBindings();
+                omitBarLine.Current.UnbindBindings();
+            }
         }
 
         protected override TimingControlPoint CreatePoint(ControlPointGroup selectedGroup)
@@ -88,6 +94,15 @@ namespace osu.Game.Screens.Edit.Timing
             };
         }
 
-        public static double BeatLengthToBpm(double beatLength) => 60000 / beatLength;
+        public static double BeatLengthToBpm(double beatLength) => beatLength > 0 && double.IsFinite(beatLength) ? 60000 / beatLength : 0;
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            adjustExistingObjectsSwitch?.Current?.UnbindAll();
+            timeSignature?.Current.UnbindAll();
+            omitBarLine?.Current.UnbindAll();
+        }
     }
 }

@@ -33,7 +33,9 @@ namespace osu.Game.Screens.Edit.Timing
 
         private readonly RepeatingButtonBehaviour repeatBehaviour;
 
-        private OsuSpriteText incrementText;
+        private OsuSpriteText incrementText = null!;
+        private OsuSpriteText minusIndicator = null!;
+        private OsuSpriteText plusIndicator = null!;
 
         [Resolved]
         private OverlayColourProvider colourProvider { get; set; } = null!;
@@ -56,14 +58,6 @@ namespace osu.Game.Screens.Edit.Timing
                     RelativeSizeAxes = Axes.Both,
                     Depth = float.MaxValue
                 },
-                incrementText = new OsuSpriteText
-                {
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                    Font = OsuFont.Default.With(weight: FontWeight.SemiBold),
-                    Padding = new MarginPadding(5),
-                    Depth = float.MinValue
-                },
                 repeatBehaviour = new RepeatingButtonBehaviour(this)
                 {
                     RepeatBegan = () => editorBeatmap.BeginChange(),
@@ -72,6 +66,8 @@ namespace osu.Game.Screens.Edit.Timing
             };
         }
 
+        private readonly System.Collections.Generic.List<IncrementBox> incrementBoxes = new System.Collections.Generic.List<IncrementBox>();
+
         [BackgroundDependencyLoader]
         private void load()
         {
@@ -79,9 +75,37 @@ namespace osu.Game.Screens.Edit.Timing
 
             for (int i = 1; i <= adjust_levels; i++)
             {
-                AddInternal(new IncrementBox(i, baseIncrement));
-                AddInternal(new IncrementBox(-i, baseIncrement));
+                var boxPos = new IncrementBox(i, baseIncrement);
+                var boxNeg = new IncrementBox(-i, baseIncrement);
+                incrementBoxes.Add(boxPos);
+                incrementBoxes.Add(boxNeg);
+                AddInternal(boxPos);
+                AddInternal(boxNeg);
             }
+
+            AddInternal(minusIndicator = new OsuSpriteText
+            {
+                Anchor = Anchor.CentreLeft,
+                Origin = Anchor.CentreLeft,
+                Font = OsuFont.Default.With(size: 13, weight: FontWeight.Bold),
+                Text = "-",
+                Margin = new MarginPadding { Left = 6 },
+                Alpha = 0.35f,
+                Colour = colourProvider.Content2,
+                Depth = -1,
+            });
+
+            AddInternal(plusIndicator = new OsuSpriteText
+            {
+                Anchor = Anchor.CentreRight,
+                Origin = Anchor.CentreRight,
+                Font = OsuFont.Default.With(size: 13, weight: FontWeight.Bold),
+                Text = "+",
+                Margin = new MarginPadding { Right = 6 },
+                Alpha = 0.35f,
+                Colour = colourProvider.Content2,
+                Depth = -1,
+            });
 
             AddInternal(incrementText = new OsuSpriteText
             {
@@ -93,7 +117,19 @@ namespace osu.Game.Screens.Edit.Timing
             });
         }
 
-        private IncrementBox? hoveredBox => InternalChildren.OfType<IncrementBox>().FirstOrDefault(d => d.IsHovered);
+        private IncrementBox? hoveredBox
+        {
+            get
+            {
+                for (int i = 0; i < incrementBoxes.Count; i++)
+                {
+                    if (incrementBoxes[i].IsHovered)
+                        return incrementBoxes[i];
+                }
+
+                return null;
+            }
+        }
 
         private IncrementBox? lastHovered;
 
@@ -108,6 +144,9 @@ namespace osu.Game.Screens.Edit.Timing
 
             if (lastHovered != null)
             {
+                minusIndicator.FadeOut(150, Easing.OutQuint);
+                plusIndicator.FadeOut(150, Easing.OutQuint);
+
                 incrementText
                     .MoveToX(Math.Sign(lastHovered.Multiplier) * Math.Abs(lastHovered.Index), 400, Easing.OutQuint)
                     .FadeTo(0.8f, 200, Easing.OutQuint);
@@ -116,6 +155,9 @@ namespace osu.Game.Screens.Edit.Timing
             }
             else
             {
+                minusIndicator.FadeTo(0.35f, 250, Easing.OutQuint);
+                plusIndicator.FadeTo(0.35f, 250, Easing.OutQuint);
+
                 incrementText
                     .MoveToX(0, 200, Easing.OutQuint)
                     .FadeOut(200, Easing.OutQuint);

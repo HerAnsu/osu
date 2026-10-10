@@ -9,6 +9,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Input.Events;
+using osu.Framework.Utils;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Graphics;
 using osu.Game.Graphics.UserInterface;
@@ -35,6 +36,8 @@ namespace osu.Game.Screens.Edit.Timing
 
         [Resolved]
         private Bindable<ControlPointGroup?> selectedGroup { get; set; } = null!;
+
+        private readonly Bindable<ControlPointGroup?> localSelectedGroup = new Bindable<ControlPointGroup?>();
 
         [Resolved]
         private IEditorChangeHandler? editorChangeHandler { get; set; }
@@ -124,7 +127,8 @@ namespace osu.Game.Screens.Edit.Timing
         {
             base.LoadComplete();
 
-            selectedGroup.BindValueChanged(selected =>
+            localSelectedGroup.BindTo(selectedGroup);
+            localSelectedGroup.BindValueChanged(selected =>
             {
                 deleteButton.Enabled.Value = selected.NewValue != null;
 
@@ -144,7 +148,7 @@ namespace osu.Game.Screens.Edit.Timing
         {
             base.Update();
 
-            addButton.Enabled.Value = clock.CurrentTimeAccurate != selectedGroup.Value?.Time;
+            addButton.Enabled.Value = double.IsFinite(clock.CurrentTime) && (selectedGroup.Value == null || !Precision.AlmostEquals(clock.CurrentTime, selectedGroup.Value.Time, 1));
             table.Padding = new MarginPadding { Bottom = controls.DrawHeight };
         }
 
@@ -153,13 +157,25 @@ namespace osu.Game.Screens.Edit.Timing
             if (selectedGroup.Value == null)
                 return;
 
+            editorChangeHandler?.BeginChange();
+
             Beatmap.ControlPointInfo.RemoveGroup(selectedGroup.Value);
 
-            selectedGroup.Value = Beatmap.ControlPointInfo.Groups.FirstOrDefault(g => g.Time >= clock.CurrentTime);
+            double clockTime = clock.CurrentTime;
+            selectedGroup.Value = double.IsFinite(clockTime)
+                ? Beatmap.ControlPointInfo.Groups.FirstOrDefault(g => g.Time >= clockTime)
+                : null;
+
+            editorChangeHandler?.EndChange();
         }
 
         private void addNew()
         {
+            if (!double.IsFinite(clock.CurrentTime))
+                return;
+
+            editorChangeHandler?.BeginChange();
+
             bool isFirstControlPoint = !Beatmap.ControlPointInfo.TimingPoints.Any();
 
             var group = Beatmap.ControlPointInfo.GroupAt(clock.CurrentTime, true);
@@ -178,9 +194,17 @@ namespace osu.Game.Screens.Edit.Timing
                         group.Add(controlPoint.DeepClone());
                     }
                 }
+                else if (selected == null && group.ControlPoints.Count == 0)
+                {
+                    // If no group was selected and the new group is empty, clone the active timing point at current time to prevent ghost empty groups.
+                    var activeTimingPoint = Beatmap.ControlPointInfo.TimingPointAt(clock.CurrentTime);
+                    group.Add(activeTimingPoint.DeepClone());
+                }
             }
 
             selectedGroup.Value = group;
+
+            editorChangeHandler?.EndChange();
         }
 
         private void onUndoRedo()
@@ -194,6 +218,8 @@ namespace osu.Game.Screens.Edit.Timing
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+
+            localSelectedGroup.UnbindAll();
 
             if (editorChangeHandler != null)
                 editorChangeHandler.OnStateChange -= onUndoRedo;

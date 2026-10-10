@@ -267,10 +267,16 @@ namespace osu.Game.Screens.Edit.Timing
 
         private void updateBpmText()
         {
-            bool reachedFinalNumber = interpolatedBpm.Value == effectiveBpm;
-            int decimalPlaces = Math.Min(2, FormatUtils.FindPrecision((decimal)effectiveBpm));
+            if (!double.IsFinite(effectiveBpm) || effectiveBpm <= 0)
+            {
+                bpmText.Text = "0";
+                return;
+            }
 
-            string text = interpolatedBpm.Value.ToString($"N{decimalPlaces}");
+            bool reachedFinalNumber = Precision.AlmostEquals(interpolatedBpm.Value, effectiveBpm);
+            int decimalPlaces = Math.Min(2, FormatUtils.FindPrecision((decimal)Math.Clamp(effectiveBpm, 0.0001, 1000000.0)));
+
+            string text = Math.Clamp(interpolatedBpm.Value, 0, 1000000.0).ToString($"N{decimalPlaces}");
             int? breakPoint = null;
 
             for (int i = 0; i < text.Length; i++)
@@ -301,14 +307,17 @@ namespace osu.Game.Screens.Edit.Timing
 
             timingPoint = BeatSyncSource.ControlPoints.TimingPointAt(BeatSyncSource.Clock.CurrentTime);
 
-            Divisor = metronomeTick.Divisor = computeSpedUpDivisor();
+            Divisor = metronomeTick.Divisor = Math.Max(1, computeSpedUpDivisor());
 
-            if (effectiveBeatLength != timingPoint.BeatLength / Divisor)
+            double beatLength = timingPoint.BeatLength > 0 && double.IsFinite(timingPoint.BeatLength) ? timingPoint.BeatLength : 60000.0 / 60.0;
+            double targetEffectiveBeatLength = beatLength / Divisor;
+
+            if (effectiveBeatLength != targetEffectiveBeatLength)
             {
-                effectiveBeatLength = timingPoint.BeatLength / Divisor;
+                effectiveBeatLength = targetEffectiveBeatLength;
                 effectiveBpm = TimingSection.BeatLengthToBpm(effectiveBeatLength);
 
-                EarlyActivationMilliseconds = timingPoint.BeatLength / 2;
+                EarlyActivationMilliseconds = beatLength / 2;
 
                 float bpmRatio = (float)Interpolation.ApplyEasing(Easing.OutQuad, Math.Clamp((effectiveBpm - 30) / 480, 0, 1));
 
@@ -387,6 +396,14 @@ namespace osu.Game.Screens.Edit.Timing
 
         private void updateDivisorFromKey(UIEvent e) => spedUp = e.ControlPressed;
 
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            latchDelegate?.Cancel();
+            interpolatedBpm.UnbindAll();
+        }
+
         private partial class MetronomeTick : BeatSyncedContainer
         {
             public bool EnableClicking;
@@ -415,7 +432,8 @@ namespace osu.Game.Screens.Edit.Timing
                 if (!IsBeatSyncedWithTrack || !EnableClicking)
                     return;
 
-                SamplePlaybackHelper.PlayWithRandomPitch(beatIndex % timingPoint.TimeSignature.Numerator == 0 ? sampleTickDownbeat : sampleTick, 0.02f);
+                int numerator = Math.Max(1, timingPoint.TimeSignature.Numerator);
+                SamplePlaybackHelper.PlayWithRandomPitch(beatIndex % numerator == 0 ? sampleTickDownbeat : sampleTick, 0.02f);
                 Ticked?.Invoke();
             }
         }

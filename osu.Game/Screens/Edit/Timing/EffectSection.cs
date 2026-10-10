@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -59,12 +60,15 @@ namespace osu.Game.Screens.Edit.Timing
                 isRebinding = true;
 
                 kiai.Current = newEffectPoint.KiaiModeBindable;
+                double rawSpeed = newEffectPoint.ScrollSpeedBindable.Value;
+                double speed = double.IsFinite(rawSpeed) && rawSpeed > 0 ? Math.Clamp(rawSpeed, 0.01, 10) : 1;
+
                 scrollSpeedSlider.Current = new BindableDouble(1)
                 {
                     MinValue = 0.01,
                     MaxValue = 10,
                     Precision = 0.01,
-                    Value = newEffectPoint.ScrollSpeedBindable.Value
+                    Value = speed
                 };
                 scrollSpeedSlider.Current.ValueChanged += updateControlPointFromSlider;
                 // at this point in time the above is enough to keep the slider control in sync with reality,
@@ -74,11 +78,15 @@ namespace osu.Game.Screens.Edit.Timing
 
                 isRebinding = false;
             }
+            else
+            {
+                kiai.Current.UnbindBindings();
+            }
         }
 
         private void updateControlPointFromSlider(ValueChangedEvent<double> scrollSpeed)
         {
-            if (ControlPoint.Value is not EffectControlPoint effectPoint || isRebinding)
+            if (ControlPoint.Value is not EffectControlPoint effectPoint || isRebinding || !double.IsFinite(scrollSpeed.NewValue))
                 return;
 
             effectPoint.ScrollSpeedBindable.Value = scrollSpeed.NewValue;
@@ -93,6 +101,15 @@ namespace osu.Game.Screens.Edit.Timing
                 KiaiMode = reference.KiaiMode,
                 ScrollSpeed = reference.ScrollSpeed,
             };
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            scrollSpeedSlider.Current.ValueChanged -= updateControlPointFromSlider;
+            scrollSpeedSlider.Current.UnbindAll();
+            kiai?.Current.UnbindAll();
         }
     }
 }

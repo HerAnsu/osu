@@ -221,6 +221,9 @@ namespace osu.Game.Screens.Edit.Timing
                 beatmap.BeatmapReprocessed -= updateState;
             }
 
+            presets.UnbindAll();
+            ObjectsToAdjust.UnbindAll();
+
             base.Dispose(isDisposing);
         }
 

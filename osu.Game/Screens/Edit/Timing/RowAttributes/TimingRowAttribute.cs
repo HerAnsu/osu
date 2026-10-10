@@ -44,7 +44,19 @@ namespace osu.Game.Screens.Edit.Timing.RowAttributes
             beatLength.BindValueChanged(_ => updateText(), true);
         }
 
-        private void updateText() =>
-            text.Text = $"{60000 / beatLength.Value:n1}bpm {timeSignature.Value.GetDescription()}";
+        private void updateText()
+        {
+            double bpm = beatLength.Value > 0 && double.IsFinite(beatLength.Value) ? 60000 / beatLength.Value : 0;
+            text.Text = $"{bpm:n1}bpm {timeSignature.Value.GetDescription()}";
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            timeSignature.UnbindAll();
+            omitBarLine.UnbindAll();
+            beatLength.UnbindAll();
+        }
     }
 }

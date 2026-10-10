@@ -1,6 +1,6 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
-
+using System;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -171,6 +171,8 @@ namespace osu.Game.Screens.Edit.Timing
             };
         }
 
+        private IBindable<ControlPointGroup?>? selectedGroupCopy;
+
         protected override void LoadComplete()
         {
             base.LoadComplete();
@@ -183,8 +185,10 @@ namespace osu.Game.Screens.Edit.Timing
                     start();
             }, true);
 
-            currentBeatLength.BindValueChanged(_ => bpmControl.Current.Value = 60000 / currentBeatLength.Value);
-            selectedGroup.BindValueChanged(_ => onGroupChanged(), true);
+            currentBeatLength.BindValueChanged(_ => bpmControl.Current.Value = currentBeatLength.Value > 0 && double.IsFinite(currentBeatLength.Value) ? 60000 / currentBeatLength.Value : 0);
+
+            selectedGroupCopy = selectedGroup.GetBoundCopy();
+            selectedGroupCopy.BindValueChanged(_ => onGroupChanged(), true);
 
             offsetControl.Current.BindValueChanged(setOffset);
             bpmControl.Current.BindValueChanged(setBpm);
@@ -195,20 +199,38 @@ namespace osu.Game.Screens.Edit.Timing
         private void onGroupChanged()
         {
             if (selectedGroup.Value == null)
+            {
+                currentBeatLength.UnbindBindings();
                 return;
+            }
 
             changingGroup = true;
 
-            offsetControl.Current.Value = selectedGroup.Value.Time;
+            if (double.IsFinite(selectedGroup.Value.Time))
+                offsetControl.Current.Value = selectedGroup.Value.Time;
             if (selectedGroup.Value.ControlPoints.OfType<TimingControlPoint>().FirstOrDefault() is TimingControlPoint timingControlPoint)
                 currentBeatLength.Current = timingControlPoint.BeatLengthBindable;
+            else
+                currentBeatLength.UnbindBindings();
 
             changingGroup = false;
         }
 
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            selectedGroupCopy?.UnbindAll();
+            currentBeatLength.UnbindBindings();
+            currentBeatLength.UnbindAll();
+            isHandlingTapping.UnbindAll();
+            offsetControl?.Current.UnbindAll();
+            bpmControl?.Current.UnbindAll();
+        }
+
         private void start()
         {
-            if (selectedGroup.Value == null)
+            if (selectedGroup.Value == null || !double.IsFinite(selectedGroup.Value.Time))
                 return;
 
             editorClock.Seek(selectedGroup.Value.Time);
@@ -217,7 +239,7 @@ namespace osu.Game.Screens.Edit.Timing
 
         private void reset()
         {
-            if (selectedGroup.Value == null)
+            if (selectedGroup.Value == null || !double.IsFinite(selectedGroup.Value.Time))
                 return;
 
             editorClock.Stop();
@@ -226,13 +248,10 @@ namespace osu.Game.Screens.Edit.Timing
 
         private void setOffset(ValueChangedEvent<double> offsetChange)
         {
-            if (changingGroup)
+            if (changingGroup || selectedGroup.Value == null || !double.IsFinite(offsetChange.NewValue))
                 return;
 
-            if (selectedGroup.Value == null)
-                return;
-
-            bool wasAtStart = editorClock.CurrentTimeAccurate == selectedGroup.Value.Time;
+            bool wasAtStart = double.IsFinite(editorClock.CurrentTimeAccurate) && editorClock.CurrentTimeAccurate == selectedGroup.Value.Time;
 
             // VERY TEMPORARY
             var currentGroupItems = selectedGroup.Value.ControlPoints.ToArray();
@@ -246,8 +265,12 @@ namespace osu.Game.Screens.Edit.Timing
             {
                 if (cp is TimingControlPoint tp && configManager.Get<bool>(OsuSetting.EditorAdjustExistingObjectsOnTimingChanges))
                 {
-                    TimingSectionAdjustments.AdjustHitObjectOffset(beatmap, tp, offsetChange.NewValue - offsetChange.OldValue);
-                    beatmap.UpdateAllHitObjects();
+                    double delta = offsetChange.NewValue - offsetChange.OldValue;
+                    if (double.IsFinite(delta))
+                    {
+                        TimingSectionAdjustments.AdjustHitObjectOffset(beatmap, tp, delta);
+                        beatmap.UpdateAllHitObjects();
+                    }
                 }
 
                 beatmap.ControlPointInfo.Add(newOffset, cp);
@@ -263,7 +286,7 @@ namespace osu.Game.Screens.Edit.Timing
 
         private void setBpm(ValueChangedEvent<double> bpmChange)
         {
-            if (changingGroup)
+            if (changingGroup || !double.IsFinite(bpmChange.NewValue) || bpmChange.NewValue <= 0)
                 return;
 
             var timing = selectedGroup.Value?.ControlPoints.OfType<TimingControlPoint>().FirstOrDefault();
@@ -271,18 +294,18 @@ namespace osu.Game.Screens.Edit.Timing
             if (timing == null)
                 return;
 
+            beatmap.BeginChange();
+
             double oldBeatLength = timing.BeatLength;
-            timing.BeatLength = 60000 / bpmChange.NewValue;
+            timing.BeatLength = Math.Clamp(60000 / Math.Max(0.001, bpmChange.NewValue), 6, 60000);
 
             if (configManager.Get<bool>(OsuSetting.EditorAdjustExistingObjectsOnTimingChanges))
             {
-                beatmap.BeginChange();
                 TimingSectionAdjustments.SetHitObjectBPM(beatmap, timing, oldBeatLength);
                 beatmap.UpdateAllHitObjects();
-                beatmap.EndChange();
             }
 
-            beatmap.SaveState();
+            beatmap.EndChange();
         }
 
         private partial class InlineButton : OsuButton

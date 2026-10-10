@@ -23,6 +23,8 @@ namespace osu.Game.Screens.Edit.Timing
         [Resolved]
         protected Bindable<ControlPointGroup> SelectedGroup { get; private set; } = null!;
 
+        private IBindable<ControlPointGroup>? selectedGroupCopy;
+
         [Resolved]
         protected EditorBeatmap Beatmap { get; private set; } = null!;
 
@@ -83,7 +85,8 @@ namespace osu.Game.Screens.Edit.Timing
                 }
             };
 
-            SelectedGroup.BindValueChanged(group =>
+            selectedGroupCopy = SelectedGroup.GetBoundCopy();
+            selectedGroupCopy.BindValueChanged(group =>
             {
                 if (group.NewValue == null)
                 {
@@ -104,8 +107,12 @@ namespace osu.Game.Screens.Edit.Timing
 
         private void changeSelectedGroupTime(in double time)
         {
-            if (SelectedGroup.Value == null || time == SelectedGroup.Value.Time)
+            if (SelectedGroup.Value == null || !double.IsFinite(time) || !double.IsFinite(SelectedGroup.Value.Time) || time == SelectedGroup.Value.Time)
+            {
+                if (!double.IsFinite(time))
+                    SelectedGroup.TriggerChange();
                 return;
+            }
 
             changeHandler?.BeginChange();
 
@@ -118,8 +125,12 @@ namespace osu.Game.Screens.Edit.Timing
                 // Only adjust hit object offsets if the group contains a timing control point
                 if (cp is TimingControlPoint tp && configManager.Get<bool>(OsuSetting.EditorAdjustExistingObjectsOnTimingChanges))
                 {
-                    TimingSectionAdjustments.AdjustHitObjectOffset(Beatmap, tp, time - SelectedGroup.Value.Time);
-                    Beatmap.UpdateAllHitObjects();
+                    double delta = time - SelectedGroup.Value.Time;
+                    if (double.IsFinite(delta))
+                    {
+                        TimingSectionAdjustments.AdjustHitObjectOffset(Beatmap, tp, delta);
+                        Beatmap.UpdateAllHitObjects();
+                    }
                 }
 
                 Beatmap.ControlPointInfo.Add(time, cp);
@@ -129,6 +140,14 @@ namespace osu.Game.Screens.Edit.Timing
             SelectedGroup.Value = Beatmap.ControlPointInfo.GroupAt(time, true);
 
             changeHandler?.EndChange();
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            selectedGroupCopy?.UnbindAll();
+            button?.Enabled.UnbindAll();
+            textBox?.Current.UnbindAll();
         }
     }
 }

@@ -51,5 +51,13 @@ namespace osu.Game.Screens.Edit.Timing.RowAttributes
         }
 
         private void updateText() => text.Text = $"{scrollSpeed.Value:n2}x";
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            kiaiMode.UnbindAll();
+            scrollSpeed.UnbindAll();
+        }
     }
 }
