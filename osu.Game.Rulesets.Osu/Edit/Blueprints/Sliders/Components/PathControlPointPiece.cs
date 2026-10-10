@@ -184,7 +184,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
         /// </summary>
         private void updateMarkerDisplay()
         {
-            Position = hitObject.StackedPosition + ControlPoint.Position;
+            Vector2 pos = hitObject.StackedPosition + ControlPoint.Position;
+            if (float.IsFinite(pos.X) && float.IsFinite(pos.Y))
+                Position = pos;
 
             markerRing.Alpha = IsSelected.Value ? 1 : 0;
 
@@ -194,7 +196,10 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                 colour = colour.Lighten(1);
 
             Colour = colour;
-            Scale = new Vector2(hitObject.Scale);
+
+            float scale = hitObject.Scale;
+            if (float.IsFinite(scale) && scale > 0)
+                Scale = new Vector2(scale);
         }
 
         private Color4 getColourFromNodeType()
@@ -220,6 +225,17 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                 default:
                     return colours.Red;
             }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            ControlPoint.Changed -= updateMarkerDisplay;
+            hitObjectPosition?.UnbindAll();
+            hitObjectScale?.UnbindAll();
+            stackHeight?.UnbindAll();
+            IsSelected.UnbindAll();
         }
 
         public LocalisableString TooltipText => ControlPoint.Type?.Description ?? string.Empty;

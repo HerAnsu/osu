@@ -21,6 +21,7 @@ using osu.Game.Beatmaps;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Cursor;
 using osu.Game.Graphics.UserInterface;
+using osu.Game.Overlays;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Edit.Tools;
 using osu.Game.Rulesets.Mods;
@@ -29,8 +30,13 @@ using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Rulesets.UI;
+using osu.Game.Screens.Edit;
 using osu.Game.Screens.Edit.Components.TernaryButtons;
 using osu.Game.Screens.Edit.Compose.Components;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Core;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Snap;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.UI;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overlay;
 using osuTK;
 using osuTK.Input;
 
@@ -42,6 +48,8 @@ namespace osu.Game.Rulesets.Osu.Edit
         public OsuHitObjectComposer(Ruleset ruleset)
             : base(ruleset)
         {
+            mappingToolsRegistry = MappingToolsRegistry.CreateDefault(geometryOverlay);
+            toolContext = new ToolContext(() => EditorBeatmap, () => changeHandler, () => EditorClock, () => notifications);
         }
 
         protected override DrawableRuleset<OsuHitObject> CreateDrawableRuleset(Ruleset ruleset, IBeatmap beatmap, IReadOnlyList<Mod> mods)
@@ -85,6 +93,22 @@ namespace osu.Game.Rulesets.Osu.Edit
         [Cached]
         protected readonly FreehandSliderToolboxGroup FreehandSliderToolboxGroup = new FreehandSliderToolboxGroup();
 
+        [Cached]
+        [Cached(typeof(ISnapProvider))]
+        private readonly GeometryDashboardOverlay geometryOverlay = new GeometryDashboardOverlay();
+
+        [Cached]
+        private readonly MappingToolsRegistry mappingToolsRegistry;
+
+        [Cached(typeof(IToolContext))]
+        private readonly IToolContext toolContext;
+
+        [Resolved(canBeNull: true)]
+        private IEditorChangeHandler changeHandler { get; set; }
+
+        [Resolved(canBeNull: true)]
+        private INotificationOverlay notifications { get; set; }
+
         [BackgroundDependencyLoader]
         private void load()
         {
@@ -100,6 +124,8 @@ namespace osu.Game.Rulesets.Osu.Edit
                     RelativeSizeAxes = Axes.Both
                 }
             );
+
+            LayerBelowRuleset.Add(geometryOverlay);
 
             selectedHitObjects = EditorBeatmap.SelectedHitObjects.GetBoundCopy();
             selectedHitObjects.CollectionChanged += (_, _) => updateDistanceSnapGrid();
@@ -129,7 +155,8 @@ namespace osu.Game.Rulesets.Osu.Edit
                         GridToolbox = OsuGridToolboxGroup,
                     },
                     new GenerateToolboxGroup(),
-                    FreehandSliderToolboxGroup
+                    FreehandSliderToolboxGroup,
+                    new MappingToolsToolboxGroup(mappingToolsRegistry)
                 }
             );
         }
@@ -182,7 +209,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             => new OsuBlueprintContainer(this);
 
         public override string ConvertSelectionToString()
-            => string.Join(',', selectedHitObjects.Cast<OsuHitObject>().OrderBy(h => h.StartTime)
+            => string.Join(',', selectedHitObjects.OfType<OsuHitObject>().OrderBy(h => h.StartTime)
                                                   .Select(h => (h.IndexInCurrentCombo + 1).ToString(CultureInfo.InvariantCulture)));
 
         // 1,2,3,4 ...
@@ -193,7 +220,9 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (!selection_regex.IsMatch(objectDescription))
                 return;
 
-            List<OsuHitObject> remainingHitObjects = EditorBeatmap.HitObjects.Cast<OsuHitObject>().Where(h => h.StartTime >= timestamp).ToList();
+            EditorBeatmap.SelectedHitObjects.Clear();
+
+            List<OsuHitObject> remainingHitObjects = EditorBeatmap.HitObjects.OfType<OsuHitObject>().Where(h => h.StartTime >= timestamp - 1).ToList();
             string[] splitDescription = objectDescription.Split(',');
 
             for (int i = 0; i < splitDescription.Length; i++)
@@ -241,6 +270,24 @@ namespace osu.Game.Rulesets.Osu.Edit
         [CanBeNull]
         public SnapResult TrySnapToNearbyObjects(Vector2 screenSpacePosition, double? fallbackTime = null)
         {
+            if (!float.IsFinite(screenSpacePosition.X) || !float.IsFinite(screenSpacePosition.Y))
+                return null;
+
+            if (geometryOverlay?.TrySnap(screenSpacePosition, fallbackTime) is SnapResult geometrySnap)
+            {
+                if (DistanceSnapProvider.DistanceSnapToggle.Value == TernaryState.True && distanceSnapGrid != null)
+                {
+                    (Vector2 geoSnappedPosition, double geoSnappedTime) = distanceSnapGrid.GetSnappedPosition(distanceSnapGrid.ToLocalSpace(geometrySnap.ScreenSpacePosition));
+                    if (Precision.AlmostEquals(distanceSnapGrid.ToScreenSpace(geoSnappedPosition), geometrySnap.ScreenSpacePosition, 1) && double.IsFinite(geoSnappedTime))
+                        geometrySnap.Time = geoSnappedTime;
+                }
+
+                if (geometrySnap.Time is double gt && !double.IsFinite(gt))
+                    geometrySnap.Time = null;
+
+                return geometrySnap;
+            }
+
             if (!snapToVisibleBlueprints(screenSpacePosition, out var snapResult))
                 return null;
 
@@ -256,9 +303,12 @@ namespace osu.Game.Rulesets.Osu.Edit
             // The easiest way to ensure this is to attempt application of distance snap after a nearby object is found, and copy over
             // the time value if the proposed positions are roughly the same.
             (Vector2 distanceSnappedPosition, double distanceSnappedTime) = distanceSnapGrid.GetSnappedPosition(distanceSnapGrid.ToLocalSpace(snapResult.ScreenSpacePosition));
-            snapResult.Time = Precision.AlmostEquals(distanceSnapGrid.ToScreenSpace(distanceSnappedPosition), snapResult.ScreenSpacePosition, 1)
+            snapResult.Time = Precision.AlmostEquals(distanceSnapGrid.ToScreenSpace(distanceSnappedPosition), snapResult.ScreenSpacePosition, 1) && double.IsFinite(distanceSnappedTime)
                 ? distanceSnappedTime
                 : fallbackTime;
+
+            if (snapResult.Time is double t && !double.IsFinite(t))
+                snapResult.Time = null;
 
             return snapResult;
         }
@@ -269,10 +319,13 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (DistanceSnapProvider.DistanceSnapToggle.Value != TernaryState.True || distanceSnapGrid?.IsLoaded != true)
                 return null;
 
+            if (!float.IsFinite(screenSpacePosition.X) || !float.IsFinite(screenSpacePosition.Y))
+                return null;
+
             var playfield = PlayfieldAtScreenSpacePosition(screenSpacePosition);
             (Vector2 pos, double time) = distanceSnapGrid.GetSnappedPosition(distanceSnapGrid.ToLocalSpace(screenSpacePosition), fixedTime);
 
-            if (pos.X < 0 || pos.X > OsuPlayfield.BASE_SIZE.X || pos.Y < 0 || pos.Y > OsuPlayfield.BASE_SIZE.Y)
+            if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y) || pos.X < 0 || pos.X > OsuPlayfield.BASE_SIZE.X || pos.Y < 0 || pos.Y > OsuPlayfield.BASE_SIZE.Y)
                 return null;
 
             return new SnapResult(distanceSnapGrid.ToScreenSpace(pos), time, playfield);
@@ -281,10 +334,16 @@ namespace osu.Game.Rulesets.Osu.Edit
         [CanBeNull]
         public SnapResult TrySnapToPositionGrid(Vector2 screenSpacePosition, double? fallbackTime = null)
         {
-            if (rectangularGridSnapToggle.Value != TernaryState.True)
+            if (rectangularGridSnapToggle.Value != TernaryState.True || positionSnapGrid == null)
+                return null;
+
+            if (!float.IsFinite(screenSpacePosition.X) || !float.IsFinite(screenSpacePosition.Y))
                 return null;
 
             Vector2 pos = positionSnapGrid.GetSnappedPosition(positionSnapGrid.ToLocalSpace(screenSpacePosition));
+
+            if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y))
+                return null;
 
             // A grid which doesn't perfectly fit the playfield can produce a position that is outside of the playfield.
             // We need to clamp the position to the playfield bounds to ensure that the snapped position is always in bounds.
@@ -296,14 +355,22 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         private bool snapToVisibleBlueprints(Vector2 screenSpacePosition, out SnapResult snapResult)
         {
+            snapResult = null;
+
+            if (!float.IsFinite(screenSpacePosition.X) || !float.IsFinite(screenSpacePosition.Y))
+                return false;
+
             // check other on-screen objects for snapping/stacking
             var blueprints = BlueprintContainer.SelectionBlueprints.AliveChildren;
 
             var playfield = PlayfieldAtScreenSpacePosition(screenSpacePosition);
+            if (playfield == null)
+                return false;
 
             float snapRadius =
-                playfield.GamefieldToScreenSpace(new Vector2(OsuHitObject.OBJECT_RADIUS * 0.10f)).X -
+                playfield.GamefieldToScreenSpace(new Vector2(OsuHitObject.OBJECT_RADIUS / 4)).X -
                 playfield.GamefieldToScreenSpace(Vector2.Zero).X;
+            float snapRadiusSq = snapRadius * snapRadius;
 
             foreach (var b in blueprints)
             {
@@ -311,18 +378,32 @@ namespace osu.Game.Rulesets.Osu.Edit
                     continue;
 
                 var snapPositions = b.ScreenSpaceSnapPoints;
-
-                if (!snapPositions.Any())
+                if (snapPositions.Length == 0)
                     continue;
 
-                var closestSnapPosition = snapPositions.MinBy(p => Vector2.Distance(p, screenSpacePosition));
+                Vector2 closestSnapPosition = Vector2.Zero;
+                float closestDistSq = float.MaxValue;
 
-                if (Vector2.Distance(closestSnapPosition, screenSpacePosition) < snapRadius)
+                for (int i = 0; i < snapPositions.Length; i++)
+                {
+                    Vector2 pos = snapPositions[i];
+                    if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y))
+                        continue;
+
+                    float distSq = Vector2.DistanceSquared(pos, screenSpacePosition);
+                    if (distSq < closestDistSq)
+                    {
+                        closestDistSq = distSq;
+                        closestSnapPosition = pos;
+                    }
+                }
+
+                if (closestDistSq < snapRadiusSq)
                 {
                     // if the snap target is a stacked object, snap to its unstacked position rather than its stacked position.
                     // this is intended to make working with stacks easier (because thanks to this, you can drag an object to any
                     // of the items on the stack to add an object to it, rather than having to drag to the position of the *first* object on it at all times).
-                    if (b.Item is OsuHitObject osuObject && osuObject.StackOffset != Vector2.Zero)
+                    if (b.Item is OsuHitObject osuObject && osuObject.StackOffset != Vector2.Zero && float.IsFinite(osuObject.StackOffset.X) && float.IsFinite(osuObject.StackOffset.Y))
                         closestSnapPosition = b.ToScreenSpace(b.ToLocalSpace(closestSnapPosition) - osuObject.StackOffset);
 
                     // only return distance portion, since time is not really valid
@@ -402,6 +483,9 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (e.Repeat)
                 return false;
 
+            if (mappingToolsRegistry.HandleKeyDown(e, toolContext))
+                return true;
+
             handleToggleViaKey(e);
             return base.OnKeyDown(e);
         }
@@ -435,10 +519,22 @@ namespace osu.Game.Rulesets.Osu.Edit
             var objects = selectedHitObjects.ToList();
 
             if (objects.Count == 0)
+            {
                 // use accurate time value to give more instantaneous feedback to the user.
-                return createGrid(h => h.StartTime <= EditorClock.CurrentTimeAccurate);
+                double currentTime = EditorClock.CurrentTimeAccurate;
+                if (!double.IsFinite(currentTime))
+                    return null;
+
+                return createGrid(h => h.StartTime <= currentTime);
+            }
+
+            if (objects.All(h => h is Spinner))
+                return null;
 
             double minTime = objects.Min(h => h.StartTime);
+            if (!double.IsFinite(minTime))
+                return null;
+
             return createGrid(h => h.StartTime < minTime, objects.Count + 1);
         }
 
@@ -471,6 +567,9 @@ namespace osu.Game.Rulesets.Osu.Edit
                 return null;
 
             HitObject sourceObject = EditorBeatmap.HitObjects[positionSourceObjectIndex];
+            double sourceEndTime = sourceObject.GetEndTime();
+            if (!double.IsFinite(sourceEndTime))
+                return null;
 
             int targetIndex = positionSourceObjectIndex + targetOffset;
             HitObject targetObject = null;
@@ -481,7 +580,7 @@ namespace osu.Game.Rulesets.Osu.Edit
                 if (targetIndex >= EditorBeatmap.HitObjects.Count)
                     break;
 
-                if (EditorBeatmap.HitObjects[targetIndex].StartTime >= sourceObject.GetEndTime())
+                if (EditorBeatmap.HitObjects[targetIndex].StartTime >= sourceEndTime)
                 {
                     targetObject = EditorBeatmap.HitObjects[targetIndex];
                     break;
@@ -490,10 +589,20 @@ namespace osu.Game.Rulesets.Osu.Edit
                 targetIndex++;
             }
 
-            if (sourceObject is Spinner)
+            if (sourceObject is not OsuHitObject osuSource || osuSource is Spinner)
                 return null;
 
-            return new OsuDistanceSnapGrid((OsuHitObject)sourceObject, (OsuHitObject)targetObject, sliderVelocitySource);
+            return new OsuDistanceSnapGrid(osuSource, targetObject as OsuHitObject, sliderVelocitySource);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            selectedHitObjects?.UnbindAll();
+            placementObject?.UnbindAll();
+            OsuGridToolboxGroup.GridType.UnbindAll();
+            rectangularGridSnapToggle.UnbindAll();
         }
     }
 }

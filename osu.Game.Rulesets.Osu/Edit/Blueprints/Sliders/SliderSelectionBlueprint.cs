@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -20,6 +20,7 @@ using osu.Game.Graphics.UserInterface;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Objects.Drawables;
@@ -32,7 +33,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 {
     public partial class SliderSelectionBlueprint : OsuSelectionBlueprint<Slider>
     {
-        protected new DrawableSlider DrawableObject => (DrawableSlider)base.DrawableObject;
+        protected new DrawableSlider? DrawableObject => base.DrawableObject as DrawableSlider;
 
         protected SliderBodyPiece BodyPiece { get; private set; } = null!;
         protected SliderCircleOverlay HeadOverlay { get; private set; } = null!;
@@ -129,7 +130,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             showHitMarkers.BindValueChanged(_ =>
             {
                 if (!showHitMarkers.Value)
-                    DrawableObject.RestoreHitAnimations();
+                    DrawableObject?.RestoreHitAnimations();
             });
         }
 
@@ -156,7 +157,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                 BodyPiece.UpdateFrom(HitObject);
 
             if (showHitMarkers.Value)
-                DrawableObject.SuppressHitAnimations();
+                DrawableObject?.SuppressHitAnimations();
         }
 
         protected override bool OnHover(HoverEvent e)
@@ -180,6 +181,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
         protected override void OnDeselected()
         {
             base.OnDeselected();
+
+            if (isAdjustingLength)
+                endAdjustLength();
 
             if (placementControlPoint != null)
                 endControlPointPlacement();
@@ -223,9 +227,18 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                     if (e.ControlPressed && IsSelected && selectedObjects.Count < 2)
                     {
                         changeHandler?.BeginChange();
-                        placementControlPoint = addControlPoint(e.MousePosition);
-                        ControlPointVisualiser?.SetSelectionTo(placementControlPoint);
-                        return true; // Stop input from being handled and modifying the selection
+                        try
+                        {
+                            placementControlPoint = addControlPoint(e.MousePosition);
+                            ControlPointVisualiser?.SetSelectionTo(placementControlPoint);
+                            return true; // Stop input from being handled and modifying the selection
+                        }
+                        catch
+                        {
+                            placementControlPoint = null;
+                            changeHandler?.EndChange();
+                            throw;
+                        }
                     }
 
                     break;
@@ -248,33 +261,59 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             isAdjustingLength = true;
             adjustVelocityMomentary = e.ShiftPressed;
             lengthAdjustMouseOffset = ToLocalSpace(e.ScreenSpaceMouseDownPosition) - HitObject.Position - HitObject.Path.PositionAt(1);
-            oldDuration = HitObject.Path.Distance / HitObject.SliderVelocityMultiplier;
-            oldVelocityMultiplier = HitObject.SliderVelocityMultiplier;
+            if (!float.IsFinite(lengthAdjustMouseOffset.X) || !float.IsFinite(lengthAdjustMouseOffset.Y))
+                lengthAdjustMouseOffset = Vector2.Zero;
+
+            double velocityMultiplier = HitObject.SliderVelocityMultiplier > 0 && double.IsFinite(HitObject.SliderVelocityMultiplier)
+                ? HitObject.SliderVelocityMultiplier
+                : 1;
+            oldDuration = HitObject.Path.Distance / velocityMultiplier;
+            if (!double.IsFinite(oldDuration) || oldDuration <= 0)
+                oldDuration = 100;
+            oldVelocityMultiplier = velocityMultiplier;
             changeHandler?.BeginChange();
         }
 
         private void endAdjustLength()
         {
-            trimExcessControlPoints(HitObject.Path);
-            changeHandler?.EndChange();
-            isAdjustingLength = false;
+            if (isAdjustingLength)
+            {
+                int countBefore = HitObject.Path.ControlPoints.Count;
+                trimExcessControlPoints(HitObject.Path);
+                if (HitObject.Path.ControlPoints.Count != countBefore)
+                    editorBeatmap?.Update(HitObject);
+
+                if (editorBeatmap != null)
+                    Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+
+                changeHandler?.EndChange();
+                isAdjustingLength = false;
+            }
         }
 
         private void adjustLength(MouseEvent e) => adjustLength(findClosestPathDistance(e), e.ShiftPressed);
 
         private void adjustLength(double proposedDistance, bool adjustVelocity)
         {
+            if (!double.IsFinite(proposedDistance) || proposedDistance < 0)
+                return;
+
             desiredDistance = proposedDistance;
             double proposedVelocity = oldVelocityMultiplier;
 
             if (adjustVelocity)
             {
-                proposedVelocity = proposedDistance / oldDuration;
+                if (oldDuration <= 0 || !double.IsFinite(oldDuration))
+                    return;
+
                 proposedDistance = Math.Clamp(proposedDistance, 0.1 * oldDuration, 10 * oldDuration);
+                proposedVelocity = proposedDistance / oldDuration;
             }
             else
             {
                 double minDistance = distanceSnapProvider?.GetBeatSnapDistance() * oldVelocityMultiplier ?? 1;
+                if (!double.IsFinite(minDistance) || minDistance <= 0)
+                    minDistance = 1;
                 // do not allow the slider to extend beyond the path's calculated distance.
                 // this can happen in two specific circumstances:
                 // - floating point issues (`minDistance` is just ever so slightly larger than the calculated distance)
@@ -284,8 +323,13 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
                 // Add a small amount to the proposed distance to make it easier to snap to the full length of the slider.
                 proposedDistance = distanceSnapProvider?.FindSnappedDistance((float)proposedDistance + 1, HitObject.StartTime, HitObject) ?? proposedDistance;
-                proposedDistance = Math.Clamp(proposedDistance, minDistance, HitObject.Path.CalculatedDistance);
+                if (!double.IsFinite(proposedDistance))
+                    proposedDistance = minDistance;
+                proposedDistance = Math.Clamp(proposedDistance, minDistance, Math.Max(minDistance, HitObject.Path.CalculatedDistance));
             }
+
+            if (!double.IsFinite(proposedVelocity) || proposedVelocity <= 0)
+                proposedVelocity = oldVelocityMultiplier;
 
             if (Precision.AlmostEquals(proposedDistance, HitObject.Path.Distance) && Precision.AlmostEquals(proposedVelocity, HitObject.SliderVelocityMultiplier))
                 return;
@@ -311,7 +355,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             {
                 if (!sliderPath.ControlPoints[i].Type.HasValue) continue;
 
-                if (Precision.AlmostBigger(segmentEnds[segmentIndex], 1, 1E-3))
+                if (segmentIndex < segmentEnds.Length && Precision.AlmostBigger(segmentEnds[segmentIndex], 1, 1E-3))
                 {
                     sliderPath.ControlPoints.RemoveRange(i + 1, sliderPath.ControlPoints.Count - i - 1);
                     sliderPath.ControlPoints[^1].Type = null;
@@ -332,9 +376,14 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             const double longer_distance_bias = 0.01;
 
             var desiredPosition = ToLocalSpace(e.ScreenSpaceMousePosition) - HitObject.Position - lengthAdjustMouseOffset;
+            if (!float.IsFinite(desiredPosition.X) || !float.IsFinite(desiredPosition.Y))
+                return 0;
 
             if (!fullPathCache.IsValid)
                 fullPathCache.Value = new SliderPath(HitObject.Path.ControlPoints.ToArray());
+
+            if (fullPathCache.Value.CalculatedDistance <= Precision.DOUBLE_EPSILON || !double.IsFinite(fullPathCache.Value.CalculatedDistance))
+                return 0;
 
             // Do a linear search to find the closest point on the path to the mouse position.
             double bestValue = 0;
@@ -398,6 +447,13 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             if (IsDragged)
                 ControlPointVisualiser?.DragEnded();
 
+            if (placementControlPoint != null)
+            {
+                editorBeatmap?.Update(HitObject);
+                if (editorBeatmap != null)
+                    Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+            }
+
             placementControlPoint = null;
             changeHandler?.EndChange();
         }
@@ -433,9 +489,12 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
         private PathControlPoint addControlPoint(Vector2 position)
         {
+            if (!float.IsFinite(position.X) || !float.IsFinite(position.Y))
+                position = HitObject.Position;
+
             position -= HitObject.Position;
 
-            int insertionIndex = 0;
+            int insertionIndex = controlPoints.Count <= 1 ? controlPoints.Count : 1;
             float minDistance = float.MaxValue;
 
             for (int i = 0; i < controlPoints.Count - 1; i++)
@@ -467,6 +526,8 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             if (toRemove.Count == 0)
                 return;
 
+            PathType initialType = controlPoints[0].Type ?? PathType.BEZIER;
+
             foreach (var c in toRemove)
             {
                 // The first control point in the slider must have a type, so take it from the previous "first" one
@@ -477,24 +538,40 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                 controlPoints.Remove(c);
             }
 
-            ControlPointVisualiser?.EnsureValidPathTypes();
-
-            // Snap the slider to the current beat divisor before checking length validity.
-            HitObject.SnapTo(distanceSnapProvider);
-
-            // If there are 0 or 1 remaining control points, or the slider has an invalid length, it is in a degenerate form and should be deleted
-            if (controlPoints.Count <= 1 || !HitObject.Path.HasValidLengthForPlacement)
+            // If there are 0 or 1 remaining control points, it is in a degenerate form and should be deleted
+            if (controlPoints.Count <= 1)
             {
                 placementHandler?.Delete(HitObject);
                 return;
             }
 
+            if (controlPoints[0].Type == null)
+                controlPoints[0].Type = initialType;
+
             // The path will have a non-zero offset if the head is removed, but sliders don't support this behaviour since the head is positioned at the slider's position
             // So the slider needs to be offset by this amount instead, and all control points offset backwards such that the path is re-positioned at (0, 0)
             Vector2 first = controlPoints[0].Position;
-            foreach (var c in controlPoints)
-                c.Position -= first;
-            HitObject.Position += first;
+            if (float.IsFinite(first.X) && float.IsFinite(first.Y) && !Precision.AlmostEquals(first, Vector2.Zero))
+            {
+                foreach (var c in controlPoints)
+                    c.Position -= first;
+                HitObject.Position += first;
+            }
+
+            ControlPointVisualiser?.EnsureValidPathTypes();
+
+            // Snap the slider to the current beat divisor before checking length validity.
+            HitObject.SnapTo(distanceSnapProvider);
+
+            if (!HitObject.Path.HasValidLengthForPlacement)
+            {
+                placementHandler?.Delete(HitObject);
+                return;
+            }
+
+            editorBeatmap?.Update(HitObject);
+            if (editorBeatmap != null)
+                Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
         }
 
         private void splitControlPoints(List<PathControlPoint> controlPointsToSplitAt)
@@ -509,100 +586,145 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             if (controlPointsToSplitAt.Count == 0)
                 return;
 
-            editorBeatmap.SelectedHitObjects.Clear();
-
-            foreach (var splitPoint in controlPointsToSplitAt)
+            changeHandler?.BeginChange();
+            try
             {
-                if (splitPoint == controlPoints[0] || splitPoint == controlPoints[^1] || splitPoint.Type == null)
-                    continue;
+                editorBeatmap.SelectedHitObjects.Clear();
 
-                // Split off the section of slider before this control point so the remaining control points to split are in the latter part of the slider.
-                int index = controlPoints.IndexOf(splitPoint);
+                var orderedSplitPoints = controlPointsToSplitAt
+                    .Where(p => p != controlPoints[0] && p != controlPoints[^1] && p.Type != null)
+                    .OrderBy(p => controlPoints.IndexOf(p))
+                    .ToList();
 
-                if (index <= 0)
-                    continue;
-
-                // Extract the split portion and remove from the original slider.
-                var splitControlPoints = controlPoints.Take(index + 1).ToList();
-                controlPoints.RemoveRange(0, index);
-
-                var newSlider = new Slider
+                foreach (var splitPoint in orderedSplitPoints)
                 {
-                    StartTime = HitObject.StartTime,
-                    Position = HitObject.Position + splitControlPoints[0].Position,
-                    NewCombo = HitObject.NewCombo,
-                    Samples = HitObject.Samples.Select(s => s.With()).ToList(),
-                    RepeatCount = HitObject.RepeatCount,
-                    NodeSamples = HitObject.NodeSamples.Select(n => (IList<HitSampleInfo>)n.Select(s => s.With()).ToList()).ToList(),
-                    Path = new SliderPath(splitControlPoints.Select(o => new PathControlPoint(o.Position - splitControlPoints[0].Position, o == splitControlPoints[^1] ? null : o.Type)).ToArray())
-                };
+                    // Split off the section of slider before this control point so the remaining control points to split are in the latter part of the slider.
+                    int index = controlPoints.IndexOf(splitPoint);
 
-                // Increase the start time of the slider before adding the new slider so the new slider is immediately inserted at the correct index and internal state remains valid.
-                HitObject.StartTime += split_gap;
+                    if (index <= 0)
+                        continue;
 
-                editorBeatmap.Add(newSlider);
+                    // Extract the split portion and remove from the original slider.
+                    var splitControlPoints = controlPoints.Take(index + 1).ToList();
+                    controlPoints.RemoveRange(0, index);
 
-                HitObject.NewCombo = false;
-                HitObject.Path.ExpectedDistance.Value -= newSlider.Path.CalculatedDistance;
-                HitObject.StartTime += newSlider.SpanDuration;
+                    var newSlider = new Slider
+                    {
+                        StartTime = HitObject.StartTime,
+                        Position = HitObject.Position + splitControlPoints[0].Position,
+                        NewCombo = HitObject.NewCombo,
+                        Samples = HitObject.Samples.Select(s => s.With()).ToList(),
+                        RepeatCount = HitObject.RepeatCount,
+                        NodeSamples = HitObject.NodeSamples.Select(n => (IList<HitSampleInfo>)n.Select(s => s.With()).ToList()).ToList(),
+                        Path = new SliderPath(splitControlPoints.Select(o => new PathControlPoint(o.Position - splitControlPoints[0].Position, o == splitControlPoints[^1] ? null : o.Type)).ToArray())
+                    };
 
-                // In case the remainder of the slider has no length left over, give it length anyways so we don't get a 0 length slider.
-                if (HitObject.Path.ExpectedDistance.Value <= Precision.DOUBLE_EPSILON)
-                {
-                    HitObject.Path.ExpectedDistance.Value = null;
+                    // Increase the start time of the slider before adding the new slider so the new slider is immediately inserted at the correct index and internal state remains valid.
+                    HitObject.StartTime += split_gap;
+
+                    editorBeatmap.Add(newSlider);
+
+                    HitObject.NewCombo = false;
+                    HitObject.Path.ExpectedDistance.Value -= newSlider.Path.CalculatedDistance;
+                    HitObject.StartTime += newSlider.SpanDuration;
+
+                    // In case the remainder of the slider has no length left over, give it length anyways so we don't get a 0 length slider.
+                    if (HitObject.Path.ExpectedDistance.Value <= Precision.DOUBLE_EPSILON)
+                    {
+                        HitObject.Path.ExpectedDistance.Value = null;
+                    }
                 }
-            }
 
-            // Once all required pieces have been split off, the original slider has the final split.
-            // As a final step, we must reset its control points to have an origin of (0,0).
-            Vector2 first = controlPoints[0].Position;
-            foreach (var c in controlPoints)
-                c.Position -= first;
-            HitObject.Position += first;
+                // Once all required pieces have been split off, the original slider has the final split.
+                // As a final step, we must reset its control points to have an origin of (0,0).
+                Vector2 first = controlPoints[0].Position;
+                if (float.IsFinite(first.X) && float.IsFinite(first.Y))
+                {
+                    foreach (var c in controlPoints)
+                        c.Position -= first;
+                    HitObject.Position += first;
+                }
+                editorBeatmap.Update(HitObject);
+                editorBeatmap.SelectedHitObjects.Add(HitObject);
+
+                Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+            }
+            finally
+            {
+                changeHandler?.EndChange();
+            }
         }
 
         // duplicated in `JuiceStreamSelectionBlueprint.convertToStream()`
         // consider extracting common helper when applying changes here
         private void convertToStream()
         {
-            if (editorBeatmap == null || beatDivisor == null)
+            if (editorBeatmap == null || beatDivisor == null || beatDivisor.Value <= 0)
                 return;
 
             var timingPoint = editorBeatmap.ControlPointInfo.TimingPointAt(HitObject.StartTime);
+            if (timingPoint.BeatLength <= 0 || HitObject.Duration <= 0)
+                return;
+
+            if (!double.IsFinite(HitObject.StartTime) || !double.IsFinite(HitObject.Duration))
+                return;
+
             double streamSpacing = timingPoint.BeatLength / beatDivisor.Value;
+            if (streamSpacing < 1 || !double.IsFinite(streamSpacing))
+                return;
+
+            double endTime = HitObject.GetEndTime();
+            if (!double.IsFinite(endTime))
+                return;
 
             changeHandler?.BeginChange();
-
-            int i = 0;
-            double time = HitObject.StartTime;
-
-            while (!Precision.DefinitelyBigger(time, HitObject.GetEndTime(), 1))
+            try
             {
-                // positionWithRepeats is a fractional number in the range of [0, HitObject.SpanCount()]
-                // and indicates how many fractional spans of a slider have passed up to time.
-                double positionWithRepeats = (time - HitObject.StartTime) / HitObject.Duration * HitObject.SpanCount();
-                double pathPosition = positionWithRepeats - (int)positionWithRepeats;
-                // every second span is in the reverse direction - need to reverse the path position.
-                if (positionWithRepeats % 2 >= 1)
-                    pathPosition = 1 - pathPosition;
+                var newCircles = new List<HitCircle>();
+                int i = 0;
+                double time = HitObject.StartTime;
 
-                Vector2 position = HitObject.Position + HitObject.Path.PositionAt(pathPosition);
-
-                editorBeatmap.Add(new HitCircle
+                while (!Precision.DefinitelyBigger(time, endTime, 1))
                 {
-                    StartTime = time,
-                    Position = position,
-                    NewCombo = i == 0 && HitObject.NewCombo,
-                    Samples = HitObject.HeadCircle.Samples.Select(s => s.With()).ToList()
-                });
+                    // positionWithRepeats is a fractional number in the range of [0, HitObject.SpanCount()]
+                    // and indicates how many fractional spans of a slider have passed up to time.
+                    double positionWithRepeats = (time - HitObject.StartTime) / HitObject.Duration * HitObject.SpanCount();
+                    double pathPosition = positionWithRepeats - (int)positionWithRepeats;
+                    // every second span is in the reverse direction - need to reverse the path position.
+                    if (positionWithRepeats % 2 >= 1)
+                        pathPosition = 1 - pathPosition;
 
-                i += 1;
-                time = HitObject.StartTime + i * streamSpacing;
+                    Vector2 position = HitObject.Position + HitObject.Path.PositionAt(pathPosition);
+                    if (!float.IsFinite(position.X) || !float.IsFinite(position.Y))
+                        position = HitObject.Position;
+
+                    var circle = new HitCircle
+                    {
+                        StartTime = time,
+                        Position = position,
+                        NewCombo = i == 0 && HitObject.NewCombo,
+                        ComboOffset = i == 0 ? HitObject.ComboOffset : 0,
+                        Samples = HitObject.HeadCircle.Samples.Select(s => s.With()).ToList()
+                    };
+
+                    editorBeatmap.Add(circle);
+                    newCircles.Add(circle);
+
+                    i += 1;
+                    time = HitObject.StartTime + i * streamSpacing;
+                }
+
+                editorBeatmap.Remove(HitObject);
+
+                editorBeatmap.SelectedHitObjects.Clear();
+                editorBeatmap.SelectedHitObjects.AddRange(newCircles);
+
+                Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
             }
-
-            editorBeatmap.Remove(HitObject);
-
-            changeHandler?.EndChange();
+            finally
+            {
+                changeHandler?.EndChange();
+            }
         }
 
         public override MenuItem[] ContextMenuItems => new MenuItem[]
@@ -610,8 +732,17 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             new OsuMenuItem("Add control point", MenuItemType.Standard, () =>
             {
                 changeHandler?.BeginChange();
-                addControlPoint(lastRightClickPosition);
-                changeHandler?.EndChange();
+                try
+                {
+                    addControlPoint(lastRightClickPosition);
+                    editorBeatmap?.Update(HitObject);
+                    if (editorBeatmap != null)
+                        Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+                }
+                finally
+                {
+                    changeHandler?.EndChange();
+                }
             })
             {
                 Hotkey = new Hotkey(new KeyCombination(InputKey.Control, InputKey.MouseLeft))
@@ -623,26 +754,27 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
         };
 
         // Always refer to the drawable object's slider body so subsequent movement deltas are calculated with updated positions.
-        public override Vector2 ScreenSpaceSelectionPoint => DrawableObject.SliderBody?.ToScreenSpace(DrawableObject.SliderBody.PathOffset)
-                                                             ?? BodyPiece.ToScreenSpace(BodyPiece.PathStartLocation);
+        public override Vector2 ScreenSpaceSelectionPoint => DrawableObject?.SliderBody is { } startBody
+            ? startBody.ToScreenSpace(startBody.PathOffset)
+            : BodyPiece.ToScreenSpace(BodyPiece.PathStartLocation);
 
         protected override Vector2[] ScreenSpaceAdditionalNodes => getScreenSpaceControlPointNodes().Prepend(
-            DrawableObject.SliderBody?.ToScreenSpace(DrawableObject.SliderBody.PathEndOffset) ?? BodyPiece.ToScreenSpace(BodyPiece.PathEndLocation)
+            DrawableObject?.SliderBody is { } endBody ? endBody.ToScreenSpace(endBody.PathEndOffset) : BodyPiece.ToScreenSpace(BodyPiece.PathEndLocation)
         ).ToArray();
 
         private IEnumerable<Vector2> getScreenSpaceControlPointNodes()
         {
             // Returns the positions of control points that produce visible kinks on the slider's path
             // This excludes inherited control points from Bezier, B-Spline, Perfect, and Catmull curves
-            if (DrawableObject.SliderBody == null)
+            if (DrawableObject?.SliderBody == null)
                 yield break;
 
             PathType? currentPathType = null;
 
             // Skip the last control point because its always either not on the slider path or exactly on the slider end
-            for (int i = 0; i < DrawableObject.HitObject.Path.ControlPoints.Count - 1; i++)
+            for (int i = 0; i < HitObject.Path.ControlPoints.Count - 1; i++)
             {
-                var controlPoint = DrawableObject.HitObject.Path.ControlPoints[i];
+                var controlPoint = HitObject.Path.ControlPoints[i];
 
                 if (controlPoint.Type is not null)
                     currentPathType = controlPoint.Type;
@@ -661,7 +793,10 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos)
         {
-            if (BodyPiece.ReceivePositionalInputAt(screenSpacePos) && (IsSelected || DrawableObject.Body.Alpha > 0 || DrawableObject.HeadCircle.Alpha > 0))
+            if (!float.IsFinite(screenSpacePos.X) || !float.IsFinite(screenSpacePos.Y))
+                return false;
+
+            if (BodyPiece.ReceivePositionalInputAt(screenSpacePos) && (IsSelected || (DrawableObject?.Body?.Alpha > 0) || (DrawableObject?.HeadCircle?.Alpha > 0)))
                 return true;
 
             if (ControlPointVisualiser == null)
@@ -677,5 +812,34 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
         }
 
         protected virtual SliderCircleOverlay CreateCircleOverlay(Slider slider, SliderPosition position) => new SliderCircleOverlay(slider, position);
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (isAdjustingLength)
+            {
+                changeHandler?.EndChange();
+                isAdjustingLength = false;
+            }
+
+            if (placementControlPoint != null)
+                endControlPointPlacement();
+
+            if (TailOverlay?.EndDragMarker != null)
+            {
+                TailOverlay.EndDragMarker.StartDrag -= startAdjustingLength;
+                TailOverlay.EndDragMarker.Drag -= adjustLength;
+                TailOverlay.EndDragMarker.EndDrag -= endAdjustLength;
+            }
+
+            ControlPointVisualiser?.Expire();
+            ControlPointVisualiser = null;
+
+            controlPoints.UnbindAll();
+            pathVersion.UnbindAll();
+            selectedObjects.UnbindAll();
+            showHitMarkers.UnbindAll();
+        }
     }
 }

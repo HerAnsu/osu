@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -278,6 +278,12 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
         /// Slider ticks and end circles are the exception to that, but they do not matter for stacking.
         /// </remarks>
         private static float calculateStackThreshold(IBeatmap beatmap, OsuHitObject hitObject)
-            => (int)hitObject.TimePreempt * beatmap.StackLeniency;
+        {
+            if (!float.IsFinite(beatmap.StackLeniency) || !double.IsFinite(hitObject.TimePreempt))
+                return 0;
+
+            float threshold = (int)hitObject.TimePreempt * beatmap.StackLeniency;
+            return float.IsFinite(threshold) && threshold > 0 ? threshold : 0;
+        }
     }
 }

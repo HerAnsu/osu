@@ -1,11 +1,13 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Input.Events;
+using osu.Framework.Utils;
 using osu.Game.Configuration;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects;
@@ -32,7 +34,7 @@ namespace osu.Game.Rulesets.Osu.Edit
         [BackgroundDependencyLoader]
         private void load(OsuConfigManager config)
         {
-            limitedDistanceSnap = config.GetBindable<bool>(OsuSetting.EditorLimitedDistanceSnap);
+            limitedDistanceSnap = config.GetBindable<bool>(OsuSetting.EditorLimitedDistanceSnap).GetBoundCopy();
         }
 
         protected override SelectionHandler<HitObject> CreateSelectionHandler() => new OsuSelectionHandler();
@@ -56,7 +58,12 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         protected override bool TryMoveBlueprints(DragEvent e, IList<(SelectionBlueprint<HitObject> blueprint, Vector2[] originalSnapPositions)> blueprints)
         {
+            if (blueprints.Count == 0)
+                return false;
+
             Vector2 distanceTravelled = e.ScreenSpaceMousePosition - e.ScreenSpaceMouseDownPosition;
+            if (!float.IsFinite(distanceTravelled.X) || !float.IsFinite(distanceTravelled.Y))
+                return false;
 
             for (int i = 0; i < blueprints.Count; i++)
             {
@@ -67,9 +74,16 @@ namespace osu.Game.Rulesets.Osu.Edit
             // if no positional snapping could be performed, try unrestricted snapping from the earliest
             // item in the selection.
 
+            var firstWithSnap = blueprints.FirstOrDefault(b => b.originalSnapPositions.Length > 0);
+            if (firstWithSnap.blueprint == null)
+                return false;
+
             // The final movement position, relative to movementBlueprintOriginalPosition.
-            Vector2 movePosition = blueprints.First().originalSnapPositions.First() + distanceTravelled;
-            var referenceBlueprint = blueprints.First().blueprint;
+            Vector2 movePosition = firstWithSnap.originalSnapPositions[0] + distanceTravelled;
+            var referenceBlueprint = firstWithSnap.blueprint;
+
+            if (!float.IsFinite(movePosition.X) || !float.IsFinite(movePosition.Y))
+                return false;
 
             // Retrieve a snapped position.
             var result = Composer.TrySnapToNearbyObjects(movePosition);
@@ -78,7 +92,11 @@ namespace osu.Game.Rulesets.Osu.Edit
                 result = gridSnapResult;
             result ??= new SnapResult(movePosition, null);
 
-            bool moved = SelectionHandler.HandleMovement(new MoveSelectionEvent<HitObject>(referenceBlueprint, result.ScreenSpacePosition - referenceBlueprint.ScreenSpaceSelectionPoint));
+            Vector2 moveDelta = result.ScreenSpacePosition - referenceBlueprint.ScreenSpaceSelectionPoint;
+            if (!float.IsFinite(moveDelta.X) || !float.IsFinite(moveDelta.Y))
+                return false;
+
+            bool moved = SelectionHandler.HandleMovement(new MoveSelectionEvent<HitObject>(referenceBlueprint, moveDelta));
             if (moved)
                 ApplySnapResultTime(result, referenceBlueprint.Item.StartTime);
             return moved;
@@ -94,17 +112,23 @@ namespace osu.Game.Rulesets.Osu.Edit
         private bool checkSnappingBlueprintToNearbyObjects(SelectionBlueprint<HitObject> blueprint, Vector2 distanceTravelled, Vector2[] originalPositions)
         {
             var currentPositions = blueprint.ScreenSpaceSnapPoints;
+            int count = Math.Min(originalPositions.Length, currentPositions.Length);
 
-            for (int i = 0; i < originalPositions.Length; i++)
+            for (int i = 0; i < count; i++)
             {
                 Vector2 originalPosition = originalPositions[i];
                 var testPosition = originalPosition + distanceTravelled;
 
+                if (!float.IsFinite(testPosition.X) || !float.IsFinite(testPosition.Y))
+                    continue;
+
                 var positionalResult = Composer.TrySnapToNearbyObjects(testPosition);
 
-                if (positionalResult == null || positionalResult.ScreenSpacePosition == testPosition) continue;
+                if (positionalResult == null || Precision.AlmostEquals(positionalResult.ScreenSpacePosition, testPosition)) continue;
 
                 var delta = positionalResult.ScreenSpacePosition - currentPositions[i];
+                if (!float.IsFinite(delta.X) || !float.IsFinite(delta.Y))
+                    continue;
 
                 // attempt to move the objects, and apply any time based snapping if we can.
                 if (SelectionHandler.HandleMovement(new MoveSelectionEvent<HitObject>(blueprint, delta)))
@@ -115,6 +139,13 @@ namespace osu.Game.Rulesets.Osu.Edit
             }
 
             return false;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            limitedDistanceSnap?.UnbindAll();
         }
     }
 }

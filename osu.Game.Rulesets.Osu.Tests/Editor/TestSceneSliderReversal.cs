@@ -1,10 +1,12 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Testing;
 using osu.Framework.Utils;
+using osu.Game.Audio;
 using osu.Game.Beatmaps;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
@@ -331,6 +333,47 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
 
                 return oldControlPointTypes.Take(newControlPointTypes.Length).SequenceEqual(newControlPointTypes);
             });
+        }
+
+        [Test]
+        public void TestSliderReversalReversesNodeSamples()
+        {
+            var headSamples = new List<HitSampleInfo> { new HitSampleInfo(HitSampleInfo.HIT_WHISTLE) };
+            var tailSamples = new List<HitSampleInfo> { new HitSampleInfo(HitSampleInfo.HIT_CLAP) };
+
+            AddStep("Add slider with distinct node samples", () =>
+            {
+                var slider = new Slider
+                {
+                    Position = new Vector2(OsuPlayfield.BASE_SIZE.X / 2, OsuPlayfield.BASE_SIZE.Y / 2),
+                    Path = new SliderPath(paths[1]),
+                    NodeSamples = new List<IList<HitSampleInfo>>
+                    {
+                        headSamples,
+                        tailSamples
+                    }
+                };
+
+                EditorBeatmap.Add(slider);
+            });
+
+            AddStep("Select slider", () =>
+            {
+                var slider = (Slider)EditorBeatmap.HitObjects[0];
+                EditorBeatmap.SelectedHitObjects.Add(slider);
+            });
+
+            AddStep("Reverse slider", () =>
+            {
+                InputManager.PressKey(Key.LControl);
+                InputManager.Key(Key.G);
+                InputManager.ReleaseKey(Key.LControl);
+            });
+
+            AddAssert("Node samples reversed: head has clap", () =>
+                selectedSlider.NodeSamples[0].SequenceEqual(tailSamples));
+            AddAssert("Node samples reversed: tail has whistle", () =>
+                selectedSlider.NodeSamples[1].SequenceEqual(headSamples));
         }
     }
 }

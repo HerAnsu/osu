@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
@@ -34,7 +34,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components
         {
             base.UpdateFrom(hitObject);
 
-            Scale = new Vector2(hitObject.Scale);
+            float scale = hitObject.Scale;
+            if (float.IsFinite(scale) && scale > 0)
+                Scale = new Vector2(scale);
         }
     }
 }

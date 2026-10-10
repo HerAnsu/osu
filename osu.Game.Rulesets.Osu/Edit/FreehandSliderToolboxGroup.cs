@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -69,6 +69,8 @@ namespace osu.Game.Rulesets.Osu.Edit
         [Resolved]
         private IExpandingContainer? expandingContainer { get; set; }
 
+        private IBindable<bool>? expandedBindable;
+
         [BackgroundDependencyLoader]
         private void load()
         {
@@ -124,19 +126,38 @@ namespace osu.Game.Rulesets.Osu.Edit
                 displayCircleThreshold.Value = internalToDisplayCircleThreshold(threshold.NewValue)
             );
 
-            expandingContainer?.Expanded.BindValueChanged(v =>
+            if (expandingContainer != null)
             {
-                Spacing = v.NewValue ? new Vector2(5) : new Vector2(15);
-            }, true);
+                expandedBindable = expandingContainer.Expanded.GetBoundCopy();
+                expandedBindable.BindValueChanged(v =>
+                {
+                    Spacing = v.NewValue ? new Vector2(5) : new Vector2(15);
+                }, true);
+            }
 
-            float displayToInternalTolerance(float v) => v / 50f;
-            int internalToDisplayTolerance(float v) => (int)Math.Round(v * 50f);
+            float displayToInternalTolerance(float v) => float.IsFinite(v) ? (float)Math.Clamp(v / 50f, Tolerance.MinValue, Tolerance.MaxValue) : Tolerance.Default;
+            int internalToDisplayTolerance(float v) => float.IsFinite(v) ? (int)Math.Clamp(Math.Round(v * 50f), displayTolerance.MinValue, displayTolerance.MaxValue) : displayTolerance.Default;
 
-            float displayToInternalCornerThreshold(float v) => v / 100f;
-            int internalToDisplayCornerThreshold(float v) => (int)Math.Round(v * 100f);
+            float displayToInternalCornerThreshold(float v) => float.IsFinite(v) ? (float)Math.Clamp(v / 100f, CornerThreshold.MinValue, CornerThreshold.MaxValue) : CornerThreshold.Default;
+            int internalToDisplayCornerThreshold(float v) => float.IsFinite(v) ? (int)Math.Clamp(Math.Round(v * 100f), displayCornerThreshold.MinValue, displayCornerThreshold.MaxValue) : displayCornerThreshold.Default;
 
-            float displayToInternalCircleThreshold(float v) => v / 20000f;
-            int internalToDisplayCircleThreshold(float v) => (int)Math.Round(v * 20000f);
+            float displayToInternalCircleThreshold(float v) => float.IsFinite(v) ? (float)Math.Clamp(v / 20000f, CircleThreshold.MinValue, CircleThreshold.MaxValue) : CircleThreshold.Default;
+            int internalToDisplayCircleThreshold(float v) => float.IsFinite(v) ? (int)Math.Clamp(Math.Round(v * 20000f), displayCircleThreshold.MinValue, displayCircleThreshold.MaxValue) : displayCircleThreshold.Default;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            Tolerance.UnbindAll();
+            CornerThreshold.UnbindAll();
+            CircleThreshold.UnbindAll();
+
+            displayTolerance.UnbindAll();
+            displayCornerThreshold.UnbindAll();
+            displayCircleThreshold.UnbindAll();
+
+            expandedBindable?.UnbindAll();
+
+            base.Dispose(isDisposing);
         }
     }
 }

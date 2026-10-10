@@ -59,9 +59,17 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
         private Bindable<bool> limitedDistanceSnap { get; set; } = null!;
 
+        private readonly BindableFloat tolerance = new BindableFloat();
+        private readonly BindableFloat cornerThreshold = new BindableFloat();
+        private readonly BindableFloat circleThreshold = new BindableFloat(0.0015f);
+
         private readonly IncrementalBSplineBuilder bSplineBuilder = new IncrementalBSplineBuilder { Degree = 4 };
 
-        protected override bool IsValidForPlacement => base.IsValidForPlacement && (PlacementActive == PlacementState.Waiting || HitObject.Path.HasValidLengthForPlacement);
+        protected override bool IsValidForPlacement =>
+            base.IsValidForPlacement &&
+            (PlacementActive == PlacementState.Waiting
+                ? (composer == null || composer.CursorInPlacementArea)
+                : HitObject.Path.HasValidLengthForPlacement);
 
         public SliderPlacementBlueprint()
             : base(new Slider())
@@ -95,19 +103,22 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
             if (freehandToolboxGroup != null)
             {
-                freehandToolboxGroup.Tolerance.BindValueChanged(e =>
+                tolerance.BindTo(freehandToolboxGroup.Tolerance);
+                tolerance.BindValueChanged(e =>
                 {
                     bSplineBuilder.Tolerance = e.NewValue;
                     Scheduler.AddOnce(updateSliderPathFromBSplineBuilder);
                 }, true);
 
-                freehandToolboxGroup.CornerThreshold.BindValueChanged(e =>
+                cornerThreshold.BindTo(freehandToolboxGroup.CornerThreshold);
+                cornerThreshold.BindValueChanged(e =>
                 {
                     bSplineBuilder.CornerThreshold = e.NewValue;
                     Scheduler.AddOnce(updateSliderPathFromBSplineBuilder);
                 }, true);
 
-                freehandToolboxGroup.CircleThreshold.BindValueChanged(e =>
+                circleThreshold.BindTo(freehandToolboxGroup.CircleThreshold);
+                circleThreshold.BindValueChanged(e =>
                 {
                     Scheduler.AddOnce(updateSliderPathFromBSplineBuilder);
                 }, true);
@@ -116,6 +127,12 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
         public override SnapResult UpdateTimeAndPosition(Vector2 screenSpacePosition, double fallbackTime)
         {
+            if (!float.IsFinite(screenSpacePosition.X) || !float.IsFinite(screenSpacePosition.Y))
+                screenSpacePosition = Vector2.Zero;
+
+            if (!double.IsFinite(fallbackTime))
+                fallbackTime = editorClock?.CurrentTime ?? 0;
+
             var result = composer?.TrySnapToNearbyObjects(screenSpacePosition, fallbackTime);
             result ??= composer?.TrySnapToDistanceGrid(screenSpacePosition, limitedDistanceSnap.Value && editorClock != null ? editorClock.CurrentTime : null);
             if (composer?.TrySnapToPositionGrid(result?.ScreenSpacePosition ?? screenSpacePosition, result?.Time ?? fallbackTime) is SnapResult gridSnapResult)
@@ -129,8 +146,12 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                 case SliderPlacementState.Initial:
                     BeginPlacement();
 
-                    HitObject.SliderVelocityMultiplier = sliderVelocityToolbox?.SliderVelocity.Value ?? 1;
-                    HitObject.Position = ToLocalSpace(result.ScreenSpacePosition);
+                    double velocity = sliderVelocityToolbox?.SliderVelocity.Value ?? 1;
+                    HitObject.SliderVelocityMultiplier = double.IsFinite(velocity) && velocity > 0 ? velocity : 1;
+
+                    var localPos = ToLocalSpace(result.ScreenSpacePosition);
+                    if (float.IsFinite(localPos.X) && float.IsFinite(localPos.Y))
+                        HitObject.Position = localPos;
 
                     // Replacing the DifficultyControlPoint above doesn't trigger any kind of invalidation.
                     // Without re-applying defaults, velocity won't be updated.
@@ -153,6 +174,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             switch (state)
             {
                 case SliderPlacementState.Initial:
+                    if (composer != null && !composer.CursorInPlacementArea)
+                        return false;
+
                     beginCurve();
                     break;
 
@@ -197,8 +221,12 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             if (controlPointCount > 2 || (controlPointCount == 2 && HitObject.Path.ControlPoints.Last() != cursor))
                 return base.OnDragStart(e);
 
+            Vector2 localDown = ToLocalSpace(e.ScreenSpaceMouseDownPosition) - HitObject.Position;
+            if (!float.IsFinite(localDown.X) || !float.IsFinite(localDown.Y))
+                return base.OnDragStart(e);
+
             bSplineBuilder.AddLinearPoint(Vector2.Zero);
-            bSplineBuilder.AddLinearPoint(ToLocalSpace(e.ScreenSpaceMouseDownPosition) - HitObject.Position);
+            bSplineBuilder.AddLinearPoint(localDown);
             state = SliderPlacementState.Drawing;
             return true;
         }
@@ -209,8 +237,12 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
             if (state == SliderPlacementState.Drawing)
             {
-                bSplineBuilder.AddLinearPoint(ToLocalSpace(e.ScreenSpaceMousePosition) - HitObject.Position);
-                Scheduler.AddOnce(updateSliderPathFromBSplineBuilder);
+                Vector2 localPos = ToLocalSpace(e.ScreenSpaceMousePosition) - HitObject.Position;
+                if (float.IsFinite(localPos.X) && float.IsFinite(localPos.Y))
+                {
+                    bSplineBuilder.AddLinearPoint(localPos);
+                    Scheduler.AddOnce(updateSliderPathFromBSplineBuilder);
+                }
             }
         }
 
@@ -260,8 +292,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                         return false;
 
                     placeNewControlPoint();
-                    var last = HitObject.Path.ControlPoints.Last(p => p != cursor);
-                    beginNewSegment(last);
+                    var last = HitObject.Path.ControlPoints.LastOrDefault(p => p != cursor);
+                    if (last != null)
+                        beginNewSegment(last);
                     return true;
                 }
 
@@ -319,8 +352,35 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
         private void endCurve()
         {
+            if (HitObject.Path.ControlPoints.Count < 2)
+            {
+                if (cursor == null && canPlaceNewControlPoint(out _))
+                    placeNewControlPoint();
+            }
+
+            if (HitObject.Path.ControlPoints.Count < 2)
+            {
+                EndPlacement(false);
+                return;
+            }
+
             updateSlider();
+            cursor = null;
             EndPlacement(true);
+        }
+
+        public override void EndPlacement(bool commit)
+        {
+            if (PlacementActive == PlacementState.Finished)
+                return;
+
+            if (cursor != null && !commit)
+            {
+                HitObject.Path.ControlPoints.Remove(cursor);
+                cursor = null;
+            }
+
+            base.EndPlacement(commit);
         }
 
         private void updatePathType()
@@ -389,6 +449,8 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
         {
             SnapResult? result = null;
             var mousePosition = inputManager.CurrentState.Mouse.Position;
+            if (!float.IsFinite(mousePosition.X) || !float.IsFinite(mousePosition.Y))
+                mousePosition = Vector2.Zero;
 
             if (state != SliderPlacementState.ControlPoints)
             {
@@ -398,7 +460,12 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
             result ??= composer?.TrySnapToPositionGrid(mousePosition);
 
-            return ToLocalSpace(result?.ScreenSpacePosition ?? inputManager.CurrentState.Mouse.Position) - HitObject.Position;
+            Vector2 screenPos = result?.ScreenSpacePosition ?? mousePosition;
+            if (!float.IsFinite(screenPos.X) || !float.IsFinite(screenPos.Y))
+                screenPos = mousePosition;
+
+            Vector2 local = ToLocalSpace(screenPos) - HitObject.Position;
+            return float.IsFinite(local.X) && float.IsFinite(local.Y) ? local : Vector2.Zero;
         }
 
         /// <summary>
@@ -410,12 +477,13 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
         {
             // We cannot rely on the ordering of drawable pieces, so find the respective drawable piece by searching for the last non-cursor control point.
             var last = HitObject.Path.ControlPoints.LastOrDefault(p => p != cursor);
-            var lastPiece = controlPointVisualiser.Pieces.Single(p => p.ControlPoint == last);
+            var lastPiece = controlPointVisualiser.Pieces.FirstOrDefault(p => p.ControlPoint == last);
 
             lastPoint = last;
-            // We may only place a new control point if the cursor is not overlapping with the last control point.
-            // If snapping is enabled, the cursor may not hover the last piece while still placing the control point at the same position.
-            return !lastPiece.IsHovered && (last is null || Vector2.DistanceSquared(last.Position, getCursorPosition()) > 1f);
+            if (lastPiece != null && lastPiece.IsHovered)
+                return false;
+
+            return last is null || Vector2.DistanceSquared(last.Position, getCursorPosition()) > 1f;
         }
 
         private void placeNewControlPoint()
@@ -427,10 +495,11 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
         private void updateSlider()
         {
-            if (state == SliderPlacementState.Drawing)
-                HitObject.Path.ExpectedDistance.Value = (float)HitObject.Path.CalculatedDistance;
-            else
-                HitObject.Path.ExpectedDistance.Value = distanceSnapProvider?.FindSnappedDistance((float)HitObject.Path.CalculatedDistance, HitObject.StartTime, HitObject) ?? (float)HitObject.Path.CalculatedDistance;
+            double calculatedDistance = HitObject.Path.CalculatedDistance;
+            if (!double.IsFinite(calculatedDistance) || calculatedDistance < 0)
+                calculatedDistance = 0;
+
+            HitObject.Path.ExpectedDistance.Value = (float)calculatedDistance;
 
             bodyPiece.UpdateFrom(HitObject);
             headCirclePiece.UpdateFrom(HitObject.HeadCircle);
@@ -481,6 +550,8 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
             // Assume the segment creates a reasonable circular arc and then check if it reasonable
             var points = PathApproximator.BSplineToPiecewiseLinear(segment.ToArray(), bSplineBuilder.Degree);
+            if (points.Count < 3) return null;
+
             var circleArcControlPoints = new[] { points[0], points[points.Count / 2], points[^1] };
             var circleArc = new CircularArcProperties(circleArcControlPoints);
 
@@ -488,7 +559,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
             double length = circleArc.ThetaRange * circleArc.Radius;
 
-            if (length > 1000) return null;
+            if (length <= 0 || length > 1000 || !double.IsFinite(length)) return null;
 
             double loss = 0;
             Vector2? lastPoint = null;
@@ -550,7 +621,20 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
             loss /= points.Count;
 
-            return loss > freehandToolboxGroup?.CircleThreshold.Value || totalWinding > MathHelper.TwoPi ? null : circleArcControlPoints;
+            if (!double.IsFinite(loss)) return null;
+
+            float threshold = freehandToolboxGroup?.CircleThreshold.Value ?? (circleThreshold.Value > 0 ? circleThreshold.Value : 0.0015f);
+            return loss > threshold || totalWinding > MathHelper.TwoPi ? null : circleArcControlPoints;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            tolerance.UnbindAll();
+            cornerThreshold.UnbindAll();
+            circleThreshold.UnbindAll();
+            limitedDistanceSnap.UnbindAll();
         }
 
         private enum SliderPlacementState

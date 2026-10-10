@@ -105,6 +105,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints
 
             var pos = ToLocalSpace(result.ScreenSpacePosition);
 
+            if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y))
+                return result;
+
             if (PlacementActive != PlacementState.Active)
                 gridToolboxGroup.StartPosition.Value = pos;
             else
@@ -128,7 +131,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints
         protected override void PopOut()
         {
             base.PopOut();
-            resetGridState();
+
+            if (PlacementActive != PlacementState.Finished)
+                resetGridState();
         }
 
         private void resetGridState()

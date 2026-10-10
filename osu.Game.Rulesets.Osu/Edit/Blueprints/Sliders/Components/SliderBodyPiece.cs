@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
@@ -51,7 +51,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
         {
             base.UpdateFrom(hitObject);
 
-            body.PathRadius = hitObject.Scale * OsuHitObject.OBJECT_RADIUS;
+            float radius = hitObject.Scale * OsuHitObject.OBJECT_RADIUS;
+            if (float.IsFinite(radius) && radius > 0)
+                body.PathRadius = radius;
 
             if (lastVersion != hitObject.Path.Version.Value)
             {
@@ -59,11 +61,13 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                 body.SetVertices(hitObject.Path.CalculatedPath);
             }
 
-            OriginPosition = body.PathOffset;
+            if (float.IsFinite(body.PathOffset.X) && float.IsFinite(body.PathOffset.Y))
+                OriginPosition = body.PathOffset;
         }
 
         public void RecyclePath() => body.RecyclePath();
 
-        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => body.ReceivePositionalInputAt(screenSpacePos);
+        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) =>
+            float.IsFinite(screenSpacePos.X) && float.IsFinite(screenSpacePos.Y) && body.ReceivePositionalInputAt(screenSpacePos);
     }
 }

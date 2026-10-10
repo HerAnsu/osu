@@ -26,6 +26,7 @@ using osu.Game.Graphics.UserInterface;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Screens.Edit;
 using osuTK;
@@ -48,6 +49,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
 
         public Action<List<PathControlPoint>> RemoveControlPointsRequested;
         public Action<List<PathControlPoint>> SplitControlPointsRequested;
+
+        [Resolved(CanBeNull = true)]
+        private EditorBeatmap editorBeatmap { get; set; }
 
         [Resolved(CanBeNull = true)]
         [CanBeNull]
@@ -131,7 +135,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
 
             ReadOnlySpan<Vector2> points = segment.Select(p => p.Position).ToArray();
             RectangleF boundingBox = PathApproximator.CircularArcBoundingBox(points);
-            if (boundingBox.Width >= 640 || boundingBox.Height >= 480)
+            if (!float.IsFinite(boundingBox.Width) || !float.IsFinite(boundingBox.Height) || boundingBox.Width >= 640 || boundingBox.Height >= 480)
                 first.Type = PathType.BEZIER;
         }
 
@@ -174,8 +178,14 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                 return false;
 
             changeHandler?.BeginChange();
-            RemoveControlPointsRequested?.Invoke(toRemove);
-            changeHandler?.EndChange();
+            try
+            {
+                RemoveControlPointsRequested?.Invoke(toRemove);
+            }
+            finally
+            {
+                changeHandler?.EndChange();
+            }
             return true;
         }
 
@@ -188,8 +198,14 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                 return false;
 
             changeHandler?.BeginChange();
-            SplitControlPointsRequested?.Invoke(controlPointsToSplitAt);
-            changeHandler?.EndChange();
+            try
+            {
+                SplitControlPointsRequested?.Invoke(controlPointsToSplitAt);
+            }
+            finally
+            {
+                changeHandler?.EndChange();
+            }
 
             // Since pieces are re-used, they will not point to the deleted control points while remaining selected
             foreach (var piece in Pieces)
@@ -236,6 +252,15 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
 
                         foreach (var piece in Pieces.Where(p => p.ControlPoint == point).ToArray())
                             piece.RemoveAndDisposeImmediately();
+                    }
+
+                    break;
+
+                case NotifyCollectionChangedAction.Reset:
+                    foreach (var piece in Pieces)
+                    {
+                        piece.ControlPoint.Changed -= controlPointChanged;
+                        piece.RemoveAndDisposeImmediately();
                     }
 
                     break;
@@ -310,12 +335,14 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
 
                     changeHandler?.BeginChange();
 
+                    int attempts = 0;
+
                     do
                     {
                         currentTypeIndex = (validTypes.Length + currentTypeIndex + (e.ShiftPressed ? -1 : 1)) % validTypes.Length;
 
                         updatePathTypeOfSelectedPieces(validTypes[currentTypeIndex]);
-                    } while (selectedPoint.Type != validTypes[currentTypeIndex]);
+                    } while (selectedPoint.Type != validTypes[currentTypeIndex] && ++attempts < validTypes.Length);
 
                     changeHandler?.EndChange();
 
@@ -338,7 +365,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                     PathType? type = path_types[e.Key - Key.Number1];
 
                     // The first control point can never be inherit type
-                    if (Pieces[0].IsSelected.Value && type == null)
+                    if (type == null && controlPoints.Count > 0 && Pieces.Any(p => p.ControlPoint == controlPoints[0] && p.IsSelected.Value))
                         return false;
 
                     updatePathTypeOfSelectedPieces(type);
@@ -348,16 +375,6 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                 default:
                     return false;
             }
-        }
-
-        protected override void Dispose(bool isDisposing)
-        {
-            base.Dispose(isDisposing);
-            foreach (var p in Pieces)
-                p.ControlPoint.Changed -= controlPointChanged;
-
-            if (draggedControlPointIndex >= 0)
-                DragEnded();
         }
 
         private void selectionRequested(PathControlPointPiece<T> piece, MouseButtonEvent e)
@@ -377,37 +394,45 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
         private void updatePathTypeOfSelectedPieces(PathType? type)
         {
             changeHandler?.BeginChange();
-
-            double originalDistance = hitObject.Path.Distance;
-
-            foreach (var p in Pieces.Where(p => p.IsSelected.Value))
+            try
             {
-                List<PathControlPoint> pointsInSegment = hitObject.Path.PointsInSegment(p.ControlPoint);
-                int indexInSegment = pointsInSegment.IndexOf(p.ControlPoint);
+                double originalDistance = hitObject.Path.Distance;
 
-                if (type?.Type == SplineType.PerfectCurve)
+                foreach (var p in Pieces.Where(p => p.IsSelected.Value))
                 {
-                    // Can't always create a circular arc out of 4 or more points,
-                    // so we split the segment into one 3-point circular arc segment
-                    // and one segment of the previous type.
-                    int thirdPointIndex = indexInSegment + 2;
+                    List<PathControlPoint> pointsInSegment = hitObject.Path.PointsInSegment(p.ControlPoint);
+                    int indexInSegment = pointsInSegment.IndexOf(p.ControlPoint);
 
-                    if (pointsInSegment.Count > thirdPointIndex + 1)
-                        pointsInSegment[thirdPointIndex].Type = pointsInSegment[0].Type;
+                    if (type?.Type == SplineType.PerfectCurve)
+                    {
+                        // Can't always create a circular arc out of 4 or more points,
+                        // so we split the segment into one 3-point circular arc segment
+                        // and one segment of the previous type.
+                        int thirdPointIndex = indexInSegment + 2;
+
+                        if (pointsInSegment.Count > thirdPointIndex + 1)
+                            pointsInSegment[thirdPointIndex].Type = pointsInSegment[0].Type;
+                    }
+
+                    hitObject.Path.ExpectedDistance.Value = null;
+                    p.ControlPoint.Type = type;
                 }
 
-                hitObject.Path.ExpectedDistance.Value = null;
-                p.ControlPoint.Type = type;
+                EnsureValidPathTypes();
+
+                if (double.IsFinite(originalDistance) && hitObject.Path.Distance < originalDistance)
+                    hitObject.SnapTo(distanceSnapProvider);
+                else if (double.IsFinite(originalDistance))
+                    hitObject.Path.ExpectedDistance.Value = originalDistance;
+
+                editorBeatmap?.Update(hitObject);
+                if (editorBeatmap != null)
+                    Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
             }
-
-            EnsureValidPathTypes();
-
-            if (hitObject.Path.Distance < originalDistance)
-                hitObject.SnapTo(distanceSnapProvider);
-            else
-                hitObject.Path.ExpectedDistance.Value = originalDistance;
-
-            changeHandler?.EndChange();
+            finally
+            {
+                changeHandler?.EndChange();
+            }
         }
 
         [Resolved(CanBeNull = true)]
@@ -429,21 +454,28 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             draggedControlPointIndex = hitObject.Path.ControlPoints.IndexOf(controlPoint);
             selectedControlPoints = new HashSet<PathControlPoint>(Pieces.Where(piece => piece.IsSelected.Value).Select(piece => piece.ControlPoint));
 
-            Debug.Assert(draggedControlPointIndex >= 0);
+            if (draggedControlPointIndex < 0)
+                return;
 
             changeHandler?.BeginChange();
         }
 
         public void DragInProgress(DragEvent e)
         {
+            if (draggedControlPointIndex < 0 || dragStartPositions == null || draggedControlPointIndex >= dragStartPositions.Length || Parent == null)
+                return;
+
             Vector2[] oldControlPoints = hitObject.Path.ControlPoints.Select(cp => cp.Position).ToArray();
             Vector2 oldPosition = hitObject.Position;
             double oldStartTime = hitObject.StartTime;
 
-            if (selectedControlPoints.Contains(hitObject.Path.ControlPoints[0]))
+            if (hitObject.Path.ControlPoints.Count > 0 && dragStartPositions.Length > 0 && selectedControlPoints.Contains(hitObject.Path.ControlPoints[0]))
             {
                 // Special handling for selections containing head control point - the position of the hit object changes which means the snapped position and time have to be taken into account
-                Vector2 newHeadPosition = Parent!.ToScreenSpace(e.MousePosition + (dragStartPositions[0] - dragStartPositions[draggedControlPointIndex]));
+                Vector2 newHeadPosition = Parent.ToScreenSpace(e.MousePosition + (dragStartPositions[0] - dragStartPositions[draggedControlPointIndex]));
+
+                if (!float.IsFinite(newHeadPosition.X) || !float.IsFinite(newHeadPosition.Y))
+                    return;
 
                 var result = positionSnapProvider?.TrySnapToNearbyObjects(newHeadPosition, oldStartTime);
                 result ??= positionSnapProvider?.TrySnapToDistanceGrid(newHeadPosition, limitedDistanceSnap.Value ? oldStartTime : null);
@@ -451,25 +483,33 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                     result = gridSnapResult;
                 result ??= new SnapResult(newHeadPosition, oldStartTime);
 
-                Vector2 movementDelta = Parent!.ToLocalSpace(result.ScreenSpacePosition) - hitObject.Position;
+                Vector2 movementDelta = Parent.ToLocalSpace(result.ScreenSpacePosition) - hitObject.Position;
 
-                hitObject.Position += movementDelta;
-                hitObject.StartTime = result.Time ?? hitObject.StartTime;
-
-                for (int i = 1; i < hitObject.Path.ControlPoints.Count; i++)
+                if (float.IsFinite(movementDelta.X) && float.IsFinite(movementDelta.Y))
                 {
-                    PathControlPoint controlPoint = hitObject.Path.ControlPoints[i];
-                    // Since control points are relative to the position of the hit object, all points that are _not_ selected
-                    // need to be offset _back_ by the delta corresponding to the movement of the head point.
-                    // All other selected control points (if any) will move together with the head point
-                    // (and so they will not move at all, relative to each other).
-                    if (!selectedControlPoints.Contains(controlPoint))
-                        controlPoint.Position -= movementDelta;
+                    hitObject.Position += movementDelta;
+
+                    if (result.Time is double snappedTime && double.IsFinite(snappedTime))
+                        hitObject.StartTime = snappedTime;
+
+                    for (int i = 1; i < hitObject.Path.ControlPoints.Count; i++)
+                    {
+                        PathControlPoint controlPoint = hitObject.Path.ControlPoints[i];
+                        // Since control points are relative to the position of the hit object, all points that are _not_ selected
+                        // need to be offset _back_ by the delta corresponding to the movement of the head point.
+                        // All other selected control points (if any) will move together with the head point
+                        // (and so they will not move at all, relative to each other).
+                        if (!selectedControlPoints.Contains(controlPoint))
+                            controlPoint.Position -= movementDelta;
+                    }
                 }
             }
             else
             {
-                Vector2 newControlPointPosition = Parent!.ToScreenSpace(e.MousePosition);
+                Vector2 newControlPointPosition = Parent.ToScreenSpace(e.MousePosition);
+
+                if (!float.IsFinite(newControlPointPosition.X) || !float.IsFinite(newControlPointPosition.Y))
+                    return;
 
                 // Snapping inherited B-spline control points to nearby objects would be unintuitive, because snapping them does not equate to snapping the interpolated slider path.
                 bool shouldSnapToNearbyObjects = dragPathTypes[draggedControlPointIndex] is not null ||
@@ -482,13 +522,18 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                     result = gridSnapResult;
                 result ??= new SnapResult(newControlPointPosition, oldStartTime);
 
-                Vector2 movementDelta = Parent!.ToLocalSpace(result.ScreenSpacePosition) - dragStartPositions[draggedControlPointIndex] - hitObject.Position;
+                Vector2 movementDelta = Parent.ToLocalSpace(result.ScreenSpacePosition) - dragStartPositions[draggedControlPointIndex] - hitObject.Position;
 
-                for (int i = 0; i < controlPoints.Count; ++i)
+                if (float.IsFinite(movementDelta.X) && float.IsFinite(movementDelta.Y))
                 {
-                    PathControlPoint controlPoint = controlPoints[i];
-                    if (selectedControlPoints.Contains(controlPoint))
-                        controlPoint.Position = dragStartPositions[i] + movementDelta;
+                    int cpCount = Math.Min(controlPoints.Count, dragStartPositions.Length);
+
+                    for (int i = 0; i < cpCount; ++i)
+                    {
+                        PathControlPoint controlPoint = controlPoints[i];
+                        if (selectedControlPoints.Contains(controlPoint))
+                            controlPoint.Position = dragStartPositions[i] + movementDelta;
+                    }
                 }
             }
 
@@ -497,7 +542,8 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
 
             if (!hitObject.Path.HasValidLengthForPlacement)
             {
-                for (int i = 0; i < hitObject.Path.ControlPoints.Count; i++)
+                int oldCpCount = Math.Min(hitObject.Path.ControlPoints.Count, oldControlPoints.Length);
+                for (int i = 0; i < oldCpCount; i++)
                     hitObject.Path.ControlPoints[i].Position = oldControlPoints[i];
 
                 hitObject.Position = oldPosition;
@@ -508,7 +554,8 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             }
 
             // Maintain the path types in case they got defaulted to bezier at some point during the drag.
-            for (int i = 0; i < hitObject.Path.ControlPoints.Count; i++)
+            int dragTypesCount = Math.Min(hitObject.Path.ControlPoints.Count, dragPathTypes.Length);
+            for (int i = 0; i < dragTypesCount; i++)
                 hitObject.Path.ControlPoints[i].Type = dragPathTypes[i];
 
             EnsureValidPathTypes();
@@ -516,8 +563,15 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
 
         public void DragEnded()
         {
-            changeHandler?.EndChange();
-            draggedControlPointIndex = -1;
+            if (draggedControlPointIndex >= 0)
+            {
+                editorBeatmap?.Update(hitObject);
+                if (editorBeatmap != null)
+                    Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+
+                changeHandler?.EndChange();
+                draggedControlPointIndex = -1;
+            }
         }
 
         #endregion
@@ -547,7 +601,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                     // special inherit case
                     if (type == null)
                     {
-                        if (selectedPieces.Contains(Pieces[0]))
+                        if (controlPoints.Count > 0 && selectedPieces.Any(p => p.ControlPoint == controlPoints[0]))
                             continue;
 
                         curveTypeItems.Add(new OsuMenuItemSpacer());
@@ -616,6 +670,24 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                 else
                     item.State.Value = TernaryState.False;
             }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            controlPoints.CollectionChanged -= onControlPointsChanged;
+            controlPoints.UnbindAll();
+            limitedDistanceSnap?.UnbindAll();
+
+            foreach (var p in Pieces)
+                p.ControlPoint.Changed -= controlPointChanged;
+
+            if (draggedControlPointIndex >= 0)
+                DragEnded();
+
+            RemoveControlPointsRequested = null;
+            SplitControlPointsRequested = null;
         }
 
         private class CurveTypeMenuItem : TernaryStateRadioMenuItem

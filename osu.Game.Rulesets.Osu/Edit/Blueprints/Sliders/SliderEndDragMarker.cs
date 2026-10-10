@@ -58,6 +58,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
         protected override bool OnDragStart(DragStartEvent e)
         {
+            if (e.Button != MouseButton.Left)
+                return base.OnDragStart(e);
+
             updateState();
             StartDrag?.Invoke(e);
             return true;
@@ -73,7 +76,8 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
         protected override void OnDragEnd(DragEndEvent e)
         {
             updateState();
-            EndDrag?.Invoke();
+            if (e.Button == MouseButton.Left)
+                EndDrag?.Invoke();
             base.OnDragEnd(e);
         }
 

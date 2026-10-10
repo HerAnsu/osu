@@ -68,19 +68,43 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components
         {
             base.UpdateFrom(hitObject);
 
-            Scale = new Vector2(hitObject.Scale);
+            if (hitObject == null)
+            {
+                content.Alpha = 0;
+                return;
+            }
+
+            Scale = new Vector2(float.IsFinite(hitObject.Scale) ? hitObject.Scale : 1f);
+
+            if (editorClock == null || showHitMarkers?.Value != true)
+            {
+                content.Alpha = 0;
+                return;
+            }
 
             double editorTime = editorClock.CurrentTime;
             double hitObjectTime = hitObject.StartTime;
+
+            if (!double.IsFinite(editorTime) || !double.IsFinite(hitObjectTime))
+            {
+                content.Alpha = 0;
+                return;
+            }
+
             bool hasReachedObject = editorTime >= hitObjectTime;
 
-            if (hasReachedObject && showHitMarkers.Value)
+            if (hasReachedObject)
             {
                 float alpha = Interpolation.ValueAt(editorTime, 0, 1f, hitObjectTime, hitObjectTime + FADE_OUT_EXTENSION, Easing.In);
                 float ringScale = Math.Clamp(Interpolation.ValueAt(editorTime, 0, 1f, hitObjectTime, hitObjectTime + FADE_OUT_EXTENSION / 2, Easing.OutQuint), 0, 1);
 
-                ring.Scale = new Vector2(1 + 0.1f * ringScale);
-                content.Alpha = 0.9f * (1 - alpha);
+                if (float.IsFinite(ringScale))
+                    ring.Scale = new Vector2(1 + 0.1f * ringScale);
+
+                if (float.IsFinite(alpha))
+                    content.Alpha = 0.9f * (1 - alpha);
+                else
+                    content.Alpha = 0;
 
                 // TODO: should only update colour on skin/combo/object change.
                 if (hitObject is IHasComboInformation combo && content.Alpha > 0)
@@ -98,6 +122,12 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components
         public override void Hide()
         {
             // intentional no op so SelectionBlueprint Selection/Deselection logic doesn't touch us.
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            showHitMarkers?.UnbindAll();
         }
     }
 }

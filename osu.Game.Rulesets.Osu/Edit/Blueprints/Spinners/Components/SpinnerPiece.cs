@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
@@ -49,7 +49,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Spinners.Components
         {
             base.UpdateFrom(hitObject);
 
-            ring.Scale = new Vector2(hitObject.Scale);
+            float scale = hitObject.Scale;
+            if (float.IsFinite(scale) && scale > 0)
+                ring.Scale = new Vector2(scale);
         }
 
         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => circle.ReceivePositionalInputAt(screenSpacePos);

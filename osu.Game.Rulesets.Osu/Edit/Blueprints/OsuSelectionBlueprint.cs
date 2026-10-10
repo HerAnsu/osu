@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
@@ -17,12 +17,29 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints
         [Resolved]
         private EditorClock editorClock { get; set; } = null!;
 
-        protected new DrawableOsuHitObject DrawableObject => (DrawableOsuHitObject)base.DrawableObject;
+        [Resolved(CanBeNull = true)]
+        private EditorBeatmap? editorBeatmap { get; set; }
 
-        protected override bool AlwaysShowWhenSelected => true;
+        protected new DrawableOsuHitObject? DrawableObject => base.DrawableObject as DrawableOsuHitObject;
+
+        /// <summary>
+        /// Maximum number of selected objects before bulk-selection culling is applied
+        /// to prevent severe GPU overdraw, matrix calculation stalls, and visual clutter from rendering thousands of overlapping blueprints.
+        /// </summary>
+        private const int max_bulk_selection_blueprints = 64;
+
+        protected override bool AlwaysShowWhenSelected =>
+            (editorBeatmap?.SelectedHitObjects.Count ?? 0) <= max_bulk_selection_blueprints
+            && double.IsFinite(editorClock.CurrentTime)
+            && double.IsFinite(Item.StartTime)
+            && System.Math.Abs(editorClock.CurrentTime - Item.StartTime) < 5000;
 
         protected override bool ShouldBeAlive => base.ShouldBeAlive
-                                                 || (DrawableObject is not DrawableSpinner && ShowHitMarkers.Value && editorClock.CurrentTime >= Item.StartTime
+                                                 || (DrawableObject is not DrawableSpinner && ShowHitMarkers.Value
+                                                     && double.IsFinite(editorClock.CurrentTime)
+                                                     && double.IsFinite(Item.StartTime)
+                                                     && double.IsFinite(Item.GetEndTime())
+                                                     && editorClock.CurrentTime >= Item.StartTime
                                                      && editorClock.CurrentTime - Item.GetEndTime() < HitCircleOverlapMarker.FADE_OUT_EXTENSION);
 
         public override bool IsSelectable =>

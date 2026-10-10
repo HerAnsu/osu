@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Game.Rulesets.Osu.Edit.Blueprints.Spinners.Components;
@@ -24,6 +24,6 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Spinners
             piece.UpdateFrom(HitObject);
         }
 
-        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => piece.ReceivePositionalInputAt(screenSpacePos);
+        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => float.IsFinite(screenSpacePos.X) && float.IsFinite(screenSpacePos.Y) && piece.ReceivePositionalInputAt(screenSpacePos);
     }
 }

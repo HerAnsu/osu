@@ -50,14 +50,30 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
         /// </summary>
         private void updateConnectingPath()
         {
-            Position = hitObject.StackedPosition;
+            Vector2 pos = hitObject.StackedPosition;
+            if (float.IsFinite(pos.X) && float.IsFinite(pos.Y))
+                Position = pos;
 
             ClearVertices();
 
             foreach (var controlPoint in hitObject.Path.ControlPoints)
-                AddVertex(controlPoint.Position);
+            {
+                if (float.IsFinite(controlPoint.Position.X) && float.IsFinite(controlPoint.Position.Y))
+                    AddVertex(controlPoint.Position);
+            }
 
-            OriginPosition = PositionInBoundingBox(Vector2.Zero);
+            Vector2 origin = PositionInBoundingBox(Vector2.Zero);
+            if (float.IsFinite(origin.X) && float.IsFinite(origin.Y))
+                OriginPosition = origin;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            hitObjectPosition?.UnbindAll();
+            pathVersion?.UnbindAll();
+            stackHeight?.UnbindAll();
         }
     }
 }

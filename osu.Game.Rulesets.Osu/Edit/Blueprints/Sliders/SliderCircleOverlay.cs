@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -63,17 +63,27 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             base.Update();
 
             var circle = position == SliderPosition.Start ? (HitCircle)slider.HeadCircle :
-                slider.RepeatCount % 2 == 0 ? slider.TailCircle : slider.LastRepeat!;
+                slider.RepeatCount % 2 == 0 ? slider.TailCircle : slider.LastRepeat;
+
+            if (circle == null)
+                return;
 
             CirclePiece.UpdateFrom(circle);
             marker?.UpdateFrom(circle);
 
             if (endDragMarkerContainer != null)
             {
-                endDragMarkerContainer.Position = circle.Position + slider.StackOffset;
+                if (float.IsFinite(circle.Position.X) && float.IsFinite(circle.Position.Y) && float.IsFinite(slider.StackOffset.X) && float.IsFinite(slider.StackOffset.Y))
+                    endDragMarkerContainer.Position = circle.Position + slider.StackOffset;
+
                 endDragMarkerContainer.Scale = CirclePiece.Scale * 1.2f;
                 var diff = slider.Path.PositionAt(1) - slider.Path.PositionAt(0.99f);
-                endDragMarkerContainer.Rotation = float.RadiansToDegrees(MathF.Atan2(diff.Y, diff.X));
+                if (float.IsFinite(diff.X) && float.IsFinite(diff.Y) && (diff.X != 0 || diff.Y != 0))
+                {
+                    float angle = float.RadiansToDegrees(MathF.Atan2(diff.Y, diff.X));
+                    if (float.IsFinite(angle))
+                        endDragMarkerContainer.Rotation = angle;
+                }
             }
         }
 

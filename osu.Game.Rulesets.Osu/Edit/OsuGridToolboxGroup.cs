@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -11,6 +11,7 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
+using osu.Framework.Utils;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Input.Bindings;
@@ -30,6 +31,8 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         [Resolved]
         private IExpandingContainer? expandingContainer { get; set; }
+
+        private IBindable<bool>? expandedBindable;
 
         /// <summary>
         /// X position of the grid's origin.
@@ -100,22 +103,31 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         public void SetGridFromPoints(Vector2 point1, Vector2 point2)
         {
-            StartPositionX.Value = point1.X;
-            StartPositionY.Value = point1.Y;
+            if (!float.IsFinite(point1.X) || !float.IsFinite(point1.Y) || !float.IsFinite(point2.X) || !float.IsFinite(point2.Y))
+                return;
+
+            float dist = Vector2.Distance(point1, point2);
+            if (!float.IsFinite(dist) || dist <= Precision.FLOAT_EPSILON)
+                return;
+
+            StartPositionX.Value = Math.Clamp(point1.X, StartPositionX.MinValue, StartPositionX.MaxValue);
+            StartPositionY.Value = Math.Clamp(point1.Y, StartPositionY.MinValue, StartPositionY.MaxValue);
 
             // Get the angle between the two points and normalize to the valid range.
             if (!GridLinesRotation.Disabled)
             {
                 float period = GridLinesRotation.MaxValue - GridLinesRotation.MinValue;
-                GridLinesRotation.Value = normalizeRotation(MathHelper.RadiansToDegrees(MathF.Atan2(point2.Y - point1.Y, point2.X - point1.X)), period);
+                if (period > 0)
+                    GridLinesRotation.Value = normalizeRotation(MathHelper.RadiansToDegrees(MathF.Atan2(point2.Y - point1.Y, point2.X - point1.X)), period);
             }
 
             // Divide the distance so that there is a good density of grid lines.
             // This matches the maximum grid size of the grid size cycling hotkey.
-            float dist = Vector2.Distance(point1, point2);
-            while (dist >= max_automatic_spacing)
+            while (dist >= max_automatic_spacing && float.IsFinite(dist))
                 dist /= 2;
-            GridLineSpacing.Value = dist;
+
+            if (float.IsFinite(dist))
+                GridLineSpacing.Value = Math.Clamp(dist, GridLineSpacing.MinValue, GridLineSpacing.MaxValue);
         }
 
         [BackgroundDependencyLoader]
@@ -255,18 +267,27 @@ namespace osu.Game.Rulesets.Osu.Edit
                 }
             }, true);
 
-            expandingContainer?.Expanded.BindValueChanged(v =>
+            if (expandingContainer != null)
             {
-                gridTypeButtons.FadeTo(v.NewValue ? 1f : 0f, 500, Easing.OutQuint);
-                gridTypeButtons.BypassAutoSizeAxes = !v.NewValue ? Axes.Y : Axes.None;
+                expandedBindable = expandingContainer.Expanded.GetBoundCopy();
+                expandedBindable.BindValueChanged(v =>
+                {
+                    gridTypeButtons.FadeTo(v.NewValue ? 1f : 0f, 500, Easing.OutQuint);
+                    gridTypeButtons.BypassAutoSizeAxes = !v.NewValue ? Axes.Y : Axes.None;
 
-                Spacing = v.NewValue ? new Vector2(5) : new Vector2(15);
-            }, true);
+                    Spacing = v.NewValue ? new Vector2(5) : new Vector2(15);
+                }, true);
+            }
         }
 
         private float normalizeRotation(float rotation, float period)
         {
-            return ((rotation + 360 + period * 0.5f) % period) - period * 0.5f;
+            if (period <= 0 || !float.IsFinite(period) || !float.IsFinite(rotation))
+                return 0;
+
+            float halfPeriod = period * 0.5f;
+            float norm = (((rotation + halfPeriod) % period) + period) % period - halfPeriod;
+            return Math.Clamp(norm, -halfPeriod, halfPeriod);
         }
 
         public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
@@ -287,6 +308,20 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         public void OnReleased(KeyBindingReleaseEvent<GlobalAction> e)
         {
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            expandedBindable?.UnbindAll();
+            StartPositionX.UnbindAll();
+            StartPositionY.UnbindAll();
+            GridLineSpacing.UnbindAll();
+            GridLinesRotation.UnbindAll();
+            StartPosition.UnbindAll();
+            SpacingVector.UnbindAll();
+            GridType.UnbindAll();
         }
 
         public partial class OutlineTriangle : BufferedContainer

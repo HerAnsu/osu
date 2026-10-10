@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
@@ -15,7 +15,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles
 {
     public partial class HitCircleSelectionBlueprint : OsuSelectionBlueprint<HitCircle>
     {
-        protected new DrawableHitCircle DrawableObject => (DrawableHitCircle)base.DrawableObject;
+        protected new DrawableHitCircle? DrawableObject => base.DrawableObject as DrawableHitCircle;
 
         protected readonly HitCirclePiece CirclePiece;
         private readonly HitCircleOverlapMarker marker;
@@ -44,7 +44,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles
             showHitMarkers.BindValueChanged(_ =>
             {
                 if (!showHitMarkers.Value)
-                    DrawableObject.RestoreHitAnimations();
+                    DrawableObject?.RestoreHitAnimations();
             });
         }
 
@@ -56,11 +56,20 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles
             marker.UpdateFrom(HitObject);
 
             if (showHitMarkers.Value)
-                DrawableObject.SuppressHitAnimations();
+                DrawableObject?.SuppressHitAnimations();
         }
 
-        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => DrawableObject.HitArea.ReceivePositionalInputAt(screenSpacePos);
+        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) =>
+            float.IsFinite(screenSpacePos.X) && float.IsFinite(screenSpacePos.Y) &&
+            ((DrawableObject?.HitArea?.ReceivePositionalInputAt(screenSpacePos) ?? false) || CirclePiece.ReceivePositionalInputAt(screenSpacePos));
 
         public override Quad SelectionQuad => CirclePiece.ScreenSpaceDrawQuad;
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            showHitMarkers.UnbindAll();
+        }
     }
 }

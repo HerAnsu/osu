@@ -1,17 +1,28 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Caching;
+using osu.Framework.Extensions;
 using osu.Framework.Extensions.LocalisationExtensions;
 using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Input.Bindings;
+using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
+using osu.Framework.Utils;
+using osu.Game.Database;
+using osu.Game.Extensions;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
+using osu.Game.Input;
+using osu.Game.Input.Bindings;
+using osu.Game.Overlays;
+using osu.Game.Overlays.OSD;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu.Objects;
@@ -21,7 +32,7 @@ using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Edit
 {
-    public partial class OsuSliderVelocityToolboxGroup : EditorToolboxGroup
+    public partial class OsuSliderVelocityToolboxGroup : EditorToolboxGroup, IKeyBindingHandler<GlobalAction>
     {
         /// <summary>
         /// The slider velocity to be used for new object placements.
@@ -38,6 +49,9 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         [Resolved]
         private EditorClock editorClock { get; set; } = null!;
+
+        [Resolved]
+        private OnScreenDisplay? onScreenDisplay { get; set; }
 
         private double lastClockPosition = double.NegativeInfinity;
 
@@ -131,7 +145,10 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             if (editorClock.CurrentTime != lastClockPosition)
             {
-                sliderVelocitySource.Invalidate();
+                // Only invalidate on clock changes if there is no active slider selection driving the velocity.
+                if (!selectedHitObjects.OfType<Slider>().Any())
+                    sliderVelocitySource.Invalidate();
+
                 lastClockPosition = editorClock.CurrentTime;
             }
 
@@ -147,7 +164,8 @@ namespace osu.Game.Rulesets.Osu.Edit
             //   but to decrease unnecessary work being done every frame, the invalidation is explicitly re-triggered to update the toolbox state.
             if (!sliderVelocitySource.IsValid)
             {
-                var selectedSliderVelocities = selectedHitObjects.OfType<Slider>().Select(s => s.SliderVelocityMultiplier).Distinct().ToList();
+                var selectedSliders = selectedHitObjects.OfType<Slider>().ToList();
+                var selectedSliderVelocities = selectedSliders.Select(s => s.SliderVelocityMultiplier).Distinct().ToList();
 
                 if (selectedSliderVelocities.Count > 0)
                 {
@@ -157,12 +175,16 @@ namespace osu.Game.Rulesets.Osu.Edit
                     useLastSliderButton.ExpandedLabelText = "Adjusting velocity of selection";
                     useLastSliderButton.ContractedLabelText = default;
 
-                    sliderControl.ObjectsToAdjust.Clear();
-                    sliderControl.ObjectsToAdjust.AddRange(selectedHitObjects.OfType<Slider>());
+                    if (!sliderControl.ObjectsToAdjust.SequenceEqual(selectedSliders))
+                    {
+                        sliderControl.ObjectsToAdjust.Clear();
+                        sliderControl.ObjectsToAdjust.AddRange(selectedSliders);
+                    }
                 }
                 else
                 {
-                    sliderControl.ObjectsToAdjust.Clear();
+                    if (sliderControl.ObjectsToAdjust.Count > 0)
+                        sliderControl.ObjectsToAdjust.Clear();
 
                     var lastSlider = editorBeatmap
                                      .HitObjects
@@ -183,8 +205,12 @@ namespace osu.Game.Rulesets.Osu.Edit
                             : "Using last slider's velocity";
                         useLastSliderButton.ContractedLabelText = $@"current {lastSlider.SliderVelocityMultiplier.ToLocalisableString("N2")}x";
 
-                        if (!overridingSliderVelocitySource)
-                            sliderControl.Current.Value = lastSlider.SliderVelocityMultiplier;
+                        if (!overridingSliderVelocitySource && double.IsFinite(lastSlider.SliderVelocityMultiplier))
+                        {
+                            double min = (sliderControl.Current as BindableNumber<double>)?.MinValue ?? 0.1;
+                            double max = (sliderControl.Current as BindableNumber<double>)?.MaxValue ?? 10;
+                            sliderControl.Current.Value = Math.Clamp(lastSlider.SliderVelocityMultiplier, min, max);
+                        }
                     }
                 }
 
@@ -201,7 +227,76 @@ namespace osu.Game.Rulesets.Osu.Edit
                 editorBeatmap.HitObjectRemoved -= invalidateSliderVelocitySourceObject;
             }
 
+            selectedHitObjects.UnbindAll();
+
             base.Dispose(isDisposing);
+        }
+
+        public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
+        {
+            switch (e.Action)
+            {
+                case GlobalAction.EditorIncreaseSliderVelocity:
+                    adjustSliderVelocity(GlobalAction.EditorIncreaseSliderVelocity, 0.05);
+                    return true;
+
+                case GlobalAction.EditorDecreaseSliderVelocity:
+                    adjustSliderVelocity(GlobalAction.EditorDecreaseSliderVelocity, -0.05);
+                    return true;
+            }
+
+            return false;
+        }
+
+        public void OnReleased(KeyBindingReleaseEvent<GlobalAction> e)
+        {
+        }
+
+        public bool OnScroll(KeyBindingScrollEvent<GlobalAction> e)
+        {
+            switch (e.Action)
+            {
+                case GlobalAction.EditorIncreaseSliderVelocity:
+                    adjustSliderVelocity(GlobalAction.EditorIncreaseSliderVelocity, e.ScrollAmount * 0.05);
+                    return true;
+
+                case GlobalAction.EditorDecreaseSliderVelocity:
+                    adjustSliderVelocity(GlobalAction.EditorDecreaseSliderVelocity, -e.ScrollAmount * 0.05);
+                    return true;
+            }
+
+            return false;
+        }
+
+        private void adjustSliderVelocity(GlobalAction action, double delta)
+        {
+            double min = (sliderControl.Current as BindableNumber<double>)?.MinValue ?? 0.1;
+            double max = (sliderControl.Current as BindableNumber<double>)?.MaxValue ?? 10;
+            double precision = (sliderControl.Current as BindableNumber<double>)?.Precision ?? 0.01;
+
+            double newValue = Math.Clamp(Math.Round(sliderControl.Current.Value + delta, 2), min, max);
+            if (Precision.AlmostEquals(newValue, sliderControl.Current.Value, precision))
+                return;
+
+            sliderControl.Current.Value = newValue;
+            onScreenDisplay?.Display(new SliderVelocityToast(action, LocalisableString.Interpolate($@"{sliderControl.Current.Value.ToLocalisableString("N2")}x")));
+        }
+
+        private partial class SliderVelocityToast : Toast
+        {
+            private readonly GlobalAction action;
+
+            public SliderVelocityToast(GlobalAction action, LocalisableString value)
+                : base(action.GetLocalisableDescription(), value)
+            {
+                this.action = action;
+            }
+
+            [BackgroundDependencyLoader]
+            private void load(RealmKeyBindingStore keyBindingStore)
+            {
+                ExtraText = keyBindingStore.GetBindingsStringFor(action);
+            }
         }
 
         internal partial class ExpandableSliderVelocityAdjustmentControl : CompositeDrawable, IExpandable

@@ -24,6 +24,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Spinners
         [Resolved]
         private IBeatSnapProvider? beatSnapProvider { get; set; }
 
+        [Resolved]
+        private OsuHitObjectComposer? composer { get; set; }
+
         public SpinnerPlacementBlueprint()
             : base(new Spinner { Position = OsuPlayfield.BASE_SIZE / 2 })
         {
@@ -63,6 +66,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Spinners
                 if (e.Button != MouseButton.Left)
                     return false;
 
+                if (composer != null && !composer.CursorInPlacementArea)
+                    return false;
+
                 BeginPlacement(commitStart: true);
                 piece.FadeTo(1f, 150, Easing.OutQuint);
 
@@ -72,11 +78,33 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Spinners
             return true;
         }
 
+        public override void EndPlacement(bool commit)
+        {
+            base.EndPlacement(commit);
+            isPlacingEnd = false;
+        }
+
+        protected override bool IsValidForPlacement =>
+            base.IsValidForPlacement &&
+            (!isPlacingEnd
+                ? (composer == null || composer.CursorInPlacementArea)
+                : (double.IsFinite(HitObject.EndTime) && HitObject.EndTime > HitObject.StartTime));
+
         private void updateEndTimeFromCurrent()
         {
-            HitObject.EndTime = beatSnapProvider == null
-                ? Math.Max(HitObject.StartTime, EditorClock.CurrentTime)
-                : Math.Max(HitObject.StartTime + beatSnapProvider.GetBeatLengthAtTime(HitObject.StartTime), beatSnapProvider.SnapTime(EditorClock.CurrentTime));
+            double currentTime = EditorClock.CurrentTime;
+            if (!double.IsFinite(currentTime))
+                return;
+
+            double beatLength = beatSnapProvider?.GetBeatLengthAtTime(HitObject.StartTime) ?? 500;
+            if (!double.IsFinite(beatLength) || beatLength <= 0)
+                beatLength = 500;
+
+            double snappedCurrent = beatSnapProvider?.SnapTime(currentTime) ?? currentTime;
+            if (!double.IsFinite(snappedCurrent))
+                snappedCurrent = currentTime;
+
+            HitObject.EndTime = Math.Max(HitObject.StartTime + beatLength, snappedCurrent);
         }
     }
 }
