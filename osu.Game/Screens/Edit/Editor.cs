@@ -490,7 +490,19 @@ namespace osu.Game.Screens.Edit
             base.LoadComplete();
             setUpClipboardActionAvailability();
 
-            Mode.Value = isNewBeatmap ? EditorScreenMode.SongSetup : EditorScreenMode.Compose;
+            if (initialState != null)
+            {
+                Mode.Value = initialState.Mode;
+                if (initialState.TimelineZoom is double zoom && zoom > 0)
+                    editorBeatmap.TimelineZoom = zoom;
+                if (!string.IsNullOrEmpty(initialState.ClipboardContent))
+                    Clipboard.Content.Value = initialState.ClipboardContent;
+            }
+            else
+            {
+                Mode.Value = isNewBeatmap ? EditorScreenMode.SongSetup : EditorScreenMode.Compose;
+            }
+
             Mode.BindValueChanged(onModeChanged, true);
 
             MutationTracker.InProgress.BindValueChanged(_ =>
@@ -529,19 +541,35 @@ namespace osu.Game.Screens.Edit
         {
             Mode = Mode.Value,
             Time = clock.CurrentTimeAccurate,
-            ClipboardContent = nextRuleset == null || editorBeatmap.BeatmapInfo.Ruleset.ShortName == nextRuleset.ShortName ? Clipboard.Content.Value : string.Empty
+            TimelineZoom = editorBeatmap?.TimelineZoom,
+            ClipboardContent = nextRuleset == null || editorBeatmap?.BeatmapInfo.Ruleset.ShortName == nextRuleset.ShortName ? Clipboard.Content.Value : string.Empty
         };
+
+        [CanBeNull]
+        private EditorState initialState;
 
         /// <summary>
         /// Restore the editor to a provided state.
         /// </summary>
         /// <param name="state">The state to restore.</param>
-        public void RestoreState([NotNull] EditorState state) => Schedule(() =>
+        public void RestoreState([NotNull] EditorState state)
+        {
+            initialState = state;
+
+            if (IsLoaded)
+                applyState(state);
+            else
+                Schedule(() => applyState(state));
+        }
+
+        private void applyState(EditorState state)
         {
             Mode.Value = state.Mode;
             clock.Seek(state.Time);
+            if (state.TimelineZoom is double zoom && zoom > 0)
+                editorBeatmap.TimelineZoom = zoom;
             Clipboard.Content.Value = state.ClipboardContent;
-        });
+        }
 
         public void TestGameplay()
         {
@@ -1071,7 +1099,7 @@ namespace osu.Game.Screens.Edit
                     }
                 }
 
-                SaveAndReload(withDialog: false);
+                Save();
             }));
         }
 
@@ -1086,7 +1114,11 @@ namespace osu.Game.Screens.Edit
         {
             clock.Stop();
 
-            if (seekToStart)
+            if (initialState != null)
+            {
+                clock.Seek(initialState.Time);
+            }
+            else if (seekToStart)
             {
                 double targetTime = 0;
 

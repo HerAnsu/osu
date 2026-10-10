@@ -19,6 +19,11 @@ namespace osu.Game.Screens.Edit
         public double Time { get; set; }
 
         /// <summary>
+        /// The current timeline zoom level.
+        /// </summary>
+        public double? TimelineZoom { get; set; }
+
+        /// <summary>
         /// The editor clipboard content.
         /// </summary>
         public string ClipboardContent { get; set; } = string.Empty;

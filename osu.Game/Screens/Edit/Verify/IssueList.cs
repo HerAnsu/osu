@@ -114,6 +114,13 @@ namespace osu.Game.Screens.Edit.Verify
 
         public void Refresh()
         {
+            context = BeatmapVerifierContext.Create(
+                beatmap,
+                workingBeatmap.Value,
+                interpretedDifficulty.Value,
+                beatmapManager
+            );
+
             var issues = generalVerifier.Run(context);
 
             if (rulesetVerifier != null)
