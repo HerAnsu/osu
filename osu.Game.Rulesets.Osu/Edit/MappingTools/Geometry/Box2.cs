@@ -1,3 +1,6 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
 using System;
 using osu.Framework.Graphics.Primitives;
 using osuTK;
@@ -37,10 +40,10 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
             new(left, top, left + width, top + height);
 
         public static Box2 FromPoints(Vector2 a, Vector2 b) =>
-            new(System.Math.Min(a.X, b.X), System.Math.Min(a.Y, b.Y), System.Math.Max(a.X, b.X), System.Math.Max(a.Y, b.Y));
+            new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
 
-        public double Width => System.Math.Abs(Right - Left);
-        public double Height => System.Math.Abs(Bottom - Top);
+        public double Width => Math.Abs(Right - Left);
+        public double Height => Math.Abs(Bottom - Top);
         public Vector2 Centre => new((float)(Left + Right) / 2, (float)(Top + Bottom) / 2);
 
         public bool Contains(Vector2 point) =>

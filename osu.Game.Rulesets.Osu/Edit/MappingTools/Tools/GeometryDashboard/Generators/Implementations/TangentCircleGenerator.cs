@@ -1,11 +1,10 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System;
 using System.Collections.Generic;
 using osu.Framework.Utils;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osuTK;
 using Matrix2 = osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry.Matrix2;
 
@@ -108,7 +107,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
 
             tryAddCircle(c1);
             tryAddCircle(c2);
-            return [..results];
+            return [.. results];
         }
 
         private static bool conicIntersection(Line2 line, double a, double b, bool isHyperbola, out Vector2 p1, out Vector2 p2)
@@ -123,7 +122,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
             double c2 = 2 * (b * b * x1 * dx + sign * a * a * y1 * dy);
             double c3 = b * b * x1 * x1 + sign * a * a * y1 * y1 - a * a * b * b;
 
-            if (!GeometryMathExtensions.SolveQuadratic(c1, c2, c3, out var t1, out var t2))
+            if (!GeometryMathExtensions.SolveQuadratic(c1, c2, c3, out double t1, out double t2))
             {
                 p1 = p2 = new Vector2(float.NaN);
                 return false;

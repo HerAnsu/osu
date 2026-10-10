@@ -173,7 +173,7 @@ namespace osu.Game.Graphics
             api.Queue(uploadRequest);
         });
 
-        public Task<string?> TakeScreenshotAsync(bool copyToClipboard = true, bool showNotification = true) => Task.Run<string?>(async () =>
+        public Task<string?> TakeScreenshotAsync(bool copyToClipboard = true, bool showNotification = true) => Task.Run(async () =>
         {
             Interlocked.Increment(ref screenShotTasks);
 

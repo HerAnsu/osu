@@ -48,7 +48,7 @@ namespace osu.Game.Localisation
             return result;
         }
 
-        private static readonly Dictionary<(string culture, string lookup), string> customLocalisations = new Dictionary<(string, string), string>
+        private static readonly Dictionary<(string culture, string lookup), string> custom_localisations = new Dictionary<(string, string), string>
         {
             { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_reverse_selection"), "Обратить порядок нот" },
             { ("ru", "osu.Game.Resources.Localisation.GlobalActionKeyBinding:editor_rotate_clockwise"), "Повернуть на 90° по часовой стрелке" },
@@ -71,7 +71,7 @@ namespace osu.Game.Localisation
             if (EffectiveCulture.Name == @"en")
                 return null;
 
-            if (customLocalisations.TryGetValue((EffectiveCulture.TwoLetterISOLanguageName, lookup), out string? customTranslation))
+            if (custom_localisations.TryGetValue((EffectiveCulture.TwoLetterISOLanguageName, lookup), out string? customTranslation))
                 return customTranslation;
 
             string[] split = lookup.Split(':');

@@ -1,11 +1,9 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
-using osu.Framework.Bindables;
 using osu.Framework.Extensions;
 using osu.Framework.Localisation;
 using osu.Game.Input.Bindings;

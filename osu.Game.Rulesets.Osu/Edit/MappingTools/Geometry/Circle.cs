@@ -2,7 +2,6 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
-using System.Collections.Generic;
 using osu.Framework.Utils;
 using osuTK;
 
@@ -28,7 +27,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
             Radius = Vector2.Distance(centre, outerPoint);
         }
 
-        public static readonly Circle UnitCircle = new(Vector2.Zero, 1);
+        public static readonly Circle UNIT_CIRCLE = new(Vector2.Zero, 1);
 
         public static bool FromPoints(Vector2 a, Vector2 b, Vector2 c, out Circle circle)
         {
@@ -89,7 +88,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
                 return true;
             }
 
-            double sqrtDisc = System.Math.Sqrt(discriminant);
+            double sqrtDisc = Math.Sqrt(discriminant);
             double t1 = (-b + sqrtDisc) / (2 * a);
             double t2 = (-b - sqrtDisc) / (2 * a);
             intersections = [right.PointOnLine(t1), right.PointOnLine(t2)];
@@ -107,7 +106,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
             }
 
             double d = Vector2.Distance(left.Centre, right.Centre);
-            if (d > left.Radius + right.Radius || d < System.Math.Abs(left.Radius - right.Radius) || Precision.AlmostEquals(d, 0))
+            if (d > left.Radius + right.Radius || d < Math.Abs(left.Radius - right.Radius) || Precision.AlmostEquals(d, 0))
             {
                 intersections = [];
                 return false;
@@ -121,7 +120,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
                 return false;
             }
 
-            double h = System.Math.Sqrt(System.Math.Max(0, hSq));
+            double h = Math.Sqrt(Math.Max(0, hSq));
             Vector2 p2 = left.Centre + (float)(a / d) * (right.Centre - left.Centre);
 
             if (Precision.AlmostEquals(h, 0))
@@ -143,7 +142,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
         }
 
         public double Distance(Vector2 point) =>
-            System.Math.Abs(Vector2.Distance(Centre, point) - Radius);
+            Math.Abs(Vector2.Distance(Centre, point) - Radius);
 
         public double DistanceTo(Vector2 point) => Distance(point);
 
@@ -173,7 +172,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
             if (Precision.AlmostEquals(d, Radius))
                 return [point];
 
-            double angle = System.Math.Acos(Radius / d);
+            double angle = Math.Acos(Radius / d);
             Vector2 baseDir = (point - Centre).Normalized();
 
             return
@@ -208,13 +207,13 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
 
             double a = 4 * d1 * d1 - 4 * x3 * x3 - 4 * y3 * y3;
             double b = 4 * y3 * (d1 * d1 - r * r + x3 * x3 + y3 * y3);
-            double c = 4 * d1 * d1 * r * r - System.Math.Pow(d1 * d1 - r * r + x3 * x3 + y3 * y3, 2);
+            double c = 4 * d1 * d1 * r * r - Math.Pow(d1 * d1 - r * r + x3 * x3 + y3 * y3, 2);
 
             double disc = b * b - 4 * a * c;
             if (disc < 0)
                 return false;
 
-            double sqrtDisc = System.Math.Sqrt(disc);
+            double sqrtDisc = Math.Sqrt(disc);
             double yt1 = (-b + sqrtDisc) / (2 * a);
             double yt2 = (-b - sqrtDisc) / (2 * a);
 
@@ -233,9 +232,9 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
 
         public override int GetHashCode()
         {
-            int cx = (int)System.Math.Round(Centre.X * 100);
-            int cy = (int)System.Math.Round(Centre.Y * 100);
-            int r = (int)System.Math.Round(Radius * 100);
+            int cx = (int)Math.Round(Centre.X * 100);
+            int cy = (int)Math.Round(Centre.Y * 100);
+            int r = (int)Math.Round(Radius * 100);
             return HashCode.Combine(cx, cy, r);
         }
 

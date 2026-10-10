@@ -2,8 +2,8 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators.Implementations
@@ -60,7 +60,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
             if (dir2.LengthSquared > 1e-6f && GeometryMathExtensions.IsFinite(dir2))
                 list.Add(new(new(point.Child, dir2)));
 
-            return [..list];
+            return [.. list];
         }
     }
 }

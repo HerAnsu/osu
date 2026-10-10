@@ -15,7 +15,6 @@ using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
-using osu.Game.Graphics.UserInterface;
 using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Overlays;
 using osu.Game.Rulesets.Objects;
@@ -31,8 +30,8 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.VelocityCurves
     {
         // Persistent cache across popover invocations for stream recall
         private static VelocityCurveOptions? cachedOptions;
-        private static readonly List<HitCircle> lastGeneratedStreamCircles = new List<HitCircle>();
-        private static readonly ConditionalWeakTable<Slider, List<PathControlPoint>> originalSliderBackbones = new ConditionalWeakTable<Slider, List<PathControlPoint>>();
+        private static readonly List<HitCircle> last_generated_stream_circles = new List<HitCircle>();
+        private static readonly ConditionalWeakTable<Slider, List<PathControlPoint>> original_slider_backbones = new ConditionalWeakTable<Slider, List<PathControlPoint>>();
 
         // Mode switch buttons
         private ModeTabButton slideratorTabButton = null!;
@@ -430,7 +429,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.VelocityCurves
             {
                 var slider = selectedSliders[i];
                 var cleanBackbone = SlideratorMath.CleanDendrites(slider.Path.ControlPoints);
-                originalSliderBackbones.AddOrUpdate(slider, cleanBackbone);
+                original_slider_backbones.AddOrUpdate(slider, cleanBackbone);
 
                 var points = slider.Path.ControlPoints;
                 var clonedPoints = new List<PathControlPoint>(points.Count);
@@ -630,7 +629,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.VelocityCurves
                 for (int i = 0; i < originalSliderSnapshots.Count; i++)
                 {
                     var snapshot = originalSliderSnapshots[i];
-                    originalSliderBackbones.TryGetValue(snapshot.Slider, out var cleanBackbone);
+                    original_slider_backbones.TryGetValue(snapshot.Slider, out var cleanBackbone);
 
                     var res = SlideratorMath.Generate(snapshot.Slider, options, cleanBackbone, snapshot.OriginalVelocityMultiplier);
                     if (!res.IsSuccess)
@@ -714,8 +713,8 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.VelocityCurves
             }
             else if (previewCircles.Count > 0)
             {
-                lastGeneratedStreamCircles.Clear();
-                lastGeneratedStreamCircles.AddRange(previewCircles);
+                last_generated_stream_circles.Clear();
+                last_generated_stream_circles.AddRange(previewCircles);
 
                 // Select the new stream circles in the editor
                 editorBeatmap.SelectedHitObjects.Clear();

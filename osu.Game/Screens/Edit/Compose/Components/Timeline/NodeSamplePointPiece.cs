@@ -18,7 +18,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             : base(hitObject)
         {
             if (hitObject is not IHasRepeats)
-                throw new System.ArgumentException($"HitObject must implement {nameof(IHasRepeats)}", nameof(hitObject));
+                throw new ArgumentException($"HitObject must implement {nameof(IHasRepeats)}", nameof(hitObject));
 
             NodeIndex = nodeIndex;
         }

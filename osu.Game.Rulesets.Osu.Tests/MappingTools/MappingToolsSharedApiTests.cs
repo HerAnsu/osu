@@ -16,7 +16,6 @@ using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Core;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Snap;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.SliderCompletion;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.VelocityCurves;
@@ -26,7 +25,6 @@ using osu.Game.Screens.Edit;
 using osu.Game.Screens.Edit.Components;
 using osuTK;
 using osuTK.Input;
-using Box2 = osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry.Box2;
 
 namespace osu.Game.Rulesets.Osu.Tests.MappingTools
 {
@@ -214,7 +212,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestFrameworkLineInterop()
         {
-            var fLine = new osu.Framework.Graphics.Primitives.Line(new Vector2(10, 20), new Vector2(30, 20));
+            var fLine = new Framework.Graphics.Primitives.Line(new Vector2(10, 20), new Vector2(30, 20));
             Line2 line2 = fLine; // Implicit conversion
             Assert.AreEqual(new Vector2(10, 20), line2.PositionVector);
             Assert.AreEqual(new Vector2(1, 0), line2.DirectionVector);
@@ -230,8 +228,8 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             var circle = new HitCircle { Position = new Vector2(256, 192) };
             var bbox = circle.GetBoundingBox();
             Assert.IsTrue(bbox.Contains(new Vector2(256, 192)));
-            Assert.IsTrue(bbox.Contains(new Vector2(256 + (float)OsuHitObject.OBJECT_RADIUS, 192)));
-            Assert.IsFalse(bbox.Contains(new Vector2(256 + (float)OsuHitObject.OBJECT_RADIUS + 5, 192)));
+            Assert.IsTrue(bbox.Contains(new Vector2(256 + OsuHitObject.OBJECT_RADIUS, 192)));
+            Assert.IsFalse(bbox.Contains(new Vector2(256 + OsuHitObject.OBJECT_RADIUS + 5, 192)));
 
             Assert.AreEqual(0.0, circle.DistanceTo(new Vector2(256, 192)), 1e-4);
             Assert.AreEqual(50.0, circle.DistanceTo(new Vector2(306, 192)), 1e-4);

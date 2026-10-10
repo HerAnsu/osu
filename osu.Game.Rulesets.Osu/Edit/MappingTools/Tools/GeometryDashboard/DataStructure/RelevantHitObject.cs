@@ -3,11 +3,9 @@
 
 using System.Collections.Generic;
 using osu.Game.Rulesets.Objects;
-using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Util;
 using osu.Game.Rulesets.Osu.Objects;
 using osuTK;
-
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Util;
 
 namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure
 {

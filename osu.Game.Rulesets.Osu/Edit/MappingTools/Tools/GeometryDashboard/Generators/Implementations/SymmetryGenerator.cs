@@ -2,8 +2,8 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators.Implementations
@@ -14,20 +14,20 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
         public override string Tooltip => "Mirrors virtual points, lines, or circles across a virtual line axis.";
         public override GeneratorType GeneratorType => GeneratorType.Advanced;
 
-        private SymmetryGeneratorSettings MySettings => (SymmetryGeneratorSettings)Settings;
+        private SymmetryGeneratorSettings mySettings => (SymmetryGeneratorSettings)Settings;
 
         public SymmetryGenerator()
             : base(new SymmetryGeneratorSettings())
         {
             ConfigureSettings(isActive: false, isDeep: true, relevancyRatio: 0.8, generatesInheritable: false);
-            MySettings.AxisInputPredicate.Predicates.Add(new() { NeedSelected = true, NeedLocked = true, NeedGeneratedNotByThis = true });
+            mySettings.AxisInputPredicate.Predicates.Add(new() { NeedSelected = true, NeedLocked = true, NeedGeneratedNotByThis = true });
             Settings.SyncFromPredicates();
         }
 
         [RelevantObjectsGeneratorMethod]
         public RelevantPoint? GetRelevantObjects(RelevantLine axis, RelevantPoint point)
         {
-            if (!MySettings.AxisInputPredicate.Check(axis, this) || !MySettings.OtherInputPredicate.Check(point, this))
+            if (!mySettings.AxisInputPredicate.Check(axis, this) || !mySettings.OtherInputPredicate.Check(point, this))
                 return null;
 
             if (!GeometryMathExtensions.IsFinite(point.Child, axis.Child.PositionVector, axis.Child.DirectionVector) ||
@@ -47,7 +47,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
 
             void tryReflect(RelevantLine axis, RelevantLine target)
             {
-                if (MySettings.AxisInputPredicate.Check(axis, this) && MySettings.OtherInputPredicate.Check(target, this))
+                if (mySettings.AxisInputPredicate.Check(axis, this) && mySettings.OtherInputPredicate.Check(target, this))
                 {
                     var reflected = reflectLine(axis, target);
                     if (reflected is not null)
@@ -58,7 +58,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
             tryReflect(line1, line2);
             tryReflect(line2, line1);
 
-            return [..results];
+            return [.. results];
         }
 
         private static RelevantLine? reflectLine(RelevantLine axis, RelevantLine target)
@@ -83,7 +83,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
         [RelevantObjectsGeneratorMethod]
         public RelevantCircle? GetRelevantObjects(RelevantLine axis, RelevantCircle circle)
         {
-            if (!MySettings.AxisInputPredicate.Check(axis, this) || !MySettings.OtherInputPredicate.Check(circle, this))
+            if (!mySettings.AxisInputPredicate.Check(axis, this) || !mySettings.OtherInputPredicate.Check(circle, this))
                 return null;
 
             if (!GeometryMathExtensions.IsFinite(axis.Child.PositionVector, axis.Child.DirectionVector, circle.Child.Centre) ||

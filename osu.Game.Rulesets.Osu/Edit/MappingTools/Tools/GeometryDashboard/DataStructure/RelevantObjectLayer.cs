@@ -2,9 +2,9 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators.Implementations;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
 
 namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure
 {
@@ -211,9 +211,9 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataSt
                 var parametersList = RelevantObjectPairGenerator.GetParametersList(
                     dependencies, inputObjects, generator.Settings.IsSequential.Value);
 
-                foreach (var parameters in parametersList)
+                foreach (object[] parameters in parametersList)
                 {
-                    var result = methodInfo.Invoke(generator, parameters);
+                    object? result = methodInfo.Invoke(generator, parameters);
                     if (result is null)
                         continue;
 

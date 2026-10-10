@@ -1,8 +1,6 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System.Collections.Generic;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Util;
 
@@ -15,7 +13,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
         public override GeneratorType GeneratorType => GeneratorType.Basic;
         public override GeneratorTemporalPositioning TemporalPositioning => GeneratorTemporalPositioning.Custom;
 
-        private SliderPathGeneratorSettings MySettings => (SliderPathGeneratorSettings)Settings;
+        private SliderPathGeneratorSettings mySettings => (SliderPathGeneratorSettings)Settings;
 
         public SliderPathGenerator()
             : base(new SliderPathGeneratorSettings())
@@ -28,7 +26,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
         {
             if (ho.Slider is null) return null;
 
-            var samples = ho.Slider.SamplePathWithTime(MySettings.PointDensity.Value, maxPoints: 200);
+            var samples = ho.Slider.SamplePathWithTime(mySettings.PointDensity.Value, maxPoints: 200);
             if (samples.Count == 0) return null;
 
             var points = new RelevantPoint[samples.Count];

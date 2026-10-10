@@ -12,18 +12,17 @@ using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu.Beatmaps;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators.Implementations;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overlay;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Snap;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.UI.Components;
 using osu.Game.Rulesets.Osu.Objects;
-using osu.Game.Screens.Edit;
-using osu.Game.Rulesets.UI;
 using osu.Game.Rulesets.Osu.UI;
+using osu.Game.Screens.Edit;
 using osuTK;
 using Box2 = osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry.Box2;
 
@@ -361,7 +360,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             var p1 = new RelevantPoint(new Vector2(10, 20));
             var p2 = new RelevantPoint(new Vector2(30, 40));
 
-            var result = infos[0].Invoke(lineGen, [p1, p2]);
+            object? result = infos[0].Invoke(lineGen, [p1, p2]);
             Assert.IsInstanceOf<RelevantLine>(result);
             var line = (RelevantLine)result!;
             Assert.AreEqual(new Vector2(10, 20), line.Child.PositionVector);
@@ -374,11 +373,11 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             var slider = new Slider
             {
                 Position = new Vector2(100, 100),
-                Path = new osu.Game.Rulesets.Objects.SliderPath(new[]
+                Path = new SliderPath(new[]
                 {
-                    new osu.Game.Rulesets.Objects.PathControlPoint(Vector2.Zero, osu.Game.Rulesets.Objects.Types.PathType.LINEAR),
-                    new osu.Game.Rulesets.Objects.PathControlPoint(new Vector2(50, 50)),
-                    new osu.Game.Rulesets.Objects.PathControlPoint(new Vector2(100, 0))
+                    new PathControlPoint(Vector2.Zero, PathType.LINEAR),
+                    new PathControlPoint(new Vector2(50, 50)),
+                    new PathControlPoint(new Vector2(100, 0))
                 })
             };
 
@@ -786,75 +785,75 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestButtonGridDimensions()
         {
-            var root = new osu.Framework.Graphics.Containers.Container
+            var root = new Framework.Graphics.Containers.Container
             {
                 Size = new Vector2(400, 500)
             };
 
-            osu.Framework.Graphics.Containers.FillFlowContainer fillFlow;
-            osu.Framework.Graphics.Containers.GridContainer innerGrid;
+            Framework.Graphics.Containers.FillFlowContainer fillFlow;
+            Framework.Graphics.Containers.GridContainer innerGrid;
 
-            var outerGrid = new osu.Framework.Graphics.Containers.GridContainer
+            var outerGrid = new Framework.Graphics.Containers.GridContainer
             {
-                RelativeSizeAxes = osu.Framework.Graphics.Axes.Both,
+                RelativeSizeAxes = Axes.Both,
                 RowDimensions = new[]
                 {
-                    new osu.Framework.Graphics.Containers.Dimension(osu.Framework.Graphics.Containers.GridSizeMode.AutoSize),
-                    new osu.Framework.Graphics.Containers.Dimension(osu.Framework.Graphics.Containers.GridSizeMode.Distributed)
+                    new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.AutoSize),
+                    new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed)
                 },
                 Content = new[]
                 {
-                    new osu.Framework.Graphics.Drawable[]
+                    new Drawable[]
                     {
-                        new osu.Framework.Graphics.Containers.Container
+                        new Framework.Graphics.Containers.Container
                         {
-                            RelativeSizeAxes = osu.Framework.Graphics.Axes.X,
-                            AutoSizeAxes = osu.Framework.Graphics.Axes.Y,
-                            Children = new osu.Framework.Graphics.Drawable[]
+                            RelativeSizeAxes = Axes.X,
+                            AutoSizeAxes = Axes.Y,
+                            Children = new Drawable[]
                             {
-                                new osu.Framework.Graphics.Shapes.Box
+                                new Framework.Graphics.Shapes.Box
                                 {
-                                    RelativeSizeAxes = osu.Framework.Graphics.Axes.Both,
-                                    BypassAutoSizeAxes = osu.Framework.Graphics.Axes.Both
+                                    RelativeSizeAxes = Axes.Both,
+                                    BypassAutoSizeAxes = Axes.Both
                                 },
-                                fillFlow = new osu.Framework.Graphics.Containers.FillFlowContainer
+                                fillFlow = new Framework.Graphics.Containers.FillFlowContainer
                                 {
-                                    RelativeSizeAxes = osu.Framework.Graphics.Axes.X,
-                                    AutoSizeAxes = osu.Framework.Graphics.Axes.Y,
-                                    Direction = osu.Framework.Graphics.Containers.FillDirection.Vertical,
+                                    RelativeSizeAxes = Axes.X,
+                                    AutoSizeAxes = Axes.Y,
+                                    Direction = Framework.Graphics.Containers.FillDirection.Vertical,
                                     Spacing = new Vector2(0, 6),
-                                    Children = new osu.Framework.Graphics.Drawable[]
+                                    Children = new Drawable[]
                                     {
-                                        new osu.Framework.Graphics.Containers.Container
+                                        new Framework.Graphics.Containers.Container
                                         {
-                                            RelativeSizeAxes = osu.Framework.Graphics.Axes.X,
+                                            RelativeSizeAxes = Axes.X,
                                             Height = 30
                                         },
-                                        innerGrid = new osu.Framework.Graphics.Containers.GridContainer
+                                        innerGrid = new Framework.Graphics.Containers.GridContainer
                                         {
-                                            RelativeSizeAxes = osu.Framework.Graphics.Axes.X,
+                                            RelativeSizeAxes = Axes.X,
                                             Height = 26,
                                             RowDimensions = new[]
                                             {
-                                                new osu.Framework.Graphics.Containers.Dimension(osu.Framework.Graphics.Containers.GridSizeMode.Absolute, 26)
+                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Absolute, 26)
                                             },
                                             ColumnDimensions = new[]
                                             {
-                                                new osu.Framework.Graphics.Containers.Dimension(osu.Framework.Graphics.Containers.GridSizeMode.Distributed),
-                                                new osu.Framework.Graphics.Containers.Dimension(osu.Framework.Graphics.Containers.GridSizeMode.Absolute, 6),
-                                                new osu.Framework.Graphics.Containers.Dimension(osu.Framework.Graphics.Containers.GridSizeMode.Distributed),
-                                                new osu.Framework.Graphics.Containers.Dimension(osu.Framework.Graphics.Containers.GridSizeMode.Absolute, 6),
-                                                new osu.Framework.Graphics.Containers.Dimension(osu.Framework.Graphics.Containers.GridSizeMode.Distributed),
+                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed),
+                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Absolute, 6),
+                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed),
+                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Absolute, 6),
+                                                new Framework.Graphics.Containers.Dimension(Framework.Graphics.Containers.GridSizeMode.Distributed),
                                             },
                                             Content = new[]
                                             {
-                                                new osu.Framework.Graphics.Drawable[]
+                                                new Drawable[]
                                                 {
-                                                    new osu.Framework.Graphics.Containers.Container { RelativeSizeAxes = osu.Framework.Graphics.Axes.X, Height = 26 },
-                                                    new osu.Framework.Graphics.Containers.Container(),
-                                                    new osu.Framework.Graphics.Containers.Container { RelativeSizeAxes = osu.Framework.Graphics.Axes.X, Height = 26 },
-                                                    new osu.Framework.Graphics.Containers.Container(),
-                                                    new osu.Framework.Graphics.Containers.Container { RelativeSizeAxes = osu.Framework.Graphics.Axes.X, Height = 26 }
+                                                    new Framework.Graphics.Containers.Container { RelativeSizeAxes = Axes.X, Height = 26 },
+                                                    new Framework.Graphics.Containers.Container(),
+                                                    new Framework.Graphics.Containers.Container { RelativeSizeAxes = Axes.X, Height = 26 },
+                                                    new Framework.Graphics.Containers.Container(),
+                                                    new Framework.Graphics.Containers.Container { RelativeSizeAxes = Axes.X, Height = 26 }
                                                 }
                                             }
                                         }
@@ -863,11 +862,11 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
                             }
                         }
                     },
-                    new osu.Framework.Graphics.Drawable[]
+                    new Drawable[]
                     {
-                        new osu.Framework.Graphics.Containers.Container
+                        new Framework.Graphics.Containers.Container
                         {
-                            RelativeSizeAxes = osu.Framework.Graphics.Axes.Both
+                            RelativeSizeAxes = Axes.Both
                         }
                     }
                 }
@@ -884,7 +883,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             var generators = GeometryDashboardGenerators.CreateDefaultGenerators();
 
             // 1. Russian
-            GeometryDashboardStrings.ActiveLanguage.Value = osu.Game.Localisation.Language.ru;
+            GeometryDashboardStrings.ActiveLanguage.Value = Localisation.Language.ru;
             Assert.IsTrue(GeometryDashboardStrings.IsRussian);
             Assert.AreEqual("Геометрический дашборд", GeometryDashboardStrings.DashboardTitle);
             Assert.AreEqual("Параметры", GeometryDashboardStrings.TabSettings);
@@ -898,7 +897,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             }
 
             // 2. English
-            GeometryDashboardStrings.ActiveLanguage.Value = osu.Game.Localisation.Language.en;
+            GeometryDashboardStrings.ActiveLanguage.Value = Localisation.Language.en;
             Assert.IsFalse(GeometryDashboardStrings.IsRussian);
             Assert.AreEqual("Geometry Dashboard", GeometryDashboardStrings.DashboardTitle);
             Assert.AreEqual("Settings", GeometryDashboardStrings.TabSettings);
@@ -913,11 +912,11 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
 
             // 3. Preset names in both languages
             var presetManager = new GeometryDashboardPresetManager();
-            GeometryDashboardStrings.ActiveLanguage.Value = osu.Game.Localisation.Language.ru;
+            GeometryDashboardStrings.ActiveLanguage.Value = Localisation.Language.ru;
             var itemsRu = presetManager.GetAllPresetItems();
             Assert.AreEqual("По умолчанию", itemsRu[0].Name);
 
-            GeometryDashboardStrings.ActiveLanguage.Value = osu.Game.Localisation.Language.en;
+            GeometryDashboardStrings.ActiveLanguage.Value = Localisation.Language.en;
             var itemsEn = presetManager.GetAllPresetItems();
             Assert.AreEqual("Default", itemsEn[0].Name);
         }
@@ -934,8 +933,8 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
                     gen,
                     title,
                     desc,
-                    osu.Framework.Graphics.Sprites.FontAwesome.Solid.DotCircle,
-                    osu.Framework.Graphics.Colour4.White);
+                    FontAwesome.Solid.DotCircle,
+                    Colour4.White);
 
                 Assert.IsNotNull(row);
                 Assert.AreEqual(title, row.Title);
@@ -970,20 +969,20 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestPointShapesAndColors()
         {
-            var fallback = osu.Framework.Graphics.Colour4.White;
+            var fallback = Colour4.White;
 
             // 1. Note head: Solid Circle, Cyan #38bdf8
             var startPt = new RelevantPoint(new Vector2(50, 50)) { Generator = new StartPointGenerator() };
             var startDrawable = GeometryDashboardOverlay.CreatePointDrawable(startPt, 1.0f, fallback);
-            Assert.IsInstanceOf<osu.Framework.Graphics.Containers.CircularContainer>(startDrawable);
-            var startCircle = (osu.Framework.Graphics.Containers.CircularContainer)startDrawable;
+            Assert.IsInstanceOf<Framework.Graphics.Containers.CircularContainer>(startDrawable);
+            var startCircle = (Framework.Graphics.Containers.CircularContainer)startDrawable;
             Assert.AreEqual(new Vector2(10), startCircle.Size);
 
             // 2. Slider end: Hollow Ring, Sky Blue #0284c7
             var endPt = new RelevantPoint(new Vector2(100, 100)) { Generator = new SliderEndGenerator() };
             var endDrawable = GeometryDashboardOverlay.CreatePointDrawable(endPt, 1.0f, fallback);
-            Assert.IsInstanceOf<osu.Framework.Graphics.Containers.CircularContainer>(endDrawable);
-            var endRing = (osu.Framework.Graphics.Containers.CircularContainer)endDrawable;
+            Assert.IsInstanceOf<Framework.Graphics.Containers.CircularContainer>(endDrawable);
+            var endRing = (Framework.Graphics.Containers.CircularContainer)endDrawable;
             Assert.AreEqual(2.2f, endRing.BorderThickness, 1e-4);
 
             // 3. Anchor: Diamond (Container with Rotation = 45), Purple #a855f7
@@ -994,81 +993,81 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             // 4. Intersection: Crosshair '+' (Container with 2 box children), Red #ef4444
             var interPt = new RelevantPoint(new Vector2(80, 80)) { Generator = new IntersectionGenerator() };
             var interDrawable = GeometryDashboardOverlay.CreatePointDrawable(interPt, 1.0f, fallback);
-            Assert.IsInstanceOf<osu.Framework.Graphics.Containers.Container>(interDrawable);
-            var interContainer = (osu.Framework.Graphics.Containers.Container)interDrawable;
+            Assert.IsInstanceOf<Framework.Graphics.Containers.Container>(interDrawable);
+            var interContainer = (Framework.Graphics.Containers.Container)interDrawable;
             Assert.AreEqual(2, interContainer.Children.Count);
 
             // 5. Blanket center: Bullseye target (Container with concentric rings), Amber #f59e0b
             var blanketPt = new RelevantPoint(new Vector2(60, 60)) { Generator = new PerfectCircleBlanketGenerator() };
             var blanketDrawable = GeometryDashboardOverlay.CreatePointDrawable(blanketPt, 1.0f, fallback);
-            Assert.IsInstanceOf<osu.Framework.Graphics.Containers.Container>(blanketDrawable);
-            var blanketContainer = (osu.Framework.Graphics.Containers.Container)blanketDrawable;
+            Assert.IsInstanceOf<Framework.Graphics.Containers.Container>(blanketDrawable);
+            var blanketContainer = (Framework.Graphics.Containers.Container)blanketDrawable;
             Assert.AreEqual(2, blanketContainer.Children.Count);
 
             // 6. Midpoint: Small circle, Teal #14b8a6
             var midPt = new RelevantPoint(new Vector2(40, 40)) { Generator = new AveragePointGenerator2() };
             var midDrawable = GeometryDashboardOverlay.CreatePointDrawable(midPt, 1.0f, fallback);
-            Assert.IsInstanceOf<osu.Framework.Graphics.Containers.CircularContainer>(midDrawable);
+            Assert.IsInstanceOf<Framework.Graphics.Containers.CircularContainer>(midDrawable);
             Assert.AreEqual(new Vector2(7), midDrawable.Size);
         }
 
         [Test]
         public void TestLineStylesAndColors()
         {
-            var fallback = osu.Framework.Graphics.Colour4.Gray;
+            var fallback = Colour4.Gray;
 
             // Slider axis: Cyan #38bdf8, 2.2f
             var linearLine = new RelevantLine(new Line2(Vector2.Zero, Vector2.UnitX)) { Generator = new LinearLineGenerator() };
             var (linearCol, linearThick) = GeometryDashboardOverlay.GetLineStyle(linearLine, fallback);
-            Assert.AreEqual(osu.Framework.Graphics.Colour4.FromHex("38bdf8"), linearCol);
+            Assert.AreEqual(Colour4.FromHex("38bdf8"), linearCol);
             Assert.AreEqual(2.2f, linearThick, 1e-4);
 
             // Slider tail flow: Hot Pink #f43f5e, 2.0f
             var flowLine = new RelevantLine(new Line2(Vector2.Zero, Vector2.UnitY)) { Generator = new SliderTailFlowGenerator() };
             var (flowCol, flowThick) = GeometryDashboardOverlay.GetLineStyle(flowLine, fallback);
-            Assert.AreEqual(osu.Framework.Graphics.Colour4.FromHex("f43f5e"), flowCol);
+            Assert.AreEqual(Colour4.FromHex("f43f5e"), flowCol);
             Assert.AreEqual(2.0f, flowThick, 1e-4);
 
             // Point bisector: Emerald Green #10b981, 1.2f
             var bisectorLine = new RelevantLine(new Line2(Vector2.Zero, Vector2.One)) { Generator = new PointBisectorGenerator() };
             var (bisectorCol, bisectorThick) = GeometryDashboardOverlay.GetLineStyle(bisectorLine, fallback);
-            Assert.AreEqual(osu.Framework.Graphics.Colour4.FromHex("10b981"), bisectorCol);
+            Assert.AreEqual(Colour4.FromHex("10b981"), bisectorCol);
             Assert.AreEqual(1.2f, bisectorThick, 1e-4);
 
             // Angle bisector: Warm Orange #f97316, 1.2f
             var angleLine = new RelevantLine(new Line2(Vector2.Zero, Vector2.One)) { Generator = new AngleBisectorGenerator() };
             var (angleCol, angleThick) = GeometryDashboardOverlay.GetLineStyle(angleLine, fallback);
-            Assert.AreEqual(osu.Framework.Graphics.Colour4.FromHex("f97316"), angleCol);
+            Assert.AreEqual(Colour4.FromHex("f97316"), angleCol);
             Assert.AreEqual(1.2f, angleThick, 1e-4);
 
             // Symmetry axis: Electric Violet #a855f7, 2.2f
             var symLine = new RelevantLine(new Line2(Vector2.Zero, Vector2.UnitY)) { Generator = new SymmetryGenerator() };
             var (symCol, symThick) = GeometryDashboardOverlay.GetLineStyle(symLine, fallback);
-            Assert.AreEqual(osu.Framework.Graphics.Colour4.FromHex("a855f7"), symCol);
+            Assert.AreEqual(Colour4.FromHex("a855f7"), symCol);
             Assert.AreEqual(2.2f, symThick, 1e-4);
         }
 
         [Test]
         public void TestCircleStylesAndColors()
         {
-            var fallback = osu.Framework.Graphics.Colour4.Gray;
+            var fallback = Colour4.Gray;
 
             // Slider arc: Amber Gold #fbbf24, 2.0f
             var arcCircle = new RelevantCircle(new Circle(Vector2.Zero, 50)) { Generator = new PerfectCircleGenerator() };
             var (arcCol, arcThick) = GeometryDashboardOverlay.GetCircleStyle(arcCircle, fallback);
-            Assert.AreEqual(osu.Framework.Graphics.Colour4.FromHex("fbbf24"), arcCol);
+            Assert.AreEqual(Colour4.FromHex("fbbf24"), arcCol);
             Assert.AreEqual(2.0f, arcThick, 1e-4);
 
             // Equal spacing jump circle: Sky Blue #38bdf8, 1.2f
             var spacingCircle = new RelevantCircle(new Circle(Vector2.Zero, 80)) { Generator = new EqualSpacingGenerator() };
             var (spacingCol, spacingThick) = GeometryDashboardOverlay.GetCircleStyle(spacingCircle, fallback);
-            Assert.AreEqual(osu.Framework.Graphics.Colour4.FromHex("38bdf8"), spacingCol);
+            Assert.AreEqual(Colour4.FromHex("38bdf8"), spacingCol);
             Assert.AreEqual(1.2f, spacingThick, 1e-4);
 
             // Diameter circle: Teal #2dd4bf, 1.5f
             var diamCircle = new RelevantCircle(new Circle(Vector2.Zero, 30)) { Generator = new DiameterCircleGenerator() };
             var (diamCol, diamThick) = GeometryDashboardOverlay.GetCircleStyle(diamCircle, fallback);
-            Assert.AreEqual(osu.Framework.Graphics.Colour4.FromHex("2dd4bf"), diamCol);
+            Assert.AreEqual(Colour4.FromHex("2dd4bf"), diamCol);
             Assert.AreEqual(1.5f, diamThick, 1e-4);
         }
 
@@ -1098,11 +1097,11 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestLifespanLocalization()
         {
-            GeometryDashboardStrings.ActiveLanguage.Value = osu.Game.Localisation.Language.ru;
+            GeometryDashboardStrings.ActiveLanguage.Value = Localisation.Language.ru;
             Assert.AreEqual("Время жизни геометрии (мс)", GeometryDashboardStrings.GeometryLifespanCaption);
             Assert.IsTrue(GeometryDashboardStrings.GeometryLifespanHint.Contains("плавно угасает"));
 
-            GeometryDashboardStrings.ActiveLanguage.Value = osu.Game.Localisation.Language.en;
+            GeometryDashboardStrings.ActiveLanguage.Value = Localisation.Language.en;
             Assert.AreEqual("Geometry Lifespan (ms)", GeometryDashboardStrings.GeometryLifespanCaption);
             Assert.IsTrue(GeometryDashboardStrings.GeometryLifespanHint.Contains("Duration in milliseconds"));
         }
@@ -1228,12 +1227,12 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestCircularContainerPresence()
         {
-            var box = new osu.Framework.Graphics.Shapes.Box
+            var box = new Framework.Graphics.Shapes.Box
             {
-                RelativeSizeAxes = osu.Framework.Graphics.Axes.Both,
+                RelativeSizeAxes = Axes.Both,
                 Alpha = 0
             };
-            var container = new osu.Framework.Graphics.Containers.CircularContainer
+            var container = new Framework.Graphics.Containers.CircularContainer
             {
                 Size = new Vector2(100),
                 Masking = true,
@@ -1244,16 +1243,16 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             // Test box IsPresent
             Assert.IsFalse(box.IsPresent, "Box without AlwaysPresent should NOT be present when Alpha=0");
 
-            var boxAlwaysPresent = new osu.Framework.Graphics.Shapes.Box
+            var boxAlwaysPresent = new Framework.Graphics.Shapes.Box
             {
-                RelativeSizeAxes = osu.Framework.Graphics.Axes.Both,
+                RelativeSizeAxes = Axes.Both,
                 Alpha = 0,
                 AlwaysPresent = true
             };
-            var transparentBox = new osu.Framework.Graphics.Shapes.Box
+            var transparentBox = new Framework.Graphics.Shapes.Box
             {
-                RelativeSizeAxes = osu.Framework.Graphics.Axes.Both,
-                Colour = osu.Framework.Graphics.Colour4.Transparent,
+                RelativeSizeAxes = Axes.Both,
+                Colour = Colour4.Transparent,
             };
             Assert.IsTrue(transparentBox.IsPresent, "Box with Colour4.Transparent and Alpha=1 MUST be present!");
             System.Console.WriteLine($"[Test] transparentBox.IsPresent = {transparentBox.IsPresent}, Alpha = {transparentBox.Alpha}");
@@ -1301,11 +1300,11 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             {
                 Position = new Vector2(100, 100),
                 StartTime = 1000,
-                Path = new osu.Game.Rulesets.Objects.SliderPath(new[]
+                Path = new SliderPath(new[]
                 {
-                    new osu.Game.Rulesets.Objects.PathControlPoint(Vector2.Zero, osu.Game.Rulesets.Objects.Types.PathType.PERFECT_CURVE),
-                    new osu.Game.Rulesets.Objects.PathControlPoint(new Vector2(50, 50)),
-                    new osu.Game.Rulesets.Objects.PathControlPoint(new Vector2(100, 0))
+                    new PathControlPoint(Vector2.Zero, PathType.PERFECT_CURVE),
+                    new PathControlPoint(new Vector2(50, 50)),
+                    new PathControlPoint(new Vector2(100, 0))
                 })
             };
 
@@ -1585,12 +1584,12 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestVisualPreferencesScalingAndColorByLayer()
         {
-            var fallback = osu.Framework.Graphics.Colour4.Gray;
+            var fallback = Colour4.Gray;
             var line = new RelevantLine(new Line2(Vector2.Zero, Vector2.UnitY)) { Generator = new LinearLineGenerator() };
 
             // Default
             var (defaultCol, defaultThick) = GeometryDashboardOverlay.GetLineStyle(line, fallback, thicknessMultiplier: 1.0f, colorByLayer: false);
-            Assert.AreEqual(osu.Framework.Graphics.Colour4.FromHex("38bdf8"), defaultCol);
+            Assert.AreEqual(Colour4.FromHex("38bdf8"), defaultCol);
             Assert.AreEqual(2.2f, defaultThick, 1e-4);
 
             // Multiplier 2.0x
@@ -1604,7 +1603,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             // Circle default vs color by layer
             var circle = new RelevantCircle(new Circle(Vector2.Zero, 50)) { Generator = new PerfectCircleGenerator() };
             var (circleDefaultCol, circleDefaultThick) = GeometryDashboardOverlay.GetCircleStyle(circle, fallback, thicknessMultiplier: 1.5f, colorByLayer: false);
-            Assert.AreEqual(osu.Framework.Graphics.Colour4.FromHex("fbbf24"), circleDefaultCol);
+            Assert.AreEqual(Colour4.FromHex("fbbf24"), circleDefaultCol);
             Assert.AreEqual(3.0f, circleDefaultThick, 1e-4);
 
             var (circleLayerCol, _) = GeometryDashboardOverlay.GetCircleStyle(circle, fallback, thicknessMultiplier: 1.0f, colorByLayer: true);
@@ -1614,10 +1613,10 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestCompactToggleRowMouseEvents()
         {
-            var current = new osu.Framework.Bindables.BindableBool(false);
+            var current = new BindableBool(false);
             var row = new CompactToggleRow(
                 "Test",
-                osu.Framework.Graphics.Sprites.FontAwesome.Solid.Stream,
+                FontAwesome.Solid.Stream,
                 current
             );
 
@@ -1632,11 +1631,11 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
 
             // Now test OnMouseDown and OnClick directly
             current.Value = false;
-            var mouseDown = new osu.Framework.Input.Events.MouseDownEvent(new osu.Framework.Input.States.InputState(), osuTK.Input.MouseButton.Left, Vector2.Zero);
+            var mouseDown = new Framework.Input.Events.MouseDownEvent(new Framework.Input.States.InputState(), osuTK.Input.MouseButton.Left, Vector2.Zero);
             bool handledDown = row.TriggerEvent(mouseDown);
             TestContext.WriteLine($"handledDown: {handledDown}");
 
-            var click = new osu.Framework.Input.Events.ClickEvent(new osu.Framework.Input.States.InputState(), osuTK.Input.MouseButton.Left, Vector2.Zero);
+            var click = new Framework.Input.Events.ClickEvent(new Framework.Input.States.InputState(), osuTK.Input.MouseButton.Left, Vector2.Zero);
             bool handledClick = row.TriggerEvent(click);
             TestContext.WriteLine($"handledClick: {handledClick}, current={current.Value}");
             Assert.IsTrue(current.Value, "ClickEvent toggled current");
@@ -1645,7 +1644,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestFilterPillButtonBehavior()
         {
-            var tab = new osu.Framework.Bindables.Bindable<GeneratorFilterTab>(
+            var tab = new Bindable<GeneratorFilterTab>(
                 GeneratorFilterTab.All
             );
 
@@ -1671,10 +1670,10 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestLanguagePersistence()
         {
-            using (var storage = new osu.Framework.Testing.TemporaryNativeStorage("test-lang-persistence"))
+            using (var storage = new Framework.Testing.TemporaryNativeStorage("test-lang-persistence"))
             {
                 var manager1 = new GeometryDashboardPresetManager(storage);
-                manager1.SaveLanguage(osu.Game.Localisation.Language.ru);
+                manager1.SaveLanguage(Localisation.Language.ru);
 
                 Assert.AreEqual("ru", manager1.SavedLanguage);
 
@@ -1683,23 +1682,23 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
 
                 var collection = GeometryDashboardGenerators.CreateDefaultGenerators();
                 manager2.RestoreState(collection);
-                Assert.AreEqual(osu.Game.Localisation.Language.ru, GeometryDashboardStrings.ActiveLanguage.Value);
+                Assert.AreEqual(Localisation.Language.ru, GeometryDashboardStrings.ActiveLanguage.Value);
 
                 // Switch to English
-                manager2.SaveLanguage(osu.Game.Localisation.Language.en);
+                manager2.SaveLanguage(Localisation.Language.en);
                 Assert.AreEqual("en", manager2.SavedLanguage);
 
                 var manager3 = new GeometryDashboardPresetManager(storage);
                 Assert.AreEqual("en", manager3.SavedLanguage);
                 manager3.RestoreState(collection);
-                Assert.AreEqual(osu.Game.Localisation.Language.en, GeometryDashboardStrings.ActiveLanguage.Value);
+                Assert.AreEqual(Localisation.Language.en, GeometryDashboardStrings.ActiveLanguage.Value);
             }
         }
 
         [Test]
         public void TestGeneratorSettingsAndOverlayPersistence()
         {
-            using (var storage = new osu.Framework.Testing.TemporaryNativeStorage("test-gen-settings-persistence"))
+            using (var storage = new Framework.Testing.TemporaryNativeStorage("test-gen-settings-persistence"))
             {
                 var manager1 = new GeometryDashboardPresetManager(storage);
                 var generators1 = GeometryDashboardGenerators.CreateDefaultGenerators();
@@ -1730,7 +1729,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
                     AcceptableDifference = 3.5
                 };
 
-                manager1.SaveCurrentState(generators1, "builtin_polygons", overlaySettings, osu.Game.Localisation.Language.ru);
+                manager1.SaveCurrentState(generators1, "builtin_polygons", overlaySettings, Localisation.Language.ru);
 
                 // Simulate re-entering the map with fresh instances
                 var manager2 = new GeometryDashboardPresetManager(storage);
@@ -1772,7 +1771,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
                 Assert.IsFalse(lineGen.Settings.IsActive.Value);
 
                 // Verify language restored
-                Assert.AreEqual(osu.Game.Localisation.Language.ru, GeometryDashboardStrings.ActiveLanguage.Value);
+                Assert.AreEqual(Localisation.Language.ru, GeometryDashboardStrings.ActiveLanguage.Value);
             }
         }
 
@@ -1956,23 +1955,23 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
 
             // 1. Hotkey 'P' -> Pin Selection
             Assert.IsFalse(overlay.IsSelectionPinned.Value);
-            bool handledPin = overlay.HandleKeyDown(new osu.Framework.Input.Events.KeyDownEvent(new osu.Framework.Input.States.InputState(), osuTK.Input.Key.P));
+            bool handledPin = overlay.HandleKeyDown(new Framework.Input.Events.KeyDownEvent(new Framework.Input.States.InputState(), osuTK.Input.Key.P));
             Assert.IsTrue(handledPin);
             Assert.IsTrue(overlay.IsSelectionPinned.Value);
 
             // Toggle off with 'P'
-            overlay.HandleKeyDown(new osu.Framework.Input.Events.KeyDownEvent(new osu.Framework.Input.States.InputState(), osuTK.Input.Key.P));
+            overlay.HandleKeyDown(new Framework.Input.Events.KeyDownEvent(new Framework.Input.States.InputState(), osuTK.Input.Key.P));
             Assert.IsFalse(overlay.IsSelectionPinned.Value);
 
             // 2. Hotkey 'L' -> Freeze Geometry
             Assert.IsFalse(overlay.IsGeometryFrozen.Value);
-            bool handledFreezeL = overlay.HandleKeyDown(new osu.Framework.Input.Events.KeyDownEvent(new osu.Framework.Input.States.InputState(), osuTK.Input.Key.L));
+            bool handledFreezeL = overlay.HandleKeyDown(new Framework.Input.Events.KeyDownEvent(new Framework.Input.States.InputState(), osuTK.Input.Key.L));
             Assert.IsTrue(handledFreezeL);
             Assert.IsTrue(overlay.IsGeometryFrozen.Value);
             Assert.Greater(overlay.LockedObjectsCount.Value, 0);
 
             // Toggle off with 'L'
-            overlay.HandleKeyDown(new osu.Framework.Input.Events.KeyDownEvent(new osu.Framework.Input.States.InputState(), osuTK.Input.Key.L));
+            overlay.HandleKeyDown(new Framework.Input.Events.KeyDownEvent(new Framework.Input.States.InputState(), osuTK.Input.Key.L));
             Assert.IsFalse(overlay.IsGeometryFrozen.Value);
             Assert.AreEqual(0, overlay.LockedObjectsCount.Value);
         }
@@ -1980,7 +1979,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void TestSmartRetentionPersistence()
         {
-            using (var storage = new osu.Framework.Testing.TemporaryNativeStorage("test-retention-persistence"))
+            using (var storage = new Framework.Testing.TemporaryNativeStorage("test-retention-persistence"))
             {
                 var manager1 = new GeometryDashboardPresetManager(storage);
                 var generators1 = GeometryDashboardGenerators.CreateDefaultGenerators();
@@ -1990,7 +1989,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
                     SmartRetentionEnabled = false
                 };
 
-                manager1.SaveCurrentState(generators1, "builtin_default", overlaySettings, osu.Game.Localisation.Language.ru);
+                manager1.SaveCurrentState(generators1, "builtin_default", overlaySettings, Localisation.Language.ru);
 
                 var manager2 = new GeometryDashboardPresetManager(storage);
                 var overlay2 = new GeometryDashboardOverlay();
@@ -2018,21 +2017,21 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             beatmap.SelectedHitObjects.Add(c2);
             overlay.ForceUpdate();
 
-            var selectionBox = new osu.Game.Screens.Edit.Compose.Components.SelectionBox();
+            var selectionBox = new Screens.Edit.Compose.Components.SelectionBox();
 
-            osu.Game.Screens.Edit.Compose.Components.SelectionBoxButton? freezeButton = null;
-            osu.Game.Screens.Edit.Compose.Components.SelectionBoxButton? pinButton = null;
+            Screens.Edit.Compose.Components.SelectionBoxButton? freezeButton = null;
+            Screens.Edit.Compose.Components.SelectionBoxButton? pinButton = null;
 
             selectionBox.ExtraButtonsRequested += sb =>
             {
                 freezeButton = sb.AddButton(
-                    overlay.IsGeometryFrozen.Value ? osu.Framework.Graphics.Sprites.FontAwesome.Solid.Lock : osu.Framework.Graphics.Sprites.FontAwesome.Solid.LockOpen,
+                    overlay.IsGeometryFrozen.Value ? FontAwesome.Solid.Lock : FontAwesome.Solid.LockOpen,
                     "Freeze",
                     () => overlay.ToggleFreezeGeometry()
                 );
 
                 pinButton = sb.AddButton(
-                    osu.Framework.Graphics.Sprites.FontAwesome.Solid.Thumbtack,
+                    FontAwesome.Solid.Thumbtack,
                     "Pin",
                     () => overlay.TogglePinSelection()
                 );
@@ -2444,14 +2443,14 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             Assert.IsTrue(gen.RequiresDeepSearch, "TangentCircleGenerator links points and circles, so RequiresDeepSearch must be true.");
 
             // Create GeneratorRow first time
-            var row1 = new GeneratorRow(gen, "Test", "Test", osu.Framework.Graphics.Sprites.FontAwesome.Solid.Circle, osu.Framework.Graphics.Colour4.Red);
+            var row1 = new GeneratorRow(gen, "Test", "Test", FontAwesome.Solid.Circle, Colour4.Red);
             Assert.IsTrue(gen.Settings.IsDeep.Value);
             Assert.IsTrue(gen.Settings.IsDeep.Disabled);
 
             // Re-creating GeneratorRow with the same generator must not throw InvalidOperationException: Can not set value as bindable is disabled
             Assert.DoesNotThrow(() =>
             {
-                var row2 = new GeneratorRow(gen, "Test", "Test", osu.Framework.Graphics.Sprites.FontAwesome.Solid.Circle, osu.Framework.Graphics.Colour4.Red);
+                var row2 = new GeneratorRow(gen, "Test", "Test", FontAwesome.Solid.Circle, Colour4.Red);
             });
             Assert.IsTrue(gen.Settings.IsDeep.Value);
             Assert.IsTrue(gen.Settings.IsDeep.Disabled);

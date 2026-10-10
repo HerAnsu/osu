@@ -3,9 +3,9 @@
 
 using System;
 using osu.Framework.Bindables;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Snap;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
 using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Snap
@@ -53,7 +53,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Snap
 
                         if (checkLifespan && o is RelevantObject ro)
                         {
-                            if (!ro.IsLocked && !ro.IsSelected && System.Math.Abs(curTimeVal - ro.Time) > maxLifespanMs)
+                            if (!ro.IsLocked && !ro.IsSelected && Math.Abs(curTimeVal - ro.Time) > maxLifespanMs)
                                 continue;
                         }
 
@@ -61,12 +61,12 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Snap
                         // If raw geometric distance cannot beat smallestDistance even with maximal bias, skip it.
                         double maxPossibleDist = double.IsPositiveInfinity(smallestDistance)
                             ? range
-                            : System.Math.Min(range, smallestDistance + (relevancy_bias + points_bias));
+                            : Math.Min(range, smallestDistance + (relevancy_bias + points_bias));
 
                         if (drawable is RelevantPoint pt)
                         {
-                            if (System.Math.Abs(pt.Child.X - playfieldCoord.X) > maxPossibleDist ||
-                                System.Math.Abs(pt.Child.Y - playfieldCoord.Y) > maxPossibleDist)
+                            if (Math.Abs(pt.Child.X - playfieldCoord.X) > maxPossibleDist ||
+                                Math.Abs(pt.Child.Y - playfieldCoord.Y) > maxPossibleDist)
                             {
                                 continue;
                             }
@@ -75,7 +75,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Snap
                         double dist = drawable.DistanceTo(playfieldCoord);
                         if (!double.IsFinite(dist) || dist > range || dist > maxPossibleDist) continue;
 
-                        dist -= relevancy_bias * System.Math.Clamp(drawable.Relevancy, 0, 1);
+                        dist -= relevancy_bias * Math.Clamp(drawable.Relevancy, 0, 1);
 
                         if (drawable is RelevantPoint)
                             dist -= points_bias;

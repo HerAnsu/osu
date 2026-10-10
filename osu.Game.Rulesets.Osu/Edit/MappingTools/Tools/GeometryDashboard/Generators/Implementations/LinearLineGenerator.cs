@@ -2,8 +2,8 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osuTK;
 
 namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators.Implementations
@@ -37,7 +37,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
 
             if (pts.Count == 2)
             {
-                var tailPos = ho.Slider != null ? ho.Position + (Vector2)ho.Slider.Path.PositionAt(1.0) : pts[1];
+                var tailPos = ho.Slider != null ? ho.Position + ho.Slider.Path.PositionAt(1.0) : pts[1];
                 tryAddSegment(ho.Position, tailPos);
             }
             else
@@ -46,7 +46,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
                     tryAddSegment(pts[i], pts[i + 1]);
             }
 
-            return [..list];
+            return [.. list];
         }
     }
 }

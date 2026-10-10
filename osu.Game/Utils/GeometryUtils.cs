@@ -186,7 +186,7 @@ namespace osu.Game.Utils
                 {
                     if (startAndEndOnly)
                     {
-                        var endPos = h.Position + (Vector2)path.Path.PositionAt(1);
+                        var endPos = h.Position + path.Path.PositionAt(1);
                         if (float.IsFinite(endPos.X) && float.IsFinite(endPos.Y))
                         {
                             any = true;
@@ -508,7 +508,7 @@ namespace osu.Game.Utils
             {
                 points.Add(h.Position);
                 if (h is IHasPath path)
-                    points.Add(h.Position + (Vector2)path.Path.PositionAt(1));
+                    points.Add(h.Position + path.Path.PositionAt(1));
             }
 
             return MinimumEnclosingCircle(points);

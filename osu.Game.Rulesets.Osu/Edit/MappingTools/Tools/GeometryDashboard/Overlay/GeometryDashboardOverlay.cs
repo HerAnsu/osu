@@ -15,14 +15,12 @@ using osu.Game.Overlays;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Edit.Tools;
 using osu.Game.Rulesets.Objects;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators.Implementations;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Snap;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Snap;
 using osu.Game.Rulesets.Osu.Objects;
-using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Rulesets.UI;
 using osu.Game.Screens.Edit;
 using osuTK;
@@ -281,7 +279,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
             }
             catch (Exception ex)
             {
-                osu.Framework.Logging.Logger.Log($"[GeometryDashboard] Failed to save state: {ex.Message}");
+                Framework.Logging.Logger.Log($"[GeometryDashboard] Failed to save state: {ex.Message}");
             }
         }
 
@@ -295,7 +293,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
             }
             catch (Exception ex)
             {
-                osu.Framework.Logging.Logger.Log($"[GeometryDashboard] Failed to restore state: {ex.Message}");
+                Framework.Logging.Logger.Log($"[GeometryDashboard] Failed to restore state: {ex.Message}");
             }
             finally
             {
@@ -465,7 +463,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
         {
             var liveSelected = getOsuHitObjects(editorBeatmap?.SelectedHitObjects);
             if (liveSelected.Count == 0 && stickySelectedHitObjects.Count > 0)
-                liveSelected = [..stickySelectedHitObjects];
+                liveSelected = [.. stickySelectedHitObjects];
 
             if (liveSelected.Count > 0)
             {
@@ -508,7 +506,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
         {
             var liveSelected = getOsuHitObjects(editorBeatmap?.SelectedHitObjects);
             if (liveSelected.Count == 0 && stickySelectedHitObjects.Count > 0)
-                liveSelected = [..stickySelectedHitObjects];
+                liveSelected = [.. stickySelectedHitObjects];
 
             if (liveSelected.Count > 0)
             {
@@ -637,7 +635,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
             if (snapIndicator is { Alpha: > 0 } && currentFrameTime - lastSnapTime > 150)
                 snapIndicator.Alpha = 0;
 
-            bool clockMoved = System.Math.Abs(currentTime - lastClockTime) > 1.0;
+            bool clockMoved = Math.Abs(currentTime - lastClockTime) > 1.0;
             bool objectsMoved = checkTrackedObjectsMoved();
 
             // When song is playing at full speed, throttle recalculation to avoid frame drops
@@ -876,25 +874,25 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
                 case SelectedHitObjectMode.RecentOrSelected:
                     if (effectiveSelected.Count > 0 && isWithinSelectionTimeWindow(effectiveSelected, curTime))
                     {
-                        baseObjects = [..effectiveSelected];
+                        baseObjects = [.. effectiveSelected];
                         activeSelected = effectiveSelected;
                     }
                     else
                     {
-                        baseObjects = GetRecentHitObjects(allHitObjects, curTime, RecentNotesCount.Value, System.Math.Max(GeometryLifespanMs.Value * 2.5, 2000.0));
+                        baseObjects = GetRecentHitObjects(allHitObjects, curTime, RecentNotesCount.Value, Math.Max(GeometryLifespanMs.Value * 2.5, 2000.0));
                         activeSelected = filterContained(effectiveSelected, baseObjects);
                     }
                     break;
 
                 case SelectedHitObjectMode.RecentNotes:
-                    baseObjects = GetRecentHitObjects(allHitObjects, curTime, RecentNotesCount.Value, System.Math.Max(GeometryLifespanMs.Value * 2.5, 2000.0));
+                    baseObjects = GetRecentHitObjects(allHitObjects, curTime, RecentNotesCount.Value, Math.Max(GeometryLifespanMs.Value * 2.5, 2000.0));
                     activeSelected = filterContained(effectiveSelected, baseObjects);
                     break;
 
                 case SelectedHitObjectMode.VisibleOrSelected:
                     if (effectiveSelected.Count > 0 && isWithinSelectionTimeWindow(effectiveSelected, curTime))
                     {
-                        baseObjects = [..effectiveSelected];
+                        baseObjects = [.. effectiveSelected];
                         activeSelected = effectiveSelected;
                     }
                     else
@@ -905,7 +903,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
                     break;
 
                 case SelectedHitObjectMode.OnlySelected:
-                    baseObjects = [..effectiveSelected];
+                    baseObjects = [.. effectiveSelected];
                     activeSelected = effectiveSelected;
                     break;
 
@@ -934,8 +932,8 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
             }
 
             double beatLength = editorBeatmap.ControlPointInfo?.TimingPointAt(curTime)?.BeatLength ?? 500.0;
-            double windowBefore = System.Math.Max(1500.0, beatLength * 4);
-            double windowAfter = System.Math.Max(GeometryLifespanMs.Value, beatLength * 2);
+            double windowBefore = Math.Max(1500.0, beatLength * 4);
+            double windowAfter = Math.Max(GeometryLifespanMs.Value, beatLength * 2);
 
             return curTime >= minTime - windowBefore && curTime <= maxTime + windowAfter;
         }
@@ -1052,7 +1050,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
             }
             catch (Exception ex)
             {
-                osu.Framework.Logging.Logger.Log($"[GeometryDashboard] Render error: {ex.Message}", level: osu.Framework.Logging.LogLevel.Important);
+                Framework.Logging.Logger.Log($"[GeometryDashboard] Render error: {ex.Message}", level: Framework.Logging.LogLevel.Important);
             }
 
             PointCount.Value = points;
@@ -1062,7 +1060,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
 
         private static float? computeDrawableAlpha(IRelevantObject obj, int layerIndex, double curTime, double lifespan)
         {
-            float baseAlpha = (float)System.Math.Clamp(obj.Relevancy * 0.85, 0.2, 0.95);
+            float baseAlpha = (float)Math.Clamp(obj.Relevancy * 0.85, 0.2, 0.95);
             float timeFade = 1.0f;
 
             if (obj.IsLocked)
@@ -1072,11 +1070,11 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
             }
             else if (!obj.IsSelected && lifespan > 0)
             {
-                double age = System.Math.Abs(curTime - obj.Time);
+                double age = Math.Abs(curTime - obj.Time);
                 if (age > lifespan)
                     return null; // Fully expired past lifespan, skip rendering
 
-                timeFade = (float)System.Math.Clamp(1.0 - (age / lifespan), 0.15, 1.0);
+                timeFade = (float)Math.Clamp(1.0 - (age / lifespan), 0.15, 1.0);
             }
 
             float layerMultiplier = layerIndex switch
@@ -1102,7 +1100,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
                 return false;
 
             float length = Vector2.Distance(p1, p2);
-            float angle = MathHelper.RadiansToDegrees((float)System.Math.Atan2(p2.Y - p1.Y, p2.X - p1.X));
+            float angle = MathHelper.RadiansToDegrees((float)Math.Atan2(p2.Y - p1.Y, p2.X - p1.X));
 
             if (!GeometryMathExtensions.IsFinite(p1, p2) ||
                 !float.IsFinite(length) || !float.IsFinite(angle) || length < 0.1f)
@@ -1246,7 +1244,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overla
             if (!IsEnabled.Value || e.Repeat)
                 return false;
 
-            if (GetContainingInputManager()?.FocusedDrawable is osu.Framework.Graphics.UserInterface.TextBox)
+            if (GetContainingInputManager()?.FocusedDrawable is Framework.Graphics.UserInterface.TextBox)
                 return false;
 
             // Shift + N (Mapping Tools standard) or L / Alt + L (Lock/Freeze geometry)

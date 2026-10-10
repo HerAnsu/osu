@@ -9,10 +9,8 @@ using NUnit.Framework;
 using osu.Framework.Graphics.Primitives;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Graphics.UserInterface;
-using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Util;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Utils;
@@ -52,7 +50,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
                             new PathControlPoint(new Vector2(100, 0))
                         ], 150.0)
                     };
-                    slider.ApplyDefaults(new ControlPointInfo(), new osu.Game.Beatmaps.BeatmapDifficulty());
+                    slider.ApplyDefaults(new ControlPointInfo(), new Game.Beatmaps.BeatmapDifficulty());
                     testHitObjects.Add(slider);
                     testSliders.Add(slider);
                 }
@@ -63,7 +61,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
                         StartTime = time,
                         Position = new Vector2(x, y)
                     };
-                    circle.ApplyDefaults(new ControlPointInfo(), new osu.Game.Beatmaps.BeatmapDifficulty());
+                    circle.ApplyDefaults(new ControlPointInfo(), new Game.Beatmaps.BeatmapDifficulty());
                     testHitObjects.Add(circle);
                 }
             }
@@ -360,7 +358,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         private static bool canMergeBaseline(IReadOnlyList<OsuHitObject> objects) =>
             objects.Count > 1
             && (objects.Any(h => h is Slider)
-                || objects.Zip(objects.Skip(1), (h1, h2) => osu.Framework.Utils.Precision.DefinitelyBigger(Vector2.DistanceSquared(h1.Position, h2.Position), 1)).Any(x => x));
+                || objects.Zip(objects.Skip(1), (h1, h2) => Framework.Utils.Precision.DefinitelyBigger(Vector2.DistanceSquared(h1.Position, h2.Position), 1)).Any(x => x));
 
         private static bool canMergeOptimized(IReadOnlyList<OsuHitObject> objects)
         {
@@ -375,7 +373,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
 
             for (int i = 0; i < objects.Count - 1; i++)
             {
-                if (osu.Framework.Utils.Precision.DefinitelyBigger(Vector2.DistanceSquared(objects[i].Position, objects[i + 1].Position), 1))
+                if (Framework.Utils.Precision.DefinitelyBigger(Vector2.DistanceSquared(objects[i].Position, objects[i + 1].Position), 1))
                     return true;
             }
 
@@ -476,7 +474,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
             for (int i = 0; i < iterations; i++)
             {
                 var hitObjects = selectedItems.OfType<OsuHitObject>().Where(h => h is not Spinner).ToArray();
-                if (hitObjects.Any(h => osu.Framework.Utils.Precision.AlmostEquals(localDelta, -h.StackOffset)))
+                if (hitObjects.Any(h => Framework.Utils.Precision.AlmostEquals(localDelta, -h.StackOffset)))
                     continue;
 
                 foreach (var h in hitObjects)
@@ -503,7 +501,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
                 bool isStackCancel = false;
                 for (int j = 0; j < hitObjects.Length; j++)
                 {
-                    if (osu.Framework.Utils.Precision.AlmostEquals(localDelta, -hitObjects[j].StackOffset))
+                    if (Framework.Utils.Precision.AlmostEquals(localDelta, -hitObjects[j].StackOffset))
                     {
                         isStackCancel = true;
                         break;
@@ -572,15 +570,15 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
         [Test]
         public void BenchmarkLargeSelectionBoundingBox3000()
         {
-            var quads = new osu.Framework.Graphics.Primitives.Quad[3000];
+            var quads = new Quad[3000];
             for (int i = 0; i < 3000; i++)
             {
                 float x = (i % 64) * 8f;
                 float y = (i / 64) * 8f;
-                quads[i] = new osu.Framework.Graphics.Primitives.Quad(x, y, 64, 64);
+                quads[i] = new Quad(x, y, 64, 64);
             }
 
-            var matrix = osuTK.Matrix3.CreateScale(1.5f);
+            var matrix = Matrix3.CreateScale(1.5f);
 
             // Baseline: 3000 matrix multiplications per frame
             GC.Collect();
@@ -589,15 +587,15 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
 
             long allocBeforeBaseline = GC.GetAllocatedBytesForCurrentThread();
             var swBaseline = Stopwatch.StartNew();
-            osu.Framework.Graphics.Primitives.RectangleF rectBaseline = default;
+            RectangleF rectBaseline = default;
             int frames = 60;
             for (int f = 0; f < frames; f++)
             {
-                rectBaseline = osu.Framework.Graphics.Primitives.Quad.FromRectangle(new osu.Framework.Graphics.Primitives.RectangleF(quads[0].TopLeft.X * matrix.M11, quads[0].TopLeft.Y * matrix.M22, quads[0].Width * matrix.M11, quads[0].Height * matrix.M22)).AABBFloat;
+                rectBaseline = Quad.FromRectangle(new RectangleF(quads[0].TopLeft.X * matrix.M11, quads[0].TopLeft.Y * matrix.M22, quads[0].Width * matrix.M11, quads[0].Height * matrix.M22)).AABBFloat;
                 for (int i = 1; i < 3000; i++)
                 {
-                    var transformed = osu.Framework.Graphics.Primitives.Quad.FromRectangle(new osu.Framework.Graphics.Primitives.RectangleF(quads[i].TopLeft.X * matrix.M11, quads[i].TopLeft.Y * matrix.M22, quads[i].Width * matrix.M11, quads[i].Height * matrix.M22)).AABBFloat;
-                    rectBaseline = osu.Framework.Graphics.Primitives.RectangleF.Union(rectBaseline, transformed);
+                    var transformed = Quad.FromRectangle(new RectangleF(quads[i].TopLeft.X * matrix.M11, quads[i].TopLeft.Y * matrix.M22, quads[i].Width * matrix.M11, quads[i].Height * matrix.M22)).AABBFloat;
+                    rectBaseline = RectangleF.Union(rectBaseline, transformed);
                 }
             }
             swBaseline.Stop();
@@ -610,7 +608,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
 
             long allocBeforeOpt = GC.GetAllocatedBytesForCurrentThread();
             var swOpt = Stopwatch.StartNew();
-            osu.Framework.Graphics.Primitives.RectangleF rectOpt = default;
+            RectangleF rectOpt = default;
             for (int f = 0; f < frames; f++)
             {
                 var first = quads[0].AABBFloat;
@@ -628,7 +626,7 @@ namespace osu.Game.Rulesets.Osu.Tests.MappingTools
                     if (aabb.Bottom > maxY) maxY = aabb.Bottom;
                 }
 
-                rectOpt = osu.Framework.Graphics.Primitives.Quad.FromRectangle(new osu.Framework.Graphics.Primitives.RectangleF(minX * matrix.M11, minY * matrix.M22, (maxX - minX) * matrix.M11, (maxY - minY) * matrix.M22)).AABBFloat;
+                rectOpt = Quad.FromRectangle(new RectangleF(minX * matrix.M11, minY * matrix.M22, (maxX - minX) * matrix.M11, (maxY - minY) * matrix.M22)).AABBFloat;
             }
             swOpt.Stop();
             long allocOpt = GC.GetAllocatedBytesForCurrentThread() - allocBeforeOpt;

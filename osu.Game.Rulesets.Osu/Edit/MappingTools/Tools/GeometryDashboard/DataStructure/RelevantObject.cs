@@ -44,7 +44,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataSt
             get => time;
             set
             {
-                if (osu.Framework.Utils.Precision.AlmostEquals(time, value)) return;
+                if (Framework.Utils.Precision.AlmostEquals(time, value)) return;
 
                 time = value;
                 if (ChildObjects is null) return;
@@ -178,7 +178,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataSt
                 parentObjects = value;
                 derivations.Clear();
                 if (parentObjects.Count > 0)
-                    derivations.Add(new Derivation(Generator, [..parentObjects]));
+                    derivations.Add(new Derivation(Generator, [.. parentObjects]));
                 UpdateRelevancy();
                 UpdateTime();
             }
@@ -325,13 +325,13 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataSt
                     foreach (var d in ro.Derivations)
                     {
                         if (!hasMatchingDerivation(d.Generator, d.Parents))
-                            derivations.Add(new Derivation(d.Generator, [..d.Parents]));
+                            derivations.Add(new Derivation(d.Generator, [.. d.Parents]));
                     }
                 }
                 else if (ro.ParentObjects.Count > 0)
                 {
                     if (!hasMatchingDerivation(ro.Generator, ro.ParentObjects))
-                        derivations.Add(new Derivation(ro.Generator, [..ro.ParentObjects]));
+                        derivations.Add(new Derivation(ro.Generator, [.. ro.ParentObjects]));
                 }
             }
 

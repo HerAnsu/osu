@@ -2,9 +2,8 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
-using osuTK;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 
 namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators.Implementations
 {
@@ -43,7 +42,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
             if (bis2.LengthSquared > 1e-4 && GeometryMathExtensions.IsFinite(bis2))
                 list.Add(new(new(intersection, bis2)));
 
-            return [..list];
+            return [.. list];
         }
     }
 }

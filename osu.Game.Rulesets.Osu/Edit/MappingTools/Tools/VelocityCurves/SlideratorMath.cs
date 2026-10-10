@@ -112,22 +112,22 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.VelocityCurves
             // 1. High-resolution numerical integration of the velocity profile v(u)
             // v(u) = speed at normalized visual position u in [0, 1]
             // dt = du / v(u)
-            const int fineSamples = 400;
-            double[] timeCumul = new double[fineSamples + 1];
+            const int fine_samples = 400;
+            double[] timeCumul = new double[fine_samples + 1];
             timeCumul[0] = 0;
 
-            for (int i = 0; i < fineSamples; i++)
+            for (int i = 0; i < fine_samples; i++)
             {
-                double uMid = (i + 0.5) / fineSamples;
+                double uMid = (i + 0.5) / fine_samples;
                 double factor = VelocityCurveMath.EvaluateEasing(uMid, options.CurveType, options.WaveFrequency);
                 double speed = options.StartVelocity + (options.EndVelocity - options.StartVelocity) * factor;
                 double v = Math.Max(0.05, speed);
 
-                double dt = (1.0 / fineSamples) / v;
+                double dt = (1.0 / fine_samples) / v;
                 timeCumul[i + 1] = timeCumul[i] + dt;
             }
 
-            double totalDuration = timeCumul[fineSamples];
+            double totalDuration = timeCumul[fine_samples];
             if (totalDuration <= 1e-4)
                 return new SliderationResult(new List<PathControlPoint>(), 0, 0, 0, false, "Invalid velocity profile.");
 
@@ -147,7 +147,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.VelocityCurves
                 double targetT = ((double)k / numSegments) * totalDuration;
 
                 int low = 0;
-                int high = fineSamples;
+                int high = fine_samples;
                 while (high - low > 1)
                 {
                     int mid = (low + high) / 2;
@@ -161,7 +161,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.VelocityCurves
                     ? (targetT - timeCumul[low]) / (timeCumul[high] - timeCumul[low])
                     : 0.0;
 
-                double u = (low + frac) / fineSamples;
+                double u = (low + frac) / fine_samples;
                 uCheckpoints[k] = Math.Clamp(u, 0.0, 1.0);
             }
 
@@ -188,8 +188,10 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.VelocityCurves
             double targetSegDist = Math.Max(maxSegDist, 1.0);
 
             // 6. Build new control points with curvature preservation and smooth pauses
-            var newPoints = new List<PathControlPoint>();
-            newPoints.Add(new PathControlPoint(positions[0], PathType.BEZIER));
+            var newPoints = new List<PathControlPoint>
+            {
+                new PathControlPoint(positions[0], PathType.BEZIER)
+            };
 
             for (int k = 0; k < numSegments; k++)
             {

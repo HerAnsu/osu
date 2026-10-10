@@ -13,7 +13,6 @@ using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Localisation;
 using osu.Game.Overlays;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Overlay;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.UI.Components;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.UI.Sections;

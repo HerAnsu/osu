@@ -1,10 +1,9 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System;
 using System.Collections.Generic;
-using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry;
+using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.DataStructure;
 using osuTK;
 using Matrix2 = osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry.Matrix2;
 
@@ -16,15 +15,15 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
         public override string Tooltip => "Spins and scales virtual objects around a fixed point by a specified angle and scalar.";
         public override GeneratorType GeneratorType => GeneratorType.Advanced;
 
-        private ScaleRotateGeneratorSettings MySettings => (ScaleRotateGeneratorSettings)Settings;
+        private ScaleRotateGeneratorSettings mySettings => (ScaleRotateGeneratorSettings)Settings;
 
         public ScaleRotateGenerator()
             : base(new ScaleRotateGeneratorSettings())
         {
             ConfigureSettings(isActive: false, isDeep: true, relevancyRatio: 0.8, generatesInheritable: false);
-            MySettings.Angle.Value = 180;
-            MySettings.Scalar.Value = 1.0;
-            MySettings.OriginInputPredicate.Predicates.Add(new() { NeedSelected = true, NeedLocked = true, NeedGeneratedNotByThis = true });
+            mySettings.Angle.Value = 180;
+            mySettings.Scalar.Value = 1.0;
+            mySettings.OriginInputPredicate.Predicates.Add(new() { NeedSelected = true, NeedLocked = true, NeedGeneratedNotByThis = true });
             Settings.SyncFromPredicates();
         }
 
@@ -34,16 +33,16 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
             if (!GeometryMathExtensions.IsFinite(point1.Child, point2.Child))
                 return [];
 
-            double rad = MySettings.Angle.Value * System.Math.PI / 180.0;
+            double rad = mySettings.Angle.Value * System.Math.PI / 180.0;
             var rot = Matrix2.CreateRotation(rad);
-            float scale = (float)MySettings.Scalar.Value;
+            float scale = (float)mySettings.Scalar.Value;
             if (!float.IsFinite(scale)) return [];
 
             List<RelevantPoint> points = new(2);
 
             void tryAddPoint(RelevantPoint origin, RelevantPoint other)
             {
-                if (MySettings.OriginInputPredicate.Check(origin, this) && MySettings.OtherInputPredicate.Check(other, this))
+                if (mySettings.OriginInputPredicate.Check(origin, this) && mySettings.OtherInputPredicate.Check(other, this))
                 {
                     var res = Matrix2.Mult(rot, other.Child - origin.Child) * scale + origin.Child;
                     if (GeometryMathExtensions.IsFinite(res))
@@ -54,13 +53,13 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
             tryAddPoint(point1, point2);
             tryAddPoint(point2, point1);
 
-            return [..points];
+            return [.. points];
         }
 
         [RelevantObjectsGeneratorMethod]
         public RelevantLine? GetRelevantObjects(RelevantPoint origin, RelevantLine line)
         {
-            if (!MySettings.OriginInputPredicate.Check(origin, this) || !MySettings.OtherInputPredicate.Check(line, this))
+            if (!mySettings.OriginInputPredicate.Check(origin, this) || !mySettings.OtherInputPredicate.Check(line, this))
                 return null;
 
             if (!GeometryMathExtensions.IsFinite(origin.Child, line.Child.PositionVector, line.Child.DirectionVector) ||
@@ -69,9 +68,9 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
                 return null;
             }
 
-            double rad = MySettings.Angle.Value * System.Math.PI / 180.0;
+            double rad = mySettings.Angle.Value * System.Math.PI / 180.0;
             var rot = Matrix2.CreateRotation(rad);
-            float scale = (float)MySettings.Scalar.Value;
+            float scale = (float)mySettings.Scalar.Value;
             if (!float.IsFinite(scale) || System.Math.Abs(scale) < 1e-4f) return null;
 
             var p1 = Matrix2.Mult(rot, line.Child.PositionVector - origin.Child) * scale + origin.Child;
@@ -86,7 +85,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
         [RelevantObjectsGeneratorMethod]
         public RelevantCircle? GetRelevantObjects(RelevantPoint origin, RelevantCircle circle)
         {
-            if (!MySettings.OriginInputPredicate.Check(origin, this) || !MySettings.OtherInputPredicate.Check(circle, this))
+            if (!mySettings.OriginInputPredicate.Check(origin, this) || !mySettings.OtherInputPredicate.Check(circle, this))
                 return null;
 
             if (!GeometryMathExtensions.IsFinite(origin.Child, circle.Child.Centre) ||
@@ -95,9 +94,9 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
                 return null;
             }
 
-            double rad = MySettings.Angle.Value * System.Math.PI / 180.0;
+            double rad = mySettings.Angle.Value * System.Math.PI / 180.0;
             var rot = Matrix2.CreateRotation(rad);
-            float scale = (float)MySettings.Scalar.Value;
+            float scale = (float)mySettings.Scalar.Value;
             if (!float.IsFinite(scale) || scale <= 0) return null;
 
             var newCentre = Matrix2.Mult(rot, circle.Child.Centre - origin.Child) * scale + origin.Child;

@@ -1,7 +1,6 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Utils;
@@ -32,7 +31,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Util
         {
             if (ho is Slider slider)
             {
-                var endOffset = (Vector2)slider.Path.PositionAt(1.0);
+                var endOffset = slider.Path.PositionAt(1.0);
                 var endPos = ho.Position + endOffset;
                 return GeometryMathExtensions.IsFinite(endPos) ? endPos : ho.Position;
             }
@@ -228,7 +227,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Util
                         for (int i = 0; i < numPoints; i++)
                         {
                             double progress = (double)i / (numPoints - 1);
-                            var p = pos + (Vector2)slider.Path.PositionAt(progress);
+                            var p = pos + slider.Path.PositionAt(progress);
                             if (GeometryMathExtensions.IsFinite(p))
                             {
                                 if (p.X < minX) minX = p.X;
@@ -290,7 +289,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Util
                         for (int i = 0; i < numPoints; i++)
                         {
                             double progress = (double)i / (numPoints - 1);
-                            var p = pos + (Vector2)slider.Path.PositionAt(progress);
+                            var p = pos + slider.Path.PositionAt(progress);
                             if (GeometryMathExtensions.IsFinite(p))
                             {
                                 double d = Vector2.Distance(p, point);

@@ -62,7 +62,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
                 int k = dependencies.Length;
                 for (int start = 0; start <= inheritable.Count - k; start++)
                 {
-                    var window = new object[k];
+                    object[] window = new object[k];
                     for (int j = 0; j < k; j++)
                         window[j] = inheritable[start + j];
                     yield return window;
@@ -71,7 +71,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
                 yield break;
             }
 
-            var sortedObjects = collection.GetSortedSubset([..dependencies]);
+            var sortedObjects = collection.GetSortedSubset([.. dependencies]);
             if (sortedObjects.Count < dependencies.Length)
                 yield break;
 
@@ -112,7 +112,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
 
                     if (indicesFound.Count == dependencies.Length)
                     {
-                        var result = new object[dependencies.Length];
+                        object[] result = new object[dependencies.Length];
                         Array.Copy(combination, result, dependencies.Length);
                         yield return result;
 
@@ -206,10 +206,10 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
                 typeObjects[type] = filtered.ToArray();
             }
 
-            var currentCombination = new object[dependencies.Length];
-            var usedIndices = new int[dependencies.Length];
+            object[] currentCombination = new object[dependencies.Length];
+            int[] usedIndices = new int[dependencies.Length];
 
-            foreach (var combination in generateCombinationsRecursive(0))
+            foreach (object[] combination in generateCombinationsRecursive(0))
                 yield return combination;
 
             IEnumerable<object[]> generateCombinationsRecursive(int slot)
@@ -238,7 +238,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
                     currentCombination[slot] = candidates[i];
                     usedIndices[slot] = i;
 
-                    foreach (var comb in generateCombinationsRecursive(slot + 1))
+                    foreach (object[] comb in generateCombinationsRecursive(slot + 1))
                         yield return comb;
                 }
             }

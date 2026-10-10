@@ -134,7 +134,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Util
                 return precedingCandidates;
             }
 
-            double futureLimit = currentTime + System.Math.Max(maxLifespanMs, 500.0);
+            double futureLimit = currentTime + Math.Max(maxLifespanMs, 500.0);
             var futureCandidates = new List<OsuHitObject>();
 
             low = 0;

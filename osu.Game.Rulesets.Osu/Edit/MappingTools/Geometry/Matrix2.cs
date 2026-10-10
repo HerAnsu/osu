@@ -25,8 +25,8 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
 
         public static Matrix2 CreateRotation(double radians)
         {
-            float cos = (float)System.Math.Cos(radians);
-            float sin = (float)System.Math.Sin(radians);
+            float cos = (float)Math.Cos(radians);
+            float sin = (float)Math.Sin(radians);
             return new(new(cos, -sin), new(sin, cos));
         }
 

@@ -45,7 +45,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
             if (Precision.AlmostEquals(len, 0))
                 return Vector2.Distance(line.PositionVector, point);
 
-            return System.Math.Abs(
+            return Math.Abs(
                 line.DirectionVector.Y * point.X - line.DirectionVector.X * point.Y +
                 line.PositionVector.Y * line.DirectionVector.X - line.PositionVector.X * line.DirectionVector.Y) / len;
         }
@@ -124,7 +124,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Geometry
                 }
             }
 
-            intersections = [..list];
+            intersections = [.. list];
             return intersections.Length > 0;
         }
 

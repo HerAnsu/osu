@@ -1,7 +1,6 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System;
 using osu.Framework.Bindables;
 using osu.Game.Localisation;
 using osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Generators;
@@ -11,7 +10,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard
 {
     public static class GeometryDashboardStrings
     {
-        public static readonly Bindable<Language> ActiveLanguage = new Bindable<Language>(Language.ru);
+        public static Bindable<Language> ActiveLanguage { get; } = new Bindable<Language>(Language.ru);
 
         public static bool IsRussian => ActiveLanguage.Value == Language.ru;
 

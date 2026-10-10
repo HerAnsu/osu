@@ -55,7 +55,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
             this.storage = storage?.GetStorageForDirectory("mapping-tools");
             if (this.storage is null)
             {
-                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
                 fallbackFilePath = Path.Combine(appData, "osu", "mapping-tools", filename);
             }
 
@@ -139,7 +139,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
                 }
                 else if (fallbackFilePath is not null)
                 {
-                    var dir = Path.GetDirectoryName(fallbackFilePath);
+                    string? dir = Path.GetDirectoryName(fallbackFilePath);
                     if (!string.IsNullOrEmpty(dir))
                         Directory.CreateDirectory(dir);
 
@@ -207,7 +207,7 @@ namespace osu.Game.Rulesets.Osu.Edit.MappingTools.Tools.GeometryDashboard.Genera
                     Id = cp.Id,
                     Name = cp.Name,
                     IsCustom = true,
-                    ActiveGeneratorTypeNames = [..cp.ActiveGenerators]
+                    ActiveGeneratorTypeNames = [.. cp.ActiveGenerators]
                 });
             }
 

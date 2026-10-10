@@ -3,13 +3,11 @@
 
 #nullable disable
 
-using osu.Framework.Graphics;
-using osu.Game.Online.Chat;
-using osuTK;
 using System;
 using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
+using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Testing;
@@ -19,8 +17,10 @@ using osu.Game.Graphics.Sprites;
 using osu.Game.Online.API;
 using osu.Game.Online.API.Requests;
 using osu.Game.Online.API.Requests.Responses;
+using osu.Game.Online.Chat;
 using osu.Game.Overlays;
 using osu.Game.Overlays.Chat;
+using osuTK;
 using osuTK.Input;
 
 namespace osu.Game.Tests.Visual.Online
