@@ -281,6 +281,9 @@ namespace osu.Game.Screens.Edit
 
             editorBeatmap.DistanceSpacing = newBeatmap.DistanceSpacing;
             editorBeatmap.GridSize = newBeatmap.GridSize;
+            editorBeatmap.GridType = newBeatmap.GridType;
+            editorBeatmap.GridOffset = newBeatmap.GridOffset;
+            editorBeatmap.GridRotation = newBeatmap.GridRotation;
             editorBeatmap.TimelineZoom = newBeatmap.TimelineZoom;
 
             if (!editorBeatmap.SliderVelocityPresets.SequenceEqual(newBeatmap.SliderVelocityPresets))

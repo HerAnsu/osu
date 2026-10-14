@@ -127,6 +127,12 @@ namespace osu.Game.Beatmaps.Formats
             writer.WriteLine(FormattableString.Invariant($"DistanceSpacing: {beatmap.DistanceSpacing}"));
             writer.WriteLine(FormattableString.Invariant($"BeatDivisor: {beatmap.BeatmapInfo.BeatDivisor}"));
             writer.WriteLine(FormattableString.Invariant($"GridSize: {beatmap.GridSize}"));
+            if (beatmap.GridType != PositionSnapGridType.Square)
+                writer.WriteLine(FormattableString.Invariant($"GridType: {beatmap.GridType}"));
+            if (beatmap.GridOffset != Vector2.Zero)
+                writer.WriteLine(FormattableString.Invariant($"GridOffset: {beatmap.GridOffset.X},{beatmap.GridOffset.Y}"));
+            if (beatmap.GridRotation != 0)
+                writer.WriteLine(FormattableString.Invariant($"GridRotation: {beatmap.GridRotation}"));
             writer.WriteLine(FormattableString.Invariant($"TimelineZoom: {beatmap.TimelineZoom}"));
             writer.WriteLine(FormattableString.Invariant($@"VelocityPresets: {string.Join(',', beatmap.SliderVelocityPresets.Select(sv => sv.ToString(CultureInfo.InvariantCulture)))}"));
         }

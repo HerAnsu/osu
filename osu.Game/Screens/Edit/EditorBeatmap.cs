@@ -21,6 +21,7 @@ using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Skinning;
 using osu.Game.Storyboards;
+using osuTK;
 
 namespace osu.Game.Screens.Edit
 {
@@ -298,6 +299,24 @@ namespace osu.Game.Screens.Edit
         {
             get => PlayableBeatmap.GridSize;
             set => PlayableBeatmap.GridSize = value;
+        }
+
+        public PositionSnapGridType GridType
+        {
+            get => PlayableBeatmap.GridType;
+            set => PlayableBeatmap.GridType = value;
+        }
+
+        public Vector2 GridOffset
+        {
+            get => PlayableBeatmap.GridOffset;
+            set => PlayableBeatmap.GridOffset = value;
+        }
+
+        public float GridRotation
+        {
+            get => PlayableBeatmap.GridRotation;
+            set => PlayableBeatmap.GridRotation = value;
         }
 
         public double TimelineZoom

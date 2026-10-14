@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -35,6 +35,9 @@ namespace osu.Game.Tests.Beatmaps
             SamplesMatchPlaybackRate = baseBeatmap.SamplesMatchPlaybackRate;
             DistanceSpacing = baseBeatmap.DistanceSpacing;
             GridSize = baseBeatmap.GridSize;
+            GridType = baseBeatmap.GridType;
+            GridOffset = baseBeatmap.GridOffset;
+            GridRotation = baseBeatmap.GridRotation;
             TimelineZoom = baseBeatmap.TimelineZoom;
             CountdownOffset = baseBeatmap.CountdownOffset;
 

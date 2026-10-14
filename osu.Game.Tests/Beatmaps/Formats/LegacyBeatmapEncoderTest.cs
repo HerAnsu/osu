@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -282,6 +282,41 @@ namespace osu.Game.Tests.Beatmaps.Formats
             var decodedAfterEncode = DecodeFromLegacy(encoded, beatmaps_resource_store, string.Empty);
 
             Assert.That(decodedAfterEncode.Beatmap.SliderVelocityPresets, Is.EquivalentTo(beatmap.SliderVelocityPresets));
+        }
+
+        [Test]
+        [SetCulture("pl-PL")]
+        public void TestGridSettingsPersistence()
+        {
+            var beatmap = new Beatmap
+            {
+                GridType = PositionSnapGridType.Triangle,
+                GridOffset = new Vector2(10.5f, -20.25f),
+                GridRotation = 25.5f,
+            };
+
+            var encoded = EncodeToLegacy(new BeatmapComponents(beatmap, new TestLegacySkin(beatmaps_resource_store, string.Empty), new Storyboard()));
+            var decodedAfterEncode = DecodeFromLegacy(encoded, beatmaps_resource_store, string.Empty);
+
+            Assert.That(decodedAfterEncode.Beatmap.GridType, Is.EqualTo(PositionSnapGridType.Triangle));
+            Assert.That(decodedAfterEncode.Beatmap.GridOffset, Is.EqualTo(new Vector2(10.5f, -20.25f)));
+            Assert.That(decodedAfterEncode.Beatmap.GridRotation, Is.EqualTo(25.5f));
+        }
+
+        [Test]
+        public void TestDefaultGridSettingsNotEncoded()
+        {
+            var beatmap = new Beatmap();
+
+            var encoded = EncodeToLegacy(new BeatmapComponents(beatmap, new TestLegacySkin(beatmaps_resource_store, string.Empty), new Storyboard()));
+
+            using (var reader = new StreamReader(encoded))
+            {
+                string text = reader.ReadToEnd();
+                Assert.That(text, Does.Not.Contain("GridType:"));
+                Assert.That(text, Does.Not.Contain("GridOffset:"));
+                Assert.That(text, Does.Not.Contain("GridRotation:"));
+            }
         }
 
         [TestCaseSource(nameof(allBeatmaps))]

@@ -12,6 +12,7 @@ using osu.Framework.Graphics.Sprites;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
 using osu.Framework.Utils;
+using osu.Game.Beatmaps;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Input.Bindings;
@@ -194,6 +195,10 @@ namespace osu.Game.Rulesets.Osu.Edit
                 () => GridType.Value = PositionSnapGridType.Circle,
                 () => new SpriteIcon { Icon = FontAwesome.Regular.Circle }));
 
+            GridType.Value = editorBeatmap.GridType;
+            StartPositionX.Value = Math.Clamp(OsuPlayfield.BASE_SIZE.X / 2 + editorBeatmap.GridOffset.X, StartPositionX.MinValue, StartPositionX.MaxValue);
+            StartPositionY.Value = Math.Clamp(OsuPlayfield.BASE_SIZE.Y / 2 + editorBeatmap.GridOffset.Y, StartPositionY.MinValue, StartPositionY.MaxValue);
+            GridLinesRotation.Value = editorBeatmap.GridRotation;
             GridLineSpacing.Value = editorBeatmap.GridSize;
         }
 
@@ -201,13 +206,14 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             base.LoadComplete();
 
-            gridTypeButtons.Items.First().Select();
+            gridTypeButtons.Items.ElementAt((int)editorBeatmap.GridType).Select();
 
             StartPositionX.BindValueChanged(x =>
             {
                 startPositionXSlider.ContractedLabelText = $"X: {x.NewValue:#,0.##}";
                 startPositionXSlider.Current.Value = x.NewValue - OsuPlayfield.BASE_SIZE.X / 2;
                 StartPosition.Value = new Vector2(x.NewValue, StartPosition.Value.Y);
+                editorBeatmap.GridOffset = new Vector2(x.NewValue - OsuPlayfield.BASE_SIZE.X / 2, editorBeatmap.GridOffset.Y);
             }, true);
 
             StartPositionY.BindValueChanged(y =>
@@ -215,6 +221,7 @@ namespace osu.Game.Rulesets.Osu.Edit
                 startPositionYSlider.ContractedLabelText = $"Y: {y.NewValue:#,0.##}";
                 startPositionYSlider.Current.Value = y.NewValue - OsuPlayfield.BASE_SIZE.Y / 2;
                 StartPosition.Value = new Vector2(StartPosition.Value.X, y.NewValue);
+                editorBeatmap.GridOffset = new Vector2(editorBeatmap.GridOffset.X, y.NewValue - OsuPlayfield.BASE_SIZE.Y / 2);
             }, true);
 
             startPositionXSlider.Current.BindValueChanged(x =>
@@ -243,6 +250,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             GridLinesRotation.BindValueChanged(rotation =>
             {
                 gridLinesRotationSlider.ContractedLabelText = $"R: {rotation.NewValue:#,0.##}";
+                editorBeatmap.GridRotation = rotation.NewValue;
             }, true);
 
             GridType.BindValueChanged(v =>
@@ -265,6 +273,8 @@ namespace osu.Game.Rulesets.Osu.Edit
                         GridLinesRotation.MaxValue = 30;
                         break;
                 }
+
+                editorBeatmap.GridType = v.NewValue;
             }, true);
 
             if (expandingContainer != null)
@@ -286,6 +296,10 @@ namespace osu.Game.Rulesets.Osu.Edit
                 return 0;
 
             float halfPeriod = period * 0.5f;
+
+            if (Precision.AlmostEquals(MathF.Abs(rotation), halfPeriod))
+                return rotation;
+
             float norm = (((rotation + halfPeriod) % period) + period) % period - halfPeriod;
             return Math.Clamp(norm, -halfPeriod, halfPeriod);
         }
@@ -354,11 +368,5 @@ namespace osu.Game.Rulesets.Osu.Edit
             }
         }
     }
-
-    public enum PositionSnapGridType
-    {
-        Square,
-        Triangle,
-        Circle,
-    }
 }
+

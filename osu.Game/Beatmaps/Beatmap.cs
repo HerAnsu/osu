@@ -11,6 +11,7 @@ using osu.Game.Beatmaps.Formats;
 using osu.Game.Beatmaps.Timing;
 using osu.Game.IO.Serialization.Converters;
 using osu.Game.Rulesets.Objects;
+using osuTK;
 
 namespace osu.Game.Beatmaps
 {
@@ -136,7 +137,13 @@ namespace osu.Game.Beatmaps
 
         public double DistanceSpacing { get; set; } = 1.0;
 
-        public int GridSize { get; set; }
+        public int GridSize { get; set; } = 4;
+
+        public PositionSnapGridType GridType { get; set; } = PositionSnapGridType.Square;
+
+        public Vector2 GridOffset { get; set; } = Vector2.Zero;
+
+        public float GridRotation { get; set; }
 
         public double TimelineZoom { get; set; } = 1.0;
 

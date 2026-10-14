@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -19,6 +19,7 @@ using osu.Game.Rulesets.Objects.Legacy;
 using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Screens.Edit;
 using osu.Game.Utils;
+using osuTK;
 
 namespace osu.Game.Beatmaps.Formats
 {
@@ -340,6 +341,26 @@ namespace osu.Game.Beatmaps.Formats
 
                 case @"GridSize":
                     beatmap.GridSize = Parsing.ParseInt(pair.Value);
+                    break;
+
+                case @"GridType":
+                    if (Enum.TryParse<PositionSnapGridType>(pair.Value, true, out var gridType))
+                        beatmap.GridType = gridType;
+                    break;
+
+                case @"GridOffset":
+                    var offsetParts = pair.Value.Split(',');
+                    if (offsetParts.Length == 2 &&
+                        float.TryParse(offsetParts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float ox) &&
+                        float.TryParse(offsetParts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float oy))
+                    {
+                        beatmap.GridOffset = new Vector2(ox, oy);
+                    }
+                    break;
+
+                case @"GridRotation":
+                    if (float.TryParse(pair.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float rot))
+                        beatmap.GridRotation = rot;
                     break;
 
                 case @"TimelineZoom":

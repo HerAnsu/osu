@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -10,6 +10,7 @@ using osu.Game.Beatmaps.Timing;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Scoring;
+using osuTK;
 
 namespace osu.Game.Beatmaps
 {
@@ -91,6 +92,12 @@ namespace osu.Game.Beatmaps
         double DistanceSpacing { get; internal set; }
 
         int GridSize { get; internal set; }
+
+        PositionSnapGridType GridType { get; internal set; }
+
+        Vector2 GridOffset { get; internal set; }
+
+        float GridRotation { get; internal set; }
 
         double TimelineZoom { get; internal set; }
 
