@@ -4,12 +4,16 @@
 #nullable disable
 
 using NUnit.Framework;
+using osu.Framework.Allocation;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
+using osu.Game.Configuration;
+using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles;
 using osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Objects.Drawables;
+using osu.Game.Screens.Edit;
 using osu.Game.Tests.Visual;
 using osuTK;
 
@@ -17,6 +21,9 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
 {
     public partial class TestSceneHitCircleSelectionBlueprint : SelectionBlueprintTestScene
     {
+        [Resolved]
+        private OsuConfigManager config { get; set; } = null!;
+
         private HitCircle hitCircle;
         private DrawableHitCircle drawableObject;
         private TestBlueprint blueprint;
@@ -59,6 +66,36 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
         {
             AddStep("set stacking", () => hitCircle.StackHeight = 5);
             AddAssert("blueprint positioned over hitobject", () => blueprint.CirclePiece.Position == hitCircle.StackedPosition);
+        }
+
+        [Test]
+        public void TestNotSelectableAfterStartTime()
+        {
+            AddStep("set start time", () =>
+            {
+                hitCircle.StartTime = 1000;
+                hitCircle.ApplyDefaults(new ControlPointInfo(), new BeatmapDifficulty { CircleSize = 2 });
+                drawableObject.Apply(hitCircle);
+            });
+            AddStep("seek before start time", () => EditorClock.Seek(hitCircle.StartTime - 100));
+            AddStep("deselect", () => blueprint.Deselect());
+            AddAssert("is selectable before start time", () => blueprint.IsSelectable);
+
+            AddStep("seek after start time", () => EditorClock.Seek(hitCircle.StartTime + 100));
+            AddAssert("is not selectable after start time when unselected", () => !blueprint.IsSelectable);
+
+            AddStep("select blueprint", () => blueprint.Select());
+            AddAssert("is selectable when selected", () => blueprint.IsSelectable);
+        }
+
+        [Test]
+        public void TestHitAnimationRestoredWhenShowHitMarkersOff()
+        {
+            AddStep("disable hit markers", () => config.SetValue(OsuSetting.EditorShowHitMarkers, false));
+            AddStep("seek after start time", () => EditorClock.Seek(hitCircle.StartTime + 100));
+            AddUntilStep("drawable state is Hit", () => drawableObject.State.Value == ArmedState.Hit);
+
+            AddStep("re-enable hit markers", () => config.SetValue(OsuSetting.EditorShowHitMarkers, true));
         }
 
         private partial class TestBlueprint : HitCircleSelectionBlueprint

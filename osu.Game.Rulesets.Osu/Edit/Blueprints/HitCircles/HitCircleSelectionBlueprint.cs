@@ -6,6 +6,7 @@ using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Primitives;
 using osu.Game.Configuration;
+using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Objects.Drawables;
@@ -41,11 +42,11 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles
         {
             base.LoadComplete();
 
-            showHitMarkers.BindValueChanged(_ =>
+            showHitMarkers.BindValueChanged(markers =>
             {
-                if (!showHitMarkers.Value)
+                if (!markers.NewValue)
                     DrawableObject?.RestoreHitAnimations();
-            });
+            }, true);
         }
 
         protected override void Update()
@@ -57,6 +58,8 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles
 
             if (showHitMarkers.Value)
                 DrawableObject?.SuppressHitAnimations();
+            else if (Time.Current >= HitObject.StartTime && DrawableObject?.State.Value == ArmedState.Idle)
+                DrawableObject?.RestoreHitAnimations();
         }
 
         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) =>

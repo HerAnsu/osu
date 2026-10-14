@@ -45,7 +45,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints
         public override bool IsSelectable =>
             // Bypass fade out extension from hit markers for selection purposes.
             // This is to match stable, where even when the afterimage hit markers are still visible, objects are not selectable.
-            base.ShouldBeAlive;
+            base.ShouldBeAlive && (IsSelected || editorClock == null || editorClock.CurrentTime <= Item.GetEndTime());
 
         protected OsuSelectionBlueprint(T hitObject)
             : base(hitObject)

@@ -14,7 +14,7 @@ namespace osu.Game.Tests.Visual
     public abstract partial class SelectionBlueprintTestScene : OsuManualInputManagerTestScene
     {
         [Cached]
-        private readonly EditorClock editorClock = new EditorClock();
+        protected readonly EditorClock EditorClock = new EditorClock();
 
         protected override Container<Drawable> Content => content;
         private readonly Container content;
@@ -23,10 +23,10 @@ namespace osu.Game.Tests.Visual
         {
             base.Content.AddRange(new Drawable[]
             {
-                editorClock,
+                EditorClock,
                 content = new Container
                 {
-                    Clock = new FramedClock(new StopwatchClock()),
+                    Clock = EditorClock,
                     RelativeSizeAxes = Axes.Both
                 }
             });

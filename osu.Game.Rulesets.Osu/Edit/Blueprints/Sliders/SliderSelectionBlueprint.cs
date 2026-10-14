@@ -19,6 +19,7 @@ using osu.Game.Configuration;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu.Beatmaps;
 using osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components;
@@ -127,11 +128,11 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             if (editorBeatmap != null)
                 selectedObjects.BindTo(editorBeatmap.SelectedHitObjects);
             selectedObjects.BindCollectionChanged((_, _) => updateVisualDefinition(), true);
-            showHitMarkers.BindValueChanged(_ =>
+            showHitMarkers.BindValueChanged(markers =>
             {
-                if (!showHitMarkers.Value)
+                if (!markers.NewValue)
                     DrawableObject?.RestoreHitAnimations();
-            });
+            }, true);
         }
 
         public override bool HandleQuickDeletion()
@@ -158,6 +159,8 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
             if (showHitMarkers.Value)
                 DrawableObject?.SuppressHitAnimations();
+            else if (Time.Current >= HitObject.GetEndTime() && DrawableObject?.State.Value == ArmedState.Idle)
+                DrawableObject?.RestoreHitAnimations();
         }
 
         protected override bool OnHover(HoverEvent e)
