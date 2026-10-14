@@ -16,6 +16,7 @@ using osu.Framework.Input;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
 using osu.Framework.Logging;
+using osu.Framework.Utils;
 using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Graphics;
@@ -27,6 +28,7 @@ using osu.Game.Rulesets.Edit.Tools;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Drawables;
+using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.UI;
 using osu.Game.Rulesets.UI.Scrolling;
 using osu.Game.Screens.Edit;
@@ -454,6 +456,14 @@ namespace osu.Game.Rulesets.Edit
             EditorBeatmap.PlacementObject.Value = null;
         }
 
+        public override bool ReplacesExistingObject(HitObject newObject, HitObject existingObject)
+        {
+            if (blueprintContainer?.CurrentHitObjectPlacement?.HitObject == newObject)
+                return blueprintContainer.CurrentHitObjectPlacement.ReplacesExistingObject(existingObject);
+
+            return base.ReplacesExistingObject(newObject, existingObject);
+        }
+
         public void CommitPlacement(HitObject hitObject)
         {
             EditorBeatmap.PlacementObject.Value = null;
@@ -461,7 +471,7 @@ namespace osu.Game.Rulesets.Edit
             EditorBeatmap.BeginChange();
             try
             {
-                foreach (var h in EditorBeatmap.HitObjects.Where(ho => blueprintContainer.CurrentHitObjectPlacement?.ReplacesExistingObject(ho) == true).ToArray())
+                foreach (var h in EditorBeatmap.HitObjects.Where(ho => ReplacesExistingObject(hitObject, ho)).ToArray())
                     EditorBeatmap.Remove(h);
                 EditorBeatmap.Add(hitObject);
             }
@@ -566,6 +576,20 @@ namespace osu.Game.Rulesets.Edit
         /// Whether the user's cursor is currently in an area of the <see cref="HitObjectComposer"/> that is valid for placement.
         /// </summary>
         public abstract bool CursorInPlacementArea { get; }
+
+        /// <summary>
+        /// Whether an existing <see cref="HitObject"/> should be removed because <paramref name="newObject"/> is being placed or pasted on top of it.
+        /// </summary>
+        public virtual bool ReplacesExistingObject(HitObject newObject, HitObject existingObject)
+        {
+            if (!Precision.AlmostEquals(existingObject.StartTime, newObject.StartTime, 2))
+                return false;
+
+            if (newObject is IHasColumn newCol && existingObject is IHasColumn existingCol)
+                return newCol.Column == existingCol.Column;
+
+            return true;
+        }
 
         /// <summary>
         /// Returns a string representing the current selection.

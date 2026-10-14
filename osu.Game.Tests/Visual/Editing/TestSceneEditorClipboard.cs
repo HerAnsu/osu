@@ -6,6 +6,7 @@
 using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Testing;
+using osu.Framework.Utils;
 using osu.Game.Beatmaps;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Edit;
@@ -150,6 +151,38 @@ namespace osu.Game.Tests.Visual.Editing
 
             AddUntilStep("timeline selection box is visible", () => Editor.ChildrenOfType<Timeline>().First().ChildrenOfType<EditorSelectionHandler>().First().Alpha > 0);
             AddUntilStep("composer selection box is visible", () => Editor.ChildrenOfType<HitObjectComposer>().First().ChildrenOfType<EditorSelectionHandler>().First().Alpha > 0);
+        }
+
+        [Test]
+        public void TestPasteReplacesExistingObjectAtSameTimestamp()
+        {
+            double targetTime = 0;
+            HitCircle existingObject = null;
+
+            AddStep("add existing hitobject", () =>
+            {
+                targetTime = EditorBeatmap.SnapTime(1000, null);
+                EditorBeatmap.Add(existingObject = new HitCircle { StartTime = targetTime, Position = new Vector2(100) });
+            });
+
+            var copiedObject = new HitCircle { StartTime = 2000, Position = new Vector2(200) };
+            AddStep("add copied hitobject", () => EditorBeatmap.Add(copiedObject));
+            AddStep("select copied hitobject", () =>
+            {
+                EditorBeatmap.SelectedHitObjects.Clear();
+                EditorBeatmap.SelectedHitObjects.Add(copiedObject);
+            });
+            AddStep("copy hitobject", () => Editor.Copy());
+
+            AddStep("seek to target time", () => EditorClock.Seek(targetTime));
+            AddStep("paste hitobject", () => Editor.Paste());
+
+            AddAssert("are two objects total", () => EditorBeatmap.HitObjects.Count == 2);
+            AddAssert("existing object at target time was replaced", () =>
+            {
+                var atTarget = EditorBeatmap.HitObjects.Single(h => Precision.AlmostEquals(h.StartTime, targetTime));
+                return atTarget != existingObject && Precision.AlmostEquals(((HitCircle)atTarget).Position.X, 200);
+            });
         }
 
         [Test]

@@ -1025,11 +1025,18 @@ namespace osu.Game.Screens.Edit
             if (!canCopy.Value)
                 return;
 
-            // This is an initial implementation just to get an idea of how people used this function.
-            // There are a couple of differences from osu!stable's implementation which will require more work to match:
-            // - The "clipboard" is not populated during the duplication process.
-            // - The duplicated hitobjects are inserted after the original pattern (add one beat_length and then quantize using beat snap).
-            // - The duplicated hitobjects are selected (but this is also applied for all paste operations so should be changed there).
+            // In osu!stable, duplicating hitobjects inserts them after the original pattern
+            // (advance by beat length and quantize using beat snap).
+            if (editorBeatmap?.SelectedHitObjects.Count > 0 && clock != null)
+            {
+                double maxEndTime = editorBeatmap.SelectedHitObjects.Max(h => h.GetEndTime());
+                double beatLength = editorBeatmap.GetBeatLengthAtTime(maxEndTime);
+                double nextTime = editorBeatmap.SnapTime(maxEndTime + beatLength, null);
+
+                if (double.IsFinite(nextTime))
+                    clock.Seek(nextTime);
+            }
+
             Copy();
             Paste();
         }
