@@ -127,6 +127,7 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
             {
                 InputManager.PressKey(Key.ShiftLeft);
                 InputManager.PressButton(MouseButton.Right);
+                InputManager.ReleaseButton(MouseButton.Right);
                 InputManager.ReleaseKey(Key.ShiftLeft);
             });
             assertSliderSnapped(true);
@@ -352,6 +353,64 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
                 osuScaleHandler.Commit();
             });
             AddAssert("scale is not clamped to 1", () => clamped.X > 1.5f && clamped.Y > 1.5f);
+        }
+
+        [Test]
+        public void TestRemovingControlPointFromShortSliderDoesNotDeleteSlider()
+        {
+            AddStep("shorten slider", () =>
+            {
+                slider.Path.ControlPoints[1].Position = new Vector2(10, 10);
+                slider.Path.ControlPoints[2].Position = new Vector2(25, 0);
+            });
+            AddStep("select slider", () => EditorBeatmap.SelectedHitObjects.Add(slider));
+            AddStep("move mouse to second control point", () =>
+            {
+                var secondPiece = this.ChildrenOfType<PathControlPointPiece<Slider>>().Single(piece => piece.ControlPoint == slider.Path.ControlPoints[1]);
+                InputManager.MoveMouseTo(secondPiece);
+            });
+            AddStep("quick delete", () =>
+            {
+                InputManager.PressKey(Key.ShiftLeft);
+                InputManager.PressButton(MouseButton.Right);
+                InputManager.ReleaseButton(MouseButton.Right);
+                InputManager.ReleaseKey(Key.ShiftLeft);
+            });
+            AddAssert("slider is not deleted", () => EditorBeatmap.HitObjects.Contains(slider));
+            AddAssert("slider has 2 control points left", () => slider.Path.ControlPoints.Count == 2);
+            AddAssert("slider has valid length", () => slider.Path.HasValidLengthForPlacement);
+        }
+
+        [Test]
+        public void TestRemovingControlPointUntilDegenerateDeletesSlider()
+        {
+            AddStep("select slider", () => EditorBeatmap.SelectedHitObjects.Add(slider));
+            AddStep("move mouse to second control point", () =>
+            {
+                var secondPiece = this.ChildrenOfType<PathControlPointPiece<Slider>>().Single(piece => piece.ControlPoint == slider.Path.ControlPoints[1]);
+                InputManager.MoveMouseTo(secondPiece);
+            });
+            AddStep("quick delete", () =>
+            {
+                InputManager.PressKey(Key.ShiftLeft);
+                InputManager.PressButton(MouseButton.Right);
+                InputManager.ReleaseButton(MouseButton.Right);
+                InputManager.ReleaseKey(Key.ShiftLeft);
+            });
+            AddAssert("slider has 2 control points left", () => slider.Path.ControlPoints.Count == 2);
+            AddStep("move mouse to remaining end control point", () =>
+            {
+                var endPiece = this.ChildrenOfType<PathControlPointPiece<Slider>>().Single(piece => piece.ControlPoint == slider.Path.ControlPoints[1]);
+                InputManager.MoveMouseTo(endPiece);
+            });
+            AddStep("quick delete", () =>
+            {
+                InputManager.PressKey(Key.ShiftLeft);
+                InputManager.PressButton(MouseButton.Right);
+                InputManager.ReleaseButton(MouseButton.Right);
+                InputManager.ReleaseKey(Key.ShiftLeft);
+            });
+            AddAssert("slider is deleted", () => !EditorBeatmap.HitObjects.Contains(slider));
         }
 
         private void assertSliderSnapped(bool snapped)

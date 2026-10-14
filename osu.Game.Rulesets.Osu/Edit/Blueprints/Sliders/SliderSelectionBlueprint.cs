@@ -520,6 +520,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
             HitObject.SnapTo(distanceSnapProvider);
 
+            if (!HitObject.Path.HasValidLengthForPlacement)
+                HitObject.Path.ExpectedDistance.Value = null;
+
             return pathControlPoint;
         }
 
@@ -565,6 +568,11 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
             // Snap the slider to the current beat divisor before checking length validity.
             HitObject.SnapTo(distanceSnapProvider);
+
+            // If snapping resulted in an invalid length (e.g. the slider is shorter than a single beat snap divisor tick),
+            // fall back to the unsnapped calculated distance instead of deleting the slider.
+            if (!HitObject.Path.HasValidLengthForPlacement)
+                HitObject.Path.ExpectedDistance.Value = null;
 
             if (!HitObject.Path.HasValidLengthForPlacement)
             {

@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Linq;
+using osu.Framework.Utils;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects.Types;
 using osuTK;
@@ -16,7 +17,15 @@ namespace osu.Game.Rulesets.Objects
         public static void SnapTo<THitObject>(this THitObject hitObject, IDistanceSnapProvider? snapProvider)
             where THitObject : HitObject, IHasPath, IHasSliderVelocity
         {
-            hitObject.Path.ExpectedDistance.Value = snapProvider?.FindSnappedDistance((float)hitObject.Path.CalculatedDistance, hitObject.StartTime, hitObject) ?? hitObject.Path.CalculatedDistance;
+            float? snappedDistance = snapProvider?.FindSnappedDistance((float)hitObject.Path.CalculatedDistance, hitObject.StartTime, hitObject);
+
+            // Snapping to distance should only take effect if it results in a strictly positive distance.
+            // If the slider is shorter than a single beat snap divisor tick, snapping would result in 0 length,
+            // collapsing or deleting the slider. In that case, fall back to the calculated distance.
+            if (snappedDistance != null && Precision.DefinitelyBigger(snappedDistance.Value, 0, 1))
+                hitObject.Path.ExpectedDistance.Value = snappedDistance;
+            else
+                hitObject.Path.ExpectedDistance.Value = null;
         }
 
         /// <summary>

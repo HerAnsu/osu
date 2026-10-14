@@ -545,6 +545,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             hitObject.SnapTo(distanceSnapProvider);
 
             if (!hitObject.Path.HasValidLengthForPlacement)
+                hitObject.Path.ExpectedDistance.Value = null;
+
+            if (!hitObject.Path.HasValidLengthForPlacement)
             {
                 int oldCpCount = Math.Min(hitObject.Path.ControlPoints.Count, oldControlPoints.Length);
                 for (int i = 0; i < oldCpCount; i++)
