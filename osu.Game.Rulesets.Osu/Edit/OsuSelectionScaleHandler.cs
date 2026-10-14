@@ -107,7 +107,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             changeHandler?.BeginChange();
 
             objectsInScale = selectedMovableObjects.ToDictionary(ho => ho, ho => new OriginalHitObjectState(ho));
-            OriginalSurroundingQuad = GeometryUtils.GetSurroundingQuad(objectsInScale.Keys);
+            OriginalSurroundingQuad = GeometryUtils.GetSurroundingQuad(objectsInScale.Keys, true);
             originalConvexHull = GeometryUtils.GetConvexHull(objectsInScale.Keys);
             defaultOrigin = GeometryUtils.MinimumEnclosingCircle(originalConvexHull).Item1;
         }
@@ -216,12 +216,16 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             slider.Position = GeometryUtils.GetScaledPosition(scale, origin, originalInfo.Position, axisRotation);
 
-            //if sliderhead or sliderend end up outside playfield, revert scaling.
-            Quad scaledQuad = GeometryUtils.GetSurroundingQuad(new OsuHitObject[] { slider });
-            (bool xInBounds, bool yInBounds) = isQuadInBounds(scaledQuad);
+            // If sliderhead and sliderend can fit within playfield bounds, allow scaling
+            // and let moveSelectionInBounds() nudge the slider into bounds if it touched an edge.
+            Quad scaledQuad = GeometryUtils.GetSurroundingQuad(new OsuHitObject[] { slider }, true);
 
-            if (xInBounds && yInBounds && slider.Path.HasValidLengthForPlacement)
+            if (scaledQuad.Width <= OsuPlayfield.BASE_SIZE.X &&
+                scaledQuad.Height <= OsuPlayfield.BASE_SIZE.Y &&
+                slider.Path.HasValidLengthForPlacement)
+            {
                 return;
+            }
 
             for (int i = 0; i < count; i++)
                 slider.Path.ControlPoints[i].Position = originalInfo.PathControlPointPositions[i];
@@ -284,8 +288,38 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             Debug.Assert(defaultOrigin != null && OriginalSurroundingQuad != null);
 
-            if (objectsInScale.Count == 1 && objectsInScale.First().Key is Slider slider)
-                origin = slider.Position;
+            if (objectsInScale.Count == 1 && objectsInScale.First().Key is Slider)
+            {
+                var quad = OriginalSurroundingQuad.Value;
+                float cosAngle = MathF.Abs(MathF.Cos(float.DegreesToRadians(-axisRotation)));
+                float sinAngle = MathF.Abs(MathF.Sin(float.DegreesToRadians(-axisRotation)));
+                float maxWidth = Math.Max(quad.Width * cosAngle + quad.Height * sinAngle, 1);
+                float maxHeight = Math.Max(quad.Width * sinAngle + quad.Height * cosAngle, 1);
+
+                float maxScaleX = OsuPlayfield.BASE_SIZE.X / maxWidth;
+                float maxScaleY = OsuPlayfield.BASE_SIZE.Y / maxHeight;
+
+                scale = clampScaleToAdjustAxis(scale, adjustAxis);
+
+                switch (adjustAxis)
+                {
+                    case Axes.X:
+                        scale.X = Math.Clamp(scale.X, Precision.FLOAT_EPSILON, maxScaleX);
+                        break;
+
+                    case Axes.Y:
+                        scale.Y = Math.Clamp(scale.Y, Precision.FLOAT_EPSILON, maxScaleY);
+                        break;
+
+                    case Axes.Both:
+                        float maxScale = Math.Min(maxScaleX, maxScaleY);
+                        scale.X = Math.Clamp(scale.X, Precision.FLOAT_EPSILON, maxScale);
+                        scale.Y = Math.Clamp(scale.Y, Precision.FLOAT_EPSILON, maxScale);
+                        break;
+                }
+
+                return scale;
+            }
 
             float cos = MathF.Cos(float.DegreesToRadians(-axisRotation));
             float sin = MathF.Sin(float.DegreesToRadians(-axisRotation));

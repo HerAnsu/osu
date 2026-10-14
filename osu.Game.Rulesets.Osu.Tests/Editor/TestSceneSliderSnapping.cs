@@ -307,6 +307,53 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
             });
         }
 
+        [Test]
+        public void TestScaleSliderTouchingPlayfieldEdge()
+        {
+            OsuSelectionHandler selectionHandler = null;
+            double originalCalculated = 0;
+
+            AddStep("move slider to touch left edge", () =>
+            {
+                slider.Position = new Vector2(0, 100);
+                originalCalculated = slider.Path.CalculatedDistance;
+            });
+            AddStep("select slider", () => EditorBeatmap.SelectedHitObjects.Add(slider));
+            AddStep("scale slider 1.2x", () =>
+            {
+                selectionHandler = this.ChildrenOfType<OsuSelectionHandler>().Single();
+                selectionHandler.ScaleHandler.ScaleSelection(new Vector2(1.2f));
+            });
+            AddAssert("slider scaled up", () => slider.Path.CalculatedDistance > originalCalculated + 5);
+            AddAssert("slider is in bounds", () =>
+            {
+                var endPos = slider.Position + slider.Path.PositionAt(1);
+                return slider.Position.X >= 0 && slider.Position.X <= OsuPlayfield.BASE_SIZE.X &&
+                       slider.Position.Y >= 0 && slider.Position.Y <= OsuPlayfield.BASE_SIZE.Y &&
+                       endPos.X >= 0 && endPos.X <= OsuPlayfield.BASE_SIZE.X &&
+                       endPos.Y >= 0 && endPos.Y <= OsuPlayfield.BASE_SIZE.Y;
+            });
+        }
+
+        [Test]
+        public void TestClampScaleToPlayfieldBoundsWhenTouchingEdge()
+        {
+            OsuSelectionHandler selectionHandler = null;
+            Vector2 clamped = Vector2.Zero;
+
+            AddStep("move slider to touch left edge", () => slider.Position = new Vector2(0, 100));
+            AddStep("select slider", () => EditorBeatmap.SelectedHitObjects.Add(slider));
+            AddStep("check clamped scale", () =>
+            {
+                selectionHandler = this.ChildrenOfType<OsuSelectionHandler>().Single();
+                var osuScaleHandler = (OsuSelectionScaleHandler)selectionHandler.ScaleHandler;
+                osuScaleHandler.Begin();
+                clamped = osuScaleHandler.ClampScaleToPlayfieldBounds(new Vector2(5f));
+                osuScaleHandler.Commit();
+            });
+            AddAssert("scale is not clamped to 1", () => clamped.X > 1.5f && clamped.Y > 1.5f);
+        }
+
         private void assertSliderSnapped(bool snapped)
             => AddAssert($"slider is {(snapped ? "" : "not ")}snapped", () =>
             {
