@@ -381,6 +381,9 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             foreach (var repeat in repeatContainer)
                 repeat.SuppressHitAnimations();
 
+            foreach (var tick in tickContainer)
+                tick.SuppressHitAnimations();
+
             TailCircle.SuppressHitAnimations();
 
             // This method is called every frame in editor contexts, thus the lack of need for transforms.
@@ -404,6 +407,9 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
             foreach (var repeat in repeatContainer)
                 repeat.RestoreHitAnimations();
+
+            foreach (var tick in tickContainer)
+                tick.RestoreHitAnimations();
 
             TailCircle.RestoreHitAnimations();
         }

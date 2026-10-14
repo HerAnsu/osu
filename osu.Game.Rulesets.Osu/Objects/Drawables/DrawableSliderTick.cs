@@ -84,7 +84,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             switch (state)
             {
                 case ArmedState.Idle:
-                    this.Delay(HitObject.TimePreempt).FadeOut();
+                    this.FadeOut();
                     break;
 
                 case ArmedState.Miss:
@@ -96,7 +96,30 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                     this.ScaleTo(Scale * 1.5f, ANIM_DURATION, Easing.Out);
                     break;
             }
+
+            Expire();
         }
+
+        #region FOR EDITOR USE ONLY, DO NOT USE FOR ANY OTHER PURPOSE
+
+        internal void SuppressHitAnimations()
+        {
+            UpdateState(ArmedState.Idle);
+
+            if (Time.Current >= HitStateUpdateTime)
+                Alpha = 0;
+            else
+                Alpha = 1;
+
+            LifetimeEnd = HitStateUpdateTime + 700;
+        }
+
+        internal void RestoreHitAnimations()
+        {
+            UpdateState(ArmedState.Hit, force: true);
+        }
+
+        #endregion
 
         public override void PlaySamples()
         {
