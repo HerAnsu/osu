@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
@@ -310,6 +310,62 @@ namespace osu.Game.Tests.Visual.Editing
 
             hitObjectHasSampleBank(0, HitSampleInfo.BANK_SOFT);
             hitObjectHasSamples(0, HitSampleInfo.HIT_NORMAL);
+        }
+
+        [Test]
+        public void TestMultipleSelectionWithDifferentNormalBanksAddAdditionDoesNotCorruptBank()
+        {
+            // Object 0 has Normal normal bank.
+            // Object 1 has Soft normal bank.
+            AddStep("select both objects", () => EditorBeatmap.SelectedHitObjects.AddRange(EditorBeatmap.HitObjects));
+            clickSamplePiece(0);
+
+            // Popover has indeterminate normal bank because object 0 is Normal and object 1 is Soft
+            samplePopoverHasIndeterminateBank();
+
+            // Toggle whistle on both selected objects
+            toggleAdditionViaPopover(0);
+
+            // Both objects have whistle added
+            hitObjectHasSamples(0, HitSampleInfo.HIT_NORMAL, HitSampleInfo.HIT_WHISTLE);
+            hitObjectHasSamples(1, HitSampleInfo.HIT_NORMAL, HitSampleInfo.HIT_WHISTLE);
+
+            // Both objects should inherit auto-bank from their respective normal bank
+            hitObjectHasSampleNormalBank(0, HitSampleInfo.BANK_NORMAL);
+            hitObjectHasSampleAdditionBank(0, HitSampleInfo.BANK_NORMAL);
+            hitObjectHasAutoAdditionBankFlag(0, true);
+
+            hitObjectHasSampleNormalBank(1, HitSampleInfo.BANK_SOFT);
+            hitObjectHasSampleAdditionBank(1, HitSampleInfo.BANK_SOFT);
+            hitObjectHasAutoAdditionBankFlag(1, true);
+
+            // Addition bank dropdown should display Auto because both additions are Auto bank
+            samplePopoverHasSingleAdditionBank(HitObjectComposer.HIT_BANK_AUTO);
+
+            dismissPopover();
+
+            // Now deselect all and select only first object
+            AddStep("select only first object", () =>
+            {
+                EditorBeatmap.SelectedHitObjects.Clear();
+                EditorBeatmap.SelectedHitObjects.Add(EditorBeatmap.HitObjects.First());
+            });
+
+            clickSamplePiece(0);
+            samplePopoverHasSingleBank(HitSampleInfo.BANK_NORMAL);
+            samplePopoverHasSingleAdditionBank(HitObjectComposer.HIT_BANK_AUTO);
+            dismissPopover();
+
+            // Select only second object
+            AddStep("select only second object", () =>
+            {
+                EditorBeatmap.SelectedHitObjects.Clear();
+                EditorBeatmap.SelectedHitObjects.Add(EditorBeatmap.HitObjects.Last());
+            });
+
+            clickSamplePiece(1);
+            samplePopoverHasSingleBank(HitSampleInfo.BANK_SOFT);
+            samplePopoverHasSingleAdditionBank(HitObjectComposer.HIT_BANK_AUTO);
         }
 
         [Test]

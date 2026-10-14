@@ -422,6 +422,9 @@ namespace osu.Game.Rulesets.Edit
         /// <param name="bankName">The name of the sample bank.</param>
         public void SetSampleBank(string bankName)
         {
+            if (string.IsNullOrEmpty(bankName) || bankName == "(multiple)")
+                return;
+
             bool hasRelevantBank(HitObject hitObject)
             {
                 bool result = hitObject.Samples.Where(o => o.Name == HitSampleInfo.HIT_NORMAL).All(s => s.Bank == bankName);
@@ -462,6 +465,9 @@ namespace osu.Game.Rulesets.Edit
         /// <param name="bankName">The name of the sample bank.</param>
         public void SetSampleAdditionBank(string bankName)
         {
+            if (string.IsNullOrEmpty(bankName) || bankName == "(multiple)")
+                return;
+
             bool hasRelevantBank(HitObject hitObject) =>
                 bankName == HIT_BANK_AUTO
                     ? enumerateAllSamples(hitObject).SelectMany(o => o).Where(o => o.Name != HitSampleInfo.HIT_NORMAL).All(s => s.EditorAutoBank)

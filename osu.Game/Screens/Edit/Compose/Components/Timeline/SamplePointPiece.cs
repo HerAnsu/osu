@@ -165,7 +165,8 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         public static string? GetBankValue(IEnumerable<HitSampleInfo> samples)
         {
-            return samples.FirstOrDefault(o => o.Name == HitSampleInfo.HIT_NORMAL)?.Bank;
+            string? bank = samples.FirstOrDefault(o => o.Name == HitSampleInfo.HIT_NORMAL)?.Bank;
+            return HitSampleInfo.ALL_BANKS.Contains(bank) ? bank : null;
         }
 
         public static string GetSuffix(IEnumerable<HitSampleInfo> samples)
@@ -181,11 +182,15 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         public static string? GetAdditionBankValue(IEnumerable<HitSampleInfo> samples)
         {
-            var firstAddition = samples.FirstOrDefault(o => o.Name != HitSampleInfo.HIT_NORMAL);
-            if (firstAddition == null)
+            var additions = samples.Where(o => o.Name != HitSampleInfo.HIT_NORMAL).ToList();
+            if (additions.Count == 0)
                 return null;
 
-            return firstAddition.EditorAutoBank ? HitObjectComposer.HIT_BANK_AUTO : firstAddition.Bank;
+            string? firstBank = additions[0].EditorAutoBank ? HitObjectComposer.HIT_BANK_AUTO : additions[0].Bank;
+            if (additions.Any(a => (a.EditorAutoBank ? HitObjectComposer.HIT_BANK_AUTO : a.Bank) != firstBank))
+                return null;
+
+            return (firstBank == HitObjectComposer.HIT_BANK_AUTO || HitSampleInfo.ALL_BANKS.Contains(firstBank)) ? firstBank : null;
         }
 
         public static int GetVolumeValue(ICollection<HitSampleInfo> samples)
@@ -204,6 +209,8 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         public partial class SampleEditPopover : OsuPopover
         {
+            private const string multiple_values = "(multiple)";
+
             private readonly HitObject hitObject;
 
             private FormDropdown<string> bank = null!;
@@ -283,7 +290,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                             additionBank = new FormDropdown<string>
                             {
                                 Caption = EditorStrings.AdditionBank,
-                                Items = HitSampleInfo.ALL_BANKS,
+                                Items = HitSampleInfo.ALL_BANKS.Prepend(HitObjectComposer.HIT_BANK_AUTO),
                             },
                             createSampleSetContent(),
                             volume = new VolumeControl
@@ -318,7 +325,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 updatePrimaryBankState();
                 bank.Current.BindValueChanged(val =>
                 {
-                    if (string.IsNullOrEmpty(val.NewValue))
+                    if (string.IsNullOrEmpty(val.NewValue) || val.NewValue == multiple_values)
                         return;
 
                     setBank(val.NewValue);
@@ -328,7 +335,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 updateAdditionBankState();
                 additionBank.Current.BindValueChanged(val =>
                 {
-                    if (string.IsNullOrEmpty(val.NewValue))
+                    if (string.IsNullOrEmpty(val.NewValue) || val.NewValue == multiple_values)
                         return;
 
                     setAdditionBank(val.NewValue);
@@ -398,6 +405,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 };
                 sampleSetDropdown.Current.BindValueChanged(val =>
                 {
+                    if (val.NewValue == null || val.NewValue.SampleSetIndex < 0)
+                        return;
+
                     setSampleSet(val.NewValue);
                     updateSampleSetState();
                     playDemoSample();
@@ -423,13 +433,13 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             private void updatePrimaryBankState()
             {
                 string? commonBank = getCommonBank();
-                bank.Current.Value = !string.IsNullOrEmpty(commonBank) ? commonBank : "(multiple)";
+                bank.Current.Value = !string.IsNullOrEmpty(commonBank) ? commonBank : multiple_values;
             }
 
             private void updateAdditionBankState()
             {
                 string? commonAdditionBank = getCommonAdditionBank();
-                additionBank.Current.Value = !string.IsNullOrEmpty(commonAdditionBank) ? commonAdditionBank : "(multiple)";
+                additionBank.Current.Value = !string.IsNullOrEmpty(commonAdditionBank) ? commonAdditionBank : multiple_values;
 
                 bool anyAdditions = allRelevantSamples.Any(o => o.samples.Any(s => s.Name != HitSampleInfo.HIT_NORMAL));
                 if (anyAdditions)
@@ -464,7 +474,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                     if (activeSets.Count == 1)
                         matchingSet = sampleSetDropdown.Items.FirstOrDefault(i => i.SampleSetIndex == activeSets.Single());
 
-                    sampleSetDropdown.Current.Value = matchingSet ?? new EditorBeatmapSkin.SampleSet(-1, "(multiple)");
+                    sampleSetDropdown.Current.Value = matchingSet ?? new EditorBeatmapSkin.SampleSet(-1, multiple_values);
                 }
             }
 
@@ -505,6 +515,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             /// </remarks>
             private void setBank(string newBank)
             {
+                if (string.IsNullOrEmpty(newBank) || newBank == multiple_values)
+                    return;
+
                 updateAllRelevantSamples((_, relevantSamples) =>
                 {
                     for (int i = 0; i < relevantSamples.Count; i++)
@@ -523,6 +536,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             /// </remarks>
             private void setAdditionBank(string newBank)
             {
+                if (string.IsNullOrEmpty(newBank) || newBank == multiple_values)
+                    return;
+
                 updateAllRelevantSamples((_, relevantSamples) =>
                 {
                     string normalBank = relevantSamples.FirstOrDefault(s => s.Name == HitSampleInfo.HIT_NORMAL)?.Bank ?? HitSampleInfo.BANK_SOFT;
@@ -547,6 +563,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             private void setSampleSet(EditorBeatmapSkin.SampleSet newSampleSet)
             {
+                if (newSampleSet == null || newSampleSet.SampleSetIndex < 0)
+                    return;
+
                 updateAllRelevantSamples((_, relevantSamples) =>
                 {
                     for (int i = 0; i < relevantSamples.Count; i++)
@@ -573,8 +592,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             #region hitsound toggles
 
             private readonly Dictionary<string, Bindable<TernaryState>> selectionSampleStates = new Dictionary<string, Bindable<TernaryState>>();
-
-            private readonly List<string> banks = new List<string>();
 
             private void createStateBindables()
             {
@@ -603,8 +620,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                     selectionSampleStates[sampleName] = bindable;
                 }
-
-                banks.AddRange(HitSampleInfo.ALL_BANKS.Prepend(HitObjectComposer.HIT_BANK_AUTO));
             }
 
             private void updateTernaryStates()
@@ -646,9 +661,20 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                     if (relevantSamples.Any(s => s.Name == sampleName))
                         return;
 
-                    // First try inheriting the sample info from the node samples instead of the samples of the hitobject
-                    var relevantSample = relevantSamples.FirstOrDefault(s => s.Name != HitSampleInfo.HIT_NORMAL) ?? relevantSamples.FirstOrDefault();
-                    relevantSamples.Add(relevantSample?.With(sampleName) ?? h.CreateHitSampleInfo(sampleName));
+                    // First try inheriting the sample info from existing addition samples, then normal sample with auto-bank, then fallback
+                    var existingAddition = relevantSamples.FirstOrDefault(s => s.Name != HitSampleInfo.HIT_NORMAL);
+                    if (existingAddition != null)
+                    {
+                        relevantSamples.Add(existingAddition.With(sampleName));
+                    }
+                    else if (relevantSamples.FirstOrDefault(s => s.Name == HitSampleInfo.HIT_NORMAL) is HitSampleInfo existingNormal)
+                    {
+                        relevantSamples.Add(existingNormal.With(newName: sampleName, newEditorAutoBank: true));
+                    }
+                    else
+                    {
+                        relevantSamples.Add(h.CreateHitSampleInfo(sampleName));
+                    }
                 });
 
                 updateAdditionBankState();
