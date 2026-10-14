@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -96,6 +96,16 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                     this.ScaleTo(Scale * 1.5f, ANIM_DURATION, Easing.Out);
                     break;
             }
+        }
+
+        public override void PlaySamples()
+        {
+            // Slider tick samples should only be played when hit in real-time, not retrospectively
+            // (e.g. catch-up ticks in PostProcessHeadJudgement or after seeking).
+            if (HitObject == null || Time.Current > HitObject.StartTime + 70)
+                return;
+
+            base.PlaySamples();
         }
     }
 }

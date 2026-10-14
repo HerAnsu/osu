@@ -96,13 +96,17 @@ namespace osu.Game.Screens.Edit.Setup
                         string actualFilename = string.Concat(targetName, file.Extension);
                         using var stream = file.OpenRead();
                         beatmaps.AddFile(currentWorkingBeatmap.Value.BeatmapSetInfo, stream, actualFilename);
+                        editor?.Save();
                         return actualFilename;
                     },
                     SampleRemoveRequested = filename =>
                     {
                         var file = currentWorkingBeatmap.Value.BeatmapSetInfo.GetFile(filename);
                         if (file != null)
+                        {
                             beatmaps.DeleteFile(currentWorkingBeatmap.Value.BeatmapSetInfo, file);
+                            editor?.Save();
+                        }
                     }
                 },
             };

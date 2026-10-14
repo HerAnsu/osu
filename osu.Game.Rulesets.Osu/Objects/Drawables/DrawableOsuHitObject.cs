@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -134,7 +134,21 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         /// <summary>
         /// Causes this <see cref="DrawableOsuHitObject"/> to get hit, disregarding all conditions in implementations of <see cref="DrawableHitObject.CheckForResult"/>.
         /// </summary>
-        public void HitForcefully() => ApplyMaxResult();
+        /// <param name="playSamples">Whether hit sound samples should be played upon getting hit.</param>
+        public void HitForcefully(bool playSamples = true)
+        {
+            if (!playSamples)
+                SuppressSamplePlayback = true;
+
+            try
+            {
+                ApplyMaxResult();
+            }
+            finally
+            {
+                SuppressSamplePlayback = false;
+            }
+        }
 
         /// <summary>
         /// Causes this <see cref="DrawableOsuHitObject"/> to get missed, disregarding all conditions in implementations of <see cref="DrawableHitObject.CheckForResult"/>.

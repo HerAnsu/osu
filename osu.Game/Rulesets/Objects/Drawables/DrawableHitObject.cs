@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -59,7 +59,7 @@ namespace osu.Game.Rulesets.Objects.Drawables
         /// </summary>
         public readonly Bindable<Color4> AccentColour = new Bindable<Color4>(Color4.Gray);
 
-        protected PausableSkinnableSound Samples { get; private set; }
+        protected PausableSkinnableSound Samples { get; set; }
 
         private bool samplesLoaded;
 
@@ -152,6 +152,11 @@ namespace osu.Game.Rulesets.Objects.Drawables
         /// For pooled hitobjects, <see cref="ApplyCustomUpdateState"/> is recommended to be used instead for better editor/rewinding support.
         /// </remarks>
         public IBindable<ArmedState> State => state;
+
+        /// <summary>
+        /// Whether sample playback should be suppressed when this <see cref="DrawableHitObject"/> is hit.
+        /// </summary>
+        public bool SuppressSamplePlayback { get; set; }
 
         [Resolved(CanBeNull = true)]
         private IPooledHitObjectProvider pooledObjectProvider { get; set; }
@@ -367,6 +372,7 @@ namespace osu.Game.Rulesets.Objects.Drawables
 
             OnFree();
 
+            SuppressSamplePlayback = false;
             ParentHitObject = null;
 
             clearExistingStateTransforms();
@@ -615,6 +621,12 @@ namespace osu.Game.Rulesets.Objects.Drawables
         /// </summary>
         public virtual void PlaySamples()
         {
+            if (SuppressSamplePlayback)
+                return;
+
+            if ((Clock as IGameplayClock)?.IsRewinding == true || Time.Elapsed < 0)
+                return;
+
             if (Samples != null)
             {
                 Samples.Balance.Value = CalculateSamplePlaybackBalance(SamplePlaybackPosition);

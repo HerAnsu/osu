@@ -128,7 +128,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                     break;
 
                 if (allTicksInRange)
-                    nested.HitForcefully();
+                    nested.HitForcefully(playSamples: false);
                 else
                     nested.MissForcefully();
             }

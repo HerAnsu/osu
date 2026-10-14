@@ -214,6 +214,9 @@ namespace osu.Game.Screens.Edit.Components
             [Resolved]
             private EditorBeatmap? editorBeatmap { get; set; }
 
+            [Resolved]
+            private IDialogOverlay? dialogOverlay { get; set; }
+
             private HoverSounds? hoverSounds;
 
             private ISample? sample;
@@ -317,6 +320,17 @@ namespace osu.Game.Screens.Edit.Components
             }
 
             private void deleteSample()
+            {
+                if (ActualFilename.Value == null)
+                    return;
+
+                if (dialogOverlay != null)
+                    dialogOverlay.Push(new DeleteSampleDialog(ActualFilename.Value, confirmDeletion));
+                else
+                    confirmDeletion();
+            }
+
+            private void confirmDeletion()
             {
                 if (ActualFilename.Value == null)
                     return;

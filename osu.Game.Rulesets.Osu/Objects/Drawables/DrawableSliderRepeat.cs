@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -190,5 +190,15 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         }
 
         #endregion
+
+        public override void PlaySamples()
+        {
+            // Slider repeat samples should only be played when hit in real-time, not retrospectively
+            // (e.g. catch-up repeats in PostProcessHeadJudgement or after seeking).
+            if (HitObject == null || Time.Current > HitObject.StartTime + 70)
+                return;
+
+            base.PlaySamples();
+        }
     }
 }
