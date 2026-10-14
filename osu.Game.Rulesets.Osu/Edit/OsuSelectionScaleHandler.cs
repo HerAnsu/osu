@@ -212,7 +212,7 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             // Snap the slider's length to the current beat divisor
             // to calculate the final resulting duration / bounding box before the final checks.
-            slider.SnapTo(snapProvider);
+            updateSliderLength(slider, originalInfo);
 
             slider.Position = GeometryUtils.GetScaledPosition(scale, origin, originalInfo.Position, axisRotation);
 
@@ -227,9 +227,37 @@ namespace osu.Game.Rulesets.Osu.Edit
                 slider.Path.ControlPoints[i].Position = originalInfo.PathControlPointPositions[i];
 
             slider.Position = originalInfo.Position;
+            slider.Path.ExpectedDistance.Value = originalInfo.ExpectedDistance;
+        }
 
-            // Snap the slider's length again to undo the potentially-invalid length applied by the previous snap.
-            slider.SnapTo(snapProvider);
+        private void updateSliderLength(Slider slider, OriginalHitObjectState originalInfo)
+        {
+            if (originalInfo.ExpectedDistance is double origExpected &&
+                !Precision.AlmostEquals(origExpected, originalInfo.CalculatedDistance, 0.5))
+            {
+                double lengthRatio = originalInfo.CalculatedDistance > 0
+                    ? slider.Path.CalculatedDistance / originalInfo.CalculatedDistance
+                    : 1.0;
+
+                double targetDistance = origExpected * lengthRatio;
+
+                if (snapProvider != null)
+                {
+                    float snappedDistance = snapProvider.FindSnappedDistance((float)targetDistance, slider.StartTime, slider);
+
+                    if (snappedDistance > 0)
+                        targetDistance = snappedDistance;
+                }
+
+                if (origExpected <= originalInfo.CalculatedDistance)
+                    slider.Path.ExpectedDistance.Value = Math.Min(targetDistance, slider.Path.CalculatedDistance);
+                else
+                    slider.Path.ExpectedDistance.Value = targetDistance;
+            }
+            else
+            {
+                slider.SnapTo(snapProvider);
+            }
         }
 
         private (bool X, bool Y) isQuadInBounds(Quad quad)
@@ -389,12 +417,16 @@ namespace osu.Game.Rulesets.Osu.Edit
             public Vector2 Position { get; }
             public Vector2[]? PathControlPointPositions { get; }
             public PathType?[]? PathControlPointTypes { get; }
+            public double? ExpectedDistance { get; }
+            public double CalculatedDistance { get; }
 
             public OriginalHitObjectState(OsuHitObject hitObject)
             {
                 Position = hitObject.Position;
                 PathControlPointPositions = (hitObject as IHasPath)?.Path.ControlPoints.Select(p => p.Position).ToArray();
                 PathControlPointTypes = (hitObject as IHasPath)?.Path.ControlPoints.Select(p => p.Type).ToArray();
+                ExpectedDistance = (hitObject as IHasPath)?.Path.ExpectedDistance.Value;
+                CalculatedDistance = (hitObject as IHasPath)?.Path.CalculatedDistance ?? 0;
             }
         }
 

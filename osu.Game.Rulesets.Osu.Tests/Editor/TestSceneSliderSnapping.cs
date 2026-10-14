@@ -251,6 +251,62 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
             assertSliderSnapped(false);
         }
 
+        [Test]
+        public void TestResizingShortenedSliderPreservesShortenedProportion()
+        {
+            SelectionBoxScaleHandle handle = null;
+            double originalCalculated = 0;
+
+            AddStep("shorten slider length", () =>
+            {
+                originalCalculated = slider.Path.CalculatedDistance;
+                slider.Path.ExpectedDistance.Value = originalCalculated / 2;
+            });
+            AddStep("select slider", () => EditorBeatmap.SelectedHitObjects.Add(slider));
+            AddStep("move mouse to scale handle", () =>
+            {
+                handle = this.ChildrenOfType<SelectionBoxScaleHandle>().First();
+                InputManager.MoveMouseTo(handle.ScreenSpaceDrawQuad.Centre);
+            });
+            AddStep("scale slider", () =>
+            {
+                InputManager.PressButton(MouseButton.Left);
+                InputManager.MoveMouseTo(handle.ScreenSpaceDrawQuad.Centre + new Vector2(20, 20));
+                InputManager.ReleaseButton(MouseButton.Left);
+            });
+            AddAssert("slider is not expanded to full length", () =>
+            {
+                Assert.That(slider.Path.ExpectedDistance.Value, Is.Not.Null);
+                return slider.Path.ExpectedDistance.Value < slider.Path.CalculatedDistance - 10;
+            });
+        }
+
+        [Test]
+        public void TestScaleShortenedSliderDirectlyPreservesLength()
+        {
+            OsuSelectionHandler selectionHandler = null;
+            double originalCalculated = 0;
+            double originalExpected = 0;
+
+            AddStep("shorten slider length", () =>
+            {
+                originalCalculated = slider.Path.CalculatedDistance;
+                originalExpected = originalCalculated * 0.4;
+                slider.Path.ExpectedDistance.Value = originalExpected;
+            });
+            AddStep("select slider", () => EditorBeatmap.SelectedHitObjects.Add(slider));
+            AddStep("scale slider 1.2x", () =>
+            {
+                selectionHandler = this.ChildrenOfType<OsuSelectionHandler>().Single();
+                selectionHandler.ScaleHandler.ScaleSelection(new Vector2(1.2f));
+            });
+            AddAssert("slider remains shortened proportionally", () =>
+            {
+                Assert.That(slider.Path.ExpectedDistance.Value, Is.Not.Null);
+                return slider.Path.ExpectedDistance.Value < slider.Path.CalculatedDistance - 10;
+            });
+        }
+
         private void assertSliderSnapped(bool snapped)
             => AddAssert($"slider is {(snapped ? "" : "not ")}snapped", () =>
             {
