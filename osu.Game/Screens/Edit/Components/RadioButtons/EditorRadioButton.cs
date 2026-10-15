@@ -61,7 +61,7 @@ namespace osu.Game.Screens.Edit.Components.RadioButtons
             defaultIconColour = defaultBackgroundColour.Darken(0.5f);
             selectedIconColour = selectedBackgroundColour.Lighten(0.5f);
 
-            Add(icon = (CreateIcon?.Invoke() ?? new Circle()).With(b =>
+            Add(icon = (CreateIcon?.Invoke() ?? new FastCircle()).With(b =>
             {
                 b.Blending = BlendingParameters.Additive;
                 b.Anchor = Anchor.CentreLeft;

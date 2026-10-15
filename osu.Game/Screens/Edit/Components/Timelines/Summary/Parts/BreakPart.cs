@@ -45,8 +45,8 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             breaks.BindCollectionChanged((_, _) =>
             {
                 Clear(disposeChildren: false);
-                foreach (var breakPeriod in breaks)
-                    Add(pool.Get(v => v.BreakPeriod = breakPeriod));
+                for (int i = 0; i < breaks.Count; i++)
+                    Add(pool.Get(v => v.BreakPeriod = breaks[i]));
             }, true);
         }
 

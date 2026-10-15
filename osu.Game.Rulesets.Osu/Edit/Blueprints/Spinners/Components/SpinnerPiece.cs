@@ -12,8 +12,8 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Spinners.Components
 {
     public partial class SpinnerPiece : BlueprintPiece<Spinner>
     {
-        private readonly Circle circle;
-        private readonly Circle ring;
+        private readonly FastCircle circle;
+        private readonly FastCircle ring;
 
         public SpinnerPiece()
         {
@@ -25,12 +25,12 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Spinners.Components
 
             InternalChildren = new Drawable[]
             {
-                circle = new Circle
+                circle = new FastCircle
                 {
                     RelativeSizeAxes = Axes.Both,
                     Alpha = 0.5f,
                 },
-                ring = new Circle
+                ring = new FastCircle
                 {
                     Anchor = Anchor.Centre,
                     Origin = Anchor.Centre,
@@ -50,10 +50,15 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Spinners.Components
             base.UpdateFrom(hitObject);
 
             float scale = hitObject.Scale;
-            if (float.IsFinite(scale) && scale > 0)
+            if (float.IsFinite(scale) && scale > 0 && ring.Scale.X != scale)
                 ring.Scale = new Vector2(scale);
         }
 
-        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => circle.ReceivePositionalInputAt(screenSpacePos);
+        public override bool ReceivePositionalInputAt(Vector2 screenSpacePos)
+        {
+            var localPos = ToLocalSpace(screenSpacePos) - DrawSize / 2;
+            float radius = DrawWidth / 2;
+            return localPos.LengthSquared <= radius * radius;
+        }
     }
 }

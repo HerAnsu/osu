@@ -200,23 +200,26 @@ namespace osu.Game.Screens.Edit
             SeekSmoothlyTo(seekTime);
         }
 
+        private double? currentSeekTarget;
+
         /// <summary>
         /// The current time of this clock, include any active transform seeks performed via <see cref="SeekSmoothlyTo"/>.
         /// </summary>
-        public double CurrentTimeAccurate =>
-            Transforms.OfType<TransformSeek>().LastOrDefault()?.EndValue ?? CurrentTime;
+        public double CurrentTimeAccurate => currentSeekTarget ?? CurrentTime;
 
         public double CurrentTime => underlyingClock.CurrentTime;
 
         public void Reset()
         {
             ClearTransforms();
+            currentSeekTarget = null;
             underlyingClock.Reset();
         }
 
         public void Start()
         {
             ClearTransforms();
+            currentSeekTarget = null;
 
             if (playbackFinished)
                 underlyingClock.Seek(0);
@@ -238,6 +241,7 @@ namespace osu.Game.Screens.Edit
             seekingOrStopped.Value = IsSeeking = true;
 
             ClearTransforms();
+            currentSeekTarget = null;
 
             // Ensure the sought point is within the boundaries
             position = Math.Clamp(position, 0, Math.Max(0, TrackLength));
@@ -266,7 +270,9 @@ namespace osu.Game.Screens.Edit
                 return;
             }
 
-            transformSeekTo(seekDestination, transform_time, Easing.OutQuint);
+            double clampedSeek = Math.Clamp(seekDestination, 0, Math.Max(0, TrackLength));
+            currentSeekTarget = clampedSeek;
+            transformSeekTo(clampedSeek, transform_time, Easing.OutQuint);
         }
 
         public void BindAdjustments() => track.Value?.BindAdjustments(AudioAdjustments);
@@ -338,7 +344,11 @@ namespace osu.Game.Screens.Edit
         {
             if (seekingOrStopped.Value)
             {
-                IsSeeking &= Transforms.Any();
+                bool hasActiveTransforms = LatestTransformEndTime > Time.Current;
+                IsSeeking &= hasActiveTransforms;
+
+                if (!hasActiveTransforms)
+                    currentSeekTarget = null;
 
                 if (!IsRunning)
                 {

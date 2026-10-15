@@ -336,7 +336,11 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             if (!double.IsFinite(minTime) || !double.IsFinite(maxTime))
                 return;
 
-            SelectedItems.RemoveAll(hitObject => !shouldBeSelected(hitObject));
+            for (int i = SelectedItems.Count - 1; i >= 0; i--)
+            {
+                if (!shouldBeSelected(SelectedItems[i]))
+                    SelectedItems.RemoveAt(i);
+            }
 
             var hitObjects = Beatmap.HitObjects;
             int total = hitObjects.Count;

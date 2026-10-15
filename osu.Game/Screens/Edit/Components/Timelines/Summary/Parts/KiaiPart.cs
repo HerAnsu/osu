@@ -48,8 +48,10 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
             double? startTime = null;
 
-            foreach (var effectPoint in EditorBeatmap.ControlPointInfo.EffectPoints)
+            var effectPoints = EditorBeatmap.ControlPointInfo.EffectPoints;
+            for (int i = 0; i < effectPoints.Count; i++)
             {
+                var effectPoint = effectPoints[i];
                 if (startTime.HasValue)
                 {
                     if (effectPoint.KiaiMode)

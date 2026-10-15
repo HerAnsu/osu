@@ -97,7 +97,7 @@ namespace osu.Game.Screens.Edit.Timing
                         },
                     },
                 },
-                new Circle
+                new Box
                 {
                     Name = "Centre marker",
                     Colour = overlayColourProvider.Background5,
@@ -152,7 +152,7 @@ namespace osu.Game.Screens.Edit.Timing
                                     Colour = overlayColourProvider.Colour1,
                                     EdgeSmoothness = new Vector2(1),
                                 },
-                                new Circle
+                                new Box
                                 {
                                     Anchor = Anchor.Centre,
                                     Origin = Anchor.Centre,

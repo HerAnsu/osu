@@ -83,9 +83,44 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             private readonly LayoutValue cache = new LayoutValue(Invalidation.RequiredParentSizeToFit);
 
+            private readonly Box topLine;
+            private readonly Box bottomLine;
+            private readonly Box leftLine;
+            private readonly Box rightLine;
+            private readonly Box fillBox;
+
             public BoxWithBorders()
             {
                 AddLayout(cache);
+
+                InternalChildren = new Drawable[]
+                {
+                    topLine = new Box
+                    {
+                        RelativeSizeAxes = Axes.X,
+                    },
+                    bottomLine = new Box
+                    {
+                        RelativeSizeAxes = Axes.X,
+                        Anchor = Anchor.BottomRight,
+                        Origin = Anchor.BottomRight,
+                    },
+                    leftLine = new Box
+                    {
+                        RelativeSizeAxes = Axes.Y,
+                    },
+                    rightLine = new Box
+                    {
+                        RelativeSizeAxes = Axes.Y,
+                        Anchor = Anchor.BottomRight,
+                        Origin = Anchor.BottomRight,
+                    },
+                    fillBox = new Box
+                    {
+                        RelativeSizeAxes = Axes.Both,
+                        Alpha = 0.1f
+                    }
+                };
             }
 
             protected override void Update()
@@ -94,18 +129,21 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
                 if (!cache.IsValid)
                 {
-                    createContent();
+                    updateLines();
                     cache.Validate();
                 }
             }
 
-            private void createContent()
+            private void updateLines()
             {
                 if (DrawSize == Vector2.Zero)
                 {
-                    ClearInternal();
+                    topLine.Alpha = bottomLine.Alpha = leftLine.Alpha = rightLine.Alpha = fillBox.Alpha = 0;
                     return;
                 }
+
+                topLine.Alpha = bottomLine.Alpha = leftLine.Alpha = rightLine.Alpha = 1;
+                fillBox.Alpha = 0.1f;
 
                 // Make lines the same width independent of display resolution.
                 float quadDim = DrawWidth > 0 ? ScreenSpaceDrawQuad.Width : ScreenSpaceDrawQuad.Height;
@@ -118,38 +156,10 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
                 Padding = new MarginPadding(-lineThickness / 2);
 
-                InternalChildren = new Drawable[]
-                {
-                    new Box
-                    {
-                        RelativeSizeAxes = Axes.X,
-                        Height = lineThickness,
-                    },
-                    new Box
-                    {
-                        RelativeSizeAxes = Axes.X,
-                        Height = lineThickness,
-                        Anchor = Anchor.BottomRight,
-                        Origin = Anchor.BottomRight,
-                    },
-                    new Box
-                    {
-                        RelativeSizeAxes = Axes.Y,
-                        Width = lineThickness,
-                    },
-                    new Box
-                    {
-                        RelativeSizeAxes = Axes.Y,
-                        Width = lineThickness,
-                        Anchor = Anchor.BottomRight,
-                        Origin = Anchor.BottomRight,
-                    },
-                    new Box
-                    {
-                        RelativeSizeAxes = Axes.Both,
-                        Alpha = 0.1f
-                    }
-                };
+                topLine.Height = lineThickness;
+                bottomLine.Height = lineThickness;
+                leftLine.Width = lineThickness;
+                rightLine.Width = lineThickness;
             }
         }
     }

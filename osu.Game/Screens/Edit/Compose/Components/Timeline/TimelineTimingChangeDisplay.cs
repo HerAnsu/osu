@@ -83,8 +83,10 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         private void recreateDrawableGroups()
         {
             // Remove groups outside the visible range (or timing points which have since been removed from the beatmap).
-            foreach (TimingPointPiece drawableGroup in this)
+            var children = Children;
+            for (int i = children.Count - 1; i >= 0; i--)
             {
+                var drawableGroup = children[i];
                 if (!shouldBeVisible(drawableGroup.Point) || !controlPointInfo.TimingPoints.Contains(drawableGroup.Point))
                     drawableGroup.Expire();
             }
@@ -128,9 +130,10 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             if (!shouldBeVisible(point))
                 return;
 
-            foreach (var child in this)
+            var children = Children;
+            for (int i = 0; i < children.Count; i++)
             {
-                if (ReferenceEquals(child.Point, point))
+                if (ReferenceEquals(children[i].Point, point))
                     return;
             }
 

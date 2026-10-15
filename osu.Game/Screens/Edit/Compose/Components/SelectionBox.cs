@@ -424,7 +424,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 return;
             }
 
-            if (!animated && buttons.Transforms.Any())
+            if (!animated && buttons.LatestTransformEndTime > buttons.Time.Current)
                 return;
 
             if (Parent == null)

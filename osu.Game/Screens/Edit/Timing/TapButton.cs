@@ -43,7 +43,7 @@ namespace osu.Game.Screens.Edit.Timing
         [Resolved]
         private IBeatSyncProvider? beatSyncSource { get; set; }
 
-        private Circle hoverLayer = null!;
+        private FastCircle hoverLayer = null!;
 
         private CircularContainer innerCircle = null!;
         private Box innerCircleHighlight = null!;
@@ -87,7 +87,7 @@ namespace osu.Game.Screens.Edit.Timing
                 RelativeSizeAxes = Axes.Both,
                 Children = new Drawable[]
                 {
-                    new Circle
+                    new FastCircle
                     {
                         RelativeSizeAxes = Axes.Both,
                         Colour = colourProvider.Background4
@@ -169,7 +169,7 @@ namespace osu.Game.Screens.Edit.Timing
                                     },
                                 }
                             },
-                            hoverLayer = new Circle
+                            hoverLayer = new FastCircle
                             {
                                 RelativeSizeAxes = Axes.Both,
                                 Colour = colourProvider.Background1.Opacity(0.3f),

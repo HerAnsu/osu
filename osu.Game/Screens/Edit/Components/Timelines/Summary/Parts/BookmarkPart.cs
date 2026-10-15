@@ -43,8 +43,8 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             bookmarks.BindCollectionChanged((_, _) =>
             {
                 Clear(disposeChildren: false);
-                foreach (int bookmark in bookmarks)
-                    Add(pool.Get(v => v.StartTime = bookmark));
+                for (int i = 0; i < bookmarks.Count; i++)
+                    Add(pool.Get(v => v.StartTime = bookmarks[i]));
             }, true);
         }
 

@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Lines;
@@ -16,6 +17,12 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 {
     public partial class SliderEndDragMarker : SmoothPath
     {
+        private static readonly List<Vector2> cached_arc_vertices = PathApproximator.CircularArcToPiecewiseLinear([
+            new Vector2(0, OsuHitObject.OBJECT_RADIUS),
+            new Vector2(OsuHitObject.OBJECT_RADIUS, 0),
+            new Vector2(0, -OsuHitObject.OBJECT_RADIUS)
+        ]);
+
         public Action<DragStartEvent>? StartDrag { get; set; }
         public Action<DragEvent>? Drag { get; set; }
         public Action? EndDrag { get; set; }
@@ -26,16 +33,10 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
         [BackgroundDependencyLoader]
         private void load()
         {
-            var path = PathApproximator.CircularArcToPiecewiseLinear([
-                new Vector2(0, OsuHitObject.OBJECT_RADIUS),
-                new Vector2(OsuHitObject.OBJECT_RADIUS, 0),
-                new Vector2(0, -OsuHitObject.OBJECT_RADIUS)
-            ]);
-
             Anchor = Anchor.CentreLeft;
             Origin = Anchor.CentreLeft;
             PathRadius = 5;
-            Vertices = path;
+            Vertices = cached_arc_vertices;
         }
 
         protected override void LoadComplete()

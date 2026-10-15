@@ -70,8 +70,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
                 if (ControlPointVisualiser != null)
                 {
-                    foreach (var piece in ControlPointVisualiser.Pieces)
-                        result = RectangleF.Union(result, piece.ScreenSpaceDrawQuad.AABBFloat);
+                    var pieces = ControlPointVisualiser.Pieces;
+                    for (int i = 0; i < pieces.Count; i++)
+                        result = RectangleF.Union(result, pieces[i].ScreenSpaceDrawQuad.AABBFloat);
                 }
 
                 return result;
