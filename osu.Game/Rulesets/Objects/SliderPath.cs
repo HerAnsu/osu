@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Newtonsoft.Json;
 using osu.Framework.Bindables;
 using osu.Framework.Caching;
@@ -195,16 +196,48 @@ namespace osu.Game.Rulesets.Objects
 
             path.Clear();
 
-            int i = 0;
-
-            for (; i < calculatedPath.Count && cumulativeLength[i] < d0; ++i)
+            if (calculatedPath.Count == 0)
             {
+                path.Add(Vector2.Zero);
+                path.Add(Vector2.Zero);
+                return;
             }
+
+            int i;
+            if (d0 <= 0)
+            {
+                i = 0;
+            }
+            else
+            {
+                i = indexOfDistance(d0);
+                while (i > 0 && cumulativeLength[i - 1] >= d0)
+                    i--;
+            }
+
+            int iEnd;
+            if (d1 >= calculatedLength)
+            {
+                iEnd = calculatedPath.Count;
+            }
+            else
+            {
+                iEnd = indexOfDistance(d1);
+                while (iEnd < calculatedPath.Count && cumulativeLength[iEnd] <= d1)
+                    iEnd++;
+            }
+
+            int innerCount = Math.Max(0, iEnd - i);
+            path.EnsureCapacity(innerCount + 2);
 
             path.Add(interpolateVertices(i, d0));
 
-            for (; i < calculatedPath.Count && cumulativeLength[i] <= d1; ++i)
-                path.Add(calculatedPath[i]);
+            if (innerCount > 0)
+            {
+                ReadOnlySpan<Vector2> span = CollectionsMarshal.AsSpan(calculatedPath).Slice(i, innerCount);
+                path.AddRange(span);
+                i = iEnd;
+            }
 
             path.Add(interpolateVertices(i, d1));
         }
@@ -306,46 +339,61 @@ namespace osu.Game.Rulesets.Objects
             if (ControlPoints.Count == 0)
                 return;
 
-            Span<Vector2> vertices = ControlPoints.Count <= 64
+            Vector2[]? rentedVertices = null;
+            Span<Vector2> vertices = ControlPoints.Count <= 128
                 ? stackalloc Vector2[ControlPoints.Count]
-                : new Vector2[ControlPoints.Count];
+                : (rentedVertices = ArrayPool<Vector2>.Shared.Rent(ControlPoints.Count)).AsSpan(0, ControlPoints.Count);
 
-            for (int i = 0; i < ControlPoints.Count; i++)
-                vertices[i] = ControlPoints[i].Position;
-
-            int start = 0;
-
-            for (int i = 0; i < ControlPoints.Count; i++)
+            try
             {
-                if (ControlPoints[i].Type == null && i < ControlPoints.Count - 1)
-                    continue;
+                for (int i = 0; i < ControlPoints.Count; i++)
+                    vertices[i] = ControlPoints[i].Position;
 
-                // The current vertex ends the segment
-                var segmentVertices = vertices.Slice(start, i - start + 1);
-                var segmentType = ControlPoints[start].Type ?? PathType.LINEAR;
+                calculatedPath.EnsureCapacity(ControlPoints.Count);
 
-                // No need to calculate path when there is only 1 vertex
-                if (segmentVertices.Length == 1)
-                    calculatedPath.Add(segmentVertices[0]);
-                else if (segmentVertices.Length > 1)
+                int start = 0;
+
+                for (int i = 0; i < ControlPoints.Count; i++)
                 {
-                    List<Vector2> subPath = calculateSubPath(segmentVertices, segmentType);
+                    if (ControlPoints[i].Type == null && i < ControlPoints.Count - 1)
+                        continue;
 
-                    // Skip the first vertex if it is the same as the last vertex from the previous segment
-                    bool skipFirst = calculatedPath.Count > 0 && subPath.Count > 0 && calculatedPath[^1] == subPath[0];
+                    // The current vertex ends the segment
+                    var segmentVertices = vertices.Slice(start, i - start + 1);
+                    var segmentType = ControlPoints[start].Type ?? PathType.LINEAR;
 
-                    for (int j = skipFirst ? 1 : 0; j < subPath.Count; j++)
-                        calculatedPath.Add(subPath[j]);
+                    // No need to calculate path when there is only 1 vertex
+                    if (segmentVertices.Length == 1)
+                        calculatedPath.Add(segmentVertices[0]);
+                    else if (segmentVertices.Length > 1)
+                    {
+                        List<Vector2> subPath = calculateSubPath(segmentVertices, segmentType);
+
+                        // Skip the first vertex if it is the same as the last vertex from the previous segment
+                        bool skipFirst = calculatedPath.Count > 0 && subPath.Count > 0 && calculatedPath[^1] == subPath[0];
+                        ReadOnlySpan<Vector2> subSpan = CollectionsMarshal.AsSpan(subPath);
+
+                        if (skipFirst)
+                            subSpan = subSpan.Slice(1);
+
+                        calculatedPath.EnsureCapacity(calculatedPath.Count + subSpan.Length);
+                        calculatedPath.AddRange(subSpan);
+                    }
+
+                    if (i > 0)
+                    {
+                        // Remember the index of the segment end
+                        segmentEnds.Add(calculatedPath.Count - 1);
+                    }
+
+                    // Start the new segment at the current vertex
+                    start = i;
                 }
-
-                if (i > 0)
-                {
-                    // Remember the index of the segment end
-                    segmentEnds.Add(calculatedPath.Count - 1);
-                }
-
-                // Start the new segment at the current vertex
-                start = i;
+            }
+            finally
+            {
+                if (rentedVertices != null)
+                    ArrayPool<Vector2>.Shared.Return(rentedVertices);
             }
         }
 
@@ -443,17 +491,22 @@ namespace osu.Game.Rulesets.Objects
         {
             calculatedLength = optimisedLength;
             cumulativeLength.Clear();
+            cumulativeLength.EnsureCapacity(calculatedPath.Count);
             cumulativeLength.Add(0);
 
-            for (int i = 0; i < calculatedPath.Count - 1; i++)
+            ReadOnlySpan<Vector2> pathSpan = CollectionsMarshal.AsSpan(calculatedPath);
+
+            for (int i = 0; i < pathSpan.Length - 1; i++)
             {
-                Vector2 diff = calculatedPath[i + 1] - calculatedPath[i];
-                calculatedLength += diff.Length;
+                float dx = pathSpan[i + 1].X - pathSpan[i].X;
+                float dy = pathSpan[i + 1].Y - pathSpan[i].Y;
+                calculatedLength += MathF.Sqrt(dx * dx + dy * dy);
                 cumulativeLength.Add(calculatedLength);
             }
 
             // Store the distances of the segment ends now, because after shortening the indices may be out of range
-            segmentEndDistances = new double[segmentEnds.Count];
+            if (segmentEndDistances.Length != segmentEnds.Count)
+                segmentEndDistances = new double[segmentEnds.Count];
 
             for (int i = 0; i < segmentEnds.Count; i++)
             {
@@ -525,9 +578,9 @@ namespace osu.Game.Rulesets.Objects
                 return Vector2.Zero;
 
             if (i <= 0)
-                return calculatedPath.First();
+                return calculatedPath[0];
             if (i >= calculatedPath.Count)
-                return calculatedPath.Last();
+                return calculatedPath[^1];
 
             Vector2 p0 = calculatedPath[i - 1];
             Vector2 p1 = calculatedPath[i];
@@ -543,7 +596,8 @@ namespace osu.Game.Rulesets.Objects
             if (!double.IsFinite(w))
                 return p0;
 
-            return p0 + (p1 - p0) * (float)w;
+            float wf = (float)w;
+            return new Vector2(p0.X + (p1.X - p0.X) * wf, p0.Y + (p1.Y - p0.Y) * wf);
         }
     }
 }
