@@ -56,6 +56,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         private readonly DrawablePool<DrawableGridLine> linesPool = new DrawablePool<DrawableGridLine>(50);
 
+        private readonly List<HitObject> hitObjectPool = new List<HitObject>();
+
         private readonly Cached lineCache = new Cached();
 
         private (double start, double end)? selectionTimeRange;
@@ -91,12 +93,13 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         private void createLines()
         {
-            foreach (var grid in grids)
-                grid.Clear();
+            for (int i = 0; i < grids.Count; i++)
+                grids[i].Clear();
 
             if (selectionTimeRange == null)
                 return;
 
+            int hitObjectPoolIndex = 0;
             var range = selectionTimeRange.Value;
 
             int divisor = Math.Max(1, beatDivisor.Value);
@@ -174,29 +177,39 @@ namespace osu.Game.Screens.Edit.Compose.Components
                     lineAlpha = (float)Math.Max(0, 1 - timeSeparation / visible_range);
                 }
 
-                foreach (var grid in grids)
+                for (int i = 0; i < grids.Count; i++)
                 {
                     var line = linesPool.Get();
 
-                    line.Apply(new HitObject
+                    HitObject hitObject;
+                    if (hitObjectPoolIndex < hitObjectPool.Count)
                     {
-                        StartTime = time
-                    });
+                        hitObject = hitObjectPool[hitObjectPoolIndex];
+                        hitObject.StartTime = time;
+                    }
+                    else
+                    {
+                        hitObject = new HitObject { StartTime = time };
+                        hitObjectPool.Add(hitObject);
+                    }
+                    hitObjectPoolIndex++;
+
+                    line.Apply(hitObject);
 
                     line.Colour = colour;
                     line.Alpha = lineAlpha;
 
-                    grid.Add(line);
+                    grids[i].Add(line);
                 }
 
                 beat++;
                 time += step;
             }
 
-            foreach (var grid in grids)
+            for (int i = 0; i < grids.Count; i++)
             {
                 // required to update ScrollingHitObjectContainer's cache.
-                grid.UpdateSubTree();
+                grids[i].UpdateSubTree();
             }
         }
 

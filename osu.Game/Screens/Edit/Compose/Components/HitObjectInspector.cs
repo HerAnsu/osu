@@ -67,7 +67,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
                     break;
 
                 case 1:
-                    var selected = objects.Single();
+                    var selected = objects[0];
 
                     if (selected is IHasDuration duration)
                     {

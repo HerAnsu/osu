@@ -73,7 +73,29 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
         /// <summary>
         /// For display purposes, check whether the proposed group is made redundant by this visualisation group.
         /// </summary>
-        public bool IsVisuallyRedundant(ControlPointGroup other) =>
-            other.ControlPoints.All(c => InternalChildren.OfType<IControlPointVisualisation>().Any(c2 => c2.IsVisuallyRedundant(c)));
+        public bool IsVisuallyRedundant(ControlPointGroup other)
+        {
+            var otherPoints = other.ControlPoints;
+            for (int i = 0; i < otherPoints.Count; i++)
+            {
+                var c = otherPoints[i];
+                bool found = false;
+
+                var children = InternalChildren;
+                for (int j = 0; j < children.Count; j++)
+                {
+                    if (children[j] is IControlPointVisualisation viz && viz.IsVisuallyRedundant(c))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found)
+                    return false;
+            }
+
+            return true;
+        }
     }
 }

@@ -80,9 +80,19 @@ namespace osu.Game.Rulesets.Osu.Edit
             objectsInRotation = selectedMovableObjects.ToArray();
             DefaultOrigin = GeometryUtils.MinimumEnclosingCircle(objectsInRotation).Item1;
             originalPositions = objectsInRotation.ToDictionary(obj => obj, obj => obj.Position);
-            originalPathControlPointPositions = objectsInRotation.OfType<IHasPath>().ToDictionary(
-                obj => obj,
-                obj => obj.Path.ControlPoints.Select(point => point.Position).ToArray());
+
+            originalPathControlPointPositions = new Dictionary<IHasPath, Vector2[]>();
+            for (int i = 0; i < objectsInRotation.Length; i++)
+            {
+                if (objectsInRotation[i] is IHasPath pathObject)
+                {
+                    var cps = pathObject.Path.ControlPoints;
+                    var positions = new Vector2[cps.Count];
+                    for (int j = 0; j < cps.Count; j++)
+                        positions[j] = cps[j].Position;
+                    originalPathControlPointPositions[pathObject] = positions;
+                }
+            }
         }
 
         public override void Update(float rotation, Vector2? origin = null)

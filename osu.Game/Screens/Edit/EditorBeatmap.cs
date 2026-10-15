@@ -365,6 +365,12 @@ namespace osu.Game.Screens.Edit
 
         private readonly HashSet<HitObject> batchPendingUpdates = new HashSet<HitObject>();
 
+        private readonly List<HitObject> snapshotDeletes = new List<HitObject>();
+
+        private readonly List<HitObject> snapshotInserts = new List<HitObject>();
+
+        private readonly List<HitObject> snapshotUpdates = new List<HitObject>();
+
         /// <summary>
         /// Perform the provided action on every selected hitobject.
         /// Changes will be grouped as one history action.
@@ -573,26 +579,29 @@ namespace osu.Game.Screens.Edit
             beatmapProcessor.PostProcess();
 
             // Snapshot and clear the pending lists before invoking any callbacks, so changes triggered by callbacks are preserved for the next update.
-            var deletes = batchPendingDeletes.ToArray();
+            snapshotDeletes.Clear();
+            snapshotDeletes.AddRange(batchPendingDeletes);
             batchPendingDeletes.Clear();
 
-            var inserts = batchPendingInserts.ToArray();
+            snapshotInserts.Clear();
+            snapshotInserts.AddRange(batchPendingInserts);
             batchPendingInserts.Clear();
 
-            var updates = batchPendingUpdates.ToArray();
+            snapshotUpdates.Clear();
+            snapshotUpdates.AddRange(batchPendingUpdates);
             batchPendingUpdates.Clear();
 
             BeatmapReprocessed?.Invoke();
 
             if (SelectedHitObjects.Count > 0)
             {
-                for (int i = 0; i < deletes.Length; i++)
-                    SelectedHitObjects.Remove(deletes[i]);
+                for (int i = 0; i < snapshotDeletes.Count; i++)
+                    SelectedHitObjects.Remove(snapshotDeletes[i]);
             }
 
-            foreach (var h in deletes) HitObjectRemoved?.Invoke(h);
-            foreach (var h in inserts) HitObjectAdded?.Invoke(h);
-            foreach (var h in updates) HitObjectUpdated?.Invoke(h);
+            for (int i = 0; i < snapshotDeletes.Count; i++) HitObjectRemoved?.Invoke(snapshotDeletes[i]);
+            for (int i = 0; i < snapshotInserts.Count; i++) HitObjectAdded?.Invoke(snapshotInserts[i]);
+            for (int i = 0; i < snapshotUpdates.Count; i++) HitObjectUpdated?.Invoke(snapshotUpdates[i]);
 
             updateInProgress.Value = batchPendingUpdates.Count > 0 || batchPendingInserts.Count > 0 || batchPendingDeletes.Count > 0;
         }

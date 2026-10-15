@@ -120,8 +120,29 @@ namespace osu.Game.Screens.Edit.Compose.Components
             if (activeHandle?.IsHeld == true)
                 return;
 
-            activeHandle = rotationHandles.FirstOrDefault(h => h.IsHeld || h.IsHovered);
-            activeHandle ??= allDragHandles.FirstOrDefault(h => h.IsHovered);
+            activeHandle = null;
+            for (int i = 0; i < rotationHandles.Count; i++)
+            {
+                var h = rotationHandles[i];
+                if (h.IsHeld || h.IsHovered)
+                {
+                    activeHandle = h;
+                    break;
+                }
+            }
+
+            if (activeHandle == null)
+            {
+                for (int i = 0; i < allDragHandles.Count; i++)
+                {
+                    var h = allDragHandles[i];
+                    if (h.IsHovered)
+                    {
+                        activeHandle = h;
+                        break;
+                    }
+                }
+            }
 
             if (activeHandle != null)
             {
@@ -134,12 +155,18 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// Gets the rotation handle corresponding to the given handle.
         /// </summary>
         [CanBeNull]
-        private static SelectionBoxRotationHandle getCorrespondingRotationHandle(SelectionBoxDragHandle handle, IEnumerable<SelectionBoxRotationHandle> rotationHandles)
+        private static SelectionBoxRotationHandle getCorrespondingRotationHandle(SelectionBoxDragHandle handle, Container<SelectionBoxRotationHandle> rotationHandles)
         {
             if (handle is SelectionBoxRotationHandle rotationHandle)
                 return rotationHandle;
 
-            return rotationHandles.SingleOrDefault(r => r.Anchor == handle.Anchor);
+            for (int i = 0; i < rotationHandles.Count; i++)
+            {
+                if (rotationHandles[i].Anchor == handle.Anchor)
+                    return rotationHandles[i];
+            }
+
+            return null;
         }
 
         protected override void Dispose(bool isDisposing)

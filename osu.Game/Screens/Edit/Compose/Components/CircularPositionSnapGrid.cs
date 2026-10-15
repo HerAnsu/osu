@@ -64,7 +64,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             float spacing = float.IsFinite(Spacing.Value) && Spacing.Value >= 1f ? Spacing.Value : 1f;
 
-            List<CircularProgress> generatedCircles = new List<CircularProgress>();
+            List<CircularProgress> generatedCircles = new List<CircularProgress>(count);
 
             for (int i = 0; i < count; i++)
             {
@@ -88,7 +88,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
             if (generatedCircles.Count == 0)
                 return;
 
-            generatedCircles.First().Alpha = 0.8f;
+            generatedCircles[0].Alpha = 0.8f;
 
             AddInternal(new Container
             {

@@ -59,7 +59,21 @@ namespace osu.Game.Screens.Edit.Compose
         private void onHitObjectUsageBegan(HitObject hitObject)
         {
             if (usageFinishedHitObjects.Remove(hitObject))
-                HitObjectUsageTransferred?.Invoke(hitObject, playfield.AllHitObjects.Single(d => d.HitObject == hitObject));
+            {
+                DrawableHitObject matchingDrawable = null;
+
+                foreach (var d in playfield.AllHitObjects)
+                {
+                    if (d.HitObject == hitObject)
+                    {
+                        matchingDrawable = d;
+                        break;
+                    }
+                }
+
+                if (matchingDrawable != null)
+                    HitObjectUsageTransferred?.Invoke(hitObject, matchingDrawable);
+            }
             else
                 HitObjectUsageBegan?.Invoke(hitObject);
         }
@@ -68,8 +82,8 @@ namespace osu.Game.Screens.Edit.Compose
 
         public void Update()
         {
-            foreach (var hitObject in usageFinishedHitObjects)
-                HitObjectUsageFinished?.Invoke(hitObject);
+            for (int i = 0; i < usageFinishedHitObjects.Count; i++)
+                HitObjectUsageFinished?.Invoke(usageFinishedHitObjects[i]);
             usageFinishedHitObjects.Clear();
         }
 

@@ -39,7 +39,23 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                             // as an optimisation, don't add a visualisation if there are already groups with the same types in close proximity.
                             // for newly added control points (ie. lazer editor first where group is added empty) we always skip for simplicity.
                             // that is fine, because cases where this is causing a performance issue are mostly where external tools were used to create an insane number of points.
-                            if (Children.Any(g => Math.Abs(g.Group.Time - group.Time) < 500 && g.IsVisuallyRedundant(group)))
+                            bool redundant = false;
+                            var children = Children;
+                            for (int i = children.Count - 1; i >= 0; i--)
+                            {
+                                var g = children[i];
+                                double diff = Math.Abs(g.Group.Time - group.Time);
+                                if (diff < 500 && g.IsVisuallyRedundant(group))
+                                {
+                                    redundant = true;
+                                    break;
+                                }
+
+                                if (group.Time - g.Group.Time >= 500)
+                                    break;
+                            }
+
+                            if (redundant)
                                 continue;
 
                             Add(new GroupVisualisation(group));
@@ -52,7 +68,16 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
                         foreach (var group in args.OldItems.OfType<ControlPointGroup>())
                         {
-                            var matching = Children.FirstOrDefault(gv => ReferenceEquals(gv.Group, group));
+                            GroupVisualisation? matching = null;
+                            var removeChildren = Children;
+                            for (int i = 0; i < removeChildren.Count; i++)
+                            {
+                                if (ReferenceEquals(removeChildren[i].Group, group))
+                                {
+                                    matching = removeChildren[i];
+                                    break;
+                                }
+                            }
 
                             if (matching != null)
                                 matching.Expire();

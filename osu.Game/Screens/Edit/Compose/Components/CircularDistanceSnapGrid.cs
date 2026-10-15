@@ -75,6 +75,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
             // fact that the 1/2 snap reference object is not valid for 1/3 snapping.
             float offset = (float)(SnapProvider.FindSnappedDistance(0, StartTime, SliderVelocitySource) * DistanceSpacingMultiplier.Value);
 
+            rings.EnsureCapacity(requiredCircles);
+
             for (int i = 0; i < requiredCircles; i++)
             {
                 const float thickness = 4;
@@ -91,8 +93,10 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 };
 
                 rings.Add(ring);
-                AddInternal(ring);
             }
+
+            if (rings.Count > 0)
+                AddRangeInternal(rings);
         }
 
         protected override void Update()

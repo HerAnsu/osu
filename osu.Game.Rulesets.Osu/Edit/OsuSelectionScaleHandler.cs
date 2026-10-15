@@ -64,7 +64,7 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         private void hitObjectUpdated(HitObject hitObject)
         {
-            if (selectedMovableObjects.Contains(hitObject))
+            if (hitObject is OsuHitObject and not Spinner && selectedItems.Contains(hitObject))
                 updateState();
         }
 

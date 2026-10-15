@@ -174,7 +174,7 @@ namespace osu.Game.Screens.Edit.Timing
                     Size = new Vector2(triangleSize.X, triangleSize.Y - taper),
                     Children = new Drawable[]
                     {
-                        new Circle
+                        new FastCircle
                         {
                             Name = @"Locking wedge",
                             Anchor = Anchor.TopCentre,
@@ -184,7 +184,7 @@ namespace osu.Game.Screens.Edit.Timing
                         }
                     },
                 },
-                new Circle
+                new FastCircle
                 {
                     Name = @"Swing connection point",
                     Y = swing_vertical_offset,

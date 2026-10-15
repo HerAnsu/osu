@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -96,8 +96,21 @@ namespace osu.Game.Rulesets.Edit
 
         private void regenerateAutoplay()
         {
-            var autoplayMod = drawableRuleset.Mods.OfType<ModAutoplay>().Single();
-            drawableRuleset.SetReplayScore(autoplayMod.CreateScoreFromReplayData(drawableRuleset.Beatmap, drawableRuleset.Mods));
+            ModAutoplay? autoplayMod = null;
+            var mods = drawableRuleset.Mods;
+
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is ModAutoplay auto)
+                {
+                    autoplayMod = auto;
+                    break;
+                }
+            }
+
+            if (autoplayMod != null)
+                drawableRuleset.SetReplayScore(autoplayMod.CreateScoreFromReplayData(drawableRuleset.Beatmap, drawableRuleset.Mods));
+
             autoplayRegenerated.Invalidate();
         }
 

@@ -411,7 +411,7 @@ namespace osu.Game.Rulesets.Edit
 
         private void selectionChanged(object? sender, NotifyCollectionChangedEventArgs changedArgs)
         {
-            if (EditorBeatmap.SelectedHitObjects.Any())
+            if (EditorBeatmap.SelectedHitObjects.Count > 0)
             {
                 // ensure in selection mode if a selection is made.
                 SetSelectTool();
@@ -434,7 +434,15 @@ namespace osu.Game.Rulesets.Edit
 
         private void toolSelected(CompositionTool tool)
         {
-            lastTool = toolboxCollection.Items.OfType<HitObjectCompositionToolButton>().FirstOrDefault(i => i.Tool == BlueprintContainer.CurrentTool);
+            lastTool = null;
+            foreach (var item in toolboxCollection.Items)
+            {
+                if (item is HitObjectCompositionToolButton button && button.Tool == BlueprintContainer.CurrentTool)
+                {
+                    lastTool = button;
+                    break;
+                }
+            }
 
             BlueprintContainer.CurrentTool = tool;
 
@@ -471,8 +479,24 @@ namespace osu.Game.Rulesets.Edit
             EditorBeatmap.BeginChange();
             try
             {
-                foreach (var h in EditorBeatmap.HitObjects.Where(ho => ReplacesExistingObject(hitObject, ho)).ToArray())
-                    EditorBeatmap.Remove(h);
+                List<HitObject>? toRemove = null;
+                var hitObjects = EditorBeatmap.HitObjects;
+                for (int i = 0; i < hitObjects.Count; i++)
+                {
+                    var ho = hitObjects[i];
+                    if (ReplacesExistingObject(hitObject, ho))
+                    {
+                        toRemove ??= new List<HitObject>();
+                        toRemove.Add(ho);
+                    }
+                }
+
+                if (toRemove != null)
+                {
+                    for (int i = 0; i < toRemove.Count; i++)
+                        EditorBeatmap.Remove(toRemove[i]);
+                }
+
                 EditorBeatmap.Add(hitObject);
             }
             finally

@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Linq;
@@ -90,28 +90,34 @@ namespace osu.Game.Rulesets.UI
 
         private void updateStyle(ValueChangedEvent<PlayfieldBorderStyle> style)
         {
+            float targetLength;
+
             switch (style.NewValue)
             {
                 case UI.PlayfieldBorderStyle.None:
                     this.FadeOut(fade_duration, Easing.OutQuint);
-                    foreach (var line in InternalChildren.OfType<Line>())
-                        line.TweenLength(0);
-
+                    targetLength = 0;
                     break;
 
                 case UI.PlayfieldBorderStyle.Corners:
                     this.FadeIn(fade_duration, Easing.OutQuint);
-                    foreach (var line in InternalChildren.OfType<Line>())
-                        line.TweenLength(corner_length);
-
+                    targetLength = corner_length;
                     break;
 
                 case UI.PlayfieldBorderStyle.Full:
                     this.FadeIn(fade_duration, Easing.OutQuint);
-                    foreach (var line in InternalChildren.OfType<Line>())
-                        line.TweenLength(0.5f);
-
+                    targetLength = 0.5f;
                     break;
+
+                default:
+                    return;
+            }
+
+            var children = InternalChildren;
+            for (int i = 0; i < children.Count; i++)
+            {
+                if (children[i] is Line line)
+                    line.TweenLength(targetLength);
             }
         }
 

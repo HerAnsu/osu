@@ -30,7 +30,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             float rotation = MathHelper.RadiansToDegrees(MathF.Atan2(step.Y, step.X));
 
-            List<Box> generatedLines = new List<Box>();
+            List<Box> generatedLines = new List<Box>(64);
 
             while (index < max_lines)
             {
@@ -63,7 +63,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
             if (generatedLines.Count == 0)
                 return;
 
-            generatedLines.First().Alpha = 0.2f;
+            generatedLines[0].Alpha = 0.2f;
 
             AddRangeInternal(generatedLines);
         }
@@ -121,18 +121,19 @@ namespace osu.Game.Screens.Edit.Compose.Components
             float b = lineStart.Y - m * lineStart.X;
 
             // Calculate intersection points with the sides of the box.
-            var p = new List<Vector2>(4);
+            Span<Vector2> p = stackalloc Vector2[4];
+            int pCount = 0;
 
             if (0 <= b && b <= box.Y)
-                p.Add(new Vector2(0, b));
+                p[pCount++] = new Vector2(0, b);
             if (0 <= (box.Y - b) * mInv && (box.Y - b) * mInv <= box.X)
-                p.Add(new Vector2((box.Y - b) * mInv, box.Y));
+                p[pCount++] = new Vector2((box.Y - b) * mInv, box.Y);
             if (0 <= m * box.X + b && m * box.X + b <= box.Y)
-                p.Add(new Vector2(box.X, m * box.X + b));
+                p[pCount++] = new Vector2(box.X, m * box.X + b);
             if (0 <= -b * mInv && -b * mInv <= box.X)
-                p.Add(new Vector2(-b * mInv, 0));
+                p[pCount++] = new Vector2(-b * mInv, 0);
 
-            switch (p.Count)
+            switch (pCount)
             {
                 case 4:
                     // If there are 4 intersection points, the line is a diagonal of the box.

@@ -114,7 +114,7 @@ namespace osu.Game.Screens.Edit.Timing
                             },
                         }
                     },
-                    new Circle
+                    new FastCircle
                     {
                         Name = @"inner masking",
                         Size = new Vector2(SIZE - ring_width * 2 + light_padding * 2),
