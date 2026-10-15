@@ -56,8 +56,10 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
 
             ClearVertices();
 
-            foreach (var controlPoint in hitObject.Path.ControlPoints)
+            var controlPoints = hitObject.Path.ControlPoints;
+            for (int i = 0; i < controlPoints.Count; i++)
             {
+                var controlPoint = controlPoints[i];
                 if (float.IsFinite(controlPoint.Position.X) && float.IsFinite(controlPoint.Position.Y))
                     AddVertex(controlPoint.Position);
             }

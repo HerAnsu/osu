@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using JetBrains.Annotations;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -32,6 +33,16 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
     public partial class TimelineHitObjectBlueprint : SelectionBlueprint<HitObject>
     {
         private const float circle_size = 32;
+
+        private static readonly string[] combo_number_strings = Enumerable.Range(1, 256).Select(i => i.ToString()).ToArray();
+
+        private static string getComboNumberString(int comboNumber)
+        {
+            if ((uint)(comboNumber - 1) < (uint)combo_number_strings.Length)
+                return combo_number_strings[comboNumber - 1];
+
+            return comboNumber.ToString();
+        }
 
         private Container? repeatsContainer;
 
@@ -153,7 +164,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                     indexInCurrentComboBindable = comboInfo.IndexInCurrentComboBindable.GetBoundCopy();
                     indexInCurrentComboBindable.BindValueChanged(_ =>
                     {
-                        comboIndexText.Text = (indexInCurrentComboBindable.Value + 1).ToString();
+                        comboIndexText.Text = getComboNumberString(indexInCurrentComboBindable.Value + 1);
                     }, true);
 
                     comboIndexBindable = comboInfo.ComboIndexBindable.GetBoundCopy();
@@ -427,8 +438,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 if (!selectionItems.Contains(hitObject))
                     return true;
 
-                foreach (var item in selectionItems)
+                for (int i = 0; i < selectionItems.Count; i++)
                 {
+                    var item = selectionItems[i];
                     if (item == hitObject || item is not IHasDuration durationItem) continue;
 
                     if (Precision.AlmostEquals(durationItem.Duration, (hitObject as IHasDuration)!.Duration, 1) &&
@@ -506,8 +518,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                                 if (!objsToAdjust.Contains(hitObject))
                                     objsToAdjust.Add(hitObject);
 
-                                foreach (var obj in objsToAdjust)
+                                for (int i = 0; i < objsToAdjust.Count; i++)
                                 {
+                                    var obj = objsToAdjust[i];
                                     double newDuration = snappedTime - obj.StartTime;
                                     if (newDuration > 0 && double.IsFinite(newDuration))
                                     {

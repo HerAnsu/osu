@@ -24,7 +24,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
         public event Action OperationStarted;
         public event Action OperationEnded;
 
-        protected Circle Circle { get; private set; }
+        protected FastCircle Circle { get; private set; }
 
         /// <summary>
         /// Whether the user is currently holding the control with mouse.
@@ -41,7 +41,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             InternalChildren = new Drawable[]
             {
-                Circle = new Circle
+                Circle = new FastCircle
                 {
                     RelativeSizeAxes = Axes.Both,
                     Anchor = Anchor.Centre,

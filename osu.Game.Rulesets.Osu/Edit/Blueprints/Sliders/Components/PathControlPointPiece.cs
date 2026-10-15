@@ -216,8 +216,13 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                     if (!pathType.Degree.HasValue)
                         return colours.PinkLighter;
 
-                    int idx = Math.Clamp(pathType.Degree.Value, 0, 3);
-                    return new[] { colours.PinkDarker, colours.PinkDark, colours.Pink, colours.PinkLight }[idx];
+                    return Math.Clamp(pathType.Degree.Value, 0, 3) switch
+                    {
+                        0 => colours.PinkDarker,
+                        1 => colours.PinkDark,
+                        2 => colours.Pink,
+                        _ => colours.PinkLight,
+                    };
 
                 case SplineType.PerfectCurve:
                     return colours.PurpleDark;

@@ -345,8 +345,9 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         private void clearButtons()
         {
-            foreach (var button in buttons)
+            for (int i = 0; i < buttons.Count; i++)
             {
+                var button = buttons[i];
                 button.Clicked -= freezeButtonPosition;
                 button.HoverLost -= unfreezeButtonPosition;
 

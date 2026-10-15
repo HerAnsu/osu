@@ -30,7 +30,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary
                     Colour = colourProvider.Background2,
                     Children = new Drawable[]
                     {
-                        new Circle
+                        new FastCircle
                         {
                             Anchor = Anchor.CentreLeft,
                             Origin = Anchor.Centre,
@@ -44,7 +44,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary
                             Height = 1,
                             EdgeSmoothness = new Vector2(0, 1),
                         },
-                        new Circle
+                        new FastCircle
                         {
                             Anchor = Anchor.CentreRight,
                             Origin = Anchor.Centre,

@@ -138,6 +138,10 @@ namespace osu.Game.Rulesets.Osu.Edit
             placementObject.ValueChanged += _ => updateDistanceSnapGrid();
             DistanceSnapProvider.DistanceSnapToggle.ValueChanged += _ => updateDistanceSnapGrid();
 
+            EditorBeatmap.HitObjectUpdated += onHitObjectUpdated;
+            EditorBeatmap.HitObjectAdded += onHitObjectAddedOrRemoved;
+            EditorBeatmap.HitObjectRemoved += onHitObjectAddedOrRemoved;
+
             // we may be entering the screen with a selection already active
             updateDistanceSnapGrid();
 
@@ -250,7 +254,10 @@ namespace osu.Game.Rulesets.Osu.Edit
         private Container distanceSnapGridContainer;
 
         private readonly Cached distanceSnapGridCache = new Cached();
-        private double? lastDistanceSnapGridTime;
+        private CompositionTool lastTool;
+        private bool lastCursorInPlacementArea;
+        private OsuHitObject currentGridSource;
+        private OsuHitObject currentGridTarget;
 
         private PositionSnapGrid positionSnapGrid;
 
@@ -258,16 +265,34 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             base.Update();
 
-            if (!(BlueprintContainer.CurrentTool is SelectTool))
+            var currentTool = BlueprintContainer.CurrentTool;
+
+            if (currentTool != lastTool)
             {
-                if (EditorClock.CurrentTime != lastDistanceSnapGridTime)
+                lastTool = currentTool;
+                updateDistanceSnapGrid();
+                return;
+            }
+
+            if (currentTool is not SelectTool)
+            {
+                bool cursorInArea = CursorInPlacementArea;
+
+                if (cursorInArea != lastCursorInPlacementArea)
                 {
-                    distanceSnapGridCache.Invalidate();
-                    lastDistanceSnapGridTime = EditorClock.CurrentTime;
+                    lastCursorInPlacementArea = cursorInArea;
+                    updateDistanceSnapGrid();
+                    return;
                 }
 
-                if (!distanceSnapGridCache.IsValid)
-                    updateDistanceSnapGrid();
+                if (cursorInArea && DistanceSnapProvider.DistanceSnapToggle.Value == TernaryState.True)
+                {
+                    double currentTime = EditorClock.CurrentTimeAccurate;
+                    var (source, target) = getPlacementGridParameters(currentTime);
+
+                    if (source != currentGridSource || target != currentGridTarget)
+                        updateDistanceSnapGrid();
+                }
             }
         }
 
@@ -433,6 +458,8 @@ namespace osu.Game.Rulesets.Osu.Edit
             distanceSnapGridContainer.Clear();
             distanceSnapGridCache.Invalidate();
             distanceSnapGrid = null;
+            currentGridSource = null;
+            currentGridTarget = null;
 
             if (DistanceSnapProvider.DistanceSnapToggle.Value != TernaryState.True)
                 return;
@@ -450,7 +477,7 @@ namespace osu.Game.Rulesets.Osu.Edit
                     if (!CursorInPlacementArea)
                         return;
 
-                    distanceSnapGrid = createDistanceSnapGrid(Enumerable.Empty<HitObject>());
+                    distanceSnapGrid = createDistanceSnapGrid(Array.Empty<HitObject>());
                     break;
             }
 
@@ -522,12 +549,70 @@ namespace osu.Game.Rulesets.Osu.Edit
             DistanceSnapProvider.HandleToggleViaKey(key);
         }
 
+        private (OsuHitObject source, OsuHitObject target) getPlacementGridParameters(double currentTime)
+        {
+            var hitObjects = EditorBeatmap.HitObjects;
+            int count = hitObjects.Count;
+            if (count == 0 || !double.IsFinite(currentTime))
+                return (null, null);
+
+            int sourceIndex = findLastHitObjectIndex(currentTime, inclusive: true);
+            if (sourceIndex == -1)
+                return (null, null);
+
+            if (hitObjects[sourceIndex] is not OsuHitObject osuSource || osuSource is Spinner)
+                return (null, null);
+
+            double sourceEndTime = osuSource.GetEndTime();
+            if (!double.IsFinite(sourceEndTime))
+                return (null, null);
+
+            OsuHitObject target = null;
+            for (int i = sourceIndex + 1; i < count; i++)
+            {
+                if (hitObjects[i].StartTime >= sourceEndTime)
+                {
+                    target = hitObjects[i] as OsuHitObject;
+                    break;
+                }
+            }
+
+            return (osuSource, target);
+        }
+
+        private int findLastHitObjectIndex(double time, bool inclusive)
+        {
+            var hitObjects = EditorBeatmap.HitObjects;
+            int count = hitObjects.Count;
+            int low = 0;
+            int high = count - 1;
+            int result = -1;
+
+            while (low <= high)
+            {
+                int mid = low + (high - low) / 2;
+                bool match = inclusive ? hitObjects[mid].StartTime <= time : hitObjects[mid].StartTime < time;
+
+                if (match)
+                {
+                    result = mid;
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
+
+            return result;
+        }
+
         private DistanceSnapGrid createDistanceSnapGrid(IEnumerable<HitObject> selectedHitObjects)
         {
             if (BlueprintContainer.CurrentTool is SpinnerCompositionTool)
                 return null;
 
-            var objects = selectedHitObjects.ToList();
+            IReadOnlyList<HitObject> objects = selectedHitObjects as IReadOnlyList<HitObject> ?? selectedHitObjects.ToList();
 
             if (objects.Count == 0)
             {
@@ -536,48 +621,56 @@ namespace osu.Game.Rulesets.Osu.Edit
                 if (!double.IsFinite(currentTime))
                     return null;
 
-                return createGrid(h => h.StartTime <= currentTime);
+                return createGrid(currentTime, inclusive: true, targetOffset: 1);
             }
 
-            if (objects.All(h => h is Spinner))
+            bool allSpinners = true;
+            double minTime = double.PositiveInfinity;
+
+            for (int i = 0; i < objects.Count; i++)
+            {
+                var h = objects[i];
+                if (h is not Spinner)
+                    allSpinners = false;
+
+                if (h.StartTime < minTime)
+                    minTime = h.StartTime;
+            }
+
+            if (allSpinners || !double.IsFinite(minTime))
                 return null;
 
-            double minTime = objects.Min(h => h.StartTime);
-            if (!double.IsFinite(minTime))
-                return null;
-
-            return createGrid(h => h.StartTime < minTime, objects.Count + 1);
+            return createGrid(minTime, inclusive: false, targetOffset: objects.Count + 1);
         }
 
         /// <summary>
-        /// Creates a grid from the last <see cref="HitObject"/> matching a predicate to a target <see cref="HitObject"/>.
+        /// Creates a grid from the last <see cref="HitObject"/> matching the given timestamp to a target <see cref="HitObject"/>.
         /// </summary>
-        /// <param name="sourceSelector">A predicate that matches <see cref="HitObject"/>s where the grid can start from.
-        /// Only the last <see cref="HitObject"/> matching the predicate is used.</param>
-        /// <param name="targetOffset">An offset from the <see cref="HitObject"/> selected via <paramref name="sourceSelector"/> at which the grid should stop.</param>
-        /// <returns>The <see cref="OsuDistanceSnapGrid"/> from a selected <see cref="HitObject"/> to a target <see cref="HitObject"/>.</returns>
-        private OsuDistanceSnapGrid createGrid(Func<HitObject, bool> sourceSelector, int targetOffset = 1)
+        private OsuDistanceSnapGrid createGrid(double time, bool inclusive, int targetOffset = 1)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(targetOffset);
 
-            int positionSourceObjectIndex = -1;
-            IHasSliderVelocity sliderVelocitySource = null;
+            var hitObjects = EditorBeatmap.HitObjects;
+            int count = hitObjects.Count;
+            if (count == 0 || !double.IsFinite(time))
+                return null;
 
-            for (int i = 0; i < EditorBeatmap.HitObjects.Count; i++)
-            {
-                if (!sourceSelector(EditorBeatmap.HitObjects[i]))
-                    break;
-
-                positionSourceObjectIndex = i;
-
-                if (EditorBeatmap.HitObjects[i] is IHasSliderVelocity hasSliderVelocity)
-                    sliderVelocitySource = hasSliderVelocity;
-            }
+            int positionSourceObjectIndex = findLastHitObjectIndex(time, inclusive);
 
             if (positionSourceObjectIndex == -1)
                 return null;
 
-            HitObject sourceObject = EditorBeatmap.HitObjects[positionSourceObjectIndex];
+            IHasSliderVelocity sliderVelocitySource = null;
+            for (int i = positionSourceObjectIndex; i >= 0; i--)
+            {
+                if (hitObjects[i] is IHasSliderVelocity hasSliderVelocity)
+                {
+                    sliderVelocitySource = hasSliderVelocity;
+                    break;
+                }
+            }
+
+            HitObject sourceObject = hitObjects[positionSourceObjectIndex];
             double sourceEndTime = sourceObject.GetEndTime();
             if (!double.IsFinite(sourceEndTime))
                 return null;
@@ -585,15 +678,11 @@ namespace osu.Game.Rulesets.Osu.Edit
             int targetIndex = positionSourceObjectIndex + targetOffset;
             HitObject targetObject = null;
 
-            // Keep advancing the target object while its start time falls before the end time of the source object
-            while (true)
+            while (targetIndex < count)
             {
-                if (targetIndex >= EditorBeatmap.HitObjects.Count)
-                    break;
-
-                if (EditorBeatmap.HitObjects[targetIndex].StartTime >= sourceEndTime)
+                if (hitObjects[targetIndex].StartTime >= sourceEndTime)
                 {
-                    targetObject = EditorBeatmap.HitObjects[targetIndex];
+                    targetObject = hitObjects[targetIndex];
                     break;
                 }
 
@@ -603,12 +692,30 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (sourceObject is not OsuHitObject osuSource || osuSource is Spinner)
                 return null;
 
-            return new OsuDistanceSnapGrid(osuSource, targetObject as OsuHitObject, sliderVelocitySource);
+            currentGridSource = osuSource;
+            currentGridTarget = targetObject as OsuHitObject;
+
+            return new OsuDistanceSnapGrid(osuSource, currentGridTarget, sliderVelocitySource);
         }
+
+        private void onHitObjectUpdated(HitObject hitObject)
+        {
+            if (hitObject == currentGridSource || hitObject == currentGridTarget)
+                updateDistanceSnapGrid();
+        }
+
+        private void onHitObjectAddedOrRemoved(HitObject _) => updateDistanceSnapGrid();
 
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+
+            if (EditorBeatmap != null)
+            {
+                EditorBeatmap.HitObjectUpdated -= onHitObjectUpdated;
+                EditorBeatmap.HitObjectAdded -= onHitObjectAddedOrRemoved;
+                EditorBeatmap.HitObjectRemoved -= onHitObjectAddedOrRemoved;
+            }
 
             selectedHitObjects?.UnbindAll();
             placementObject?.UnbindAll();

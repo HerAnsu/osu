@@ -74,8 +74,17 @@ namespace osu.Game.Rulesets.Osu.Edit
             // if no positional snapping could be performed, try unrestricted snapping from the earliest
             // item in the selection.
 
-            var firstWithSnap = blueprints.FirstOrDefault(b => b.originalSnapPositions.Length > 0);
-            if (firstWithSnap.blueprint == null)
+            (SelectionBlueprint<HitObject>? blueprint, Vector2[]? originalSnapPositions) firstWithSnap = default;
+            for (int i = 0; i < blueprints.Count; i++)
+            {
+                if (blueprints[i].originalSnapPositions.Length > 0)
+                {
+                    firstWithSnap = blueprints[i];
+                    break;
+                }
+            }
+
+            if (firstWithSnap.blueprint == null || firstWithSnap.originalSnapPositions == null)
                 return false;
 
             // The final movement position, relative to movementBlueprintOriginalPosition.
