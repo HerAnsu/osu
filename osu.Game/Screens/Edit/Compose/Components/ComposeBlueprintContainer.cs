@@ -167,7 +167,16 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         protected sealed override SelectionBlueprint<HitObject> CreateBlueprintFor(HitObject item)
         {
-            var drawable = Composer.HitObjects.FirstOrDefault(d => d.HitObject == item);
+            DrawableHitObject drawable = null;
+
+            foreach (var d in Composer.HitObjects)
+            {
+                if (d.HitObject == item)
+                {
+                    drawable = d;
+                    break;
+                }
+            }
 
             if (drawable == null)
                 return null;

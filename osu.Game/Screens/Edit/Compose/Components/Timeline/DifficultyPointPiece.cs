@@ -113,10 +113,21 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 // if the piece belongs to a currently selected object, assume that the user wants to change all selected objects.
                 // if the piece belongs to an unselected object, operate on that object alone, independently of the selection.
-                var relevantObjects = (beatmap != null && beatmap.SelectedHitObjects.Contains(hitObject) ? beatmap.SelectedHitObjects : hitObject.Yield()).Where(o => o is IHasSliderVelocity).ToArray();
-
                 adjustmentControl.ObjectsToAdjust.Clear();
-                adjustmentControl.ObjectsToAdjust.AddRange(relevantObjects);
+
+                if (beatmap != null && beatmap.SelectedHitObjects.Contains(hitObject))
+                {
+                    var selected = beatmap.SelectedHitObjects;
+                    for (int i = 0; i < selected.Count; i++)
+                    {
+                        if (selected[i] is IHasSliderVelocity sv)
+                            adjustmentControl.ObjectsToAdjust.Add((HitObject)sv);
+                    }
+                }
+                else if (hitObject is IHasSliderVelocity)
+                {
+                    adjustmentControl.ObjectsToAdjust.Add(hitObject);
+                }
             }
 
             protected override void LoadComplete()
@@ -153,7 +164,21 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             InspectorText.Clear();
 
-            double[] sliderVelocities = EditorBeatmap.HitObjects.OfType<IHasSliderVelocity>().Select(sv => sv.SliderVelocityMultiplier).Order().ToArray();
+            double minVelocity = double.PositiveInfinity;
+            double maxVelocity = double.NegativeInfinity;
+            bool hasVelocity = false;
+
+            var hitObjects = EditorBeatmap.HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                if (hitObjects[i] is IHasSliderVelocity sv)
+                {
+                    double v = sv.SliderVelocityMultiplier;
+                    if (v < minVelocity) minVelocity = v;
+                    if (v > maxVelocity) maxVelocity = v;
+                    hasVelocity = true;
+                }
+            }
 
             AddHeader("Base velocity (from beatmap setup)");
             AddValue(double.IsFinite(beatmapVelocity) ? $"{beatmapVelocity:#,0.00}x" : "1.00x");
@@ -162,18 +187,18 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             double finalVelocity = beatmapVelocity * current.Value;
             AddValue(double.IsFinite(finalVelocity) ? $"{finalVelocity:#,0.00}x" : "1.00x");
 
-            if (sliderVelocities.Length == 0)
+            if (!hasVelocity)
             {
                 return;
             }
 
-            if (sliderVelocities.First() != sliderVelocities.Last())
+            if (minVelocity != maxVelocity)
             {
                 AddHeader("Beatmap velocity range");
 
-                string range = $"{sliderVelocities.First():#,0.00}x - {sliderVelocities.Last():#,0.00}x";
+                string range = $"{minVelocity:#,0.00}x - {maxVelocity:#,0.00}x";
                 if (beatmapVelocity != 1)
-                    range += $" ({beatmapVelocity * sliderVelocities.First():#,0.00}x - {beatmapVelocity * sliderVelocities.Last():#,0.00}x)";
+                    range += $" ({beatmapVelocity * minVelocity:#,0.00}x - {beatmapVelocity * maxVelocity:#,0.00}x)";
 
                 AddValue(range);
             }

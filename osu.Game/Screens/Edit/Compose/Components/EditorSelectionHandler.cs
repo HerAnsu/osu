@@ -49,7 +49,17 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// <returns>The relevant menu items.</returns>
         protected override IEnumerable<MenuItem> GetContextMenuItemsForSelection(IEnumerable<SelectionBlueprint<HitObject>> selection)
         {
-            if (SelectedBlueprints.All(b => b.Item is IHasComboInformation) && composer.SelectionNewComboState != null)
+            bool allCombo = true;
+            for (int i = 0; i < SelectedBlueprints.Count; i++)
+            {
+                if (SelectedBlueprints[i].Item is not IHasComboInformation)
+                {
+                    allCombo = false;
+                    break;
+                }
+            }
+
+            if (allCombo && composer.SelectionNewComboState != null)
             {
                 yield return new TernaryStateToggleMenuItem(EditorStrings.NewCombo)
                 {

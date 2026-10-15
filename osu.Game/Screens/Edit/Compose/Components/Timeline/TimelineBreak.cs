@@ -184,16 +184,68 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 isDragging = true;
                 updateState();
 
-                double min = beatmap.HitObjects.LastOrDefault(ho => ho.GetEndTime() <= Break.Value.StartTime)?.GetEndTime() ?? 0;
-                double max = beatmap.HitObjects.FirstOrDefault(ho => ho.StartTime >= Break.Value.EndTime)?.StartTime ?? double.PositiveInfinity;
+                double min = 0;
+                double max = double.PositiveInfinity;
 
-                var prevBreak = beatmap.Breaks.Where(b => b.EndTime <= Break.Value.StartTime).OrderBy(b => b.EndTime).LastOrDefault();
-                if (prevBreak != null && prevBreak.EndTime > 0)
-                    min = Math.Max(min, prevBreak.EndTime);
+                var hitObjects = beatmap.HitObjects;
+                int totalObjects = hitObjects.Count;
+                if (totalObjects > 0)
+                {
+                    double breakStart = Break.Value.StartTime;
+                    int low = 0, high = totalObjects - 1, idx = 0;
+                    while (low <= high)
+                    {
+                        int mid = low + ((high - low) >> 1);
+                        if (hitObjects[mid].StartTime <= breakStart)
+                        {
+                            idx = mid;
+                            low = mid + 1;
+                        }
+                        else
+                        {
+                            high = mid - 1;
+                        }
+                    }
 
-                var nextBreak = beatmap.Breaks.Where(b => b.StartTime >= Break.Value.EndTime).OrderBy(b => b.StartTime).FirstOrDefault();
-                if (nextBreak != null && nextBreak.StartTime > 0)
-                    max = Math.Min(max, nextBreak.StartTime);
+                    for (int i = idx; i >= 0; i--)
+                    {
+                        if (hitObjects[i].GetEndTime() <= breakStart)
+                        {
+                            min = hitObjects[i].GetEndTime();
+                            break;
+                        }
+                    }
+
+                    low = 0;
+                    high = totalObjects - 1;
+                    double breakEnd = Break.Value.EndTime;
+                    while (low <= high)
+                    {
+                        int mid = low + ((high - low) >> 1);
+                        if (hitObjects[mid].StartTime >= breakEnd)
+                        {
+                            max = hitObjects[mid].StartTime;
+                            high = mid - 1;
+                        }
+                        else
+                        {
+                            low = mid + 1;
+                        }
+                    }
+                }
+
+                double breakStartTime = Break.Value.StartTime;
+                double breakEndTime = Break.Value.EndTime;
+                var breaks = beatmap.Breaks;
+
+                for (int i = 0; i < breaks.Count; i++)
+                {
+                    var b = breaks[i];
+                    if (b.EndTime <= breakStartTime && b.EndTime > 0)
+                        min = Math.Max(min, b.EndTime);
+                    if (b.StartTime >= breakEndTime && b.StartTime > 0)
+                        max = Math.Min(max, b.StartTime);
+                }
 
                 min = Math.Max(0, min);
 

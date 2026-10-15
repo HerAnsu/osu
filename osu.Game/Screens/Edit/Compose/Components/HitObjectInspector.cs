@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
 using osu.Framework.Bindables;
@@ -41,12 +42,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
             rollingTextUpdate?.Cancel();
             rollingTextUpdate = null;
 
-            HitObject[] objects;
+            IReadOnlyList<HitObject> objects;
 
             if (EditorBeatmap.SelectedHitObjects.Count > 0)
-                objects = EditorBeatmap.SelectedHitObjects.ToArray();
+                objects = EditorBeatmap.SelectedHitObjects;
             else if (EditorBeatmap.PlacementObject.Value != null)
-                objects = new[] { EditorBeatmap.PlacementObject.Value };
+                objects = [EditorBeatmap.PlacementObject.Value];
             else
                 objects = Array.Empty<HitObject>();
 
@@ -54,13 +55,13 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             // Only continuously roll updates when actively placing or examining a single object whose properties might be modified live.
             // For multi-object selections, the displayed range and count are static and already update via collection changed and transaction events.
-            if (objects.Length == 1 || EditorBeatmap.PlacementObject.Value != null)
+            if (objects.Count == 1 || EditorBeatmap.PlacementObject.Value != null)
                 rollingTextUpdate ??= Scheduler.AddDelayed(updateInspectorText, 250);
         }
 
-        protected virtual void AddInspectorValues(HitObject[] objects)
+        protected virtual void AddInspectorValues(IReadOnlyList<HitObject> objects)
         {
-            switch (objects.Length)
+            switch (objects.Count)
             {
                 case 0:
                     AddValue("No selection");
@@ -127,12 +128,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
                 default:
                     AddHeader("Object count");
-                    AddValue($"{objects.Length:#,0.##}");
+                    AddValue($"{objects.Count:#,0.##}");
 
                     AddHeader("Selection");
                     double minStartTime = double.PositiveInfinity;
                     double maxEndTime = double.NegativeInfinity;
-                    for (int i = 0; i < objects.Length; i++)
+                    for (int i = 0; i < objects.Count; i++)
                     {
                         var ho = objects[i];
                         if (double.IsFinite(ho.StartTime) && ho.StartTime < minStartTime) minStartTime = ho.StartTime;

@@ -164,14 +164,20 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
         /// <returns>Whether any change actually took place.</returns>
         public bool DeleteSelected()
         {
-            List<PathControlPoint> toRemove = Pieces.Where(p => p.IsSelected.Value).Select(p => p.ControlPoint).ToList();
+            var toRemove = new List<PathControlPoint>();
+            for (int i = 0; i < Pieces.Count; i++)
+            {
+                var p = Pieces[i];
+                if (p.IsSelected.Value)
+                    toRemove.Add(p.ControlPoint);
+            }
 
             if (!Delete(toRemove))
                 return false;
 
             // Since pieces are re-used, they will not point to the deleted control points while remaining selected
-            foreach (var piece in Pieces)
-                piece.IsSelected.Value = false;
+            for (int i = 0; i < Pieces.Count; i++)
+                Pieces[i].IsSelected.Value = false;
 
             return true;
         }
@@ -200,7 +206,13 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
 
         private bool splitSelected()
         {
-            List<PathControlPoint> controlPointsToSplitAt = Pieces.Where(p => p.IsSelected.Value && isSplittable(p)).Select(p => p.ControlPoint).ToList();
+            var controlPointsToSplitAt = new List<PathControlPoint>();
+            for (int i = 0; i < Pieces.Count; i++)
+            {
+                var p = Pieces[i];
+                if (p.IsSelected.Value && isSplittable(p))
+                    controlPointsToSplitAt.Add(p.ControlPoint);
+            }
 
             // Ensure that there are any points to be split
             if (controlPointsToSplitAt.Count == 0)
@@ -217,15 +229,20 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             }
 
             // Since pieces are re-used, they will not point to the deleted control points while remaining selected
-            foreach (var piece in Pieces)
-                piece.IsSelected.Value = false;
+            for (int i = 0; i < Pieces.Count; i++)
+                Pieces[i].IsSelected.Value = false;
 
             return true;
         }
 
-        private bool isSplittable(PathControlPointPiece<T> p) =>
+        private bool isSplittable(PathControlPointPiece<T> p)
+        {
+            if (!p.ControlPoint.Type.HasValue || controlPoints.Count == 0)
+                return false;
+
             // A hit object can only be split on control points which connect two different path segments.
-            p.ControlPoint.Type.HasValue && p.ControlPoint != controlPoints.FirstOrDefault() && p.ControlPoint != controlPoints.LastOrDefault();
+            return p.ControlPoint != controlPoints[0] && p.ControlPoint != controlPoints[controlPoints.Count - 1];
+        }
 
         private void onControlPointsChanged(object sender, NotifyCollectionChangedEventArgs e)
         {

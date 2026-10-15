@@ -58,6 +58,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             }
         }
 
+        private int? lastPathVersion;
+        private float cachedAngle;
+
         protected override void Update()
         {
             base.Update();
@@ -77,13 +80,21 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                     endDragMarkerContainer.Position = circle.Position + slider.StackOffset;
 
                 endDragMarkerContainer.Scale = CirclePiece.Scale * 1.2f;
-                var diff = slider.Path.PositionAt(1) - slider.Path.PositionAt(0.99f);
-                if (float.IsFinite(diff.X) && float.IsFinite(diff.Y) && (diff.X != 0 || diff.Y != 0))
+
+                int currentVersion = slider.Path.Version.Value;
+                if (lastPathVersion != currentVersion)
                 {
-                    float angle = float.RadiansToDegrees(MathF.Atan2(diff.Y, diff.X));
-                    if (float.IsFinite(angle))
-                        endDragMarkerContainer.Rotation = angle;
+                    lastPathVersion = currentVersion;
+                    var diff = slider.Path.PositionAt(1) - slider.Path.PositionAt(0.99f);
+                    if (float.IsFinite(diff.X) && float.IsFinite(diff.Y) && (diff.X != 0 || diff.Y != 0))
+                    {
+                        float angle = float.RadiansToDegrees(MathF.Atan2(diff.Y, diff.X));
+                        if (float.IsFinite(angle))
+                            cachedAngle = angle;
+                    }
                 }
+
+                endDragMarkerContainer.Rotation = cachedAngle;
             }
         }
 

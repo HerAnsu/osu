@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Collections.Generic;
 using System.Diagnostics;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu.Objects;
@@ -17,18 +18,18 @@ namespace osu.Game.Rulesets.Osu.Edit
             this.snapProvider = snapProvider;
         }
 
-        protected override void AddInspectorValues(HitObject[] objects)
+        protected override void AddInspectorValues(IReadOnlyList<HitObject> objects)
         {
             base.AddInspectorValues(objects);
 
-            if (objects.Length > 0)
+            if (objects.Count > 0)
             {
                 var firstInSelection = (OsuHitObject)objects[0];
                 var lastInSelection = (OsuHitObject)objects[0];
                 double minStartTime = double.IsFinite(firstInSelection.StartTime) ? firstInSelection.StartTime : double.PositiveInfinity;
                 double maxEndTime = double.IsFinite(firstInSelection.GetEndTime()) ? firstInSelection.GetEndTime() : double.NegativeInfinity;
 
-                for (int i = 1; i < objects.Length; i++)
+                for (int i = 1; i < objects.Count; i++)
                 {
                     var ho = (OsuHitObject)objects[i];
                     if (double.IsFinite(ho.StartTime) && ho.StartTime < minStartTime)

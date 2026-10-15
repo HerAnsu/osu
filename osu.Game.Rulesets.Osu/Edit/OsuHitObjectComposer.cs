@@ -230,7 +230,34 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             EditorBeatmap.SelectedHitObjects.Clear();
 
-            List<OsuHitObject> remainingHitObjects = EditorBeatmap.HitObjects.OfType<OsuHitObject>().Where(h => h.StartTime >= timestamp - 1).ToList();
+            var allObjects = EditorBeatmap.HitObjects;
+            int total = allObjects.Count;
+            if (total == 0)
+                return;
+
+            int low = 0, high = total - 1, startIndex = total;
+            double minTime = timestamp - 1;
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+                if (allObjects[mid].StartTime >= minTime)
+                {
+                    startIndex = mid;
+                    high = mid - 1;
+                }
+                else
+                {
+                    low = mid + 1;
+                }
+            }
+
+            var remainingHitObjects = new List<OsuHitObject>(total - startIndex);
+            for (int i = startIndex; i < total; i++)
+            {
+                if (allObjects[i] is OsuHitObject osuObj)
+                    remainingHitObjects.Add(osuObj);
+            }
+
             string[] splitDescription = objectDescription.Split(',');
 
             for (int i = 0; i < splitDescription.Length; i++)
@@ -238,7 +265,16 @@ namespace osu.Game.Rulesets.Osu.Edit
                 if (!int.TryParse(splitDescription[i], out int combo) || combo < 1)
                     continue;
 
-                OsuHitObject current = remainingHitObjects.FirstOrDefault(h => h.IndexInCurrentCombo + 1 == combo);
+                OsuHitObject current = null;
+
+                for (int j = 0; j < remainingHitObjects.Count; j++)
+                {
+                    if (remainingHitObjects[j].IndexInCurrentCombo + 1 == combo)
+                    {
+                        current = remainingHitObjects[j];
+                        break;
+                    }
+                }
 
                 if (current == null)
                     continue;
@@ -246,7 +282,15 @@ namespace osu.Game.Rulesets.Osu.Edit
                 EditorBeatmap.SelectedHitObjects.Add(current);
 
                 if (i < splitDescription.Length - 1)
-                    remainingHitObjects = remainingHitObjects.Where(h => h != current && h.StartTime >= current.StartTime).ToList();
+                {
+                    double currentStart = current.StartTime;
+                    for (int j = remainingHitObjects.Count - 1; j >= 0; j--)
+                    {
+                        var ho = remainingHitObjects[j];
+                        if (ho == current || ho.StartTime < currentStart)
+                            remainingHitObjects.RemoveAt(j);
+                    }
+                }
             }
         }
 
@@ -467,7 +511,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             switch (BlueprintContainer.CurrentTool)
             {
                 case SelectTool:
-                    if (!EditorBeatmap.SelectedHitObjects.Any())
+                    if (EditorBeatmap.SelectedHitObjects.Count == 0)
                         return;
 
                     distanceSnapGrid = createDistanceSnapGrid(EditorBeatmap.SelectedHitObjects);
@@ -506,7 +550,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             {
                 var osuSelectionHandler = (OsuSelectionHandler)BlueprintContainer.SelectionHandler;
 
-                if (!osuSelectionHandler.SelectedItems.Any())
+                if (osuSelectionHandler.SelectedItems.Count == 0)
                 {
                     SelectionNewComboState!.Value = SelectionNewComboState.Value == TernaryState.False ? TernaryState.True : TernaryState.False;
                     return true;

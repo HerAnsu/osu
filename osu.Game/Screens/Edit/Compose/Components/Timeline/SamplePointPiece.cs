@@ -165,16 +165,70 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         public static string? GetBankValue(IEnumerable<HitSampleInfo> samples)
         {
-            string? bank = samples.FirstOrDefault(o => o.Name == HitSampleInfo.HIT_NORMAL)?.Bank;
-            return HitSampleInfo.ALL_BANKS.Contains(bank) ? bank : null;
+            if (samples is IList<HitSampleInfo> list)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var s = list[i];
+                    if (s.Name == HitSampleInfo.HIT_NORMAL)
+                    {
+                        string? bank = s.Bank;
+                        return HitSampleInfo.ALL_BANKS.Contains(bank) ? bank : null;
+                    }
+                }
+                return null;
+            }
+
+            foreach (var s in samples)
+            {
+                if (s.Name == HitSampleInfo.HIT_NORMAL)
+                {
+                    string? bank = s.Bank;
+                    return HitSampleInfo.ALL_BANKS.Contains(bank) ? bank : null;
+                }
+            }
+            return null;
         }
 
         public static string GetSuffix(IEnumerable<HitSampleInfo> samples)
         {
-            var suffixes = samples.Select(o => o.Suffix).Distinct().ToList();
+            string? commonSuffix = null;
+            bool hasAny = false;
 
-            // having multiple values should never happen, but just for safety...
-            if (suffixes.Count != 1 || suffixes.Single() is not string commonSuffix)
+            if (samples is IList<HitSampleInfo> list)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    string? suffix = list[i].Suffix;
+                    if (!hasAny)
+                    {
+                        commonSuffix = suffix;
+                        hasAny = true;
+                    }
+                    else if (commonSuffix != suffix)
+                    {
+                        return string.Empty;
+                    }
+                }
+            }
+            else
+            {
+                foreach (var sample in samples)
+                {
+                    string? suffix = sample.Suffix;
+                    if (!hasAny)
+                    {
+                        commonSuffix = suffix;
+                        hasAny = true;
+                    }
+                    else if (commonSuffix != suffix)
+                    {
+                        return string.Empty;
+                    }
+                }
+            }
+
+            if (!hasAny || string.IsNullOrEmpty(commonSuffix))
                 return string.Empty;
 
             return $@":{commonSuffix}";
@@ -182,12 +236,50 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         public static string? GetAdditionBankValue(IEnumerable<HitSampleInfo> samples)
         {
-            var additions = samples.Where(o => o.Name != HitSampleInfo.HIT_NORMAL).ToList();
-            if (additions.Count == 0)
-                return null;
+            string? firstBank = null;
+            bool hasAdditions = false;
 
-            string? firstBank = additions[0].EditorAutoBank ? HitObjectComposer.HIT_BANK_AUTO : additions[0].Bank;
-            if (additions.Any(a => (a.EditorAutoBank ? HitObjectComposer.HIT_BANK_AUTO : a.Bank) != firstBank))
+            if (samples is IList<HitSampleInfo> list)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var s = list[i];
+                    if (s.Name == HitSampleInfo.HIT_NORMAL)
+                        continue;
+
+                    string bank = s.EditorAutoBank ? HitObjectComposer.HIT_BANK_AUTO : s.Bank;
+                    if (!hasAdditions)
+                    {
+                        firstBank = bank;
+                        hasAdditions = true;
+                    }
+                    else if (firstBank != bank)
+                    {
+                        return null;
+                    }
+                }
+            }
+            else
+            {
+                foreach (var s in samples)
+                {
+                    if (s.Name == HitSampleInfo.HIT_NORMAL)
+                        continue;
+
+                    string bank = s.EditorAutoBank ? HitObjectComposer.HIT_BANK_AUTO : s.Bank;
+                    if (!hasAdditions)
+                    {
+                        firstBank = bank;
+                        hasAdditions = true;
+                    }
+                    else if (firstBank != bank)
+                    {
+                        return null;
+                    }
+                }
+            }
+
+            if (!hasAdditions)
                 return null;
 
             return (firstBank == HitObjectComposer.HIT_BANK_AUTO || HitSampleInfo.ALL_BANKS.Contains(firstBank)) ? firstBank : null;
@@ -195,7 +287,25 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         public static int GetVolumeValue(ICollection<HitSampleInfo> samples)
         {
-            return samples.Count == 0 ? 0 : samples.Max(o => o.Volume);
+            if (samples.Count == 0)
+                return 0;
+
+            int max = 0;
+            if (samples is IList<HitSampleInfo> list)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    int vol = list[i].Volume;
+                    if (vol > max) max = vol;
+                }
+                return max;
+            }
+
+            foreach (var s in samples)
+            {
+                if (s.Volume > max) max = s.Volume;
+            }
+            return max;
         }
 
         /// <summary>
@@ -416,19 +526,56 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 return sampleSetDropdown;
             }
 
-            private string? getCommonBank() => allRelevantSamples.Select(h => GetBankValue(h.samples)).Distinct().Count() == 1
-                ? GetBankValue(allRelevantSamples.First().samples)
-                : null;
+            private string? getCommonBank()
+            {
+                if (allRelevantSamples.Length == 0)
+                    return null;
+
+                string? firstBank = GetBankValue(allRelevantSamples[0].samples);
+                for (int i = 1; i < allRelevantSamples.Length; i++)
+                {
+                    if (GetBankValue(allRelevantSamples[i].samples) != firstBank)
+                        return null;
+                }
+
+                return firstBank;
+            }
 
             private string? getCommonAdditionBank()
             {
-                string[] additionBanks = allRelevantSamples.Select(h => GetAdditionBankValue(h.samples)).Where(o => o is not null).Cast<string>().Distinct().ToArray();
-                return additionBanks.Length == 1 ? additionBanks[0] : null;
+                if (allRelevantSamples.Length == 0)
+                    return null;
+
+                string? commonBank = null;
+                for (int i = 0; i < allRelevantSamples.Length; i++)
+                {
+                    string? bankVal = GetAdditionBankValue(allRelevantSamples[i].samples);
+                    if (bankVal == null)
+                        continue;
+
+                    if (commonBank == null)
+                        commonBank = bankVal;
+                    else if (commonBank != bankVal)
+                        return null;
+                }
+
+                return commonBank;
             }
 
-            private int? getCommonVolume() => allRelevantSamples.Select(h => GetVolumeValue(h.samples)).Distinct().Count() == 1
-                ? GetVolumeValue(allRelevantSamples.First().samples)
-                : null;
+            private int? getCommonVolume()
+            {
+                if (allRelevantSamples.Length == 0)
+                    return null;
+
+                int? firstVolume = GetVolumeValue(allRelevantSamples[0].samples);
+                for (int i = 1; i < allRelevantSamples.Length; i++)
+                {
+                    if (GetVolumeValue(allRelevantSamples[i].samples) != firstVolume)
+                        return null;
+                }
+
+                return firstVolume;
+            }
 
             private void updatePrimaryBankState()
             {
@@ -441,7 +588,23 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 string? commonAdditionBank = getCommonAdditionBank();
                 additionBank.Current.Value = !string.IsNullOrEmpty(commonAdditionBank) ? commonAdditionBank : multiple_values;
 
-                bool anyAdditions = allRelevantSamples.Any(o => o.samples.Any(s => s.Name != HitSampleInfo.HIT_NORMAL));
+                bool anyAdditions = false;
+                for (int i = 0; i < allRelevantSamples.Length; i++)
+                {
+                    var samples = allRelevantSamples[i].samples;
+                    for (int j = 0; j < samples.Count; j++)
+                    {
+                        if (samples[j].Name != HitSampleInfo.HIT_NORMAL)
+                        {
+                            anyAdditions = true;
+                            break;
+                        }
+                    }
+
+                    if (anyAdditions)
+                        break;
+                }
+
                 if (anyAdditions)
                     additionBank.Show();
                 else
@@ -452,12 +615,17 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             {
                 HashSet<int> activeSets = new HashSet<int>();
 
-                foreach (var sample in allRelevantSamples.SelectMany(h => h.samples))
+                for (int i = 0; i < allRelevantSamples.Length; i++)
                 {
-                    if (sample.Suffix == null)
-                        activeSets.Add(sample.UseBeatmapSamples ? 1 : 0);
-                    else if (int.TryParse(sample.Suffix, out int suffix))
-                        activeSets.Add(suffix);
+                    var samples = allRelevantSamples[i].samples;
+                    for (int j = 0; j < samples.Count; j++)
+                    {
+                        var sample = samples[j];
+                        if (sample.Suffix == null)
+                            activeSets.Add(sample.UseBeatmapSamples ? 1 : 0);
+                        else if (int.TryParse(sample.Suffix, out int suffix))
+                            activeSets.Add(suffix);
+                    }
                 }
 
                 if (sampleSetsFlow != null)

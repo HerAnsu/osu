@@ -3,6 +3,7 @@
 
 #nullable disable
 
+using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
@@ -70,7 +71,27 @@ namespace osu.Game.Screens.Edit.Compose.Components
         }
 
         protected override IEnumerable<SelectionBlueprint<HitObject>> SortForMovement(IReadOnlyList<SelectionBlueprint<HitObject>> blueprints)
-            => blueprints.OrderBy(b => b.Item.StartTime);
+        {
+            if (blueprints.Count <= 1)
+                return blueprints;
+
+            bool isSorted = true;
+            for (int i = 1; i < blueprints.Count; i++)
+            {
+                if (blueprints[i].Item.StartTime < blueprints[i - 1].Item.StartTime)
+                {
+                    isSorted = false;
+                    break;
+                }
+            }
+
+            if (isSorted)
+                return blueprints;
+
+            var sorted = new List<SelectionBlueprint<HitObject>>(blueprints);
+            sorted.Sort((a, b) => a.Item.StartTime.CompareTo(b.Item.StartTime));
+            return sorted;
+        }
 
         protected void ApplySnapResultTime(SnapResult result, double referenceTime)
         {
@@ -140,8 +161,17 @@ namespace osu.Game.Screens.Edit.Compose.Components
             }
             else
             {
-                var unselected = Beatmap.HitObjects.Except(SelectedItems).ToArray();
-                if (unselected.Length > 0)
+                var selectedSet = new HashSet<HitObject>(SelectedItems);
+                var unselected = new List<HitObject>(Math.Max(0, Beatmap.HitObjects.Count - SelectedItems.Count));
+                var hitObjects = Beatmap.HitObjects;
+                for (int i = 0; i < hitObjects.Count; i++)
+                {
+                    var ho = hitObjects[i];
+                    if (!selectedSet.Contains(ho))
+                        unselected.Add(ho);
+                }
+
+                if (unselected.Count > 0)
                     SelectedItems.AddRange(unselected);
             }
         }

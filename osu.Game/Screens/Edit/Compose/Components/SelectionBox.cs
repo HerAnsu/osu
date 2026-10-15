@@ -10,6 +10,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Localisation;
+using osu.Framework.Utils;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Localisation;
@@ -495,9 +496,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
             }
             else
             {
-                buttons.Anchor = targetAnchor;
-                buttons.Origin = targetOrigin;
-                buttons.Position = targetPosition;
+                if (buttons.Anchor != targetAnchor)
+                    buttons.Anchor = targetAnchor;
+                if (buttons.Origin != targetOrigin)
+                    buttons.Origin = targetOrigin;
+                if (!Precision.AlmostEquals(buttons.Position, targetPosition, 0.01f))
+                    buttons.Position = targetPosition;
             }
         }
 

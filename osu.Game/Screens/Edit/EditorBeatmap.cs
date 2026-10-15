@@ -682,8 +682,9 @@ namespace osu.Game.Screens.Edit
 
             try
             {
-                foreach (var hitObject in HitObjects.ToArray())
+                for (int i = 0; i < HitObjects.Count; i++)
                 {
+                    var hitObject = HitObjects[i];
                     double oldStart = hitObject.StartTime;
                     double oldEnd = hitObject.GetEndTime();
 

@@ -631,7 +631,17 @@ namespace osu.Game.Screens.Edit.Compose.Components
             }
 
             // Movement is tracked from the blueprint of the earliest item, since it only makes sense to distance snap from that item
-            movementBlueprints = SortForMovement(selectedBlueprints).Select(b => (b, b.ScreenSpaceSnapPoints)).ToArray();
+            var sorted = SortForMovement(selectedBlueprints);
+            if (sorted is IReadOnlyList<SelectionBlueprint<T>> list)
+            {
+                movementBlueprints = new (SelectionBlueprint<T>, Vector2[])[list.Count];
+                for (int i = 0; i < list.Count; i++)
+                    movementBlueprints[i] = (list[i], list[i].ScreenSpaceSnapPoints);
+            }
+            else
+            {
+                movementBlueprints = sorted.Select(b => (b, b.ScreenSpaceSnapPoints)).ToArray();
+            }
             return true;
         }
 

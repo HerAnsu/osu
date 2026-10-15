@@ -320,7 +320,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             comboIndexWithOffsetsBindable?.UnbindAll();
         }
 
-        private partial class Tick : Circle
+        private partial class Tick : FastCircle
         {
             public Tick()
             {
@@ -331,7 +331,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             }
         }
 
-        public partial class DragArea : Circle
+        public partial class DragArea : FastCircle
         {
             private readonly HitObject? hitObject;
 
@@ -361,21 +361,10 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             {
                 this.hitObject = hitObject;
 
-                CornerRadius = circle_size / 2;
-                Masking = true;
-                Size = new Vector2(circle_size, 1);
+                Size = new Vector2(circle_size);
                 Anchor = Anchor.CentreRight;
                 Origin = Anchor.Centre;
                 RelativePositionAxes = Axes.X;
-                RelativeSizeAxes = Axes.Y;
-
-                InternalChildren = new Drawable[]
-                {
-                    new Box
-                    {
-                        RelativeSizeAxes = Axes.Both,
-                    }
-                };
             }
 
             protected override void LoadComplete()

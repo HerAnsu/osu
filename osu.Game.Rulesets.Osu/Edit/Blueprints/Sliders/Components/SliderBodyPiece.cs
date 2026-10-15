@@ -52,7 +52,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             base.UpdateFrom(hitObject);
 
             float radius = hitObject.Scale * OsuHitObject.OBJECT_RADIUS;
-            if (float.IsFinite(radius) && radius > 0)
+            if (float.IsFinite(radius) && radius > 0 && body.PathRadius != radius)
                 body.PathRadius = radius;
 
             if (lastVersion != hitObject.Path.Version.Value)
@@ -61,7 +61,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                 body.SetVertices(hitObject.Path.CalculatedPath);
             }
 
-            if (float.IsFinite(body.PathOffset.X) && float.IsFinite(body.PathOffset.Y))
+            if (float.IsFinite(body.PathOffset.X) && float.IsFinite(body.PathOffset.Y) && OriginPosition != body.PathOffset)
                 OriginPosition = body.PathOffset;
         }
 

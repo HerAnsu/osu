@@ -138,7 +138,20 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
 
         public override bool HandleQuickDeletion()
         {
-            var hoveredControlPoint = ControlPointVisualiser?.Pieces.FirstOrDefault(p => p.IsHovered);
+            PathControlPointPiece<Slider>? hoveredControlPoint = null;
+
+            if (ControlPointVisualiser != null)
+            {
+                var pieces = ControlPointVisualiser.Pieces;
+                for (int i = 0; i < pieces.Count; i++)
+                {
+                    if (pieces[i].IsHovered)
+                    {
+                        hoveredControlPoint = pieces[i];
+                        break;
+                    }
+                }
+            }
 
             if (hoveredControlPoint == null)
                 return false;
@@ -352,21 +365,18 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             if (!sliderPath.ExpectedDistance.Value.HasValue)
                 return;
 
-            double[] segmentEnds = sliderPath.GetSegmentEnds().ToArray();
-            int segmentIndex = 0;
+            using var enumerator = sliderPath.GetSegmentEnds().GetEnumerator();
 
             for (int i = 1; i < sliderPath.ControlPoints.Count - 1; i++)
             {
                 if (!sliderPath.ControlPoints[i].Type.HasValue) continue;
 
-                if (segmentIndex < segmentEnds.Length && Precision.AlmostBigger(segmentEnds[segmentIndex], 1, 1E-3))
+                if (enumerator.MoveNext() && Precision.AlmostBigger(enumerator.Current, 1, 1E-3))
                 {
                     sliderPath.ControlPoints.RemoveRange(i + 1, sliderPath.ControlPoints.Count - i - 1);
                     sliderPath.ControlPoints[^1].Type = null;
                     break;
                 }
-
-                segmentIndex++;
             }
         }
 
@@ -808,10 +818,13 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             {
                 var list = new List<Vector2>();
                 GetSnapPoints(list);
-                if (list.Count > 1)
-                    return list.Skip(1).ToArray();
+                if (list.Count <= 1)
+                    return Array.Empty<Vector2>();
 
-                return Array.Empty<Vector2>();
+                var nodes = new Vector2[list.Count - 1];
+                for (int i = 1; i < list.Count; i++)
+                    nodes[i - 1] = list[i];
+                return nodes;
             }
         }
 
@@ -826,9 +839,10 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             if (ControlPointVisualiser == null)
                 return false;
 
-            foreach (var p in ControlPointVisualiser.Pieces)
+            var pieces = ControlPointVisualiser.Pieces;
+            for (int i = 0; i < pieces.Count; i++)
             {
-                if (p.ReceivePositionalInputAt(screenSpacePos))
+                if (pieces[i].ReceivePositionalInputAt(screenSpacePos))
                     return true;
             }
 

@@ -124,14 +124,14 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 return false;
 
             // The final movement position, relative to movementBlueprintOriginalPosition.
-            Vector2 movePosition = blueprints.First().originalSnapPositions.First() + distanceTravelled;
+            Vector2 movePosition = blueprints[0].originalSnapPositions[0] + distanceTravelled;
             if (!float.IsFinite(movePosition.X) || !float.IsFinite(movePosition.Y))
                 return false;
 
             // Retrieve a snapped position.
             var result = timeline?.FindSnappedPositionAndTime(movePosition) ?? new SnapResult(movePosition, null);
 
-            var referenceBlueprint = blueprints.First().blueprint;
+            var referenceBlueprint = blueprints[0].blueprint;
             bool moved = SelectionHandler.HandleMovement(new MoveSelectionEvent<HitObject>(referenceBlueprint, result.ScreenSpacePosition - referenceBlueprint.ScreenSpaceSelectionPoint));
             if (moved)
                 ApplySnapResultTime(result, referenceBlueprint.Item.StartTime);

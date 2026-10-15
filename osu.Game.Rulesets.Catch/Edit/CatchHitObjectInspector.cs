@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Collections.Generic;
 using System.Linq;
 using osu.Game.Rulesets.Catch.Objects;
 using osu.Game.Rulesets.Objects;
@@ -10,18 +11,18 @@ namespace osu.Game.Rulesets.Catch.Edit
 {
     public partial class CatchHitObjectInspector(CatchDistanceSnapProvider snapProvider) : HitObjectInspector
     {
-        protected override void AddInspectorValues(HitObject[] objects)
+        protected override void AddInspectorValues(IReadOnlyList<HitObject> objects)
         {
             base.AddInspectorValues(objects);
 
-            if (objects.Length > 0)
+            if (objects.Count > 0)
             {
                 HitObject firstSelectedHitObject = objects[0];
                 HitObject lastSelectedHitObject = objects[0];
                 double minStart = double.IsFinite(firstSelectedHitObject.StartTime) ? firstSelectedHitObject.StartTime : double.PositiveInfinity;
                 double maxEnd = double.IsFinite(firstSelectedHitObject.GetEndTime()) ? firstSelectedHitObject.GetEndTime() : double.NegativeInfinity;
 
-                for (int i = 1; i < objects.Length; i++)
+                for (int i = 1; i < objects.Count; i++)
                 {
                     var ho = objects[i];
                     if (double.IsFinite(ho.StartTime) && ho.StartTime < minStart)

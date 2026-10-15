@@ -194,11 +194,29 @@ namespace osu.Game.Screens.Edit.Compose
             {
                 EditorBeatmap.SelectedHitObjects.Clear();
 
-                foreach (var ho in EditorBeatmap.HitObjects.ToArray())
+                var toRemove = new List<HitObject>();
+                var hitObjects = EditorBeatmap.HitObjects;
+                for (int i = 0; i < hitObjects.Count; i++)
                 {
-                    if (objects.Any(so => composer?.ReplacesExistingObject(so, ho) ?? (Precision.AlmostEquals(so.StartTime, ho.StartTime, 2) && (!(so is IHasColumn newCol) || !(ho is IHasColumn existingCol) || newCol.Column == existingCol.Column))))
-                        EditorBeatmap.Remove(ho);
+                    var ho = hitObjects[i];
+                    bool shouldRemove = false;
+
+                    for (int j = 0; j < objects.Count; j++)
+                    {
+                        var so = objects[j];
+                        if (composer?.ReplacesExistingObject(so, ho) ?? (Precision.AlmostEquals(so.StartTime, ho.StartTime, 2) && (!(so is IHasColumn newCol) || !(ho is IHasColumn existingCol) || newCol.Column == existingCol.Column)))
+                        {
+                            shouldRemove = true;
+                            break;
+                        }
+                    }
+
+                    if (shouldRemove)
+                        toRemove.Add(ho);
                 }
+
+                for (int i = 0; i < toRemove.Count; i++)
+                    EditorBeatmap.Remove(toRemove[i]);
 
                 EditorBeatmap.AddRange(objects);
                 EditorBeatmap.SelectedHitObjects.AddRange(objects);
