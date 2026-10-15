@@ -160,6 +160,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 Point = timingPoint;
 
+                if (double.IsFinite(Point.Time))
+                    X = (float)Point.Time;
+
                 beatLength = timingPoint.BeatLengthBindable.GetBoundCopy();
             }
 
@@ -204,7 +207,11 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 base.Update();
 
                 if (double.IsFinite(Point.Time))
-                    X = (float)Point.Time;
+                {
+                    float targetX = (float)Point.Time;
+                    if (X != targetX)
+                        X = targetX;
+                }
             }
 
             protected override void Dispose(bool isDisposing)

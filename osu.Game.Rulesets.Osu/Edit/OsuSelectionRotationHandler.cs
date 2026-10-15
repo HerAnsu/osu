@@ -50,7 +50,17 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             var quad = GeometryUtils.GetSurroundingQuad(selectedMovableObjects);
             CanRotateAroundSelectionOrigin.Value = quad.Width > 0 || quad.Height > 0;
-            CanRotateAroundPlayfieldOrigin.Value = selectedMovableObjects.Any();
+
+            bool anyMovable = false;
+            for (int i = 0; i < selectedItems.Count; i++)
+            {
+                if (selectedItems[i] is OsuHitObject and not Spinner)
+                {
+                    anyMovable = true;
+                    break;
+                }
+            }
+            CanRotateAroundPlayfieldOrigin.Value = anyMovable;
         }
 
         private OsuHitObject[]? objectsInRotation;

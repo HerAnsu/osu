@@ -29,6 +29,9 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
         {
             Clear();
 
+            EditorClock.Seek(0);
+            EditorClock.Stop();
+
             slider = new Slider
             {
                 Position = new Vector2(256, 192),

@@ -536,8 +536,10 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             var quad = DragBox.Box.ScreenSpaceDrawQuad;
 
-            foreach (var blueprint in SelectionBlueprints)
+            int count = SelectionBlueprints.Count;
+            for (int i = 0; i < count; i++)
             {
+                var blueprint = SelectionBlueprints[i];
                 switch (blueprint.State)
                 {
                     case SelectionState.Selected:

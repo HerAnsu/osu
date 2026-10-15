@@ -75,7 +75,11 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             placement = Beatmap.PlacementObject.GetBoundCopy();
             placement.ValueChanged += placementChanged;
+
+            Beatmap.HitObjectUpdated += onHitObjectUpdated;
         }
+
+        private void onHitObjectUpdated(HitObject _) => lastSampleContractedBlueprintCount = -1;
 
         private void placementChanged(ValueChangedEvent<HitObject> obj)
         {
@@ -160,29 +164,57 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         private static bool isCustomBank(string bank) =>
             bank != HitSampleInfo.BANK_NORMAL && bank != HitSampleInfo.BANK_SOFT && bank != HitSampleInfo.BANK_DRUM;
 
+        private double lastSampleContractedCheckTime = double.NaN;
+        private double lastSampleContractedVisibleRange = double.NaN;
+        private double lastSampleContractedFactor = double.NaN;
+        private int lastSampleContractedBlueprintCount = -1;
+
         private void updateSamplePointContractedState()
         {
-            const double absolute_minimum_gap = 31; // assumes single letter bank name for default banks
-            double minimumGap = absolute_minimum_gap;
-
             if (timeline == null || editorClock == null || !double.IsFinite(editorClock.CurrentTime))
                 return;
+
+            double currentTime = editorClock.CurrentTime;
+            double visibleRange = timeline.VisibleRange;
+            int blueprintCount = SelectionBlueprints.Count;
+            double factor = ((TimelineSelectionBlueprintContainer)SelectionBlueprints).ContentRelativeToAbsoluteFactor.X;
+
+            if (currentTime == lastSampleContractedCheckTime &&
+                visibleRange == lastSampleContractedVisibleRange &&
+                factor == lastSampleContractedFactor &&
+                blueprintCount == lastSampleContractedBlueprintCount)
+            {
+                return;
+            }
+
+            lastSampleContractedCheckTime = currentTime;
+            lastSampleContractedVisibleRange = visibleRange;
+            lastSampleContractedFactor = factor;
+            lastSampleContractedBlueprintCount = blueprintCount;
+
+            const double absolute_minimum_gap = 31; // assumes single letter bank name for default banks
+            double minimumGap = absolute_minimum_gap;
 
             // Find the smallest time gap between any two sample point pieces
             double smallestTimeGap = double.PositiveInfinity;
             double lastTime = double.PositiveInfinity;
 
+            double halfRange = visibleRange / 2;
+            double maxVisibleTime = currentTime + halfRange;
+            double minVisibleTime = currentTime - halfRange;
+
             // The blueprints are ordered in reverse chronological order
-            foreach (var selectionBlueprint in SelectionBlueprints)
+            for (int k = 0; k < blueprintCount; k++)
             {
+                var selectionBlueprint = SelectionBlueprints[k];
                 var hitObject = selectionBlueprint.Item;
 
                 // Only check the hit objects which are visible in the timeline
                 // SelectionBlueprints can contain hit objects which are not visible in the timeline due to selection keeping them alive
-                if (hitObject.StartTime > editorClock.CurrentTime + timeline.VisibleRange / 2)
+                if (hitObject.StartTime > maxVisibleTime)
                     continue;
 
-                if (hitObject.GetEndTime() < editorClock.CurrentTime - timeline.VisibleRange / 2)
+                if (hitObject.GetEndTime() < minVisibleTime)
                     break;
 
                 for (int i = 0; i < hitObject.Samples.Count; i++)
@@ -227,7 +259,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 return;
             }
 
-            double factor = ((TimelineSelectionBlueprintContainer)SelectionBlueprints).ContentRelativeToAbsoluteFactor.X;
             if (!double.IsFinite(factor))
             {
                 SamplePointContracted.Value = false;
@@ -238,7 +269,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             SamplePointContracted.Value = smallestAbsoluteGap < minimumGap;
         }
 
-        private readonly Stack<HitObject> currentConcurrentObjects = new Stack<HitObject>();
+        private readonly Stack<HitObject> currentConcurrentObjects = new Stack<HitObject>(64);
 
         private void updateStacking()
         {
@@ -407,6 +438,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+
+            if (Beatmap != null)
+                Beatmap.HitObjectUpdated -= onHitObjectUpdated;
 
             if (placement != null)
             {

@@ -380,8 +380,10 @@ namespace osu.Game.Rulesets.Osu.Edit
                 playfield.GamefieldToScreenSpace(Vector2.Zero).X;
             float snapRadiusSq = snapRadius * snapRadius;
 
-            foreach (var b in blueprints)
+            int blueprintCount = blueprints.Count;
+            for (int j = 0; j < blueprintCount; j++)
             {
+                var b = blueprints[j];
                 if (b.IsSelected)
                     continue;
 

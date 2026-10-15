@@ -84,7 +84,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             switch (state)
             {
                 case ArmedState.Idle:
-                    this.FadeOut();
+                    this.Delay(HitObject.TimePreempt).FadeOut();
                     break;
 
                 case ArmedState.Miss:
@@ -96,8 +96,6 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                     this.ScaleTo(Scale * 1.5f, ANIM_DURATION, Easing.Out);
                     break;
             }
-
-            Expire();
         }
 
         #region FOR EDITOR USE ONLY, DO NOT USE FOR ANY OTHER PURPOSE

@@ -16,6 +16,7 @@ using osu.Game.Rulesets.Osu.Skinning.Default;
 using osu.Game.Screens.Edit;
 using osu.Game.Skinning;
 using osuTK;
+using osuTK.Graphics;
 
 namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components
 {
@@ -35,6 +36,10 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components
         private EditorClock editorClock { get; set; }
 
         private Bindable<bool> showHitMarkers;
+
+        private int? lastComboIndex;
+        private ISkinSource lastSkinSource;
+        private Color4 cachedComboColour;
 
         public HitCircleOverlapMarker()
         {
@@ -106,9 +111,17 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components
                 else
                     content.Alpha = 0;
 
-                // TODO: should only update colour on skin/combo/object change.
                 if (hitObject is IHasComboInformation combo && content.Alpha > 0)
-                    ring.BorderColour = combo.GetComboColour(skin);
+                {
+                    int currentComboIndex = combo.ComboIndexWithOffsets;
+                    if (lastComboIndex != currentComboIndex || lastSkinSource != skin)
+                    {
+                        lastComboIndex = currentComboIndex;
+                        lastSkinSource = skin;
+                        cachedComboColour = combo.GetComboColour(skin);
+                        ring.BorderColour = cachedComboColour;
+                    }
+                }
             }
             else
                 content.Alpha = 0;

@@ -40,7 +40,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             pathVersion.BindValueChanged(_ => Scheduler.AddOnce(updateConnectingPath));
 
             stackHeight = hitObject.StackHeightBindable.GetBoundCopy();
-            stackHeight.BindValueChanged(_ => updateConnectingPath());
+            stackHeight.BindValueChanged(_ => Scheduler.AddOnce(updateConnectingPath));
 
             updateConnectingPath();
         }

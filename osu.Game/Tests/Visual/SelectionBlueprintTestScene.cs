@@ -21,6 +21,7 @@ namespace osu.Game.Tests.Visual
 
         protected SelectionBlueprintTestScene()
         {
+            EditorClock.Stop();
             base.Content.AddRange(new Drawable[]
             {
                 EditorClock,

@@ -33,6 +33,9 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
         {
             Clear();
 
+            EditorClock.Seek(0);
+            EditorClock.Stop();
+
             hitCircle = new HitCircle { Position = new Vector2(256, 192) };
             hitCircle.ApplyDefaults(new ControlPointInfo(), new BeatmapDifficulty { CircleSize = 2 });
 

@@ -42,6 +42,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
         internal readonly Container<PathControlPointPiece<T>> Pieces;
 
         private readonly IBindableList<PathControlPoint> controlPoints = new BindableList<PathControlPoint>();
+        private readonly List<PathControlPoint> pointsInCurrentSegment = new List<PathControlPoint>();
         private readonly T hitObject;
         private readonly bool allowSelection;
 
@@ -100,7 +101,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
         /// </summary>
         public void EnsureValidPathTypes()
         {
-            List<PathControlPoint> pointsInCurrentSegment = new List<PathControlPoint>();
+            pointsInCurrentSegment.Clear();
 
             foreach (var controlPoint in controlPoints)
             {
@@ -115,6 +116,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             }
 
             ensureValidPathType(pointsInCurrentSegment);
+            pointsInCurrentSegment.Clear();
         }
 
         private void ensureValidPathType(IReadOnlyList<PathControlPoint> segment)
@@ -133,7 +135,10 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             if (segment.Count != 3)
                 return;
 
-            ReadOnlySpan<Vector2> points = segment.Select(p => p.Position).ToArray();
+            Span<Vector2> points = stackalloc Vector2[3];
+            points[0] = segment[0].Position;
+            points[1] = segment[1].Position;
+            points[2] = segment[2].Position;
             RectangleF boundingBox = PathApproximator.CircularArcBoundingBox(points);
             if (!float.IsFinite(boundingBox.Width) || !float.IsFinite(boundingBox.Height) || boundingBox.Width >= 640 || boundingBox.Height >= 480)
                 first.Type = PathType.BEZIER;
@@ -145,8 +150,12 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
         /// </summary>
         public void SetSelectionTo(PathControlPoint pathControlPoint)
         {
-            foreach (var p in Pieces)
+            int pieceCount = Pieces.Count;
+            for (int i = 0; i < pieceCount; i++)
+            {
+                var p = Pieces[i];
                 p.IsSelected.Value = p.ControlPoint == pathControlPoint;
+            }
         }
 
         /// <summary>
@@ -271,13 +280,15 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
 
         protected override bool OnClick(ClickEvent e)
         {
-            if (Pieces.Any(piece => piece.IsHovered))
-                return false;
-
-            foreach (var piece in Pieces)
+            int pieceCount = Pieces.Count;
+            for (int i = 0; i < pieceCount; i++)
             {
-                piece.IsSelected.Value = false;
+                if (Pieces[i].IsHovered)
+                    return false;
             }
+
+            for (int i = 0; i < pieceCount; i++)
+                Pieces[i].IsSelected.Value = false;
 
             return false;
         }
