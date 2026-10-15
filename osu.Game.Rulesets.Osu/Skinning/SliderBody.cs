@@ -116,6 +116,7 @@ namespace osu.Game.Rulesets.Osu.Skinning
         {
             private const float opacity_at_centre = 0.3f;
             private const float opacity_at_edge = 0.8f;
+            private const float opacity_slope = (opacity_at_edge - opacity_at_centre) / GRADIENT_PORTION;
 
             protected override Color4 ColourAt(float position)
             {
@@ -123,7 +124,7 @@ namespace osu.Game.Rulesets.Osu.Skinning
                     return BorderColour;
 
                 position -= CalculatedBorderPortion;
-                return new Color4(AccentColour.R, AccentColour.G, AccentColour.B, (opacity_at_edge - (opacity_at_edge - opacity_at_centre) * position / GRADIENT_PORTION) * AccentColour.A);
+                return new Color4(AccentColour.R, AccentColour.G, AccentColour.B, (opacity_at_edge - opacity_slope * position) * AccentColour.A);
             }
         }
     }

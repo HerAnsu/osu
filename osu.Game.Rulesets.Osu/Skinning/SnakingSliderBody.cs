@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -77,15 +77,16 @@ namespace osu.Game.Rulesets.Osu.Skinning
 
             Slider slider = drawableSlider.HitObject;
 
+            int spanCount = slider.SpanCount();
             int span = slider.SpanAt(completionProgress);
             double spanProgress = slider.ProgressAt(completionProgress);
 
             double start = 0;
             double end = SnakingIn.Value ? Math.Clamp((Time.Current - (slider.StartTime - slider.TimePreempt)) / (slider.TimePreempt / 3), 0, 1) : 1;
 
-            if (span >= slider.SpanCount() - 1)
+            if (span >= spanCount - 1)
             {
-                if (Math.Min(span, slider.SpanCount() - 1) % 2 == 1)
+                if (Math.Min(span, spanCount - 1) % 2 == 1)
                 {
                     start = 0;
                     end = SnakingOut.Value ? spanProgress : 1;
@@ -105,8 +106,10 @@ namespace osu.Game.Rulesets.Osu.Skinning
                 return;
 
             // Generate the entire curve
+            var calculatedPath = drawableSlider.HitObject.Path.CalculatedPath;
             CurrentCurve.Clear();
-            CurrentCurve.AddRange(drawableSlider.HitObject.Path.CalculatedPath);
+            CurrentCurve.EnsureCapacity(calculatedPath.Count);
+            CurrentCurve.AddRange(calculatedPath);
             SetVertices(CurrentCurve);
 
             // Force the body to be the final path size to avoid excessive autosize computations

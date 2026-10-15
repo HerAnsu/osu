@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -137,7 +137,8 @@ namespace osu.Game.Graphics
             public Vector2 PositionAtTime(double time)
             {
                 float travelledDistance = distance * progressAtTime(time);
-                return new Vector2(0.5f) + travelledDistance * new Vector2(MathF.Sin(direction), MathF.Cos(direction));
+                (float sin, float cos) = MathF.SinCos(direction);
+                return new Vector2(0.5f + travelledDistance * sin, 0.5f + travelledDistance * cos);
             }
 
             private float progressAtTime(double time) => (float)Math.Clamp(time / duration, 0, 1);

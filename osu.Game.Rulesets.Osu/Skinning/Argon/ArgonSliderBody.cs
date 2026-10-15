@@ -37,12 +37,21 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
 
         private partial class DrawableSliderPath : Default.DrawableSliderPath
         {
+            private Color4 lastAccentColour;
+            private Color4 cachedDarkenedAccent;
+
             protected override Color4 ColourAt(float position)
             {
                 if (CalculatedBorderPortion != 0f && position <= CalculatedBorderPortion)
                     return BorderColour;
 
-                return AccentColour.Darken(4);
+                if (AccentColour != lastAccentColour)
+                {
+                    lastAccentColour = AccentColour;
+                    cachedDarkenedAccent = AccentColour.Darken(4);
+                }
+
+                return cachedDarkenedAccent;
             }
         }
     }

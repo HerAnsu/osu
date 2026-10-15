@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -203,8 +203,7 @@ namespace osu.Game.Graphics
 
             private Vector2 transformPosition(Vector2 pos, Vector2 centre, float angle)
             {
-                float cos = MathF.Cos(angle);
-                float sin = MathF.Sin(angle);
+                (float sin, float cos) = MathF.SinCos(angle);
 
                 float x = centre.X + (pos.X - centre.X) * cos + (pos.Y - centre.Y) * sin;
                 float y = centre.Y + (pos.Y - centre.Y) * cos - (pos.X - centre.X) * sin;
