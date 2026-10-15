@@ -168,7 +168,15 @@ namespace osu.Game.Screens.Edit.Timing
                 // can't use `.ScrollIntoView()` here because of the list virtualisation not giving
                 // child items valid coordinates from the start, so ballpark something similar
                 // using estimated row height.
-                var row = Items.FlowingChildren.FirstOrDefault(item => item.Row != null && item.Row.Equals(group));
+                Drawable? row = null;
+                foreach (var item in Items.FlowingChildren)
+                {
+                    if (item.Row != null && item.Row.Equals(group))
+                    {
+                        row = item;
+                        break;
+                    }
+                }
 
                 if (row == null)
                     return;
@@ -454,29 +462,28 @@ namespace osu.Game.Screens.Edit.Timing
 
             private void createChildren()
             {
-                fill.ChildrenEnumerable = controlPoints
-                                          .Where(matchFunction)
-                                          .Select(createAttribute)
-                                          .Where(c => c != null)
-                                          .Select(c => c!)
-                                          // arbitrary ordering to make timing points first.
-                                          // probably want to explicitly define order in the future.
-                                          .OrderByDescending(c => c.GetType().Name);
-            }
+                fill.Clear();
 
-            private Drawable? createAttribute(ControlPoint controlPoint)
-            {
-                switch (controlPoint)
+                TimingRowAttribute? timingAttr = null;
+                EffectRowAttribute? effectAttr = null;
+
+                for (int i = 0; i < controlPoints.Count; i++)
                 {
-                    case TimingControlPoint timing:
-                        return new TimingRowAttribute(timing);
+                    var cp = controlPoints[i];
+                    if (!matchFunction(cp))
+                        continue;
 
-                    case EffectControlPoint effect:
-                        return new EffectRowAttribute(effect);
-
-                    default:
-                        return null;
+                    if (cp is TimingControlPoint timing)
+                        timingAttr = new TimingRowAttribute(timing);
+                    else if (cp is EffectControlPoint effect)
+                        effectAttr = new EffectRowAttribute(effect);
                 }
+
+                // Maintain arbitrary ordering to make timing points first.
+                if (timingAttr != null)
+                    fill.Add(timingAttr);
+                if (effectAttr != null)
+                    fill.Add(effectAttr);
             }
 
             protected override void Dispose(bool isDisposing)

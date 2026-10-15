@@ -269,7 +269,33 @@ namespace osu.Game.Rulesets.Catch.Edit
             if (!selection_regex.IsMatch(objectDescription))
                 return;
 
-            List<CatchHitObject> remainingHitObjects = EditorBeatmap.HitObjects.OfType<CatchHitObject>().Where(h => h.StartTime >= timestamp).ToList();
+            var allObjects = EditorBeatmap.HitObjects;
+            int total = allObjects.Count;
+            if (total == 0)
+                return;
+
+            int low = 0, high = total - 1, startIndex = total;
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+                if (allObjects[mid].StartTime >= timestamp)
+                {
+                    startIndex = mid;
+                    high = mid - 1;
+                }
+                else
+                {
+                    low = mid + 1;
+                }
+            }
+
+            var remainingHitObjects = new List<CatchHitObject>(total - startIndex);
+            for (int i = startIndex; i < total; i++)
+            {
+                if (allObjects[i] is CatchHitObject catchObj)
+                    remainingHitObjects.Add(catchObj);
+            }
+
             string[] splitDescription = objectDescription.Split(',');
 
             for (int i = 0; i < splitDescription.Length; i++)
@@ -277,7 +303,15 @@ namespace osu.Game.Rulesets.Catch.Edit
                 if (!int.TryParse(splitDescription[i], out int combo) || combo < 1)
                     continue;
 
-                CatchHitObject? current = remainingHitObjects.FirstOrDefault(h => h.IndexInCurrentCombo + 1 == combo);
+                CatchHitObject? current = null;
+                for (int j = 0; j < remainingHitObjects.Count; j++)
+                {
+                    if (remainingHitObjects[j].IndexInCurrentCombo + 1 == combo)
+                    {
+                        current = remainingHitObjects[j];
+                        break;
+                    }
+                }
 
                 if (current == null)
                     continue;
@@ -285,7 +319,10 @@ namespace osu.Game.Rulesets.Catch.Edit
                 EditorBeatmap.SelectedHitObjects.Add(current);
 
                 if (i < splitDescription.Length - 1)
-                    remainingHitObjects = remainingHitObjects.Where(h => h != current && h.StartTime >= current.StartTime).ToList();
+                {
+                    double curStart = current.StartTime;
+                    remainingHitObjects.RemoveAll(h => h == current || h.StartTime < curStart);
+                }
             }
         }
 

@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
@@ -105,6 +106,13 @@ namespace osu.Game.Rulesets.Objects
         /// The path will be shortened/lengthened to match this length. If null, the path will use the true distance between all control points.</param>
         [JsonConstructor]
         public SliderPath(PathControlPoint[] controlPoints, double? expectedDistance = null)
+            : this()
+        {
+            ControlPoints.AddRange(controlPoints);
+            ExpectedDistance.Value = expectedDistance;
+        }
+
+        public SliderPath(IReadOnlyList<PathControlPoint> controlPoints, double? expectedDistance = null)
             : this()
         {
             ControlPoints.AddRange(controlPoints);
@@ -224,8 +232,9 @@ namespace osu.Game.Rulesets.Objects
             bool found = false;
             List<PathControlPoint> pointsInCurrentSegment = new List<PathControlPoint>();
 
-            foreach (PathControlPoint point in ControlPoints)
+            for (int i = 0; i < ControlPoints.Count; i++)
             {
+                PathControlPoint point = ControlPoints[i];
                 if (point.Type != null)
                 {
                     if (!found)
@@ -297,7 +306,10 @@ namespace osu.Game.Rulesets.Objects
             if (ControlPoints.Count == 0)
                 return;
 
-            Vector2[] vertices = new Vector2[ControlPoints.Count];
+            Span<Vector2> vertices = ControlPoints.Count <= 64
+                ? stackalloc Vector2[ControlPoints.Count]
+                : new Vector2[ControlPoints.Count];
+
             for (int i = 0; i < ControlPoints.Count; i++)
                 vertices[i] = ControlPoints[i].Position;
 
@@ -309,7 +321,7 @@ namespace osu.Game.Rulesets.Objects
                     continue;
 
                 // The current vertex ends the segment
-                var segmentVertices = vertices.AsSpan().Slice(start, i - start + 1);
+                var segmentVertices = vertices.Slice(start, i - start + 1);
                 var segmentType = ControlPoints[start].Type ?? PathType.LINEAR;
 
                 // No need to calculate path when there is only 1 vertex
@@ -320,7 +332,7 @@ namespace osu.Game.Rulesets.Objects
                     List<Vector2> subPath = calculateSubPath(segmentVertices, segmentType);
 
                     // Skip the first vertex if it is the same as the last vertex from the previous segment
-                    bool skipFirst = calculatedPath.Count > 0 && subPath.Count > 0 && calculatedPath.Last() == subPath[0];
+                    bool skipFirst = calculatedPath.Count > 0 && subPath.Count > 0 && calculatedPath[^1] == subPath[0];
 
                     for (int j = skipFirst ? 1 : 0; j < subPath.Count; j++)
                         calculatedPath.Add(subPath[j]);

@@ -70,27 +70,14 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         private void updateState()
         {
-            var quad = GeometryUtils.GetSurroundingQuad(selectedMovableObjects);
-
-            int movableCount = 0;
-            OsuHitObject? firstMovable = null;
-
-            for (int i = 0; i < selectedItems.Count; i++)
-            {
-                if (selectedItems[i] is OsuHitObject osuHo and not Spinner)
-                {
-                    firstMovable ??= osuHo;
-                    movableCount++;
-                    if (movableCount > 1)
-                        break;
-                }
-            }
+            var movable = getSelectedMovableObjects();
+            var quad = GeometryUtils.GetSurroundingQuad(movable);
 
             CanScaleX.Value = Precision.DefinitelyBigger(quad.Width, 0);
             CanScaleY.Value = Precision.DefinitelyBigger(quad.Height, 0);
             CanScaleDiagonally.Value = CanScaleX.Value && CanScaleY.Value;
-            CanScaleFromPlayfieldOrigin.Value = movableCount > 0;
-            IsScalingSlider.Value = movableCount == 1 && firstMovable is Slider;
+            CanScaleFromPlayfieldOrigin.Value = movable.Count > 0;
+            IsScalingSlider.Value = movable.Count == 1 && movable[0] is Slider;
         }
 
         private Dictionary<OsuHitObject, OriginalHitObjectState>? objectsInScale;
@@ -106,7 +93,11 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             changeHandler?.BeginChange();
 
-            objectsInScale = selectedMovableObjects.ToDictionary(ho => ho, ho => new OriginalHitObjectState(ho));
+            var movable = getSelectedMovableObjects();
+            objectsInScale = new Dictionary<OsuHitObject, OriginalHitObjectState>(movable.Count);
+            for (int i = 0; i < movable.Count; i++)
+                objectsInScale[movable[i]] = new OriginalHitObjectState(movable[i]);
+
             OriginalSurroundingQuad = GeometryUtils.GetSurroundingQuad(objectsInScale.Keys, true);
             originalConvexHull = GeometryUtils.GetConvexHull(objectsInScale.Keys);
             defaultOrigin = GeometryUtils.MinimumEnclosingCircle(originalConvexHull).Item1;
@@ -172,8 +163,17 @@ namespace osu.Game.Rulesets.Osu.Edit
             }
         }
 
-        private IEnumerable<OsuHitObject> selectedMovableObjects => selectedItems.OfType<OsuHitObject>()
-                                                                                 .Where(h => h is not Spinner);
+        private List<OsuHitObject> getSelectedMovableObjects()
+        {
+            var result = new List<OsuHitObject>(selectedItems.Count);
+            for (int i = 0; i < selectedItems.Count; i++)
+            {
+                if (selectedItems[i] is OsuHitObject obj && obj is not Spinner)
+                    result.Add(obj);
+            }
+
+            return result;
+        }
 
         private Vector2 clampScaleToAdjustAxis(Vector2 scale, Axes adjustAxis)
         {

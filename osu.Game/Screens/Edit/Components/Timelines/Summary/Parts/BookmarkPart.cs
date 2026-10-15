@@ -44,7 +44,11 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             {
                 Clear(disposeChildren: false);
                 for (int i = 0; i < bookmarks.Count; i++)
-                    Add(pool.Get(v => v.StartTime = bookmarks[i]));
+                {
+                    var v = pool.Get();
+                    v.StartTime = bookmarks[i];
+                    Add(v);
+                }
             }, true);
         }
 

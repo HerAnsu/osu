@@ -54,11 +54,26 @@ namespace osu.Game.Rulesets.Mania.Edit
                         return false;
 
                     int totalColumns = maniaPlayfield.TotalColumns > 0 ? maniaPlayfield.TotalColumns : Math.Max(1, (int)EditorBeatmap.BeatmapInfo.Difficulty.CircleSize);
-                    int firstColumn = flipOverOrigin ? 0 : selectedObjects.Min(ho => ho.Column);
-                    int lastColumn = flipOverOrigin ? totalColumns - 1 : selectedObjects.Max(ho => ho.Column);
+                    int firstColumn = 0;
+                    int lastColumn = totalColumns - 1;
+
+                    if (!flipOverOrigin)
+                    {
+                        int minCol = int.MaxValue;
+                        int maxCol = int.MinValue;
+                        for (int i = 0; i < selectedObjects.Length; i++)
+                        {
+                            int col = selectedObjects[i].Column;
+                            if (col < minCol) minCol = col;
+                            if (col > maxCol) maxCol = col;
+                        }
+                        firstColumn = minCol;
+                        lastColumn = maxCol;
+                    }
+
                     int maxPlayfieldColumn = Math.Max(0, maniaPlayfield.TotalColumns - 1);
 
-                    performOnSelection(maniaObject =>
+                    performOnSelection(selectedObjects, maniaObject =>
                     {
                         maniaPlayfield.Remove(maniaObject);
                         maniaObject.Column = Math.Clamp(firstColumn + (lastColumn - maniaObject.Column), 0, maxPlayfieldColumn);
@@ -71,13 +86,20 @@ namespace osu.Game.Rulesets.Mania.Edit
                     if (!canFlipY(selectedObjects))
                         return false;
 
-                    double selectionStartTime = selectedObjects.Min(ho => ho.StartTime);
-                    double selectionEndTime = selectedObjects.Max(ho => ho.GetEndTime());
+                    double selectionStartTime = double.PositiveInfinity;
+                    double selectionEndTime = double.NegativeInfinity;
+                    for (int i = 0; i < selectedObjects.Length; i++)
+                    {
+                        var ho = selectedObjects[i];
+                        if (ho.StartTime < selectionStartTime) selectionStartTime = ho.StartTime;
+                        double end = ho.GetEndTime();
+                        if (end > selectionEndTime) selectionEndTime = end;
+                    }
 
                     if (!double.IsFinite(selectionStartTime) || !double.IsFinite(selectionEndTime))
                         return false;
 
-                    performOnSelection(hitObject =>
+                    performOnSelection(selectedObjects, hitObject =>
                     {
                         double flippedTime = selectionStartTime + (selectionEndTime - hitObject.GetEndTime());
                         if (double.IsFinite(flippedTime))
@@ -92,10 +114,38 @@ namespace osu.Game.Rulesets.Mania.Edit
         }
 
         private static bool canFlipX(ManiaHitObject[] selectedObjects)
-            => selectedObjects.Select(ho => ho.Column).Distinct().Count() > 1;
+        {
+            if (selectedObjects.Length < 2)
+                return false;
+
+            int firstColumn = selectedObjects[0].Column;
+            for (int i = 1; i < selectedObjects.Length; i++)
+            {
+                if (selectedObjects[i].Column != firstColumn)
+                    return true;
+            }
+
+            return false;
+        }
 
         private static bool canFlipY(ManiaHitObject[] selectedObjects)
-            => selectedObjects.Length > 1 && selectedObjects.Min(ho => ho.StartTime) < selectedObjects.Max(ho => ho.GetEndTime());
+        {
+            if (selectedObjects.Length < 2)
+                return false;
+
+            double minStart = double.PositiveInfinity;
+            double maxEnd = double.NegativeInfinity;
+
+            for (int i = 0; i < selectedObjects.Length; i++)
+            {
+                var ho = selectedObjects[i];
+                if (ho.StartTime < minStart) minStart = ho.StartTime;
+                double end = ho.GetEndTime();
+                if (end > maxEnd) maxEnd = end;
+            }
+
+            return minStart < maxEnd;
+        }
 
         private void performColumnMovement(int lastColumn, MoveSelectionEvent<HitObject> moveEvent)
         {
@@ -120,8 +170,9 @@ namespace osu.Game.Rulesets.Mania.Edit
             int maxColumn = int.MinValue;
 
             // find min/max in an initial pass before actually performing the movement.
-            foreach (var obj in selectedObjects)
+            for (int i = 0; i < selectedObjects.Length; i++)
             {
+                var obj = selectedObjects[i];
                 if (obj.Column < minColumn)
                     minColumn = obj.Column;
                 if (obj.Column > maxColumn)
@@ -130,7 +181,7 @@ namespace osu.Game.Rulesets.Mania.Edit
 
             columnDelta = Math.Clamp(columnDelta, -minColumn, maniaPlayfield.TotalColumns - 1 - maxColumn);
 
-            performOnSelection(h =>
+            performOnSelection(selectedObjects, h =>
             {
                 maniaPlayfield.Remove(h);
                 h.Column += columnDelta;
@@ -138,9 +189,11 @@ namespace osu.Game.Rulesets.Mania.Edit
             });
         }
 
-        private void performOnSelection(Action<ManiaHitObject> action)
+        private void performOnSelection(Action<ManiaHitObject> action) => performOnSelection(null, action);
+
+        private void performOnSelection(ManiaHitObject[]? preselectedObjects, Action<ManiaHitObject> action)
         {
-            var selectedObjects = EditorBeatmap.SelectedHitObjects.OfType<ManiaHitObject>().ToArray();
+            var selectedObjects = preselectedObjects ?? EditorBeatmap.SelectedHitObjects.OfType<ManiaHitObject>().ToArray();
 
             EditorBeatmap.PerformOnSelection(h =>
             {

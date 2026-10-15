@@ -17,9 +17,13 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
     {
         private readonly IBindableList<ControlPointGroup> controlPointGroups = new BindableList<ControlPointGroup>();
 
+        private bool? showScrollSpeed;
+
         protected override void LoadBeatmap(EditorBeatmap beatmap)
         {
             base.LoadBeatmap(beatmap);
+
+            showScrollSpeed = beatmap.BeatmapInfo.Ruleset.CreateInstance().EditorShowScrollSpeed;
 
             controlPointGroups.UnbindAll();
             controlPointGroups.BindTo(beatmap.ControlPointInfo.Groups);
@@ -34,8 +38,11 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                     case NotifyCollectionChangedAction.Add:
                         Debug.Assert(args.NewItems != null);
 
-                        foreach (var group in args.NewItems.OfType<ControlPointGroup>())
+                        for (int idx = 0; idx < args.NewItems.Count; idx++)
                         {
+                            if (args.NewItems[idx] is not ControlPointGroup group)
+                                continue;
+
                             // as an optimisation, don't add a visualisation if there are already groups with the same types in close proximity.
                             // for newly added control points (ie. lazer editor first where group is added empty) we always skip for simplicity.
                             // that is fine, because cases where this is causing a performance issue are mostly where external tools were used to create an insane number of points.
@@ -58,7 +65,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                             if (redundant)
                                 continue;
 
-                            Add(new GroupVisualisation(group));
+                            Add(new GroupVisualisation(group, showScrollSpeed));
                         }
 
                         break;
@@ -66,8 +73,11 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                     case NotifyCollectionChangedAction.Remove:
                         Debug.Assert(args.OldItems != null);
 
-                        foreach (var group in args.OldItems.OfType<ControlPointGroup>())
+                        for (int idx = 0; idx < args.OldItems.Count; idx++)
                         {
+                            if (args.OldItems[idx] is not ControlPointGroup group)
+                                continue;
+
                             GroupVisualisation? matching = null;
                             var removeChildren = Children;
                             for (int i = 0; i < removeChildren.Count; i++)
@@ -90,8 +100,8 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                                 // this is an edge case which shouldn't affect the user too badly. we may flatten control point groups in the future
                                 // which would allow this to be handled better.
                                 Clear();
-                                foreach (var g in controlPointGroups)
-                                    Add(new GroupVisualisation(g));
+                                for (int i = 0; i < controlPointGroups.Count; i++)
+                                    Add(new GroupVisualisation(controlPointGroups[i], showScrollSpeed));
                             }
                         }
 

@@ -112,31 +112,51 @@ namespace osu.Game.Screens.Edit.Timing
             });
         }
 
+        private readonly HashSet<double> velocitiesCache = new HashSet<double>();
+
         private void updateState()
         {
-            HashSet<double> velocities = ObjectsToAdjust.OfType<IHasSliderVelocity>().Select(point => Math.Round(point.SliderVelocityMultiplier, 2)).Distinct().ToHashSet();
-            IsMultipleValues = velocities.Count > 1;
+            velocitiesCache.Clear();
+            for (int i = 0; i < ObjectsToAdjust.Count; i++)
+            {
+                if (ObjectsToAdjust[i] is IHasSliderVelocity point)
+                    velocitiesCache.Add(Math.Round(point.SliderVelocityMultiplier, 2));
+            }
+
+            IsMultipleValues = velocitiesCache.Count > 1;
 
             applyingState = true;
 
-            control.Current.Value = velocities.FirstOrDefault(defaultValue: control.Current.Value);
+            double firstVelocity = control.Current.Value;
+            foreach (double v in velocitiesCache)
+            {
+                firstVelocity = v;
+                break;
+            }
+
+            control.Current.Value = firstVelocity;
 
             control.LabelFormat = IsMultipleValues
                 ? static _ => "(multiple)"
                 : v => LocalisableString.Interpolate($@"{v:0.00}x");
             control.TextBox.PlaceholderText = IsMultipleValues ? "(multiple)" : string.Empty;
 
-            foreach (var preset in presetsFlow.OfType<SliderVelocityPresetTernaryButton>())
+            var children = presetsFlow.Children;
+            for (int i = 0; i < children.Count; i++)
             {
-                if (velocities.Count > 0 && velocities.Contains(preset.Velocity))
-                    preset.Current.Value = IsMultipleValues ? TernaryState.Indeterminate : TernaryState.True;
-                else if (velocities.Count == 0 && preset.Velocity == control.Current.Value)
-                    preset.Current.Value = TernaryState.True;
-                else
-                    preset.Current.Value = TernaryState.False;
+                if (children[i] is SliderVelocityPresetTernaryButton preset)
+                {
+                    if (velocitiesCache.Count > 0 && velocitiesCache.Contains(preset.Velocity))
+                        preset.Current.Value = IsMultipleValues ? TernaryState.Indeterminate : TernaryState.True;
+                    else if (velocitiesCache.Count == 0 && preset.Velocity == control.Current.Value)
+                        preset.Current.Value = TernaryState.True;
+                    else
+                        preset.Current.Value = TernaryState.False;
+                }
             }
 
-            addPresetButton.Enabled.Value = (velocities.Count == 0 && !presets.Contains(Current.Value)) || (velocities.Count == 1 && !presets.Contains(velocities.Single()));
+            addPresetButton.Enabled.Value = (velocitiesCache.Count == 0 && !presets.Contains(Current.Value))
+                                         || (velocitiesCache.Count == 1 && !presets.Contains(firstVelocity));
 
             applyingState = false;
         }
@@ -145,12 +165,16 @@ namespace osu.Game.Screens.Edit.Timing
         {
             var remainingPresets = presets.ToHashSet();
 
-            foreach (var button in presetsFlow.OfType<SliderVelocityPresetTernaryButton>())
+            var children = presetsFlow.Children;
+            for (int i = 0; i < children.Count; i++)
             {
-                if (remainingPresets.Contains(button.Velocity))
-                    remainingPresets.Remove(button.Velocity);
-                else
-                    button.Expire();
+                if (children[i] is SliderVelocityPresetTernaryButton button)
+                {
+                    if (remainingPresets.Contains(button.Velocity))
+                        remainingPresets.Remove(button.Velocity);
+                    else
+                        button.Expire();
+                }
             }
 
             foreach (double preset in remainingPresets)

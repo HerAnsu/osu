@@ -84,8 +84,37 @@ namespace osu.Game.Rulesets.Taiko.Edit
         {
             base.UpdateTernaryStates();
 
-            selectionRimState.Value = EditorBeatmap.SelectedHitObjects.OfType<Hit>().GetTernaryState(h => h.Type == HitType.Rim);
-            selectionStrongState.Value = EditorBeatmap.SelectedHitObjects.OfType<TaikoStrongableHitObject>().GetTernaryState(h => h.IsStrong);
+            var selected = EditorBeatmap.SelectedHitObjects;
+            int count = selected.Count;
+
+            bool anyRim = false, allRim = true, hasHit = false;
+            bool anyStrong = false, allStrong = true, hasStrongable = false;
+
+            for (int i = 0; i < count; i++)
+            {
+                var h = selected[i];
+
+                if (h is Hit taikoHit)
+                {
+                    hasHit = true;
+                    if (taikoHit.Type == HitType.Rim)
+                        anyRim = true;
+                    else
+                        allRim = false;
+                }
+
+                if (h is TaikoStrongableHitObject strongable)
+                {
+                    hasStrongable = true;
+                    if (strongable.IsStrong)
+                        anyStrong = true;
+                    else
+                        allStrong = false;
+                }
+            }
+
+            selectionRimState.Value = hasHit && anyRim ? (allRim ? TernaryState.True : TernaryState.Indeterminate) : TernaryState.False;
+            selectionStrongState.Value = hasStrongable && anyStrong ? (allStrong ? TernaryState.True : TernaryState.Indeterminate) : TernaryState.False;
         }
 
         private void setUpStateBindables()
@@ -121,7 +150,19 @@ namespace osu.Game.Rulesets.Taiko.Edit
 
         public void SetStrongState(bool state)
         {
-            if (EditorBeatmap.SelectedHitObjects.OfType<TaikoStrongableHitObject>().All(h => h.IsStrong == state))
+            var selected = EditorBeatmap.SelectedHitObjects;
+            bool allAlreadyMatch = true;
+
+            for (int i = 0; i < selected.Count; i++)
+            {
+                if (selected[i] is TaikoStrongableHitObject strongable && strongable.IsStrong != state)
+                {
+                    allAlreadyMatch = false;
+                    break;
+                }
+            }
+
+            if (allAlreadyMatch)
                 return;
 
             EditorBeatmap.PerformOnSelection(h =>
@@ -135,13 +176,26 @@ namespace osu.Game.Rulesets.Taiko.Edit
 
         public void SetRimState(bool state)
         {
-            if (EditorBeatmap.SelectedHitObjects.OfType<Hit>().All(h => h.Type == (state ? HitType.Rim : HitType.Centre)))
+            var targetType = state ? HitType.Rim : HitType.Centre;
+            var selected = EditorBeatmap.SelectedHitObjects;
+            bool allAlreadyMatch = true;
+
+            for (int i = 0; i < selected.Count; i++)
+            {
+                if (selected[i] is Hit taikoHit && taikoHit.Type != targetType)
+                {
+                    allAlreadyMatch = false;
+                    break;
+                }
+            }
+
+            if (allAlreadyMatch)
                 return;
 
             EditorBeatmap.PerformOnSelection(h =>
             {
                 if (h is Hit taikoHit)
-                    taikoHit.Type = state ? HitType.Rim : HitType.Centre;
+                    taikoHit.Type = targetType;
             });
         }
 

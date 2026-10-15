@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -144,7 +145,17 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (editorClock.CurrentTime != lastClockPosition)
             {
                 // Only invalidate on clock changes if there is no active slider selection driving the velocity.
-                if (!selectedHitObjects.OfType<Slider>().Any())
+                bool hasSelectedSlider = false;
+                for (int i = 0; i < selectedHitObjects.Count; i++)
+                {
+                    if (selectedHitObjects[i] is Slider)
+                    {
+                        hasSelectedSlider = true;
+                        break;
+                    }
+                }
+
+                if (!hasSelectedSlider)
                     sliderVelocitySource.Invalidate();
 
                 lastClockPosition = editorClock.CurrentTime;
@@ -162,10 +173,14 @@ namespace osu.Game.Rulesets.Osu.Edit
             //   but to decrease unnecessary work being done every frame, the invalidation is explicitly re-triggered to update the toolbox state.
             if (!sliderVelocitySource.IsValid)
             {
-                var selectedSliders = selectedHitObjects.OfType<Slider>().ToList();
-                var selectedSliderVelocities = selectedSliders.Select(s => s.SliderVelocityMultiplier).Distinct().ToList();
+                var selectedSliders = new List<Slider>();
+                for (int i = 0; i < selectedHitObjects.Count; i++)
+                {
+                    if (selectedHitObjects[i] is Slider s)
+                        selectedSliders.Add(s);
+                }
 
-                if (selectedSliderVelocities.Count > 0)
+                if (selectedSliders.Count > 0)
                 {
                     overridingSliderVelocitySource = false;
 
@@ -173,7 +188,20 @@ namespace osu.Game.Rulesets.Osu.Edit
                     useLastSliderButton.ExpandedLabelText = "Adjusting velocity of selection";
                     useLastSliderButton.ContractedLabelText = default;
 
-                    if (!sliderControl.ObjectsToAdjust.SequenceEqual(selectedSliders))
+                    bool listsEqual = sliderControl.ObjectsToAdjust.Count == selectedSliders.Count;
+                    if (listsEqual)
+                    {
+                        for (int i = 0; i < selectedSliders.Count; i++)
+                        {
+                            if (sliderControl.ObjectsToAdjust[i] != selectedSliders[i])
+                            {
+                                listsEqual = false;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!listsEqual)
                     {
                         sliderControl.ObjectsToAdjust.Clear();
                         sliderControl.ObjectsToAdjust.AddRange(selectedSliders);
@@ -184,10 +212,41 @@ namespace osu.Game.Rulesets.Osu.Edit
                     if (sliderControl.ObjectsToAdjust.Count > 0)
                         sliderControl.ObjectsToAdjust.Clear();
 
-                    var lastSlider = editorBeatmap
-                                     .HitObjects
-                                     .OfType<Slider>()
-                                     .LastOrDefault(h => h.StartTime <= editorClock.CurrentTime);
+                    Slider? lastSlider = null;
+                    var allHitObjects = editorBeatmap.HitObjects;
+                    int totalHitObjects = allHitObjects.Count;
+
+                    if (totalHitObjects > 0)
+                    {
+                        int low = 0, high = totalHitObjects - 1, foundIdx = -1;
+                        double targetTime = editorClock.CurrentTime;
+
+                        while (low <= high)
+                        {
+                            int mid = low + ((high - low) >> 1);
+                            if (allHitObjects[mid].StartTime <= targetTime)
+                            {
+                                foundIdx = mid;
+                                low = mid + 1;
+                            }
+                            else
+                            {
+                                high = mid - 1;
+                            }
+                        }
+
+                        if (foundIdx >= 0)
+                        {
+                            for (int i = foundIdx; i >= 0; i--)
+                            {
+                                if (allHitObjects[i] is Slider slider)
+                                {
+                                    lastSlider = slider;
+                                    break;
+                                }
+                            }
+                        }
+                    }
 
                     if (lastSlider == null)
                     {

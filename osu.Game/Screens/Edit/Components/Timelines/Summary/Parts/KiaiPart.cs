@@ -63,7 +63,9 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                         EndTime = effectPoint.Time
                     };
 
-                    Add(pool.Get(v => v.Section = section));
+                    var v = pool.Get();
+                    v.Section = section;
+                    Add(v);
 
                     startTime = null;
                 }
@@ -79,11 +81,13 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             // last effect point has kiai enabled, kiai should last until the end of the map
             if (startTime.HasValue)
             {
-                Add(pool.Get(v => v.Section = new KiaiSection
+                var v = pool.Get();
+                v.Section = new KiaiSection
                 {
                     StartTime = startTime.Value,
                     EndTime = Content.RelativeChildSize.X
-                }));
+                };
+                Add(v);
             }
         });
 

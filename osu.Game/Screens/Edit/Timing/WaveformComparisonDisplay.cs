@@ -116,7 +116,19 @@ namespace osu.Game.Screens.Edit.Timing
         {
             beatLength.UnbindBindings();
 
-            var tcp = selectedGroup.Value?.ControlPoints.OfType<TimingControlPoint>().FirstOrDefault();
+            TimingControlPoint? tcp = null;
+            if (selectedGroup.Value != null)
+            {
+                var points = selectedGroup.Value.ControlPoints;
+                for (int i = 0; i < points.Count; i++)
+                {
+                    if (points[i] is TimingControlPoint p)
+                    {
+                        tcp = p;
+                        break;
+                    }
+                }
+            }
 
             if (tcp == null)
             {
@@ -135,10 +147,17 @@ namespace osu.Game.Screens.Edit.Timing
             double? newStartTime = selectedGroup.Value?.Time;
             double? offsetChange = newStartTime - selectedGroupStartTime;
 
-            var nextGroup = editorBeatmap.ControlPointInfo.TimingPoints
-                                         .SkipWhile(g => !ReferenceEquals(g, tcp))
-                                         .Skip(1)
-                                         .FirstOrDefault();
+            TimingControlPoint? nextGroup = null;
+            var timingPoints = editorBeatmap.ControlPointInfo.TimingPoints;
+            for (int i = 0; i < timingPoints.Count; i++)
+            {
+                if (ReferenceEquals(timingPoints[i], tcp))
+                {
+                    if (i + 1 < timingPoints.Count)
+                        nextGroup = timingPoints[i + 1];
+                    break;
+                }
+            }
 
             selectedGroupStartTime = newStartTime ?? 0;
             selectedGroupEndTime = nextGroup?.Time ?? beatmap.Value.Track.Length;

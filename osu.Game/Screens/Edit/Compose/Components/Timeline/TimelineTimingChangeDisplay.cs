@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -82,16 +83,17 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         private void recreateDrawableGroups()
         {
+            var timingPoints = controlPointInfo.TimingPoints;
+
             // Remove groups outside the visible range (or timing points which have since been removed from the beatmap).
             var children = Children;
             for (int i = children.Count - 1; i >= 0; i--)
             {
                 var drawableGroup = children[i];
-                if (!shouldBeVisible(drawableGroup.Point) || !controlPointInfo.TimingPoints.Contains(drawableGroup.Point))
+                if (!shouldBeVisible(drawableGroup.Point) || !containsTimingPoint(timingPoints, drawableGroup.Point))
                     drawableGroup.Expire();
             }
 
-            var timingPoints = controlPointInfo.TimingPoints;
             int count = timingPoints.Count;
             if (count == 0)
                 return;
@@ -141,6 +143,44 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         }
 
         private bool shouldBeVisible(TimingControlPoint point) => point.Time >= visibleRange.min && point.Time <= visibleRange.max;
+
+        private static bool containsTimingPoint(IReadOnlyList<TimingControlPoint> timingPoints, TimingControlPoint point)
+        {
+            int low = 0;
+            int high = timingPoints.Count - 1;
+
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+                var cur = timingPoints[mid];
+
+                if (ReferenceEquals(cur, point))
+                    return true;
+
+                if (cur.Time < point.Time)
+                    low = mid + 1;
+                else if (cur.Time > point.Time)
+                    high = mid - 1;
+                else
+                {
+                    for (int i = mid - 1; i >= 0 && timingPoints[i].Time == point.Time; i--)
+                    {
+                        if (ReferenceEquals(timingPoints[i], point))
+                            return true;
+                    }
+
+                    for (int i = mid + 1; i < timingPoints.Count && timingPoints[i].Time == point.Time; i++)
+                    {
+                        if (ReferenceEquals(timingPoints[i], point))
+                            return true;
+                    }
+
+                    return false;
+                }
+            }
+
+            return false;
+        }
 
         public partial class TimingPointPiece : CompositeDrawable
         {

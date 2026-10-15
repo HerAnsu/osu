@@ -18,9 +18,21 @@ namespace osu.Game.Screens.Edit.Timing
         /// </summary>
         public static List<HitObject> HitObjectsInTimingRange(IBeatmap beatmap, TimingControlPoint timingControlPoint)
         {
+            var timingPoints = beatmap.ControlPointInfo.TimingPoints;
+            int tpCount = timingPoints.Count;
+
             // If the first group, we grab all hitobjects prior to the next, if the last group, we grab all remaining hitobjects
-            double startTime = beatmap.ControlPointInfo.TimingPoints.Any(x => x.Time < timingControlPoint.Time) ? timingControlPoint.Time : double.MinValue;
-            double endTime = beatmap.ControlPointInfo.TimingPoints.FirstOrDefault(x => x.Time > timingControlPoint.Time)?.Time ?? double.MaxValue;
+            double startTime = tpCount > 0 && timingPoints[0].Time < timingControlPoint.Time ? timingControlPoint.Time : double.MinValue;
+            double endTime = double.MaxValue;
+
+            for (int i = 0; i < tpCount; i++)
+            {
+                if (timingPoints[i].Time > timingControlPoint.Time)
+                {
+                    endTime = timingPoints[i].Time;
+                    break;
+                }
+            }
 
             var hitObjects = beatmap.HitObjects;
             int total = hitObjects.Count;

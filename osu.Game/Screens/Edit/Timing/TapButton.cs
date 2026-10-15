@@ -309,14 +309,26 @@ namespace osu.Game.Screens.Edit.Timing
                 return;
             }
 
-            double averageBeatLength = (tapTimings.Last() - tapTimings.Skip(initial_taps_to_ignore).First()) / (tapTimings.Count - initial_taps_to_ignore - 1);
+            double averageBeatLength = (tapTimings[^1] - tapTimings[initial_taps_to_ignore]) / (tapTimings.Count - initial_taps_to_ignore - 1);
             double clockRate = beatSyncSource?.Clock.Rate ?? 1;
 
             double bpm = Math.Round(60000 / averageBeatLength / clockRate);
 
             bpmText.Text = $"{bpm} BPM";
 
-            var timingPoint = selectedGroup?.Value.ControlPoints.OfType<TimingControlPoint>().FirstOrDefault();
+            TimingControlPoint? timingPoint = null;
+            if (selectedGroup?.Value != null)
+            {
+                var points = selectedGroup.Value.ControlPoints;
+                for (int i = 0; i < points.Count; i++)
+                {
+                    if (points[i] is TimingControlPoint tcp)
+                    {
+                        timingPoint = tcp;
+                        break;
+                    }
+                }
+            }
 
             // Intentionally use the rounded BPM here.
             timingPoint?.BeatLength = 60000 / bpm;

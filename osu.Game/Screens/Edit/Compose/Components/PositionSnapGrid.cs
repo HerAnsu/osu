@@ -59,41 +59,38 @@ namespace osu.Game.Screens.Edit.Compose.Components
             if (!float.IsFinite(lineWidth) || lineWidth <= 0)
                 lineWidth = 1f;
 
-            AddRangeInternal(new[]
+            AddInternal(new Box
             {
-                new Box
-                {
-                    Colour = Colour4.White,
-                    Alpha = 0.3f,
-                    RelativeSizeAxes = Axes.X,
-                    Height = lineWidth,
-                    Y = 0,
-                },
-                new Box
-                {
-                    Colour = Colour4.White,
-                    Alpha = 0.3f,
-                    Origin = Anchor.BottomLeft,
-                    Anchor = Anchor.BottomLeft,
-                    RelativeSizeAxes = Axes.X,
-                    Height = lineWidth
-                },
-                new Box
-                {
-                    Colour = Colour4.White,
-                    Alpha = 0.3f,
-                    RelativeSizeAxes = Axes.Y,
-                    Width = lineWidth
-                },
-                new Box
-                {
-                    Colour = Colour4.White,
-                    Alpha = 0.3f,
-                    Origin = Anchor.TopRight,
-                    Anchor = Anchor.TopRight,
-                    RelativeSizeAxes = Axes.Y,
-                    Width = lineWidth
-                },
+                Colour = Colour4.White,
+                Alpha = 0.3f,
+                RelativeSizeAxes = Axes.X,
+                Height = lineWidth,
+                Y = 0,
+            });
+            AddInternal(new Box
+            {
+                Colour = Colour4.White,
+                Alpha = 0.3f,
+                Origin = Anchor.BottomLeft,
+                Anchor = Anchor.BottomLeft,
+                RelativeSizeAxes = Axes.X,
+                Height = lineWidth
+            });
+            AddInternal(new Box
+            {
+                Colour = Colour4.White,
+                Alpha = 0.3f,
+                RelativeSizeAxes = Axes.Y,
+                Width = lineWidth
+            });
+            AddInternal(new Box
+            {
+                Colour = Colour4.White,
+                Alpha = 0.3f,
+                Origin = Anchor.TopRight,
+                Anchor = Anchor.TopRight,
+                RelativeSizeAxes = Axes.Y,
+                Width = lineWidth
             });
         }
 

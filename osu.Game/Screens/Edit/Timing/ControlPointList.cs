@@ -163,9 +163,22 @@ namespace osu.Game.Screens.Edit.Timing
                 Beatmap.ControlPointInfo.RemoveGroup(selectedGroup.Value);
 
                 double clockTime = clock.CurrentTime;
-                selectedGroup.Value = double.IsFinite(clockTime)
-                    ? Beatmap.ControlPointInfo.Groups.FirstOrDefault(g => g.Time >= clockTime)
-                    : null;
+                ControlPointGroup? nextGroup = null;
+
+                if (double.IsFinite(clockTime))
+                {
+                    var groups = Beatmap.ControlPointInfo.Groups;
+                    for (int i = 0; i < groups.Count; i++)
+                    {
+                        if (groups[i].Time >= clockTime)
+                        {
+                            nextGroup = groups[i];
+                            break;
+                        }
+                    }
+                }
+
+                selectedGroup.Value = nextGroup;
             }
             finally
             {
@@ -181,7 +194,7 @@ namespace osu.Game.Screens.Edit.Timing
             editorChangeHandler?.BeginChange();
             try
             {
-                bool isFirstControlPoint = !Beatmap.ControlPointInfo.TimingPoints.Any();
+                bool isFirstControlPoint = Beatmap.ControlPointInfo.TimingPoints.Count == 0;
 
                 var group = Beatmap.ControlPointInfo.GroupAt(clock.CurrentTime, true);
 

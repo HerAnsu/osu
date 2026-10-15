@@ -389,8 +389,9 @@ namespace osu.Game.Screens.Edit
             BeginChange();
             try
             {
-                foreach (var h in SelectedHitObjects.ToArray())
+                for (int i = 0; i < SelectedHitObjects.Count; i++)
                 {
+                    var h = SelectedHitObjects[i];
                     action(h);
                     Update(h);
                 }
@@ -558,7 +559,7 @@ namespace osu.Game.Screens.Edit
             if (batchPendingUpdates.Count > 0 || batchPendingInserts.Count > 0 || batchPendingDeletes.Count > 0)
                 UpdateState();
 
-            hasTiming.Value = double.IsFinite(editorClock.CurrentTime) && !ReferenceEquals(ControlPointInfo.TimingPointAt(editorClock.CurrentTime), TimingControlPoint.DEFAULT);
+            hasTiming.Value = double.IsFinite(editorClock.CurrentTime) && ControlPointInfo.TimingPoints.Count > 0;
         }
 
         protected override void UpdateState()

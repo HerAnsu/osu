@@ -472,21 +472,17 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 RelativeSizeAxes = Axes.Both;
                 Alpha = 0.1f;
 
-                AddRangeInternal(new[]
+                AddInternal(new Box
                 {
-                    // fade out over intro time, outside the valid time bounds.
-                    new Box
-                    {
-                        RelativeSizeAxes = Axes.Y,
-                        Width = 200,
-                        Origin = Anchor.TopRight,
-                        Colour = ColourInfo.GradientHorizontal(Color4.White.Opacity(0), Color4.White),
-                    },
-                    new Box
-                    {
-                        Colour = Color4.White,
-                        RelativeSizeAxes = Axes.Both,
-                    }
+                    RelativeSizeAxes = Axes.Y,
+                    Width = 200,
+                    Origin = Anchor.TopRight,
+                    Colour = ColourInfo.GradientHorizontal(Color4.White.Opacity(0), Color4.White),
+                });
+                AddInternal(new Box
+                {
+                    Colour = Color4.White,
+                    RelativeSizeAxes = Axes.Both,
                 });
             }
 

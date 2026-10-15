@@ -61,7 +61,7 @@ namespace osu.Game.Screens.Edit.Timing
             Checkbox.Current.Disabled = false;
             base.OnSelectedGroupChanged(group);
             // The first control point group is expected to contain timing information at all times.
-            Checkbox.Current.Disabled = group.NewValue?.Equals(Beatmap.ControlPointInfo.Groups.FirstOrDefault()) == true;
+            Checkbox.Current.Disabled = group.NewValue != null && Beatmap.ControlPointInfo.Groups.Count > 0 && group.NewValue.Equals(Beatmap.ControlPointInfo.Groups[0]);
         }
 
         protected override void OnControlPointChanged(ValueChangedEvent<TimingControlPoint?> point)

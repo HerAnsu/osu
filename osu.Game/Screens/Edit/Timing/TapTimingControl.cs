@@ -208,12 +208,27 @@ namespace osu.Game.Screens.Edit.Timing
 
             if (double.IsFinite(selectedGroup.Value.Time))
                 offsetControl.Current.Value = selectedGroup.Value.Time;
-            if (selectedGroup.Value.ControlPoints.OfType<TimingControlPoint>().FirstOrDefault() is TimingControlPoint timingControlPoint)
+            if (getTimingControlPoint(selectedGroup.Value) is TimingControlPoint timingControlPoint)
                 currentBeatLength.Current = timingControlPoint.BeatLengthBindable;
             else
                 currentBeatLength.UnbindBindings();
 
             changingGroup = false;
+        }
+
+        private static TimingControlPoint? getTimingControlPoint(ControlPointGroup? group)
+        {
+            if (group == null)
+                return null;
+
+            var points = group.ControlPoints;
+            for (int i = 0; i < points.Count; i++)
+            {
+                if (points[i] is TimingControlPoint tcp)
+                    return tcp;
+            }
+
+            return null;
         }
 
         protected override void Dispose(bool isDisposing)
@@ -246,6 +261,8 @@ namespace osu.Game.Screens.Edit.Timing
             editorClock.Seek(selectedGroup.Value.Time);
         }
 
+        private readonly System.Collections.Generic.List<ControlPoint> currentGroupItems = new System.Collections.Generic.List<ControlPoint>();
+
         private void setOffset(ValueChangedEvent<double> offsetChange)
         {
             if (changingGroup || selectedGroup.Value == null || !double.IsFinite(offsetChange.NewValue))
@@ -253,8 +270,10 @@ namespace osu.Game.Screens.Edit.Timing
 
             bool wasAtStart = double.IsFinite(editorClock.CurrentTimeAccurate) && editorClock.CurrentTimeAccurate == selectedGroup.Value.Time;
 
-            // VERY TEMPORARY
-            var currentGroupItems = selectedGroup.Value.ControlPoints.ToArray();
+            currentGroupItems.Clear();
+            var points = selectedGroup.Value.ControlPoints;
+            for (int i = 0; i < points.Count; i++)
+                currentGroupItems.Add(points[i]);
 
             double newOffset = offsetChange.NewValue;
 
@@ -295,7 +314,7 @@ namespace osu.Game.Screens.Edit.Timing
             if (changingGroup || !double.IsFinite(bpmChange.NewValue) || bpmChange.NewValue <= 0)
                 return;
 
-            var timing = selectedGroup.Value?.ControlPoints.OfType<TimingControlPoint>().FirstOrDefault();
+            var timing = getTimingControlPoint(selectedGroup.Value);
 
             if (timing == null)
                 return;

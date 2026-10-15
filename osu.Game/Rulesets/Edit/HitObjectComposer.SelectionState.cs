@@ -71,7 +71,25 @@ namespace osu.Game.Rulesets.Edit
 
                                 // Never remove a sample bank.
                                 // These are basically radio buttons, not toggles.
-                                if (EditorBeatmap.SelectedHitObjects.All(h => h.Samples.Where(o => o.Name == HitSampleInfo.HIT_NORMAL).All(s => s.Bank == bankName)))
+                                bool allMatch = true;
+                                var selected = EditorBeatmap.SelectedHitObjects;
+                                for (int idx = 0; idx < selected.Count; idx++)
+                                {
+                                    var samples = selected[idx].Samples;
+                                    for (int sIdx = 0; sIdx < samples.Count; sIdx++)
+                                    {
+                                        if (samples[sIdx].Name == HitSampleInfo.HIT_NORMAL && samples[sIdx].Bank != bankName)
+                                        {
+                                            allMatch = false;
+                                            break;
+                                        }
+                                    }
+
+                                    if (!allMatch)
+                                        break;
+                                }
+
+                                if (allMatch)
                                     bindable.Value = TernaryState.True;
                             }
 
@@ -238,40 +256,148 @@ namespace osu.Game.Rulesets.Edit
                 sampleState.Value = TernaryState.False;
         }
 
+        private readonly List<IList<HitSampleInfo>> samplesInSelectionCache = new List<IList<HitSampleInfo>>();
+        private readonly List<HitSampleInfo> normalSamplesCache = new List<HitSampleInfo>();
+        private readonly List<HitSampleInfo> additionSamplesCache = new List<HitSampleInfo>();
+
         /// <summary>
         /// Called when context menu ternary states may need to be recalculated (selection changed or hitobject updated).
         /// </summary>
         protected virtual void UpdateTernaryStates()
         {
-            if (EditorBeatmap.SelectedHitObjects.Any() && SelectionNewComboState != null)
-                SelectionNewComboState.Value = EditorBeatmap.SelectedHitObjects.OfType<IHasComboInformation>().GetTernaryState(h => h.NewCombo);
-            AutoSelectionBankEnabled.Value = EditorBeatmap.SelectedHitObjects.Count == 0;
+            var selectedObjects = EditorBeatmap.SelectedHitObjects;
+            int selectedCount = selectedObjects.Count;
 
-            var samplesInSelection = EditorBeatmap.SelectedHitObjects.SelectMany(enumerateAllSamples).ToArray();
+            if (selectedCount > 0 && SelectionNewComboState != null)
+            {
+                bool anyCombo = false;
+                bool allCombo = true;
+                bool hasComboObj = false;
 
-            if (samplesInSelection.Length > 0)
+                for (int i = 0; i < selectedCount; i++)
+                {
+                    if (selectedObjects[i] is IHasComboInformation comboInfo)
+                    {
+                        hasComboObj = true;
+                        if (comboInfo.NewCombo)
+                            anyCombo = true;
+                        else
+                            allCombo = false;
+                    }
+                }
+
+                SelectionNewComboState.Value = hasComboObj && anyCombo
+                    ? (allCombo ? TernaryState.True : TernaryState.Indeterminate)
+                    : TernaryState.False;
+            }
+
+            AutoSelectionBankEnabled.Value = selectedCount == 0;
+
+            samplesInSelectionCache.Clear();
+            for (int i = 0; i < selectedCount; i++)
+            {
+                var hitObject = selectedObjects[i];
+                samplesInSelectionCache.Add(hitObject.Samples);
+
+                if (hitObject is IHasRepeats withRepeats)
+                {
+                    var nodeSamples = withRepeats.NodeSamples;
+                    for (int j = 0; j < nodeSamples.Count; j++)
+                        samplesInSelectionCache.Add(nodeSamples[j]);
+                }
+            }
+
+            if (samplesInSelectionCache.Count > 0)
             {
                 foreach ((string sampleName, var bindable) in selectionSampleStates)
                 {
-                    bindable.Value = samplesInSelection.GetTernaryState(h => h.Any(s => s.Name == sampleName));
+                    bool any = false;
+                    bool all = true;
+
+                    for (int i = 0; i < samplesInSelectionCache.Count; i++)
+                    {
+                        var sampleList = samplesInSelectionCache[i];
+                        bool sampleInList = false;
+                        for (int j = 0; j < sampleList.Count; j++)
+                        {
+                            if (sampleList[j].Name == sampleName)
+                            {
+                                sampleInList = true;
+                                break;
+                            }
+                        }
+
+                        if (sampleInList)
+                            any = true;
+                        else
+                            all = false;
+                    }
+
+                    bindable.Value = any ? (all ? TernaryState.True : TernaryState.Indeterminate) : TernaryState.False;
+                }
+
+                normalSamplesCache.Clear();
+                additionSamplesCache.Clear();
+
+                for (int i = 0; i < samplesInSelectionCache.Count; i++)
+                {
+                    var sampleList = samplesInSelectionCache[i];
+                    for (int j = 0; j < sampleList.Count; j++)
+                    {
+                        var sample = sampleList[j];
+                        if (sample.Name == HitSampleInfo.HIT_NORMAL)
+                            normalSamplesCache.Add(sample);
+                        else
+                            additionSamplesCache.Add(sample);
+                    }
                 }
 
                 foreach ((string bankName, var bindable) in selectionBankStates)
                 {
-                    bindable.Value = samplesInSelection.SelectMany(s => s).Where(o => o.Name == HitSampleInfo.HIT_NORMAL).GetTernaryState(h => h.Bank == bankName);
+                    if (normalSamplesCache.Count == 0)
+                    {
+                        bindable.Value = TernaryState.False;
+                        continue;
+                    }
+
+                    bool any = false;
+                    bool all = true;
+
+                    for (int i = 0; i < normalSamplesCache.Count; i++)
+                    {
+                        if (normalSamplesCache[i].Bank == bankName)
+                            any = true;
+                        else
+                            all = false;
+                    }
+
+                    bindable.Value = any ? (all ? TernaryState.True : TernaryState.Indeterminate) : TernaryState.False;
                 }
 
                 // if there are no addition samples in the selection, do not touch the state of addition bank bindables.
                 // this is to reduce annoyance from the bank resetting if the user wants to e.g. remove the only addition sound on an object, but then add another addition sound
                 // while keeping the bank the same.
                 // note that deselecting all objects will still reset the addition bank selection to auto via `ResetTernaryStates()`. this may need to be reconsidered later.
-                if (samplesInSelection.SelectMany(s => s).Any(o => o.Name != HitSampleInfo.HIT_NORMAL))
+                if (additionSamplesCache.Count > 0)
                 {
                     foreach ((string bankName, var bindable) in selectionAdditionBankStates)
                     {
-                        bindable.Value = samplesInSelection.SelectMany(s => s).Where(o => o.Name != HitSampleInfo.HIT_NORMAL)
-                                                           .GetTernaryState(h =>
-                                                               (bankName != HIT_BANK_AUTO && h.Bank == bankName && !h.EditorAutoBank) || (bankName == HIT_BANK_AUTO && h.EditorAutoBank));
+                        bool any = false;
+                        bool all = true;
+
+                        for (int i = 0; i < additionSamplesCache.Count; i++)
+                        {
+                            var h = additionSamplesCache[i];
+                            bool matches = (bankName != HIT_BANK_AUTO && h.Bank == bankName && !h.EditorAutoBank)
+                                        || (bankName == HIT_BANK_AUTO && h.EditorAutoBank);
+
+                            if (matches)
+                                any = true;
+                            else
+                                all = false;
+                        }
+
+                        bindable.Value = any ? (all ? TernaryState.True : TernaryState.Indeterminate) : TernaryState.False;
                     }
                 }
             }
@@ -427,18 +553,42 @@ namespace osu.Game.Rulesets.Edit
 
             bool hasRelevantBank(HitObject hitObject)
             {
-                bool result = hitObject.Samples.Where(o => o.Name == HitSampleInfo.HIT_NORMAL).All(s => s.Bank == bankName);
+                var samples = hitObject.Samples;
+                for (int i = 0; i < samples.Count; i++)
+                {
+                    if (samples[i].Name == HitSampleInfo.HIT_NORMAL && samples[i].Bank != bankName)
+                        return false;
+                }
 
                 if (hitObject is IHasRepeats hasRepeats)
                 {
-                    foreach (var node in hasRepeats.NodeSamples)
-                        result &= node.Where(o => o.Name == HitSampleInfo.HIT_NORMAL).All(s => s.Bank == bankName);
+                    var nodeSamples = hasRepeats.NodeSamples;
+                    for (int i = 0; i < nodeSamples.Count; i++)
+                    {
+                        var node = nodeSamples[i];
+                        for (int j = 0; j < node.Count; j++)
+                        {
+                            if (node[j].Name == HitSampleInfo.HIT_NORMAL && node[j].Bank != bankName)
+                                return false;
+                        }
+                    }
                 }
 
-                return result;
+                return true;
             }
 
-            if (EditorBeatmap.SelectedHitObjects.All(hasRelevantBank))
+            var selectedHitObjects = EditorBeatmap.SelectedHitObjects;
+            bool allHaveBank = true;
+            for (int i = 0; i < selectedHitObjects.Count; i++)
+            {
+                if (!hasRelevantBank(selectedHitObjects[i]))
+                {
+                    allHaveBank = false;
+                    break;
+                }
+            }
+
+            if (allHaveBank)
                 return;
 
             EditorBeatmap.PerformOnSelection(h =>
@@ -446,12 +596,28 @@ namespace osu.Game.Rulesets.Edit
                 if (hasRelevantBank(h))
                     return;
 
-                h.Samples = h.Samples.Select(s => s.Name == HitSampleInfo.HIT_NORMAL || s.EditorAutoBank ? s.With(newBank: bankName) : s).ToList();
+                var samples = h.Samples;
+                var newSamples = new List<HitSampleInfo>(samples.Count);
+                for (int i = 0; i < samples.Count; i++)
+                {
+                    var s = samples[i];
+                    newSamples.Add(s.Name == HitSampleInfo.HIT_NORMAL || s.EditorAutoBank ? s.With(newBank: bankName) : s);
+                }
+                h.Samples = newSamples;
 
                 if (h is IHasRepeats hasRepeats)
                 {
                     for (int i = 0; i < hasRepeats.NodeSamples.Count; ++i)
-                        hasRepeats.NodeSamples[i] = hasRepeats.NodeSamples[i].Select(s => s.Name == HitSampleInfo.HIT_NORMAL || s.EditorAutoBank ? s.With(newBank: bankName) : s).ToList();
+                    {
+                        var node = hasRepeats.NodeSamples[i];
+                        var newNode = new List<HitSampleInfo>(node.Count);
+                        for (int j = 0; j < node.Count; j++)
+                        {
+                            var s = node[j];
+                            newNode.Add(s.Name == HitSampleInfo.HIT_NORMAL || s.EditorAutoBank ? s.With(newBank: bankName) : s);
+                        }
+                        hasRepeats.NodeSamples[i] = newNode;
+                    }
                 }
             });
         }
@@ -468,12 +634,57 @@ namespace osu.Game.Rulesets.Edit
             if (string.IsNullOrEmpty(bankName) || bankName == "(multiple)")
                 return;
 
-            bool hasRelevantBank(HitObject hitObject) =>
-                bankName == HIT_BANK_AUTO
-                    ? enumerateAllSamples(hitObject).SelectMany(o => o).Where(o => o.Name != HitSampleInfo.HIT_NORMAL).All(s => s.EditorAutoBank)
-                    : enumerateAllSamples(hitObject).SelectMany(o => o).Where(o => o.Name != HitSampleInfo.HIT_NORMAL).All(s => s.Bank == bankName && !s.EditorAutoBank);
+            bool checkAdditionSamples(IList<HitSampleInfo> samples)
+            {
+                for (int i = 0; i < samples.Count; i++)
+                {
+                    var s = samples[i];
+                    if (s.Name != HitSampleInfo.HIT_NORMAL)
+                    {
+                        if (bankName == HIT_BANK_AUTO)
+                        {
+                            if (!s.EditorAutoBank) return false;
+                        }
+                        else
+                        {
+                            if (s.Bank != bankName || s.EditorAutoBank) return false;
+                        }
+                    }
+                }
 
-            if (EditorBeatmap.SelectedHitObjects.All(hasRelevantBank))
+                return true;
+            }
+
+            bool hasRelevantBank(HitObject hitObject)
+            {
+                if (!checkAdditionSamples(hitObject.Samples))
+                    return false;
+
+                if (hitObject is IHasRepeats hasRepeats)
+                {
+                    var nodeSamples = hasRepeats.NodeSamples;
+                    for (int i = 0; i < nodeSamples.Count; i++)
+                    {
+                        if (!checkAdditionSamples(nodeSamples[i]))
+                            return false;
+                    }
+                }
+
+                return true;
+            }
+
+            var selectedHitObjects = EditorBeatmap.SelectedHitObjects;
+            bool allHaveBank = true;
+            for (int i = 0; i < selectedHitObjects.Count; i++)
+            {
+                if (!hasRelevantBank(selectedHitObjects[i]))
+                {
+                    allHaveBank = false;
+                    break;
+                }
+            }
+
+            if (allHaveBank)
                 return;
 
             EditorBeatmap.PerformOnSelection(h =>
@@ -481,22 +692,51 @@ namespace osu.Game.Rulesets.Edit
                 if (hasRelevantBank(h))
                     return;
 
-                string normalBank = h.Samples.FirstOrDefault(s => s.Name == HitSampleInfo.HIT_NORMAL)?.Bank ?? HitSampleInfo.BANK_SOFT;
-                h.Samples = h.Samples.Select(s =>
-                                 s.Name != HitSampleInfo.HIT_NORMAL
-                                     ? bankName == HIT_BANK_AUTO ? s.With(newBank: normalBank, newEditorAutoBank: true) : s.With(newBank: bankName, newEditorAutoBank: false)
-                                     : s)
-                             .ToList();
+                string normalBank = HitSampleInfo.BANK_SOFT;
+                var hSamples = h.Samples;
+                for (int i = 0; i < hSamples.Count; i++)
+                {
+                    if (hSamples[i].Name == HitSampleInfo.HIT_NORMAL)
+                    {
+                        normalBank = hSamples[i].Bank;
+                        break;
+                    }
+                }
+
+                var newSamples = new List<HitSampleInfo>(hSamples.Count);
+                for (int i = 0; i < hSamples.Count; i++)
+                {
+                    var s = hSamples[i];
+                    newSamples.Add(s.Name != HitSampleInfo.HIT_NORMAL
+                        ? (bankName == HIT_BANK_AUTO ? s.With(newBank: normalBank, newEditorAutoBank: true) : s.With(newBank: bankName, newEditorAutoBank: false))
+                        : s);
+                }
+                h.Samples = newSamples;
 
                 if (h is IHasRepeats hasRepeats)
                 {
                     for (int i = 0; i < hasRepeats.NodeSamples.Count; ++i)
                     {
-                        normalBank = hasRepeats.NodeSamples[i].FirstOrDefault(s => s.Name == HitSampleInfo.HIT_NORMAL)?.Bank ?? HitSampleInfo.BANK_SOFT;
-                        hasRepeats.NodeSamples[i] = hasRepeats.NodeSamples[i].Select(s =>
-                            s.Name != HitSampleInfo.HIT_NORMAL
-                                ? bankName == HIT_BANK_AUTO ? s.With(newBank: normalBank, newEditorAutoBank: true) : s.With(newBank: bankName, newEditorAutoBank: false)
-                                : s).ToList();
+                        var node = hasRepeats.NodeSamples[i];
+                        string nodeNormalBank = HitSampleInfo.BANK_SOFT;
+                        for (int j = 0; j < node.Count; j++)
+                        {
+                            if (node[j].Name == HitSampleInfo.HIT_NORMAL)
+                            {
+                                nodeNormalBank = node[j].Bank;
+                                break;
+                            }
+                        }
+
+                        var newNode = new List<HitSampleInfo>(node.Count);
+                        for (int j = 0; j < node.Count; j++)
+                        {
+                            var s = node[j];
+                            newNode.Add(s.Name != HitSampleInfo.HIT_NORMAL
+                                ? (bankName == HIT_BANK_AUTO ? s.With(newBank: nodeNormalBank, newEditorAutoBank: true) : s.With(newBank: bankName, newEditorAutoBank: false))
+                                : s);
+                        }
+                        hasRepeats.NodeSamples[i] = newNode;
                     }
                 }
             });
@@ -504,15 +744,42 @@ namespace osu.Game.Rulesets.Edit
 
         private bool hasRelevantSample(HitObject hitObject, string sampleName)
         {
-            bool result = hitObject.Samples.Any(s => s.Name == sampleName);
+            var samples = hitObject.Samples;
+            bool hitObjectHas = false;
+            for (int i = 0; i < samples.Count; i++)
+            {
+                if (samples[i].Name == sampleName)
+                {
+                    hitObjectHas = true;
+                    break;
+                }
+            }
+
+            if (!hitObjectHas)
+                return false;
 
             if (hitObject is IHasRepeats hasRepeats)
             {
-                foreach (var node in hasRepeats.NodeSamples)
-                    result &= node.Any(s => s.Name == sampleName);
+                var nodeSamples = hasRepeats.NodeSamples;
+                for (int i = 0; i < nodeSamples.Count; i++)
+                {
+                    var node = nodeSamples[i];
+                    bool nodeHas = false;
+                    for (int j = 0; j < node.Count; j++)
+                    {
+                        if (node[j].Name == sampleName)
+                        {
+                            nodeHas = true;
+                            break;
+                        }
+                    }
+
+                    if (!nodeHas)
+                        return false;
+                }
             }
 
-            return result;
+            return true;
         }
 
         /// <summary>
@@ -524,7 +791,18 @@ namespace osu.Game.Rulesets.Edit
         /// <param name="sampleName">The name of the hit sample.</param>
         public void AddHitSample(string sampleName)
         {
-            if (EditorBeatmap.SelectedHitObjects.All(h => hasRelevantSample(h, sampleName)))
+            var selectedHitObjects = EditorBeatmap.SelectedHitObjects;
+            bool allHaveSample = true;
+            for (int i = 0; i < selectedHitObjects.Count; i++)
+            {
+                if (!hasRelevantSample(selectedHitObjects[i], sampleName))
+                {
+                    allHaveSample = false;
+                    break;
+                }
+            }
+
+            if (allHaveSample)
                 return;
 
             EditorBeatmap.PerformOnSelection(h =>
@@ -534,11 +812,30 @@ namespace osu.Game.Rulesets.Edit
                 // other scenarios are already handled by `CreateHitSampleInfo()`:
                 // - if the selected object(s) already have addition samples, `CreateHitSampleInfo()` will copy the bank from said addition samples.
                 // - if the selected object(s) do not have addition samples but the user has preselected auto bank, `CreateHitSampleInfo()` will use the auto bank anyway.
-                if (h.Samples.All(s => s.Name == HitSampleInfo.HIT_NORMAL))
-                    forcedBank = selectionAdditionBankStates.SingleOrDefault(kv => kv.Value.Value == TernaryState.True).Key;
+                bool allNormal = true;
+                bool hasSampleAlready = false;
+                for (int i = 0; i < h.Samples.Count; i++)
+                {
+                    if (h.Samples[i].Name != HitSampleInfo.HIT_NORMAL)
+                        allNormal = false;
+                    if (h.Samples[i].Name == sampleName)
+                        hasSampleAlready = true;
+                }
+
+                if (allNormal)
+                {
+                    foreach (var (key, state) in selectionAdditionBankStates)
+                    {
+                        if (state.Value == TernaryState.True)
+                        {
+                            forcedBank = key;
+                            break;
+                        }
+                    }
+                }
 
                 // Make sure there isn't already an existing sample
-                if (h.Samples.All(s => s.Name != sampleName))
+                if (!hasSampleAlready)
                 {
                     var hitSample = h.CreateHitSampleInfo(sampleName);
 
@@ -550,14 +847,26 @@ namespace osu.Game.Rulesets.Edit
 
                 if (h is IHasRepeats hasRepeats)
                 {
-                    foreach (var node in hasRepeats.NodeSamples)
+                    var nodeSamples = hasRepeats.NodeSamples;
+                    for (int i = 0; i < nodeSamples.Count; i++)
                     {
-                        if (node.Any(s => s.Name == sampleName))
+                        var node = nodeSamples[i];
+                        bool nodeHasSample = false;
+                        HitSampleInfo? existingAddition = null;
+
+                        for (int j = 0; j < node.Count; j++)
+                        {
+                            if (node[j].Name == sampleName)
+                                nodeHasSample = true;
+                            if (node[j].Name != HitSampleInfo.HIT_NORMAL && existingAddition == null)
+                                existingAddition = node[j];
+                        }
+
+                        if (nodeHasSample)
                             continue;
 
                         var hitSample = h.CreateHitSampleInfo(sampleName);
 
-                        HitSampleInfo? existingAddition = node.FirstOrDefault(s => s.Name != HitSampleInfo.HIT_NORMAL);
                         if (existingAddition != null)
                             hitSample = hitSample.With(newBank: existingAddition.Bank, newEditorAutoBank: existingAddition.EditorAutoBank);
 
@@ -573,7 +882,18 @@ namespace osu.Game.Rulesets.Edit
         /// <param name="sampleName">The name of the hit sample.</param>
         public void RemoveHitSample(string sampleName)
         {
-            if (EditorBeatmap.SelectedHitObjects.All(h => !hasRelevantSample(h, sampleName)))
+            var selectedHitObjects = EditorBeatmap.SelectedHitObjects;
+            bool noneHaveSample = true;
+            for (int i = 0; i < selectedHitObjects.Count; i++)
+            {
+                if (hasRelevantSample(selectedHitObjects[i], sampleName))
+                {
+                    noneHaveSample = false;
+                    break;
+                }
+            }
+
+            if (noneHaveSample)
                 return;
 
             EditorBeatmap.PerformOnSelection(h =>
@@ -583,7 +903,14 @@ namespace osu.Game.Rulesets.Edit
                 if (h is IHasRepeats hasRepeats)
                 {
                     for (int i = 0; i < hasRepeats.NodeSamples.Count; ++i)
-                        hasRepeats.NodeSamples[i] = hasRepeats.NodeSamples[i].Where(s => s.Name != sampleName).ToList();
+                    {
+                        var node = hasRepeats.NodeSamples[i];
+                        for (int j = node.Count - 1; j >= 0; j--)
+                        {
+                            if (node[j].Name == sampleName)
+                                node.RemoveAt(j);
+                        }
+                    }
                 }
             });
         }
@@ -595,7 +922,18 @@ namespace osu.Game.Rulesets.Edit
         /// <exception cref="InvalidOperationException">Throws if any selected object doesn't implement <see cref="IHasComboInformation"/></exception>
         public void SetNewCombo(bool state)
         {
-            if (EditorBeatmap.SelectedHitObjects.OfType<IHasComboInformation>().All(h => h.NewCombo == state))
+            var selectedHitObjects = EditorBeatmap.SelectedHitObjects;
+            bool allMatch = true;
+            for (int i = 0; i < selectedHitObjects.Count; i++)
+            {
+                if (selectedHitObjects[i] is IHasComboInformation comboInfo && comboInfo.NewCombo != state)
+                {
+                    allMatch = false;
+                    break;
+                }
+            }
+
+            if (allMatch)
                 return;
 
             EditorBeatmap.PerformOnSelection(h =>

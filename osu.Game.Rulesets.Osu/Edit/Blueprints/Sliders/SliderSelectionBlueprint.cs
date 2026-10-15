@@ -394,7 +394,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                 return 0;
 
             if (!fullPathCache.IsValid)
-                fullPathCache.Value = new SliderPath(HitObject.Path.ControlPoints.ToArray());
+                fullPathCache.Value = new SliderPath(HitObject.Path.ControlPoints);
 
             if (fullPathCache.Value.CalculatedDistance <= Precision.DOUBLE_EPSILON || !double.IsFinite(fullPathCache.Value.CalculatedDistance))
                 return 0;

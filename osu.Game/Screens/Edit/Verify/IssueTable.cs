@@ -209,7 +209,7 @@ namespace osu.Game.Screens.Edit.Verify
                     editor.OnPressed(new KeyBindingPressEvent<GlobalAction>(GetContainingInputManager()!.CurrentState, GlobalAction.EditorComposeMode));
                 }
 
-                if (current.Value.HitObjects.Any())
+                if (current.Value.HitObjects.Count > 0)
                 {
                     editorBeatmap.SelectedHitObjects.Clear();
                     editorBeatmap.SelectedHitObjects.AddRange(current.Value.HitObjects);

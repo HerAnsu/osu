@@ -428,9 +428,9 @@ namespace osu.Game.Rulesets.Edit
             Scheduler.AddOnce(UpdateTernaryStates);
         }
 
-        public void SetSelectTool() => toolboxCollection.Items.First().Select();
+        public void SetSelectTool() => toolboxCollection.Items[0].Select();
 
-        public void SetLastTool() => (lastTool ?? toolboxCollection.Items.First()).Select();
+        public void SetLastTool() => (lastTool ?? toolboxCollection.Items[0]).Select();
 
         private void toolSelected(CompositionTool tool)
         {

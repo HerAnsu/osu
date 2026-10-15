@@ -121,24 +121,35 @@ namespace osu.Game.Screens.Edit.Verify
                 beatmapManager
             );
 
-            var issues = generalVerifier.Run(context);
+            var filteredIssues = new List<Issue>();
+            var scope = verifyChecksScope.Value;
+
+            foreach (var issue in generalVerifier.Run(context))
+            {
+                if (issue.Check.Metadata.Scope == scope && !hiddenIssueTypes.Contains(issue.Template.Type))
+                    filteredIssues.Add(issue);
+            }
 
             if (rulesetVerifier != null)
-                issues = issues.Concat(rulesetVerifier.Run(context));
+            {
+                foreach (var issue in rulesetVerifier.Run(context))
+                {
+                    if (issue.Check.Metadata.Scope == scope && !hiddenIssueTypes.Contains(issue.Template.Type))
+                        filteredIssues.Add(issue);
+                }
+            }
 
-            issues = filter(issues);
+            filteredIssues.Sort(static (a, b) =>
+            {
+                int typeComp = a.Template.Type.CompareTo(b.Template.Type);
+                if (typeComp != 0)
+                    return typeComp;
+
+                return a.Check.Metadata.Category.CompareTo(b.Check.Metadata.Category);
+            });
 
             table.Issues.Clear();
-            table.Issues.AddRange(issues
-                                  .OrderBy(issue => issue.Template.Type)
-                                  .ThenBy(issue => issue.Check.Metadata.Category));
-        }
-
-        private IEnumerable<Issue> filter(IEnumerable<Issue> issues)
-        {
-            return issues.Where(issue =>
-                !hiddenIssueTypes.Contains(issue.Template.Type) &&
-                issue.Check.Metadata.Scope == verifyChecksScope.Value);
+            table.Issues.AddRange(filteredIssues);
         }
 
         protected override void Dispose(bool isDisposing)

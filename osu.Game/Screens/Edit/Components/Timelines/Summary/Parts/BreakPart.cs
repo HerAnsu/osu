@@ -46,7 +46,11 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             {
                 Clear(disposeChildren: false);
                 for (int i = 0; i < breaks.Count; i++)
-                    Add(pool.Get(v => v.BreakPeriod = breaks[i]));
+                {
+                    var v = pool.Get();
+                    v.BreakPeriod = breaks[i];
+                    Add(v);
+                }
             }, true);
         }
 

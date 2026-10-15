@@ -48,19 +48,10 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         private void updateState()
         {
-            var quad = GeometryUtils.GetSurroundingQuad(selectedMovableObjects);
+            var movable = getSelectedMovableObjects();
+            var quad = GeometryUtils.GetSurroundingQuad(movable);
             CanRotateAroundSelectionOrigin.Value = quad.Width > 0 || quad.Height > 0;
-
-            bool anyMovable = false;
-            for (int i = 0; i < selectedItems.Count; i++)
-            {
-                if (selectedItems[i] is OsuHitObject and not Spinner)
-                {
-                    anyMovable = true;
-                    break;
-                }
-            }
-            CanRotateAroundPlayfieldOrigin.Value = anyMovable;
+            CanRotateAroundPlayfieldOrigin.Value = movable.Count > 0;
         }
 
         private OsuHitObject[]? objectsInRotation;
@@ -77,7 +68,7 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             changeHandler?.BeginChange();
 
-            objectsInRotation = selectedMovableObjects.ToArray();
+            objectsInRotation = getSelectedMovableObjects().ToArray();
             DefaultOrigin = GeometryUtils.MinimumEnclosingCircle(objectsInRotation).Item1;
             originalPositions = objectsInRotation.ToDictionary(obj => obj, obj => obj.Position);
 
@@ -180,8 +171,17 @@ namespace osu.Game.Rulesets.Osu.Edit
                 h.Position += delta;
         }
 
-        private IEnumerable<OsuHitObject> selectedMovableObjects => selectedItems.OfType<OsuHitObject>()
-                                                                                 .Where(h => h is not Spinner);
+        private List<OsuHitObject> getSelectedMovableObjects()
+        {
+            var result = new List<OsuHitObject>(selectedItems.Count);
+            for (int i = 0; i < selectedItems.Count; i++)
+            {
+                if (selectedItems[i] is OsuHitObject obj && obj is not Spinner)
+                    result.Add(obj);
+            }
+
+            return result;
+        }
 
         protected override void Dispose(bool isDisposing)
         {

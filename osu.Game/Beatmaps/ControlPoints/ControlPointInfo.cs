@@ -95,7 +95,18 @@ namespace osu.Game.Beatmaps.ControlPoints
         {
             get
             {
-                var point = TimingPoints.Where(c => c.BeatLength > 0 && double.IsFinite(c.BeatLength)).MinBy(c => c.BeatLength) ?? TimingControlPoint.DEFAULT;
+                TimingControlPoint minPoint = null;
+                for (int i = 0; i < TimingPoints.Count; i++)
+                {
+                    var c = TimingPoints[i];
+                    if (c.BeatLength > 0 && double.IsFinite(c.BeatLength))
+                    {
+                        if (minPoint == null || c.BeatLength < minPoint.BeatLength)
+                            minPoint = c;
+                    }
+                }
+
+                var point = minPoint ?? TimingControlPoint.DEFAULT;
                 return point.BeatLength > 0 && double.IsFinite(point.BeatLength) ? 60000 / point.BeatLength : 60000 / TimingControlPoint.DEFAULT_BEAT_LENGTH;
             }
         }
@@ -108,7 +119,18 @@ namespace osu.Game.Beatmaps.ControlPoints
         {
             get
             {
-                var point = TimingPoints.Where(c => c.BeatLength > 0 && double.IsFinite(c.BeatLength)).MaxBy(c => c.BeatLength) ?? TimingControlPoint.DEFAULT;
+                TimingControlPoint maxPoint = null;
+                for (int i = 0; i < TimingPoints.Count; i++)
+                {
+                    var c = TimingPoints[i];
+                    if (c.BeatLength > 0 && double.IsFinite(c.BeatLength))
+                    {
+                        if (maxPoint == null || c.BeatLength > maxPoint.BeatLength)
+                            maxPoint = c;
+                    }
+                }
+
+                var point = maxPoint ?? TimingControlPoint.DEFAULT;
                 return point.BeatLength > 0 && double.IsFinite(point.BeatLength) ? 60000 / point.BeatLength : 60000 / TimingControlPoint.DEFAULT_BEAT_LENGTH;
             }
         }

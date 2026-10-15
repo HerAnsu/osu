@@ -10,7 +10,7 @@ namespace osu.Game.Screens.Edit.Components.RadioButtons
 {
     public partial class EditorRadioButtonCollection : CompositeDrawable
     {
-        public IEnumerable<EditorRadioButton> Items => itemsContainer;
+        public IReadOnlyList<EditorRadioButton> Items => itemsContainer.Children;
         private readonly FlowContainer<EditorRadioButton> itemsContainer;
 
         public EditorRadioButtonCollection()

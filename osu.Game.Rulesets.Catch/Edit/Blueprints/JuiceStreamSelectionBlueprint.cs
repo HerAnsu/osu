@@ -152,8 +152,30 @@ namespace osu.Game.Rulesets.Catch.Edit.Blueprints
 
         private void computeObjectBounds()
         {
-            minNestedX = HitObject.NestedHitObjects.OfType<CatchHitObject>().Min(nested => nested.OriginalX) - HitObject.OriginalX;
-            maxNestedX = HitObject.NestedHitObjects.OfType<CatchHitObject>().Max(nested => nested.OriginalX) - HitObject.OriginalX;
+            float minX = float.MaxValue;
+            float maxX = float.MinValue;
+            var nested = HitObject.NestedHitObjects;
+
+            for (int i = 0; i < nested.Count; i++)
+            {
+                if (nested[i] is CatchHitObject catchObj)
+                {
+                    float x = catchObj.OriginalX;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                }
+            }
+
+            if (minX == float.MaxValue)
+            {
+                minNestedX = 0;
+                maxNestedX = 0;
+            }
+            else
+            {
+                minNestedX = minX - HitObject.OriginalX;
+                maxNestedX = maxX - HitObject.OriginalX;
+            }
         }
 
         private RectangleF getBoundingBox()

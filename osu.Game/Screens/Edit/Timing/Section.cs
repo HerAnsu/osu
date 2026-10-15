@@ -126,7 +126,21 @@ namespace osu.Game.Screens.Edit.Timing
 
         protected virtual void OnSelectedGroupChanged(ValueChangedEvent<ControlPointGroup?> group)
         {
-            ControlPoint.Value = group.NewValue?.ControlPoints.OfType<T>().FirstOrDefault();
+            T? match = null;
+            if (group.NewValue != null)
+            {
+                var points = group.NewValue.ControlPoints;
+                for (int i = 0; i < points.Count; i++)
+                {
+                    if (points[i] is T typedPoint)
+                    {
+                        match = typedPoint;
+                        break;
+                    }
+                }
+            }
+
+            ControlPoint.Value = match;
             Checkbox.Current.Value = ControlPoint.Value != null;
         }
 

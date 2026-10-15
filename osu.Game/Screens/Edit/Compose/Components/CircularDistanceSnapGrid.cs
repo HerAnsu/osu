@@ -40,24 +40,21 @@ namespace osu.Game.Screens.Edit.Compose.Components
             const float crosshair_thickness = 1;
             const float crosshair_max_size = 10;
 
-            AddRangeInternal(new[]
+            AddInternal(new Box
             {
-                new Box
-                {
-                    Origin = Anchor.Centre,
-                    Position = StartPosition,
-                    Width = crosshair_thickness,
-                    EdgeSmoothness = new Vector2(1),
-                    Height = Math.Min(crosshair_max_size, DistanceBetweenTicks * 2),
-                },
-                new Box
-                {
-                    Origin = Anchor.Centre,
-                    Position = StartPosition,
-                    EdgeSmoothness = new Vector2(1),
-                    Width = Math.Min(crosshair_max_size, DistanceBetweenTicks * 2),
-                    Height = crosshair_thickness,
-                }
+                Origin = Anchor.Centre,
+                Position = StartPosition,
+                Width = crosshair_thickness,
+                EdgeSmoothness = new Vector2(1),
+                Height = Math.Min(crosshair_max_size, DistanceBetweenTicks * 2),
+            });
+            AddInternal(new Box
+            {
+                Origin = Anchor.Centre,
+                Position = StartPosition,
+                EdgeSmoothness = new Vector2(1),
+                Width = Math.Min(crosshair_max_size, DistanceBetweenTicks * 2),
+                Height = crosshair_thickness,
             });
 
             if (DistanceBetweenTicks <= 0 || !float.IsFinite(DistanceBetweenTicks))

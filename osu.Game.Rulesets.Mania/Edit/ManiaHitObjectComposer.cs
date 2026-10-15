@@ -98,7 +98,33 @@ namespace osu.Game.Rulesets.Mania.Edit
             if (!selection_regex.IsMatch(objectDescription))
                 return;
 
-            List<ManiaHitObject> remainingHitObjects = EditorBeatmap.HitObjects.OfType<ManiaHitObject>().Where(h => h.StartTime >= timestamp).ToList();
+            var allObjects = EditorBeatmap.HitObjects;
+            int total = allObjects.Count;
+            if (total == 0)
+                return;
+
+            int low = 0, high = total - 1, startIndex = total;
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+                if (allObjects[mid].StartTime >= timestamp)
+                {
+                    startIndex = mid;
+                    high = mid - 1;
+                }
+                else
+                {
+                    low = mid + 1;
+                }
+            }
+
+            var remainingHitObjects = new List<ManiaHitObject>(total - startIndex);
+            for (int i = startIndex; i < total; i++)
+            {
+                if (allObjects[i] is ManiaHitObject maniaObj)
+                    remainingHitObjects.Add(maniaObj);
+            }
+
             string[] objectDescriptions = objectDescription.Split(',');
 
             for (int i = 0; i < objectDescriptions.Length; i++)
@@ -110,7 +136,15 @@ namespace osu.Game.Rulesets.Mania.Edit
                 if (!int.TryParse(split[0], out int time) || !int.TryParse(split[1], out int column))
                     continue;
 
-                ManiaHitObject? current = remainingHitObjects.FirstOrDefault(h => Precision.AlmostEquals(h.StartTime, time, 0.5) && h.Column == column);
+                ManiaHitObject? current = null;
+                for (int j = 0; j < remainingHitObjects.Count; j++)
+                {
+                    if (Precision.AlmostEquals(remainingHitObjects[j].StartTime, time, 0.5) && remainingHitObjects[j].Column == column)
+                    {
+                        current = remainingHitObjects[j];
+                        break;
+                    }
+                }
 
                 if (current == null)
                     continue;
@@ -118,7 +152,10 @@ namespace osu.Game.Rulesets.Mania.Edit
                 EditorBeatmap.SelectedHitObjects.Add(current);
 
                 if (i < objectDescriptions.Length - 1)
-                    remainingHitObjects = remainingHitObjects.Where(h => h != current && h.StartTime >= current.StartTime).ToList();
+                {
+                    double curStart = current.StartTime;
+                    remainingHitObjects.RemoveAll(h => h == current || h.StartTime < curStart);
+                }
             }
         }
 

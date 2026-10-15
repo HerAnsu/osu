@@ -339,16 +339,30 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         public override bool HandleReverse()
         {
-            var hitObjects = EditorBeatmap.SelectedHitObjects
-                                          .OfType<OsuHitObject>()
-                                          .OrderBy(obj => obj.StartTime)
-                                          .ToList();
+            var selected = EditorBeatmap.SelectedHitObjects;
+            int count = selected.Count;
+
+            var hitObjects = new List<OsuHitObject>(count);
+            for (int i = 0; i < count; i++)
+            {
+                if (selected[i] is OsuHitObject osuObj)
+                    hitObjects.Add(osuObj);
+            }
 
             if (hitObjects.Count == 0)
                 return false;
 
-            double endTime = hitObjects.Max(h => h.GetEndTime());
-            double startTime = hitObjects.Min(h => h.StartTime);
+            hitObjects.Sort(static (a, b) => a.StartTime.CompareTo(b.StartTime));
+
+            double startTime = hitObjects[0].StartTime;
+            double endTime = double.MinValue;
+
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                double end = hitObjects[i].GetEndTime();
+                if (end > endTime)
+                    endTime = end;
+            }
 
             if (!double.IsFinite(endTime) || !double.IsFinite(startTime))
                 return false;
@@ -361,7 +375,9 @@ namespace osu.Game.Rulesets.Osu.Edit
                 // the expectation is that even if the objects themselves are reversed temporally,
                 // the position of new combos and combo offsets in the selection should remain the same.
                 // preserve it for later before doing the reversal.
-                var comboStateOrder = hitObjects.Select(obj => (obj.NewCombo, obj.ComboOffset)).ToList();
+                var comboStateOrder = new List<(bool NewCombo, int ComboOffset)>(hitObjects.Count);
+                for (int i = 0; i < hitObjects.Count; i++)
+                    comboStateOrder.Add((hitObjects[i].NewCombo, hitObjects[i].ComboOffset));
 
                 foreach (var h in hitObjects)
                 {

@@ -1,7 +1,6 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -16,9 +15,9 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
         private readonly IBindableList<ControlPoint> controlPoints = new BindableList<ControlPoint>();
 
-        private bool showScrollSpeed;
+        private bool? showScrollSpeed;
 
-        public GroupVisualisation(ControlPointGroup group)
+        public GroupVisualisation(ControlPointGroup group, bool? showScrollSpeed = null)
         {
             RelativePositionAxes = Axes.X;
 
@@ -27,12 +26,14 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
             Group = group;
             X = (float)group.Time;
+
+            this.showScrollSpeed = showScrollSpeed;
         }
 
         [BackgroundDependencyLoader]
         private void load(EditorBeatmap beatmap)
         {
-            showScrollSpeed = beatmap.BeatmapInfo.Ruleset.CreateInstance().EditorShowScrollSpeed;
+            showScrollSpeed ??= beatmap.BeatmapInfo.Ruleset.CreateInstance().EditorShowScrollSpeed;
 
             controlPoints.BindTo(Group.ControlPoints);
             controlPoints.BindCollectionChanged((_, _) =>
@@ -42,8 +43,10 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                 if (controlPoints.Count == 0)
                     return;
 
-                foreach (var point in Group.ControlPoints)
+                var points = Group.ControlPoints;
+                for (int i = 0; i < points.Count; i++)
                 {
+                    var point = points[i];
                     switch (point)
                     {
                         case TimingControlPoint:
@@ -56,7 +59,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                             break;
 
                         case EffectControlPoint:
-                            if (!showScrollSpeed)
+                            if (showScrollSpeed != true)
                                 continue;
 
                             AddInternal(new ControlPointVisualisation(point)

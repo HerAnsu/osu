@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Linq;
@@ -35,11 +35,11 @@ namespace osu.Game.Tests.Visual.Editing
                     i == 3 ? () => new SpriteIcon { Icon = FontAwesome.Regular.Angry } : null));
             }
 
-            for (int i = 0; i < collection.Items.Count(); i++)
+            for (int i = 0; i < collection.Items.Count; i++)
             {
                 int l = i;
-                AddStep($"Select item {l + 1}", () => collection.Items.ElementAt(l).Select());
-                AddStep($"Deselect item {l + 1}", () => collection.Items.ElementAt(l).Deselect());
+                AddStep($"Select item {l + 1}", () => collection.Items[l].Select());
+                AddStep($"Deselect item {l + 1}", () => collection.Items[l].Deselect());
             }
         }
     }

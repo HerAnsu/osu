@@ -117,6 +117,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
                     : 0;
             }
 
+            cachedBaseBeatIndex = null;
             gridCache.Invalidate();
         }
 
@@ -156,14 +157,13 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// <returns>A tuple containing the snapped position in coordinate space local to this <see cref="DistanceSnapGrid"/> and the respective time value.</returns>
         public abstract (Vector2 position, double time) GetSnappedPosition(Vector2 position, double? fixedTime = null);
 
-        /// <summary>
-        /// Retrieves the applicable colour for a beat index.
-        /// </summary>
-        /// <param name="placementIndex">The 0-based beat index from the point of placement.</param>
-        /// <returns>The applicable colour.</returns>
-        protected Color4 GetColourForIndexFromPlacement(int placementIndex)
+        private int? cachedBaseBeatIndex;
+
+        private int getBaseBeatIndex(int divisor)
         {
-            int divisor = Math.Max(1, beatDivisor.Value);
+            if (cachedBaseBeatIndex.HasValue)
+                return cachedBaseBeatIndex.Value;
+
             var timingPoint = Beatmap.ControlPointInfo.TimingPointAt(StartTime);
             double rawBeatLength = timingPoint.BeatLength > 0 && double.IsFinite(timingPoint.BeatLength) ? timingPoint.BeatLength : 500;
             double beatLength = rawBeatLength / divisor;
@@ -180,6 +180,20 @@ namespace osu.Game.Screens.Edit.Compose.Components
             // the tolerance margin chosen here is arbitrary and can be adjusted if more cases of this are found.
             if (Precision.DefinitelyBigger(beatIndex, fractionalBeatIndex, 0.02))
                 beatIndex = (int)Math.Clamp(Math.Floor(fractionalBeatIndex), -1_000_000, 1_000_000);
+
+            cachedBaseBeatIndex = beatIndex;
+            return beatIndex;
+        }
+
+        /// <summary>
+        /// Retrieves the applicable colour for a beat index.
+        /// </summary>
+        /// <param name="placementIndex">The 0-based beat index from the point of placement.</param>
+        /// <returns>The applicable colour.</returns>
+        protected Color4 GetColourForIndexFromPlacement(int placementIndex)
+        {
+            int divisor = Math.Max(1, beatDivisor.Value);
+            int beatIndex = getBaseBeatIndex(divisor);
 
             var colour = BindableBeatDivisor.GetColourFor(BindableBeatDivisor.GetDivisorForBeatIndex(beatIndex + placementIndex + 1, divisor), Colours);
 
