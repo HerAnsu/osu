@@ -199,7 +199,8 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             Debug.Assert(originalInfo.PathControlPointPositions != null && originalInfo.PathControlPointTypes != null);
 
-            scale = Vector2.ComponentMax(scale, new Vector2(Precision.FLOAT_EPSILON));
+            float minScaleFactor = originalInfo.CalculatedDistance > 0 ? (float)(1.01 / originalInfo.CalculatedDistance) : Precision.FLOAT_EPSILON;
+            scale = Vector2.ComponentMax(scale, new Vector2(minScaleFactor));
 
             int count = Math.Min(slider.Path.ControlPoints.Count, originalInfo.PathControlPointPositions.Length);
 

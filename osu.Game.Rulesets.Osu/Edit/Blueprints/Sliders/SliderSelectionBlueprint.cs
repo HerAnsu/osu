@@ -769,23 +769,23 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             ? startBody.ToScreenSpace(startBody.PathOffset)
             : BodyPiece.ToScreenSpace(BodyPiece.PathStartLocation);
 
-        protected override Vector2[] ScreenSpaceAdditionalNodes => getScreenSpaceControlPointNodes().Prepend(
-            DrawableObject?.SliderBody is { } endBody ? endBody.ToScreenSpace(endBody.PathEndOffset) : BodyPiece.ToScreenSpace(BodyPiece.PathEndLocation)
-        ).ToArray();
-
-        private IEnumerable<Vector2> getScreenSpaceControlPointNodes()
+        public override void GetSnapPoints(List<Vector2> points)
         {
-            // Returns the positions of control points that produce visible kinks on the slider's path
-            // This excludes inherited control points from Bezier, B-Spline, Perfect, and Catmull curves
-            if (DrawableObject?.SliderBody == null)
-                yield break;
+            points.Add(ScreenSpaceSelectionPoint);
 
+            var body = DrawableObject?.SliderBody;
+            points.Add(body != null ? body.ToScreenSpace(body.PathEndOffset) : BodyPiece.ToScreenSpace(BodyPiece.PathEndLocation));
+
+            if (body == null)
+                return;
+
+            var controlPoints = HitObject.Path.ControlPoints;
             PathType? currentPathType = null;
 
             // Skip the last control point because its always either not on the slider path or exactly on the slider end
-            for (int i = 0; i < HitObject.Path.ControlPoints.Count - 1; i++)
+            for (int i = 0; i < controlPoints.Count - 1; i++)
             {
-                var controlPoint = HitObject.Path.ControlPoints[i];
+                var controlPoint = controlPoints[i];
 
                 if (controlPoint.Type is not null)
                     currentPathType = controlPoint.Type;
@@ -797,8 +797,20 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                 if (controlPoint.Type is null && currentPathType != PathType.LINEAR)
                     continue;
 
-                var screenSpacePosition = DrawableObject.SliderBody.ToScreenSpace(DrawableObject.SliderBody.PathOffset + controlPoint.Position);
-                yield return screenSpacePosition;
+                points.Add(body.ToScreenSpace(body.PathOffset + controlPoint.Position));
+            }
+        }
+
+        protected override Vector2[] ScreenSpaceAdditionalNodes
+        {
+            get
+            {
+                var list = new List<Vector2>();
+                GetSnapPoints(list);
+                if (list.Count > 1)
+                    return list.Skip(1).ToArray();
+
+                return Array.Empty<Vector2>();
             }
         }
 

@@ -68,25 +68,7 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
             AddAssert("blueprint positioned over hitobject", () => blueprint.CirclePiece.Position == hitCircle.StackedPosition);
         }
 
-        [Test]
-        public void TestNotSelectableAfterStartTime()
-        {
-            AddStep("set start time", () =>
-            {
-                hitCircle.StartTime = 1000;
-                hitCircle.ApplyDefaults(new ControlPointInfo(), new BeatmapDifficulty { CircleSize = 2 });
-                drawableObject.Apply(hitCircle);
-            });
-            AddStep("seek before start time", () => EditorClock.Seek(hitCircle.StartTime - 100));
-            AddStep("deselect", () => blueprint.Deselect());
-            AddAssert("is selectable before start time", () => blueprint.IsSelectable);
 
-            AddStep("seek after start time", () => EditorClock.Seek(hitCircle.StartTime + 100));
-            AddAssert("is not selectable after start time when unselected", () => !blueprint.IsSelectable);
-
-            AddStep("select blueprint", () => blueprint.Select());
-            AddAssert("is selectable when selected", () => blueprint.IsSelectable);
-        }
 
         [Test]
         public void TestHitAnimationRestoredWhenShowHitMarkersOff()

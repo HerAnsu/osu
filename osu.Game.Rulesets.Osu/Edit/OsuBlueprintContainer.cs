@@ -102,6 +102,8 @@ namespace osu.Game.Rulesets.Osu.Edit
             return moved;
         }
 
+        private readonly List<Vector2> currentSnapPointsBuffer = new List<Vector2>();
+
         /// <summary>
         /// Check for positional snap for given blueprint.
         /// </summary>
@@ -111,8 +113,9 @@ namespace osu.Game.Rulesets.Osu.Edit
         /// <returns>Whether an object to snap to was found.</returns>
         private bool checkSnappingBlueprintToNearbyObjects(SelectionBlueprint<HitObject> blueprint, Vector2 distanceTravelled, Vector2[] originalPositions)
         {
-            var currentPositions = blueprint.ScreenSpaceSnapPoints;
-            int count = Math.Min(originalPositions.Length, currentPositions.Length);
+            currentSnapPointsBuffer.Clear();
+            blueprint.GetSnapPoints(currentSnapPointsBuffer);
+            int count = Math.Min(originalPositions.Length, currentSnapPointsBuffer.Count);
 
             for (int i = 0; i < count; i++)
             {
@@ -126,7 +129,7 @@ namespace osu.Game.Rulesets.Osu.Edit
 
                 if (positionalResult == null || Precision.AlmostEquals(positionalResult.ScreenSpacePosition, testPosition)) continue;
 
-                var delta = positionalResult.ScreenSpacePosition - currentPositions[i];
+                var delta = positionalResult.ScreenSpacePosition - currentSnapPointsBuffer[i];
                 if (!float.IsFinite(delta.X) || !float.IsFinite(delta.Y))
                     continue;
 

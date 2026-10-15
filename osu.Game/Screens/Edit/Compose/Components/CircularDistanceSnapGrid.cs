@@ -22,8 +22,21 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
         }
 
+        [Resolved]
+        private EditorClock? editorClock { get; set; }
+
+        private readonly System.Collections.Generic.List<Ring> rings = new System.Collections.Generic.List<Ring>();
+        private readonly System.Collections.Generic.List<int> highlightedRingIndices = new System.Collections.Generic.List<int>();
+        private double? lastUpdateTime;
+        private double? lastMultiplier;
+
         protected override void CreateContent()
         {
+            rings.Clear();
+            highlightedRingIndices.Clear();
+            lastUpdateTime = null;
+            lastMultiplier = null;
+
             const float crosshair_thickness = 1;
             const float crosshair_max_size = 10;
 
@@ -69,13 +82,80 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 if (diameter <= 0 || !float.IsFinite(diameter))
                     continue;
 
-                AddInternal(new Ring(StartTime, GetColourForIndexFromPlacement(i), SliderVelocitySource)
+                var ring = new Ring(GetColourForIndexFromPlacement(i))
                 {
                     Position = StartPosition,
                     Origin = Anchor.Centre,
                     Size = new Vector2(diameter),
                     InnerRadius = Math.Clamp(thickness * 1f / diameter, 0f, 1f),
-                });
+                };
+
+                rings.Add(ring);
+                AddInternal(ring);
+            }
+        }
+
+        protected override void Update()
+        {
+            base.Update();
+
+            if (rings.Count == 0 || editorClock == null)
+                return;
+
+            double currentTime = editorClock.CurrentTime;
+            double multiplier = DistanceSpacingMultiplier.Value;
+
+            if (currentTime == lastUpdateTime && multiplier == lastMultiplier)
+                return;
+
+            lastUpdateTime = currentTime;
+            lastMultiplier = multiplier;
+
+            for (int i = 0; i < highlightedRingIndices.Count; i++)
+                rings[highlightedRingIndices[i]].ResetHighlight();
+
+            highlightedRingIndices.Clear();
+
+            float distanceSpacingMultiplier = (float)multiplier;
+            double timeFromReferencePoint = currentTime - StartTime;
+
+            if (!double.IsFinite(timeFromReferencePoint) || !float.IsFinite(distanceSpacingMultiplier))
+                return;
+
+            float distanceForCurrentTime = SnapProvider.DurationToDistance(timeFromReferencePoint, StartTime, SliderVelocitySource)
+                                           * distanceSpacingMultiplier;
+
+            if (!float.IsFinite(distanceForCurrentTime))
+                return;
+
+            float minRadius = distanceForCurrentTime - 30;
+            float maxRadius = distanceForCurrentTime + 30;
+
+            if (maxRadius < rings[0].Radius || minRadius > rings[^1].Radius)
+                return;
+
+            int low = 0;
+            int high = rings.Count - 1;
+            int startIndex = rings.Count;
+
+            while (low <= high)
+            {
+                int mid = low + (high - low) / 2;
+                if (rings[mid].Radius >= minRadius)
+                {
+                    startIndex = mid;
+                    high = mid - 1;
+                }
+                else
+                {
+                    low = mid + 1;
+                }
+            }
+
+            for (int i = startIndex; i < rings.Count && rings[i].Radius <= maxRadius; i++)
+            {
+                rings[i].UpdateHighlight(distanceForCurrentTime);
+                highlightedRingIndices.Add(i);
             }
         }
 
@@ -144,50 +224,28 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         private partial class Ring : CircularProgress
         {
-            [Resolved]
-            private IDistanceSnapProvider snapProvider { get; set; } = null!;
-
-            [Resolved]
-            private EditorClock? editorClock { get; set; }
-
-            private readonly double startTime;
-            private readonly IHasSliderVelocity? sliderVelocitySource;
-
             private readonly Color4 baseColour;
 
-            public Ring(double startTime, Color4 baseColour, IHasSliderVelocity? sliderVelocitySource)
-            {
-                this.startTime = startTime;
-                this.sliderVelocitySource = sliderVelocitySource;
+            public float Radius => Size.X / 2;
 
+            public Ring(Color4 baseColour)
+            {
                 Colour = this.baseColour = baseColour;
 
                 Progress = 1;
             }
 
-            protected override void Update()
+            public void UpdateHighlight(float distanceForCurrentTime)
             {
-                base.Update();
-
-                if (editorClock == null)
-                    return;
-
-                float distanceSpacingMultiplier = (float)snapProvider.DistanceSpacingMultiplier.Value;
-                double timeFromReferencePoint = editorClock.CurrentTime - startTime;
-
-                if (!double.IsFinite(timeFromReferencePoint) || !float.IsFinite(distanceSpacingMultiplier))
-                    return;
-
-                float distanceForCurrentTime = snapProvider.DurationToDistance(timeFromReferencePoint, startTime, sliderVelocitySource)
-                                               * distanceSpacingMultiplier;
-
-                if (!float.IsFinite(distanceForCurrentTime))
-                    return;
-
-                float diff = Math.Abs(distanceForCurrentTime - Size.X / 2);
+                float diff = Math.Abs(distanceForCurrentTime - Radius);
                 float timeBasedAlpha = float.IsFinite(diff) ? 1 - Math.Clamp(diff / 30, 0, 1) : 0;
 
                 Colour = baseColour.Opacity(Math.Max(baseColour.A, timeBasedAlpha));
+            }
+
+            public void ResetHighlight()
+            {
+                Colour = baseColour;
             }
         }
     }

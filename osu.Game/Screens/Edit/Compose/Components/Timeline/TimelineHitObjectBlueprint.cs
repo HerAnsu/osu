@@ -565,7 +565,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 Content.Child.AlwaysPresent = true;
 
                 Content.BorderColour = colours.Yellow;
-                Content.EdgeEffect = new EdgeEffectParameters();
             }
         }
 
@@ -595,12 +594,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                     BorderThickness = 4,
                     Masking = true,
                     RelativeSizeAxes = Axes.Both,
-                    EdgeEffect = new EdgeEffectParameters
-                    {
-                        Type = EdgeEffectType.Shadow,
-                        Radius = 5,
-                        Colour = Color4.Black.Opacity(0.05f)
-                    }
                 };
             }
         }

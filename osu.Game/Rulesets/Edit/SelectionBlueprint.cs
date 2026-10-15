@@ -4,6 +4,7 @@
 #nullable disable
 
 using System;
+using System.Collections.Generic;
 using JetBrains.Annotations;
 using osu.Framework;
 using osu.Framework.Graphics;
@@ -142,6 +143,18 @@ namespace osu.Game.Rulesets.Edit
         protected virtual Vector2[] ScreenSpaceAdditionalNodes => Array.Empty<Vector2>();
 
         /// <summary>
+        /// Populates <paramref name="points"/> with the screen-space snap points for this blueprint without allocating a new array.
+        /// </summary>
+        public virtual void GetSnapPoints(List<Vector2> points)
+        {
+            points.Add(ScreenSpaceSelectionPoint);
+
+            var nodes = ScreenSpaceAdditionalNodes;
+            for (int i = 0; i < nodes.Length; i++)
+                points.Add(nodes[i]);
+        }
+
+        /// <summary>
         /// The screen-space collection of base points on this <see cref="HitObjectSelectionBlueprint"/> that other objects can be snapped to.
         /// The first element of this collection is <see cref="ScreenSpaceSelectionPoint"/>
         /// </summary>
@@ -149,14 +162,9 @@ namespace osu.Game.Rulesets.Edit
         {
             get
             {
-                var nodes = ScreenSpaceAdditionalNodes;
-                if (nodes.Length == 0)
-                    return [ScreenSpaceSelectionPoint];
-
-                var points = new Vector2[nodes.Length + 1];
-                points[0] = ScreenSpaceSelectionPoint;
-                Array.Copy(nodes, 0, points, 1, nodes.Length);
-                return points;
+                var points = new List<Vector2>();
+                GetSnapPoints(points);
+                return points.ToArray();
             }
         }
 

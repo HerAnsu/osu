@@ -357,6 +357,8 @@ namespace osu.Game.Rulesets.Osu.Edit
             return new SnapResult(positionSnapGrid.ToScreenSpace(pos), fallbackTime, playfield);
         }
 
+        private readonly List<Vector2> snapPointsBuffer = new List<Vector2>();
+
         private bool snapToVisibleBlueprints(Vector2 screenSpacePosition, out SnapResult snapResult)
         {
             snapResult = null;
@@ -366,6 +368,8 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             // check other on-screen objects for snapping/stacking
             var blueprints = BlueprintContainer.SelectionBlueprints.AliveChildren;
+            if (blueprints.Count == 0)
+                return false;
 
             var playfield = PlayfieldAtScreenSpacePosition(screenSpacePosition);
             if (playfield == null)
@@ -381,16 +385,18 @@ namespace osu.Game.Rulesets.Osu.Edit
                 if (b.IsSelected)
                     continue;
 
-                var snapPositions = b.ScreenSpaceSnapPoints;
-                if (snapPositions.Length == 0)
+                snapPointsBuffer.Clear();
+                b.GetSnapPoints(snapPointsBuffer);
+                int count = snapPointsBuffer.Count;
+                if (count == 0)
                     continue;
 
                 Vector2 closestSnapPosition = Vector2.Zero;
                 float closestDistSq = float.MaxValue;
 
-                for (int i = 0; i < snapPositions.Length; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    Vector2 pos = snapPositions[i];
+                    Vector2 pos = snapPointsBuffer[i];
                     if (!float.IsFinite(pos.X) || !float.IsFinite(pos.Y))
                         continue;
 

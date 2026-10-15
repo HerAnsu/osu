@@ -85,13 +85,42 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             // Remove groups outside the visible range (or timing points which have since been removed from the beatmap).
             foreach (TimingPointPiece drawableGroup in this)
             {
-                if (!controlPointInfo.TimingPoints.Contains(drawableGroup.Point) || !shouldBeVisible(drawableGroup.Point))
+                if (!shouldBeVisible(drawableGroup.Point) || !controlPointInfo.TimingPoints.Contains(drawableGroup.Point))
                     drawableGroup.Expire();
             }
 
-            // Add remaining / new ones.
-            foreach (TimingControlPoint t in controlPointInfo.TimingPoints)
+            var timingPoints = controlPointInfo.TimingPoints;
+            int count = timingPoints.Count;
+            if (count == 0)
+                return;
+
+            int low = 0;
+            int high = count - 1;
+            int startIndex = 0;
+
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+                if (timingPoints[mid].Time >= visibleRange.min)
+                {
+                    startIndex = mid;
+                    high = mid - 1;
+                }
+                else
+                {
+                    low = mid + 1;
+                }
+            }
+
+            // Add remaining / new ones in visible range.
+            for (int i = startIndex; i < count; i++)
+            {
+                var t = timingPoints[i];
+                if (t.Time > visibleRange.max)
+                    break;
+
                 attemptAddTimingPoint(t);
+            }
         }
 
         private void attemptAddTimingPoint(TimingControlPoint point)

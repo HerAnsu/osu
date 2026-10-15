@@ -163,18 +163,36 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 },
                 new Container
                 {
-                    Masking = true,
-                    BorderThickness = BORDER_RADIUS,
-                    BorderColour = colours.YellowDark,
                     RelativeSizeAxes = Axes.Both,
                     Children = new Drawable[]
                     {
                         new Box
                         {
-                            RelativeSizeAxes = Axes.Both,
-
-                            AlwaysPresent = true,
-                            Alpha = 0
+                            RelativeSizeAxes = Axes.X,
+                            Height = BORDER_RADIUS,
+                            Colour = colours.YellowDark,
+                        },
+                        new Box
+                        {
+                            RelativeSizeAxes = Axes.X,
+                            Height = BORDER_RADIUS,
+                            Anchor = Anchor.BottomRight,
+                            Origin = Anchor.BottomRight,
+                            Colour = colours.YellowDark,
+                        },
+                        new Box
+                        {
+                            RelativeSizeAxes = Axes.Y,
+                            Width = BORDER_RADIUS,
+                            Colour = colours.YellowDark,
+                        },
+                        new Box
+                        {
+                            RelativeSizeAxes = Axes.Y,
+                            Width = BORDER_RADIUS,
+                            Anchor = Anchor.BottomRight,
+                            Origin = Anchor.BottomRight,
+                            Colour = colours.YellowDark,
                         },
                     }
                 },

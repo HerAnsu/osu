@@ -1261,18 +1261,42 @@ namespace osu.Game.Screens.Edit
             // Adding some lenience here makes it more user-friendly.
             double seekLenience = clock.IsRunning ? 1000 * ((IAdjustableClock)clock).Rate : 0;
 
-            ControlPoint found = direction < 1
-                ? editorBeatmap.ControlPointInfo.AllControlPoints.LastOrDefault(p => p.Time < clock.CurrentTime - seekLenience)
-                : editorBeatmap.ControlPointInfo.AllControlPoints.FirstOrDefault(p => p.Time > clock.CurrentTime);
+            var groups = editorBeatmap.ControlPointInfo.Groups;
+            ControlPointGroup foundGroup = null;
 
-            if (found != null)
-                clock.Seek(found.Time);
+            if (direction < 1)
+            {
+                double targetTime = clock.CurrentTime - seekLenience;
+                for (int i = groups.Count - 1; i >= 0; i--)
+                {
+                    if (groups[i].Time < targetTime)
+                    {
+                        foundGroup = groups[i];
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    if (groups[i].Time > clock.CurrentTime)
+                    {
+                        foundGroup = groups[i];
+                        break;
+                    }
+                }
+            }
+
+            if (foundGroup != null)
+                clock.Seek(foundGroup.Time);
         }
 
         private void seekHitObject(int direction)
         {
             var hitObjects = editorBeatmap.HitObjects;
-            if (hitObjects.Count == 0)
+            int count = hitObjects.Count;
+            if (count == 0)
                 return;
 
             double currentTime = clock.CurrentTimeAccurate;
@@ -1280,25 +1304,49 @@ namespace osu.Game.Screens.Edit
 
             if (direction < 1)
             {
-                for (int i = hitObjects.Count - 1; i >= 0; i--)
+                int low = 0;
+                int high = count - 1;
+                int foundIndex = -1;
+
+                while (low <= high)
                 {
-                    if (hitObjects[i].StartTime < currentTime)
+                    int mid = low + ((high - low) >> 1);
+                    if (hitObjects[mid].StartTime < currentTime)
                     {
-                        found = hitObjects[i];
-                        break;
+                        foundIndex = mid;
+                        low = mid + 1;
+                    }
+                    else
+                    {
+                        high = mid - 1;
                     }
                 }
+
+                if (foundIndex >= 0)
+                    found = hitObjects[foundIndex];
             }
             else
             {
-                for (int i = 0; i < hitObjects.Count; i++)
+                int low = 0;
+                int high = count - 1;
+                int foundIndex = -1;
+
+                while (low <= high)
                 {
-                    if (hitObjects[i].StartTime > currentTime)
+                    int mid = low + ((high - low) >> 1);
+                    if (hitObjects[mid].StartTime > currentTime)
                     {
-                        found = hitObjects[i];
-                        break;
+                        foundIndex = mid;
+                        high = mid - 1;
+                    }
+                    else
+                    {
+                        low = mid + 1;
                     }
                 }
+
+                if (foundIndex >= 0)
+                    found = hitObjects[foundIndex];
             }
 
             if (found != null)
@@ -1308,11 +1356,57 @@ namespace osu.Game.Screens.Edit
         private void seekSamplePoint(int direction)
         {
             double currentTime = clock.CurrentTimeAccurate;
+            var hitObjects = editorBeatmap.HitObjects;
+            int count = hitObjects.Count;
+
+            HitObject current = null;
+
+            // Find the index of the last hit object starting at or before currentTime via binary search
+            int searchIndex = -1;
+            int low = 0;
+            int high = count - 1;
+
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+                if (hitObjects[mid].StartTime <= currentTime)
+                {
+                    searchIndex = mid;
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
 
             // Check if we are currently inside a hit object with node samples, if so seek to the next node sample point
-            var current = direction < 1
-                ? editorBeatmap.HitObjects.LastOrDefault(p => p is IHasRepeats r && p.StartTime < currentTime && r.EndTime >= currentTime)
-                : editorBeatmap.HitObjects.LastOrDefault(p => p is IHasRepeats r && p.StartTime <= currentTime && r.EndTime > currentTime);
+            if (searchIndex >= 0)
+            {
+                for (int i = searchIndex; i >= 0; i--)
+                {
+                    var p = hitObjects[i];
+                    if (direction < 1)
+                    {
+                        if (p is IHasRepeats r && p.StartTime < currentTime && r.EndTime >= currentTime)
+                        {
+                            current = p;
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        if (p is IHasRepeats r && p.StartTime <= currentTime && r.EndTime > currentTime)
+                        {
+                            current = p;
+                            break;
+                        }
+                    }
+
+                    if (currentTime - p.StartTime > 30000)
+                        break;
+                }
+            }
 
             if (current != null)
             {
@@ -1330,9 +1424,30 @@ namespace osu.Game.Screens.Edit
                     nodeSamplePointTimes[i + 2] = current.StartTime + r.Duration * (i + 1) / spanCount;
                 }
 
-                double? found = direction < 1
-                    ? nodeSamplePointTimes.Where(p => p < currentTime).Cast<double?>().LastOrDefault()
-                    : nodeSamplePointTimes.Where(p => p > currentTime).Cast<double?>().FirstOrDefault();
+                double? found = null;
+
+                if (direction < 1)
+                {
+                    for (int i = nodeSamplePointTimes.Length - 1; i >= 0; i--)
+                    {
+                        if (nodeSamplePointTimes[i] < currentTime)
+                        {
+                            found = nodeSamplePointTimes[i];
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < nodeSamplePointTimes.Length; i++)
+                    {
+                        if (nodeSamplePointTimes[i] > currentTime)
+                        {
+                            found = nodeSamplePointTimes[i];
+                            break;
+                        }
+                    }
+                }
 
                 if (found != null)
                 {
@@ -1344,13 +1459,11 @@ namespace osu.Game.Screens.Edit
 
             if (direction < 1)
             {
-                for (int i = editorBeatmap.HitObjects.Count - 1; i >= 0; i--)
+                if (searchIndex >= 0)
                 {
-                    if (editorBeatmap.HitObjects[i].StartTime < currentTime)
-                    {
-                        current = editorBeatmap.HitObjects[i];
-                        break;
-                    }
+                    current = hitObjects[searchIndex].StartTime < currentTime
+                        ? hitObjects[searchIndex]
+                        : (searchIndex > 0 ? hitObjects[searchIndex - 1] : null);
                 }
 
                 if (current != null)
@@ -1358,14 +1471,8 @@ namespace osu.Game.Screens.Edit
             }
             else
             {
-                for (int i = 0; i < editorBeatmap.HitObjects.Count; i++)
-                {
-                    if (editorBeatmap.HitObjects[i].StartTime > currentTime)
-                    {
-                        current = editorBeatmap.HitObjects[i];
-                        break;
-                    }
-                }
+                int nextIndex = searchIndex + 1;
+                current = nextIndex < count ? hitObjects[nextIndex] : null;
 
                 if (current != null)
                     clock.SeekSmoothlyTo(current.StartTime);

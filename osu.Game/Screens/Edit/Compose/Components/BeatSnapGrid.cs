@@ -11,6 +11,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Pooling;
 using osu.Framework.Graphics.Shapes;
+using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Graphics;
 using osu.Game.Rulesets.Edit;
 using osu.Game.Rulesets.Objects;
@@ -126,19 +127,35 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 beat++;
             }
 
+            var timingPoints = beatmap.ControlPointInfo.TimingPoints;
+            int timingPointIndex = -1;
+            for (int i = 0; i < timingPoints.Count; i++)
+            {
+                if (ReferenceEquals(timingPoints[i], timingPoint))
+                {
+                    timingPointIndex = i;
+                    break;
+                }
+            }
+
+            TimingControlPoint? nextTimingPoint = timingPointIndex >= 0 && timingPointIndex + 1 < timingPoints.Count
+                ? timingPoints[timingPointIndex + 1]
+                : null;
+
             const int max_lines = 1000;
             int generatedLines = 0;
 
             while (time < range.end + visible_range && generatedLines++ < max_lines)
             {
-                var nextTimingPoint = beatmap.ControlPointInfo.TimingPointAt(time);
-
                 // switch to the next timing point if we have reached it.
-                if (nextTimingPoint.Time > timingPoint.Time)
+                while (nextTimingPoint != null && time >= nextTimingPoint.Time)
                 {
                     beat = 0;
                     time = nextTimingPoint.Time;
                     timingPoint = nextTimingPoint;
+                    timingPointIndex++;
+                    nextTimingPoint = timingPointIndex + 1 < timingPoints.Count ? timingPoints[timingPointIndex + 1] : null;
+
                     double nextBeatLength = timingPoint.BeatLength > 0 && double.IsFinite(timingPoint.BeatLength) ? timingPoint.BeatLength : 500;
                     step = nextBeatLength / divisor;
                     if (step <= 0 || !double.IsFinite(step))
@@ -147,6 +164,15 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
                 Color4 colour = BindableBeatDivisor.GetColourFor(
                     BindableBeatDivisor.GetDivisorForBeatIndex(beat, divisor), colours);
+
+                float lineAlpha;
+                if (time >= range.start && time <= range.end)
+                    lineAlpha = 1;
+                else
+                {
+                    double timeSeparation = time < range.start ? range.start - time : time - range.end;
+                    lineAlpha = (float)Math.Max(0, 1 - timeSeparation / visible_range);
+                }
 
                 foreach (var grid in grids)
                 {
@@ -158,6 +184,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
                     });
 
                     line.Colour = colour;
+                    line.Alpha = lineAlpha;
 
                     grid.Add(line);
                 }
@@ -170,19 +197,6 @@ namespace osu.Game.Screens.Edit.Compose.Components
             {
                 // required to update ScrollingHitObjectContainer's cache.
                 grid.UpdateSubTree();
-
-                foreach (var line in grid.Objects.OfType<DrawableGridLine>())
-                {
-                    time = line.HitObject.StartTime;
-
-                    if (time >= range.start && time <= range.end)
-                        line.Alpha = 1;
-                    else
-                    {
-                        double timeSeparation = time < range.start ? range.start - time : time - range.end;
-                        line.Alpha = (float)Math.Max(0, 1 - timeSeparation / visible_range);
-                    }
-                }
             }
         }
 

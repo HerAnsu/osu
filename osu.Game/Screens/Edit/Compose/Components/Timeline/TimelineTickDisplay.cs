@@ -115,12 +115,48 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             nextMinTick = null;
             nextMaxTick = null;
 
-            for (int i = 0; i < beatmap.ControlPointInfo.TimingPoints.Count; i++)
+            var timingPoints = beatmap.ControlPointInfo.TimingPoints;
+            int totalTimingPoints = timingPoints.Count;
+            if (totalTimingPoints == 0)
+                return;
+
+            int low = 0;
+            int high = totalTimingPoints - 1;
+            int startIndex = 0;
+
+            // Find the timing point that starts at or before visibleRange.min
+            while (low <= high)
             {
-                var point = beatmap.ControlPointInfo.TimingPoints[i];
-                double until = i + 1 < beatmap.ControlPointInfo.TimingPoints.Count ? beatmap.ControlPointInfo.TimingPoints[i + 1].Time : working.Value.Track.Length;
+                int mid = low + ((high - low) >> 1);
+                if (timingPoints[mid].Time <= visibleRange.min)
+                {
+                    startIndex = mid;
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
+
+            for (int i = startIndex; i < totalTimingPoints; i++)
+            {
+                var point = timingPoints[i];
+                if (point.Time > visibleRange.max)
+                {
+                    nextMaxTick ??= (float)point.Time;
+                    break;
+                }
+
+                double until = i + 1 < totalTimingPoints ? timingPoints[i + 1].Time : working.Value.Track.Length;
                 if (!double.IsFinite(until))
                     until = working.Value.Track.Length > 0 && double.IsFinite(working.Value.Track.Length) ? working.Value.Track.Length : point.Time + 60000;
+
+                if (until <= visibleRange.min)
+                {
+                    nextMinTick = (float)until;
+                    continue;
+                }
 
                 int divisorValue = Math.Max(1, beatDivisor.Value);
                 if (point.BeatLength <= 0 || !double.IsFinite(point.BeatLength))

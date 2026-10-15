@@ -157,6 +157,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         public Bindable<bool> SamplePointContracted = new Bindable<bool>();
 
+        private static bool isCustomBank(string bank) =>
+            bank != HitSampleInfo.BANK_NORMAL && bank != HitSampleInfo.BANK_SOFT && bank != HitSampleInfo.BANK_DRUM;
+
         private void updateSamplePointContractedState()
         {
             const double absolute_minimum_gap = 31; // assumes single letter bank name for default banks
@@ -186,7 +189,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 {
                     var sample = hitObject.Samples[i];
 
-                    if (!HitSampleInfo.ALL_BANKS.Contains(sample.Bank))
+                    if (isCustomBank(sample.Bank))
                         minimumGap = Math.Max(minimumGap, absolute_minimum_gap + sample.Bank.Length * 3);
                 }
 
@@ -202,7 +205,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                         {
                             var sample = node[j];
 
-                            if (!HitSampleInfo.ALL_BANKS.Contains(sample.Bank))
+                            if (isCustomBank(sample.Bank))
                                 minimumGap = Math.Max(minimumGap, absolute_minimum_gap + sample.Bank.Length * 3);
                         }
                     }

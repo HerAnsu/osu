@@ -57,16 +57,42 @@ namespace osu.Game.Screens.Edit.Components
 
         private double? lastBPM;
         private double? lastProgress;
+        private double? lastCurrentTime;
+        private double? lastTrackLength;
+
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+            editorBeatmap.ControlPointInfo.ControlPointsChanged += invalidateTiming;
+        }
+
+        private void invalidateTiming() => lastCurrentTime = null;
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            if (editorBeatmap != null)
+                editorBeatmap.ControlPointInfo.ControlPointsChanged -= invalidateTiming;
+        }
 
         protected override void Update()
         {
             base.Update();
 
-            double currentBpm = editorBeatmap.ControlPointInfo.TimingPointAt(editorClock.CurrentTime).BPM;
-            double newBPM = double.IsFinite(currentBpm) && currentBpm > 0 ? currentBpm : 0;
+            double currentTime = editorClock.CurrentTime;
             double trackLength = editorClock.TrackLength;
-            double newProgress = trackLength > 0 && double.IsFinite(trackLength) && double.IsFinite(editorClock.CurrentTime)
-                ? Math.Clamp((int)(editorClock.CurrentTime / trackLength * 100), 0, 100)
+
+            if (currentTime == lastCurrentTime && trackLength == lastTrackLength)
+                return;
+
+            lastCurrentTime = currentTime;
+            lastTrackLength = trackLength;
+
+            double currentBpm = editorBeatmap.ControlPointInfo.TimingPointAt(currentTime).BPM;
+            double newBPM = double.IsFinite(currentBpm) && currentBpm > 0 ? currentBpm : 0;
+            double newProgress = trackLength > 0 && double.IsFinite(trackLength) && double.IsFinite(currentTime)
+                ? Math.Clamp((int)(currentTime / trackLength * 100), 0, 100)
                 : 0;
 
             if (lastBPM != newBPM)
