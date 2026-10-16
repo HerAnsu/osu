@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using osu.Framework.Graphics.Sprites;
@@ -114,12 +115,20 @@ namespace osu.Game.Rulesets.Osu.Mods
                 SliderVelocityMultiplier = original.SliderVelocityMultiplier;
             }
 
+            [ThreadStatic]
+            private static List<SliderEventDescriptor>? sharedEvents;
+
             protected override void CreateNestedHitObjects(CancellationToken cancellationToken)
             {
-                var sliderEvents = SliderEventGenerator.Generate(StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken);
+                var events = sharedEvents ??= new List<SliderEventDescriptor>(32);
+                events.Clear();
 
-                foreach (var e in sliderEvents)
+                SliderEventGenerator.Generate(events, StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken);
+
+                for (int i = 0; i < events.Count; i++)
                 {
+                    var e = events[i];
+
                     switch (e.Type)
                     {
                         case SliderEventType.Tick:
@@ -167,6 +176,8 @@ namespace osu.Game.Rulesets.Osu.Mods
                             break;
                     }
                 }
+
+                events.Clear();
 
                 UpdateNestedSamples();
             }

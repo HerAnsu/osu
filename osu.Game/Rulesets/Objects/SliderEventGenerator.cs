@@ -25,6 +25,16 @@ namespace osu.Game.Rulesets.Objects
         public static IEnumerable<SliderEventDescriptor> Generate(double startTime, double spanDuration, double velocity, double tickDistance, double totalDistance, int spanCount,
                                                                   CancellationToken cancellationToken = default)
         {
+            var list = new List<SliderEventDescriptor>();
+            Generate(list, startTime, spanDuration, velocity, tickDistance, totalDistance, spanCount, cancellationToken);
+            return list;
+        }
+
+        public static void Generate(List<SliderEventDescriptor> target, double startTime, double spanDuration, double velocity, double tickDistance, double totalDistance, int spanCount,
+                                    CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(target);
+
             // A very lenient maximum length of a slider for ticks to be generated.
             // This exists for edge cases such as /b/1573664 where the beatmap has been edited by the user, and should never be reached in normal usage.
             const double max_length = 100000;
@@ -34,14 +44,14 @@ namespace osu.Game.Rulesets.Objects
 
             double minDistanceFromEnd = velocity * 10;
 
-            yield return new SliderEventDescriptor
+            target.Add(new SliderEventDescriptor
             {
                 Type = SliderEventType.Head,
                 SpanIndex = 0,
                 SpanStartTime = startTime,
                 Time = startTime,
                 PathProgress = 0,
-            };
+            });
 
             for (int span = 0; span < spanCount; span++)
             {
@@ -65,21 +75,20 @@ namespace osu.Game.Rulesets.Objects
 
                             double pathProgress = d / length;
 
-                            yield return new SliderEventDescriptor
+                            target.Add(new SliderEventDescriptor
                             {
                                 Type = SliderEventType.Tick,
                                 SpanIndex = span,
                                 SpanStartTime = spanStartTime,
                                 Time = spanStartTime + pathProgress * spanDuration,
                                 PathProgress = pathProgress,
-                            };
+                            });
                         }
                     }
                     else
                     {
                         // For repeat spans, ticks must be returned in reverse-distance order (which corresponds to chronological StartTime order)
-                        int estimatedTicks = (int)Math.Max(0, (length - minDistanceFromEnd) / tickDistance);
-                        var reverseTicks = new List<SliderEventDescriptor>(estimatedTicks);
+                        int tickStartIndex = target.Count;
 
                         for (double d = tickDistance; d <= length; d += tickDistance)
                         {
@@ -91,7 +100,7 @@ namespace osu.Game.Rulesets.Objects
 
                             double pathProgress = d / length;
 
-                            reverseTicks.Add(new SliderEventDescriptor
+                            target.Add(new SliderEventDescriptor
                             {
                                 Type = SliderEventType.Tick,
                                 SpanIndex = span,
@@ -101,21 +110,22 @@ namespace osu.Game.Rulesets.Objects
                             });
                         }
 
-                        for (int i = reverseTicks.Count - 1; i >= 0; i--)
-                            yield return reverseTicks[i];
+                        int tickCount = target.Count - tickStartIndex;
+                        if (tickCount > 1)
+                            target.Reverse(tickStartIndex, tickCount);
                     }
                 }
 
                 if (span < spanCount - 1)
                 {
-                    yield return new SliderEventDescriptor
+                    target.Add(new SliderEventDescriptor
                     {
                         Type = SliderEventType.Repeat,
                         SpanIndex = span,
                         SpanStartTime = startTime + span * spanDuration,
                         Time = spanStartTime + spanDuration,
                         PathProgress = (span + 1) % 2,
-                    };
+                    });
                 }
             }
 
@@ -145,23 +155,23 @@ namespace osu.Game.Rulesets.Objects
 
             if (spanCount % 2 == 0) legacyLastTickProgress = 1 - legacyLastTickProgress;
 
-            yield return new SliderEventDescriptor
+            target.Add(new SliderEventDescriptor
             {
                 Type = SliderEventType.LegacyLastTick,
                 SpanIndex = finalSpanIndex,
                 SpanStartTime = finalSpanStartTime,
                 Time = legacyLastTickTime,
                 PathProgress = legacyLastTickProgress,
-            };
+            });
 
-            yield return new SliderEventDescriptor
+            target.Add(new SliderEventDescriptor
             {
                 Type = SliderEventType.Tail,
                 SpanIndex = finalSpanIndex,
                 SpanStartTime = startTime + (spanCount - 1) * spanDuration,
                 Time = startTime + totalDuration,
                 PathProgress = spanCount % 2,
-            };
+            });
         }
     }
 

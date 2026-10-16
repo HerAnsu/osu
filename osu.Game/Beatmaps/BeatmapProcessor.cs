@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Linq;
@@ -22,10 +22,14 @@ namespace osu.Game.Beatmaps
         {
             IHasComboInformation? lastObj = null;
 
-            foreach (var obj in Beatmap.HitObjects.OfType<IHasComboInformation>())
+            var hitObjects = Beatmap.HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
             {
-                obj.UpdateComboInformation(lastObj);
-                lastObj = obj;
+                if (hitObjects[i] is IHasComboInformation obj)
+                {
+                    obj.UpdateComboInformation(lastObj);
+                    lastObj = obj;
+                }
             }
         }
 

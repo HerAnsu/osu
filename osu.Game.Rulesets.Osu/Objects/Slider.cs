@@ -1,8 +1,9 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -167,14 +168,22 @@ namespace osu.Game.Rulesets.Osu.Objects
             TickDistance = GenerateTicks ? (scoringDistance / difficulty.SliderTickRate * TickDistanceMultiplier) : double.PositiveInfinity;
         }
 
+        [ThreadStatic]
+        private static List<SliderEventDescriptor> sharedEvents;
+
         protected override void CreateNestedHitObjects(CancellationToken cancellationToken)
         {
             base.CreateNestedHitObjects(cancellationToken);
 
-            var sliderEvents = SliderEventGenerator.Generate(StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken);
+            var events = sharedEvents ??= new List<SliderEventDescriptor>(32);
+            events.Clear();
 
-            foreach (var e in sliderEvents)
+            SliderEventGenerator.Generate(events, StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken);
+
+            for (int i = 0; i < events.Count; i++)
             {
+                var e = events[i];
+
                 switch (e.Type)
                 {
                     case SliderEventType.Tick:
@@ -223,6 +232,8 @@ namespace osu.Game.Rulesets.Osu.Objects
                 }
             }
 
+            events.Clear();
+
             UpdateNestedSamples();
         }
 
@@ -230,9 +241,10 @@ namespace osu.Game.Rulesets.Osu.Objects
         {
             endPositionCache.Invalidate();
 
-            foreach (var nested in NestedHitObjects)
+            var nested = NestedHitObjects;
+            for (int i = 0; i < nested.Count; i++)
             {
-                switch (nested)
+                switch (nested[i])
                 {
                     case SliderHeadCircle headCircle:
                         headCircle.Position = Position;
@@ -258,11 +270,24 @@ namespace osu.Game.Rulesets.Osu.Objects
             this.PopulateNodeSamples();
 
             // TODO: remove this when guaranteed sort is present for samples (https://github.com/ppy/osu/issues/1933)
-            HitSampleInfo tickSample = (Samples.FirstOrDefault(s => s.Name == HitSampleInfo.HIT_NORMAL) ?? Samples.FirstOrDefault())?.With("slidertick");
-
-            foreach (var nested in NestedHitObjects)
+            HitSampleInfo hitSample = null;
+            var samples = Samples;
+            for (int i = 0; i < samples.Count; i++)
             {
-                switch (nested)
+                var s = samples[i];
+                if (s.Name == HitSampleInfo.HIT_NORMAL)
+                {
+                    hitSample = s;
+                    break;
+                }
+            }
+            hitSample ??= samples.Count > 0 ? samples[0] : null;
+            HitSampleInfo tickSample = hitSample?.With("slidertick");
+
+            var nested = NestedHitObjects;
+            for (int i = 0; i < nested.Count; i++)
+            {
+                switch (nested[i])
                 {
                     case SliderTick tick:
                         tick.SamplesBindable.Clear();

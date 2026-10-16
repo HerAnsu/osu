@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
@@ -57,8 +57,17 @@ namespace osu.Game.Rulesets.Objects.Types
             if (obj.NodeSamples.Count >= obj.RepeatCount + 2)
                 return;
 
+            var samples = obj.Samples;
+            int samplesCount = samples.Count;
+
             while (obj.NodeSamples.Count < obj.RepeatCount + 2)
-                obj.NodeSamples.Add(obj.Samples.Select(o => o.With()).ToList());
+            {
+                var list = new List<HitSampleInfo>(samplesCount);
+                for (int i = 0; i < samplesCount; i++)
+                    list.Add(samples[i].With());
+
+                obj.NodeSamples.Add(list);
+            }
         }
     }
 }

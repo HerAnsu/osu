@@ -131,7 +131,7 @@ namespace osu.Game.Rulesets.Objects
                 }
 
                 if (nestedHitObjects.Count > 1 && !isSorted(nestedHitObjects))
-                    nestedHitObjects.Sort((h1, h2) => h1.StartTime.CompareTo(h2.StartTime));
+                    nestedHitObjects.Sort(start_time_comparison);
 
                 for (int i = 0; i < nestedHitObjects.Count; i++)
                     nestedHitObjects[i].ApplyDefaults(controlPointInfo, difficulty, cancellationToken);
@@ -221,15 +221,31 @@ namespace osu.Game.Rulesets.Objects
         /// </summary>
         public virtual double MaximumJudgementOffset => HitWindows?.WindowFor(HitResult.Miss) ?? 0;
 
+        private static readonly Comparison<HitObject> start_time_comparison = (h1, h2) => h1.StartTime.CompareTo(h2.StartTime);
+
         public IList<HitSampleInfo> CreateSlidingSamples()
         {
             var slidingSamples = new List<HitSampleInfo>();
 
-            var normalSample = Samples.FirstOrDefault(s => s.Name == HitSampleInfo.HIT_NORMAL);
+            HitSampleInfo normalSample = null;
+            HitSampleInfo whistleSample = null;
+            var samples = Samples;
+
+            for (int i = 0; i < samples.Count; i++)
+            {
+                var s = samples[i];
+                if (normalSample == null && s.Name == HitSampleInfo.HIT_NORMAL)
+                    normalSample = s;
+                else if (whistleSample == null && s.Name == HitSampleInfo.HIT_WHISTLE)
+                    whistleSample = s;
+
+                if (normalSample != null && whistleSample != null)
+                    break;
+            }
+
             if (normalSample != null)
                 slidingSamples.Add(normalSample.With("sliderslide"));
 
-            var whistleSample = Samples.FirstOrDefault(s => s.Name == HitSampleInfo.HIT_WHISTLE);
             if (whistleSample != null)
                 slidingSamples.Add(whistleSample.With("sliderwhistle"));
 
@@ -247,16 +263,26 @@ namespace osu.Game.Rulesets.Objects
         /// <returns>A populated <see cref="HitSampleInfo"/>.</returns>
         public HitSampleInfo CreateHitSampleInfo(string sampleName = HitSampleInfo.HIT_NORMAL)
         {
+            var samples = Samples;
+
             // As per stable, all non-normal "addition" samples should use the same bank.
             if (sampleName != HitSampleInfo.HIT_NORMAL)
             {
-                if (Samples.FirstOrDefault(s => s.Name != HitSampleInfo.HIT_NORMAL) is HitSampleInfo existingAddition)
-                    return existingAddition.With(newName: sampleName);
+                for (int i = 0; i < samples.Count; i++)
+                {
+                    var s = samples[i];
+                    if (s.Name != HitSampleInfo.HIT_NORMAL)
+                        return s.With(newName: sampleName);
+                }
             }
 
             // Fall back to using the normal sample bank otherwise.
-            if (Samples.FirstOrDefault(s => s.Name == HitSampleInfo.HIT_NORMAL) is HitSampleInfo existingNormal)
-                return existingNormal.With(newName: sampleName, newEditorAutoBank: true);
+            for (int i = 0; i < samples.Count; i++)
+            {
+                var s = samples[i];
+                if (s.Name == HitSampleInfo.HIT_NORMAL)
+                    return s.With(newName: sampleName, newEditorAutoBank: true);
+            }
 
             return new HitSampleInfo(sampleName);
         }

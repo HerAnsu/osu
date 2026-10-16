@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -72,19 +72,32 @@ namespace osu.Game.Rulesets.Catch.Objects
             TickDistance = scoringDistance / difficulty.SliderTickRate * TickDistanceMultiplier;
         }
 
+        [ThreadStatic]
+        private static List<SliderEventDescriptor>? sharedEvents;
+
         protected override void CreateNestedHitObjects(CancellationToken cancellationToken)
         {
             base.CreateNestedHitObjects(cancellationToken);
 
             this.PopulateNodeSamples();
 
-            var dropletSamples = Samples.Select(s => s.With(@"slidertick")).ToList();
+            var samples = Samples;
+            var dropletSamples = new List<HitSampleInfo>(samples.Count);
+            for (int i = 0; i < samples.Count; i++)
+                dropletSamples.Add(samples[i].With(@"slidertick"));
 
             int nodeIndex = 0;
             SliderEventDescriptor? lastEvent = null;
 
-            foreach (var e in SliderEventGenerator.Generate(StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken))
+            var events = sharedEvents ??= new List<SliderEventDescriptor>(32);
+            events.Clear();
+
+            SliderEventGenerator.Generate(events, StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken);
+
+            for (int eventIndex = 0; eventIndex < events.Count; eventIndex++)
             {
+                var e = events[eventIndex];
+
                 // generate tiny droplets since the last point
                 if (lastEvent != null)
                 {
@@ -136,6 +149,8 @@ namespace osu.Game.Rulesets.Catch.Objects
                         break;
                 }
             }
+
+            events.Clear();
         }
 
         public float EndX => EffectiveX + this.CurvePositionAt(1).X;
