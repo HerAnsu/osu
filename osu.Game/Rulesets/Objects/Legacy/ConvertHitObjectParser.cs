@@ -112,53 +112,75 @@ namespace osu.Game.Rulesets.Objects.Legacy
                 // One node for each repeat + the start and end nodes
                 int nodes = repeatCount + 2;
 
-                var nodeBankInfos = new SampleBankInfo[nodes];
-                Array.Fill(nodeBankInfos, bankInfo);
+                bool hasCustomNodeBanks = splitCount > 9 && !text[split[9]].IsEmpty;
+                bool hasCustomNodeSounds = splitCount > 8 && !text[split[8]].IsEmpty;
 
-                // Read any per-node sample banks
-                if (splitCount > 9 && !text[split[9]].IsEmpty)
+                var nodeSamples = new List<IList<HitSampleInfo>>(nodes);
+
+                if (!hasCustomNodeBanks && !hasCustomNodeSounds)
                 {
                     for (int i = 0; i < nodes; i++)
-                        nodeBankInfos[i] = bankInfo.Clone();
-
-                    ReadOnlySpan<char> setsSpan = text[split[9]];
-                    int nodeIdx = 0;
-
-                    while (!setsSpan.IsEmpty && nodeIdx < nodes)
-                    {
-                        int nextPipe = setsSpan.IndexOf('|');
-                        ReadOnlySpan<char> setPart = nextPipe >= 0 ? setsSpan[..nextPipe] : setsSpan;
-                        setsSpan = nextPipe >= 0 ? setsSpan[(nextPipe + 1)..] : default;
-
-                        readCustomSampleBanks(setPart, nodeBankInfos[nodeIdx++]);
-                    }
+                        nodeSamples.Add(convertSoundType(soundType, bankInfo));
                 }
-
-                Span<LegacyHitSoundType> nodeSoundTypes = nodes <= 16 ? stackalloc LegacyHitSoundType[nodes] : new LegacyHitSoundType[nodes];
-                nodeSoundTypes.Fill(soundType);
-
-                // Read any per-node sound types
-                if (splitCount > 8 && !text[split[8]].IsEmpty)
+                else
                 {
-                    ReadOnlySpan<char> addsSpan = text[split[8]];
-                    int nodeIdx = 0;
+                    SampleBankInfo[]? rentedBanks = null;
+                    SampleBankInfo[]? nodeBankInfos = null;
 
-                    while (!addsSpan.IsEmpty && nodeIdx < nodes)
+                    if (hasCustomNodeBanks)
                     {
-                        int nextPipe = addsSpan.IndexOf('|');
-                        ReadOnlySpan<char> addPart = nextPipe >= 0 ? addsSpan[..nextPipe] : addsSpan;
-                        addsSpan = nextPipe >= 0 ? addsSpan[(nextPipe + 1)..] : default;
+                        nodeBankInfos = rentedBanks = ArrayPool<SampleBankInfo>.Shared.Rent(nodes);
 
-                        if (int.TryParse(addPart, CultureInfo.InvariantCulture, out int sound))
-                            nodeSoundTypes[nodeIdx] = (LegacyHitSoundType)sound;
-                        nodeIdx++;
+                        for (int i = 0; i < nodes; i++)
+                            nodeBankInfos[i] = bankInfo.Clone();
+
+                        ReadOnlySpan<char> setsSpan = text[split[9]];
+                        int nodeIdx = 0;
+
+                        while (!setsSpan.IsEmpty && nodeIdx < nodes)
+                        {
+                            int nextPipe = setsSpan.IndexOf('|');
+                            ReadOnlySpan<char> setPart = nextPipe >= 0 ? setsSpan[..nextPipe] : setsSpan;
+                            setsSpan = nextPipe >= 0 ? setsSpan[(nextPipe + 1)..] : default;
+
+                            readCustomSampleBanks(setPart, nodeBankInfos[nodeIdx++]);
+                        }
+                    }
+
+                    Span<LegacyHitSoundType> nodeSoundTypes = nodes <= 16 ? stackalloc LegacyHitSoundType[nodes] : new LegacyHitSoundType[nodes];
+                    nodeSoundTypes.Fill(soundType);
+
+                    if (hasCustomNodeSounds)
+                    {
+                        ReadOnlySpan<char> addsSpan = text[split[8]];
+                        int nodeIdx = 0;
+
+                        while (!addsSpan.IsEmpty && nodeIdx < nodes)
+                        {
+                            int nextPipe = addsSpan.IndexOf('|');
+                            ReadOnlySpan<char> addPart = nextPipe >= 0 ? addsSpan[..nextPipe] : addsSpan;
+                            addsSpan = nextPipe >= 0 ? addsSpan[(nextPipe + 1)..] : default;
+
+                            if (int.TryParse(addPart, CultureInfo.InvariantCulture, out int sound))
+                                nodeSoundTypes[nodeIdx] = (LegacyHitSoundType)sound;
+                            nodeIdx++;
+                        }
+                    }
+
+                    try
+                    {
+                        for (int i = 0; i < nodes; i++)
+                        {
+                            var currentBank = nodeBankInfos != null ? nodeBankInfos[i] : bankInfo;
+                            nodeSamples.Add(convertSoundType(nodeSoundTypes[i], currentBank));
+                        }
+                    }
+                    finally
+                    {
+                        if (rentedBanks != null)
+                            ArrayPool<SampleBankInfo>.Shared.Return(rentedBanks, clearArray: true);
                     }
                 }
-
-                // Generate the final per-node samples
-                var nodeSamples = new List<IList<HitSampleInfo>>(nodes);
-                for (int i = 0; i < nodes; i++)
-                    nodeSamples.Add(convertSoundType(nodeSoundTypes[i], nodeBankInfos[i]));
 
                 result = createSlider(pos, combo, comboOffset, convertPathString(text[split[5]], pos), length, repeatCount, nodeSamples);
             }
@@ -203,7 +225,7 @@ namespace osu.Game.Rulesets.Objects.Legacy
             result.LegacyType = type;
 
             if (result.Samples.Count == 0)
-                result.Samples = convertSoundType(soundType, bankInfo);
+                populateSamples(result.Samples, soundType, bankInfo);
 
             firstObject = false;
 
@@ -309,6 +331,7 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
             var pointsBuffer = ArrayPool<Vector2>.Shared.Rent(pipeCount);
             var segmentsBuffer = ArrayPool<(PathType Type, int StartIndex)>.Shared.Rent(pipeCount);
+            var controlPointsBuffer = ArrayPool<ArraySegment<PathControlPoint>>.Shared.Rent(pipeCount);
             int currentPointsIndex = 0;
             int currentSegmentsIndex = 0;
 
@@ -343,7 +366,7 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
                 int pointsCount = currentPointsIndex;
                 int segmentsCount = currentSegmentsIndex;
-                var controlPoints = new List<ArraySegment<PathControlPoint>>(pointsCount);
+                int segmentCount = 0;
                 var allPoints = new ArraySegment<Vector2>(pointsBuffer, 0, pointsCount);
 
                 for (int i = 0; i < segmentsCount; i++)
@@ -352,21 +375,22 @@ namespace osu.Game.Rulesets.Objects.Legacy
                     {
                         int startIndex = segmentsBuffer[i].StartIndex;
                         int endIndex = segmentsBuffer[i + 1].StartIndex;
-                        convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex, endIndex - startIndex), pointsBuffer[endIndex], controlPoints);
+                        convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex, endIndex - startIndex), pointsBuffer[endIndex], controlPointsBuffer, ref segmentCount);
                     }
                     else
                     {
                         int startIndex = segmentsBuffer[i].StartIndex;
-                        convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex), null, controlPoints);
+                        convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex), null, controlPointsBuffer, ref segmentCount);
                     }
                 }
 
-                return mergeControlPointsLists(controlPoints);
+                return mergeControlPointsLists(controlPointsBuffer.AsSpan(0, segmentCount));
             }
             finally
             {
                 ArrayPool<Vector2>.Shared.Return(pointsBuffer);
                 ArrayPool<(PathType, int)>.Shared.Return(segmentsBuffer);
+                ArrayPool<ArraySegment<PathControlPoint>>.Shared.Return(controlPointsBuffer);
             }
 
             Vector2 readPoint(ReadOnlySpan<char> value, Vector2 startPos)
@@ -397,7 +421,8 @@ namespace osu.Game.Rulesets.Objects.Legacy
         /// <param name="points">The point list.</param>
         /// <param name="endPoint">Any extra endpoint to consider as part of the points. This will NOT be returned.</param>
         /// <param name="result">The collection to append resultant segments to.</param>
-        private void convertPoints(PathType type, ArraySegment<Vector2> points, Vector2? endPoint, List<ArraySegment<PathControlPoint>> result)
+        /// <param name="segmentCount">The number of segments populated into <paramref name="result"/>.</param>
+        private void convertPoints(PathType type, ArraySegment<Vector2> points, Vector2? endPoint, Span<ArraySegment<PathControlPoint>> result, ref int segmentCount)
         {
             var vertices = new PathControlPoint[points.Count];
 
@@ -455,23 +480,23 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
                 // Force a type on the last point, and return the current control point set as a segment.
                 vertices[endIndex - 1].Type = type;
-                result.Add(new ArraySegment<PathControlPoint>(vertices, startIndex, endIndex - startIndex));
+                result[segmentCount++] = new ArraySegment<PathControlPoint>(vertices, startIndex, endIndex - startIndex);
 
                 // Skip the current control point - as it's the same as the one that's just been returned.
                 startIndex = endIndex + 1;
             }
 
             if (startIndex < endIndex)
-                result.Add(new ArraySegment<PathControlPoint>(vertices, startIndex, endIndex - startIndex));
+                result[segmentCount++] = new ArraySegment<PathControlPoint>(vertices, startIndex, endIndex - startIndex);
 
             static bool isLinear(Vector2 p0, Vector2 p1, Vector2 p2)
                 => Precision.AlmostEquals(0, (p1.Y - p0.Y) * (p2.X - p0.X)
                                              - (p1.X - p0.X) * (p2.Y - p0.Y));
         }
 
-        private static PathControlPoint[] mergeControlPointsLists(List<ArraySegment<PathControlPoint>> controlPointList)
+        private static PathControlPoint[] mergeControlPointsLists(ReadOnlySpan<ArraySegment<PathControlPoint>> controlPointList)
         {
-            if (controlPointList.Count == 1)
+            if (controlPointList.Length == 1)
             {
                 var single = controlPointList[0];
                 if (single.Offset == 0 && single.Count == single.Array!.Length)
@@ -483,13 +508,13 @@ namespace osu.Game.Rulesets.Objects.Legacy
             }
 
             int totalCount = 0;
-            for (int i = 0; i < controlPointList.Count; i++)
+            for (int i = 0; i < controlPointList.Length; i++)
                 totalCount += controlPointList[i].Count;
 
             var mergedArray = new PathControlPoint[totalCount];
             int copyIndex = 0;
 
-            for (int i = 0; i < controlPointList.Count; i++)
+            for (int i = 0; i < controlPointList.Length; i++)
             {
                 var arr = controlPointList[i];
                 arr.AsSpan().CopyTo(mergedArray.AsSpan(copyIndex));
@@ -593,8 +618,18 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
         private List<HitSampleInfo> convertSoundType(LegacyHitSoundType type, SampleBankInfo bankInfo)
         {
-            var soundTypes = new List<HitSampleInfo>();
+            int capacity = 1;
+            if ((type & LegacyHitSoundType.Finish) != 0) capacity++;
+            if ((type & LegacyHitSoundType.Whistle) != 0) capacity++;
+            if ((type & LegacyHitSoundType.Clap) != 0) capacity++;
 
+            var soundTypes = new List<HitSampleInfo>(capacity);
+            populateSamples(soundTypes, type, bankInfo);
+            return soundTypes;
+        }
+
+        private static void populateSamples(ICollection<HitSampleInfo> soundTypes, LegacyHitSoundType type, SampleBankInfo bankInfo)
+        {
             if (string.IsNullOrEmpty(bankInfo.Filename))
             {
                 soundTypes.Add(new LegacyHitSampleInfo(HitSampleInfo.HIT_NORMAL, bankInfo.BankForNormal, bankInfo.Volume, true, bankInfo.CustomSampleBank,
@@ -615,8 +650,6 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
             if (type.HasFlag(LegacyHitSoundType.Clap))
                 soundTypes.Add(new LegacyHitSampleInfo(HitSampleInfo.HIT_CLAP, bankInfo.BankForAdditions, bankInfo.Volume, bankInfo.EditorAutoBank, bankInfo.CustomSampleBank));
-
-            return soundTypes;
         }
 
         private class SampleBankInfo
@@ -661,16 +694,20 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
         public class LegacyHitSampleInfo : HitSampleInfo, IEquatable<LegacyHitSampleInfo>
         {
-            public int CustomSampleBank
-            {
-                get
-                {
-                    if (Suffix != null)
-                        return int.Parse(Suffix);
+            private static readonly string[] custom_sample_bank_strings = Enumerable.Range(0, 64).Select(i => i.ToString()).ToArray();
 
-                    return UseBeatmapSamples ? 1 : 0;
-                }
+            private static string? getCustomSampleBankSuffix(int customSampleBank)
+            {
+                if (customSampleBank < 2)
+                    return null;
+
+                if ((uint)customSampleBank < (uint)custom_sample_bank_strings.Length)
+                    return custom_sample_bank_strings[customSampleBank];
+
+                return customSampleBank.ToString();
             }
+
+            public int CustomSampleBank { get; }
 
             /// <summary>
             /// Whether this hit sample is layered.
@@ -691,11 +728,12 @@ namespace osu.Game.Rulesets.Objects.Legacy
                 : base(
                     name,
                     bank ?? SampleControlPoint.DEFAULT_BANK,
-                    suffix: customSampleBank >= 2 ? customSampleBank.ToString() : null,
+                    suffix: getCustomSampleBankSuffix(customSampleBank),
                     volume,
                     editorAutoBank,
                     useBeatmapSamples: customSampleBank >= 1)
             {
+                CustomSampleBank = customSampleBank;
                 BankSpecified = !string.IsNullOrEmpty(bank);
                 IsLayered = isLayered;
             }
