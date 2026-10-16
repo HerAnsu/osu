@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
@@ -96,6 +96,23 @@ namespace osu.Game.Beatmaps.Legacy
             }
 
             base.GroupItemRemoved(controlPoint);
+        }
+
+        public override ControlPointInfo DeepClone()
+        {
+            var controlPointInfo = new LegacyControlPointInfo();
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                var group = groups[i];
+                var newGroup = controlPointInfo.GroupAt(group.Time, true);
+                var points = group.ControlPoints;
+
+                for (int j = 0; j < points.Count; j++)
+                    newGroup.Add(points[j].DeepClone());
+            }
+
+            return controlPointInfo;
         }
     }
 }

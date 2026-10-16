@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using JetBrains.Annotations;
 using Newtonsoft.Json;
@@ -51,8 +52,18 @@ namespace osu.Game.Rulesets.Osu.Objects
             set
             {
                 path.ControlPoints.Clear();
-                path.ControlPoints.AddRange(value.ControlPoints.Select(c => new PathControlPoint(c.Position, c.Type)));
 
+                var points = value.ControlPoints;
+                int count = points.Count;
+                var array = new PathControlPoint[count];
+
+                for (int i = 0; i < count; i++)
+                {
+                    var c = points[i];
+                    array[i] = new PathControlPoint(c.Position, c.Type);
+                }
+
+                path.ControlPoints.AddRange(array);
                 path.ExpectedDistance.Value = value.ExpectedDistance.Value;
             }
         }
@@ -180,9 +191,18 @@ namespace osu.Game.Rulesets.Osu.Objects
 
             SliderEventGenerator.Generate(events, StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken);
 
-            for (int i = 0; i < events.Count; i++)
+            var pos = Position;
+            int stack = StackHeight;
+            bool classic = ClassicSliderBehaviour;
+            double startTime = StartTime;
+            double spanDuration = SpanDuration;
+            var path = Path;
+            var endPos = EndPosition;
+            var span = CollectionsMarshal.AsSpan(events);
+
+            for (int i = 0; i < span.Length; i++)
             {
-                var e = events[i];
+                ref readonly var e = ref span[i];
 
                 switch (e.Type)
                 {
@@ -192,9 +212,9 @@ namespace osu.Game.Rulesets.Osu.Objects
                             SpanIndex = e.SpanIndex,
                             SpanStartTime = e.SpanStartTime,
                             StartTime = e.Time,
-                            Position = Position + Path.PositionAt(e.PathProgress),
+                            Position = pos + path.PositionAt(e.PathProgress),
                             PathProgress = e.PathProgress,
-                            StackHeight = StackHeight,
+                            StackHeight = stack,
                         });
                         break;
 
@@ -202,9 +222,9 @@ namespace osu.Game.Rulesets.Osu.Objects
                         AddNested(HeadCircle = new SliderHeadCircle
                         {
                             StartTime = e.Time,
-                            Position = Position,
-                            StackHeight = StackHeight,
-                            ClassicSliderBehaviour = ClassicSliderBehaviour,
+                            Position = pos,
+                            StackHeight = stack,
+                            ClassicSliderBehaviour = classic,
                         });
                         break;
 
@@ -213,9 +233,9 @@ namespace osu.Game.Rulesets.Osu.Objects
                         {
                             RepeatIndex = e.SpanIndex,
                             StartTime = e.Time,
-                            Position = EndPosition,
-                            StackHeight = StackHeight,
-                            ClassicSliderBehaviour = ClassicSliderBehaviour,
+                            Position = endPos,
+                            StackHeight = stack,
+                            ClassicSliderBehaviour = classic,
                         });
                         break;
 
@@ -223,9 +243,9 @@ namespace osu.Game.Rulesets.Osu.Objects
                         AddNested(LastRepeat = new SliderRepeat(this)
                         {
                             RepeatIndex = e.SpanIndex,
-                            StartTime = StartTime + (e.SpanIndex + 1) * SpanDuration,
-                            Position = Position + Path.PositionAt(e.PathProgress),
-                            StackHeight = StackHeight,
+                            StartTime = startTime + (e.SpanIndex + 1) * spanDuration,
+                            Position = pos + path.PositionAt(e.PathProgress),
+                            StackHeight = stack,
                             PathProgress = e.PathProgress,
                         });
                         break;
@@ -242,24 +262,33 @@ namespace osu.Game.Rulesets.Osu.Objects
             endPositionCache.Invalidate();
 
             var nested = NestedHitObjects;
-            for (int i = 0; i < nested.Count; i++)
+            int count = nested.Count;
+
+            if (count == 0)
+                return;
+
+            var pos = Position;
+            var endPos = EndPosition;
+            var path = Path;
+
+            for (int i = 0; i < count; i++)
             {
                 switch (nested[i])
                 {
                     case SliderHeadCircle headCircle:
-                        headCircle.Position = Position;
+                        headCircle.Position = pos;
                         break;
 
                     case SliderTailCircle tailCircle:
-                        tailCircle.Position = EndPosition;
+                        tailCircle.Position = endPos;
                         break;
 
                     case SliderRepeat repeat:
-                        repeat.Position = Position + Path.PositionAt(repeat.PathProgress);
+                        repeat.Position = pos + path.PositionAt(repeat.PathProgress);
                         break;
 
                     case SliderTick tick:
-                        tick.Position = Position + Path.PositionAt(tick.PathProgress);
+                        tick.Position = pos + path.PositionAt(tick.PathProgress);
                         break;
                 }
             }
@@ -268,6 +297,15 @@ namespace osu.Game.Rulesets.Osu.Objects
         protected void UpdateNestedSamples()
         {
             this.PopulateNodeSamples();
+
+            var nested = NestedHitObjects;
+            int count = nested.Count;
+
+            if (count == 0)
+            {
+                TailSamples = this.GetNodeSamples(repeatCount + 1);
+                return;
+            }
 
             // TODO: remove this when guaranteed sort is present for samples (https://github.com/ppy/osu/issues/1933)
             HitSampleInfo hitSample = null;
@@ -284,8 +322,7 @@ namespace osu.Game.Rulesets.Osu.Objects
             hitSample ??= samples.Count > 0 ? samples[0] : null;
             HitSampleInfo tickSample = hitSample?.With("slidertick");
 
-            var nested = NestedHitObjects;
-            for (int i = 0; i < nested.Count; i++)
+            for (int i = 0; i < count; i++)
             {
                 switch (nested[i])
                 {

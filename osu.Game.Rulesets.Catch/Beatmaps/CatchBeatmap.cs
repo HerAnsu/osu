@@ -94,10 +94,11 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
                 }
             }
 
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
             bool isSorted = true;
-            for (int i = 1; i < list.Count; i++)
+            for (int i = 1; i < span.Length; i++)
             {
-                if (list[i].StartTime < list[i - 1].StartTime)
+                if (span[i].StartTime < span[i - 1].StartTime)
                 {
                     isSorted = false;
                     break;
@@ -105,7 +106,7 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
             }
 
             if (!isSorted)
-                return list.OrderBy(h => h.StartTime).ToList();
+                list.Sort(static (a, b) => a.StartTime.CompareTo(b.StartTime));
 
             return list;
         }

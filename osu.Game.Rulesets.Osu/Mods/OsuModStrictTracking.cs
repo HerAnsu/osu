@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Localisation;
@@ -125,9 +126,18 @@ namespace osu.Game.Rulesets.Osu.Mods
 
                 SliderEventGenerator.Generate(events, StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken);
 
-                for (int i = 0; i < events.Count; i++)
+                var pos = Position;
+                int stack = StackHeight;
+                float scale = Scale;
+                double startTime = StartTime;
+                double spanDuration = SpanDuration;
+                var path = Path;
+                var endPos = EndPosition;
+                var span = CollectionsMarshal.AsSpan(events);
+
+                for (int i = 0; i < span.Length; i++)
                 {
-                    var e = events[i];
+                    ref readonly var e = ref span[i];
 
                     switch (e.Type)
                     {
@@ -137,9 +147,9 @@ namespace osu.Game.Rulesets.Osu.Mods
                                 SpanIndex = e.SpanIndex,
                                 SpanStartTime = e.SpanStartTime,
                                 StartTime = e.Time,
-                                Position = Position + Path.PositionAt(e.PathProgress),
-                                StackHeight = StackHeight,
-                                Scale = Scale,
+                                Position = pos + path.PositionAt(e.PathProgress),
+                                StackHeight = stack,
+                                Scale = scale,
                                 PathProgress = e.PathProgress,
                             });
                             break;
@@ -148,8 +158,8 @@ namespace osu.Game.Rulesets.Osu.Mods
                             AddNested(HeadCircle = new SliderHeadCircle
                             {
                                 StartTime = e.Time,
-                                Position = Position,
-                                StackHeight = StackHeight,
+                                Position = pos,
+                                StackHeight = stack,
                             });
                             break;
 
@@ -158,8 +168,8 @@ namespace osu.Game.Rulesets.Osu.Mods
                             {
                                 RepeatIndex = e.SpanIndex,
                                 StartTime = e.Time,
-                                Position = EndPosition,
-                                StackHeight = StackHeight
+                                Position = endPos,
+                                StackHeight = stack
                             });
                             break;
 
@@ -167,10 +177,10 @@ namespace osu.Game.Rulesets.Osu.Mods
                             AddNested(new SliderRepeat(this)
                             {
                                 RepeatIndex = e.SpanIndex,
-                                StartTime = StartTime + (e.SpanIndex + 1) * SpanDuration,
-                                Position = Position + Path.PositionAt(e.PathProgress),
-                                StackHeight = StackHeight,
-                                Scale = Scale,
+                                StartTime = startTime + (e.SpanIndex + 1) * spanDuration,
+                                Position = pos + path.PositionAt(e.PathProgress),
+                                StackHeight = stack,
+                                Scale = scale,
                                 PathProgress = e.PathProgress,
                             });
                             break;

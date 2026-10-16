@@ -94,26 +94,24 @@ namespace osu.Game.Rulesets
             LastAppliedDifficultyVersion = LastAppliedDifficultyVersion,
         };
 
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Func<Ruleset>> ruleset_factories = new();
+
         public Ruleset CreateInstance()
         {
             if (!Available)
                 throw new RulesetLoadException(@"Ruleset not available");
 
-            var type = Type.GetType(InstantiationInfo);
+            var factory = ruleset_factories.GetOrAdd(InstantiationInfo, static info =>
+            {
+                var type = Type.GetType(info);
 
-            if (type == null)
-                throw new RulesetLoadException(@"Type lookup failure");
+                if (type == null)
+                    return static () => throw new RulesetLoadException(@"Type lookup failure");
 
-            var ruleset = Activator.CreateInstance(type) as Ruleset;
+                return () => Activator.CreateInstance(type) as Ruleset ?? throw new RulesetLoadException(@"Instantiation failure");
+            });
 
-            if (ruleset == null)
-                throw new RulesetLoadException(@"Instantiation failure");
-
-            // overwrite the pre-populated RulesetInfo with a potentially database attached copy.
-            // TODO: figure if we still want/need this after switching to realm.
-            // ruleset.RulesetInfo = this;
-
-            return ruleset;
+            return factory();
         }
     }
 }

@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
@@ -19,6 +20,7 @@ using osu.Framework.Logging;
 using osu.Game.Overlays;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.UI;
 using osu.Game.Skinning;
 using osu.Game.Storyboards;
@@ -275,7 +277,7 @@ namespace osu.Game.Beatmaps
                 using (var cancellationTokenSource = new CancellationTokenSource(10_000))
                 {
                     // don't apply the default timeout when debugger is attached (may be breakpointing / debugging).
-                    return GetPlayableBeatmap(ruleset, mods ?? Array.Empty<Mod>(), Debugger.IsAttached ? CancellationToken.None : cancellationTokenSource.Token);
+                    return GetPlayableBeatmap(ruleset, mods ?? [], Debugger.IsAttached ? CancellationToken.None : cancellationTokenSource.Token);
                 }
             }
             catch (OperationCanceledException)
@@ -291,7 +293,7 @@ namespace osu.Game.Beatmaps
                 using (var cancellationTokenSource = new CancellationTokenSource(10_000))
                 {
                     // don't apply the default timeout when debugger is attached (may be breakpointing / debugging).
-                    return GetPlayableBeatmap(ruleset, mods ?? Array.Empty<Mod>(), Debugger.IsAttached ? CancellationToken.None : cancellationTokenSource.Token);
+                    return GetPlayableBeatmap(ruleset, mods ?? [], Debugger.IsAttached ? CancellationToken.None : cancellationTokenSource.Token);
                 }
             }
             catch (OperationCanceledException)
@@ -382,24 +384,62 @@ namespace osu.Game.Beatmaps
 
             // Compute default values for hitobjects, including creating nested hitobjects in-case they're needed
             var convertedHitObjects = converted.HitObjects;
-            for (int i = 0; i < convertedHitObjects.Count; i++)
+            var controlPointInfo = converted.ControlPointInfo;
+            var difficulty = converted.Difficulty;
+            bool canCancel = token.CanBeCanceled;
+
+            var hitObjectList = convertedHitObjects as List<HitObject>;
+
+            if (hitObjectList != null)
             {
-                if (token.CanBeCanceled)
-                    token.ThrowIfCancellationRequested();
-                convertedHitObjects[i].ApplyDefaults(converted.ControlPointInfo, converted.Difficulty, token);
+                var hitObjectsSpan = CollectionsMarshal.AsSpan(hitObjectList);
+                for (int i = 0; i < hitObjectsSpan.Length; i++)
+                {
+                    if (canCancel)
+                        token.ThrowIfCancellationRequested();
+                    hitObjectsSpan[i].ApplyDefaults(controlPointInfo, difficulty, token);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < convertedHitObjects.Count; i++)
+                {
+                    if (canCancel)
+                        token.ThrowIfCancellationRequested();
+                    convertedHitObjects[i].ApplyDefaults(controlPointInfo, difficulty, token);
+                }
             }
 
             if (hasMods)
             {
-                for (int i = 0; i < mods.Count; i++)
+                if (hitObjectList != null)
                 {
-                    if (mods[i] is IApplicableToHitObject hitObjectMod)
+                    var hitObjectsSpan = CollectionsMarshal.AsSpan(hitObjectList);
+                    for (int i = 0; i < mods.Count; i++)
                     {
-                        for (int j = 0; j < convertedHitObjects.Count; j++)
+                        if (mods[i] is IApplicableToHitObject hitObjectMod)
                         {
-                            if (token.CanBeCanceled)
-                                token.ThrowIfCancellationRequested();
-                            hitObjectMod.ApplyToHitObject(convertedHitObjects[j]);
+                            for (int j = 0; j < hitObjectsSpan.Length; j++)
+                            {
+                                if (canCancel)
+                                    token.ThrowIfCancellationRequested();
+                                hitObjectMod.ApplyToHitObject(hitObjectsSpan[j]);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < mods.Count; i++)
+                    {
+                        if (mods[i] is IApplicableToHitObject hitObjectMod)
+                        {
+                            for (int j = 0; j < convertedHitObjects.Count; j++)
+                            {
+                                if (canCancel)
+                                    token.ThrowIfCancellationRequested();
+                                hitObjectMod.ApplyToHitObject(convertedHitObjects[j]);
+                            }
                         }
                     }
                 }

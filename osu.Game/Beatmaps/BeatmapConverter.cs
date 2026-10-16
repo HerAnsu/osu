@@ -71,7 +71,9 @@ namespace osu.Game.Beatmaps
             beatmap.BeatmapInfo = original.BeatmapInfo;
             beatmap.ControlPointInfo = original.ControlPointInfo;
             var objects = convertHitObjects(original.HitObjects, original, cancellationToken);
-            beatmap.HitObjects = isSorted(objects) ? objects : objects.OrderBy(s => s.StartTime).ToList();
+            if (!isSorted(objects))
+                objects.Sort(static (a, b) => a.StartTime.CompareTo(b.StartTime));
+            beatmap.HitObjects = objects;
             beatmap.Breaks = original.Breaks;
             beatmap.AudioLeadIn = original.AudioLeadIn;
             beatmap.StackLeniency = original.StackLeniency;
@@ -97,9 +99,11 @@ namespace osu.Game.Beatmaps
 
         private static bool isSorted(List<T> hitObjects)
         {
-            for (int i = 1; i < hitObjects.Count; i++)
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects);
+
+            for (int i = 1; i < span.Length; i++)
             {
-                if (hitObjects[i - 1].StartTime > hitObjects[i].StartTime)
+                if (span[i - 1].StartTime > span[i].StartTime)
                     return false;
             }
 
@@ -110,29 +114,62 @@ namespace osu.Game.Beatmaps
         {
             var result = new List<T>(hitObjects.Count);
 
-            for (int i = 0; i < hitObjects.Count; i++)
+            if (hitObjects is List<HitObject> list)
             {
-                var obj = hitObjects[i];
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
 
-                if (obj is T tObj)
+                for (int i = 0; i < span.Length; i++)
                 {
-                    result.Add(tObj);
-                    continue;
-                }
+                    var obj = span[i];
 
-                if (objectConverted != null)
-                {
-                    int countBefore = result.Count;
-                    ConvertHitObject(obj, beatmap, result, cancellationToken);
-                    int countAdded = result.Count - countBefore;
-                    var convertedList = new List<T>(countAdded);
-                    for (int j = countBefore; j < result.Count; j++)
-                        convertedList.Add(result[j]);
-                    objectConverted.Invoke(obj, convertedList);
+                    if (obj is T tObj)
+                    {
+                        result.Add(tObj);
+                        continue;
+                    }
+
+                    if (objectConverted != null)
+                    {
+                        int countBefore = result.Count;
+                        ConvertHitObject(obj, beatmap, result, cancellationToken);
+                        int countAdded = result.Count - countBefore;
+                        var convertedList = new List<T>(countAdded);
+                        for (int j = countBefore; j < result.Count; j++)
+                            convertedList.Add(result[j]);
+                        objectConverted.Invoke(obj, convertedList);
+                    }
+                    else
+                    {
+                        ConvertHitObject(obj, beatmap, result, cancellationToken);
+                    }
                 }
-                else
+            }
+            else
+            {
+                for (int i = 0; i < hitObjects.Count; i++)
                 {
-                    ConvertHitObject(obj, beatmap, result, cancellationToken);
+                    var obj = hitObjects[i];
+
+                    if (obj is T tObj)
+                    {
+                        result.Add(tObj);
+                        continue;
+                    }
+
+                    if (objectConverted != null)
+                    {
+                        int countBefore = result.Count;
+                        ConvertHitObject(obj, beatmap, result, cancellationToken);
+                        int countAdded = result.Count - countBefore;
+                        var convertedList = new List<T>(countAdded);
+                        for (int j = countBefore; j < result.Count; j++)
+                            convertedList.Add(result[j]);
+                        objectConverted.Invoke(obj, convertedList);
+                    }
+                    else
+                    {
+                        ConvertHitObject(obj, beatmap, result, cancellationToken);
+                    }
                 }
             }
 

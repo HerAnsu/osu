@@ -2,6 +2,8 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using osu.Framework.Bindables;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
@@ -81,12 +83,47 @@ namespace osu.Game.Rulesets.Osu.Objects
 
         private HitObjectProperty<int> stackHeight;
 
-        public Bindable<int> StackHeightBindable => stackHeight.Bindable;
+        private bool stackHeightBindableSubscribed;
+
+        public Bindable<int> StackHeightBindable
+        {
+            get
+            {
+                var bindable = stackHeight.Bindable;
+
+                if (!stackHeightBindableSubscribed)
+                {
+                    stackHeightBindableSubscribed = true;
+                    bindable.ValueChanged += onStackHeightBindableChanged;
+                }
+
+                return bindable;
+            }
+        }
+
+        private void onStackHeightBindableChanged(ValueChangedEvent<int> height) => updateNestedStackHeight(height.NewValue);
 
         public int StackHeight
         {
             get => stackHeight.Value;
-            set => stackHeight.Value = value;
+            set
+            {
+                stackHeight.Value = value;
+                updateNestedStackHeight(value);
+            }
+        }
+
+        private void updateNestedStackHeight(int value)
+        {
+            var nested = NestedHitObjects;
+            int count = nested.Count;
+            if (count == 0) return;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (nested[i] is OsuHitObject osuHitObject)
+                    osuHitObject.StackHeight = value;
+            }
         }
 
         public virtual Vector2 StackOffset => new Vector2(StackHeight * Scale * -6.4f);
@@ -153,18 +190,6 @@ namespace osu.Game.Rulesets.Osu.Objects
         {
             get => lastInCombo.Value;
             set => lastInCombo.Value = value;
-        }
-
-        protected OsuHitObject()
-        {
-            StackHeightBindable.BindValueChanged(height =>
-            {
-                foreach (var nested in NestedHitObjects)
-                {
-                    if (nested is OsuHitObject osuHitObject)
-                        osuHitObject.StackHeight = height.NewValue;
-                }
-            });
         }
 
         protected override void ApplyDefaultsToSelf(ControlPointInfo controlPointInfo, IBeatmapDifficultyInfo difficulty)

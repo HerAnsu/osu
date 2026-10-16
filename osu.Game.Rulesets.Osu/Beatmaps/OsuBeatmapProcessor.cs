@@ -35,13 +35,31 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
             // For sanity, ensures that both the first hitobject and the first hitobject after a spinner start a new combo.
             // This is normally enforced by the legacy decoder, but is not enforced by the editor.
             var beatmapObjects = Beatmap.HitObjects;
-            for (int i = 0; i < beatmapObjects.Count; i++)
+
+            if (beatmapObjects is List<HitObject> list)
             {
-                if (beatmapObjects[i] is IHasComboInformation obj)
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+
+                for (int i = 0; i < span.Length; i++)
                 {
-                    if (obj is not Spinner && (lastObj == null || lastObj is Spinner))
-                        obj.NewCombo = true;
-                    lastObj = obj;
+                    if (span[i] is IHasComboInformation obj)
+                    {
+                        if (obj is not Spinner && (lastObj == null || lastObj is Spinner))
+                            obj.NewCombo = true;
+                        lastObj = obj;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < beatmapObjects.Count; i++)
+                {
+                    if (beatmapObjects[i] is IHasComboInformation obj)
+                    {
+                        if (obj is not Spinner && (lastObj == null || lastObj is Spinner))
+                            obj.NewCombo = true;
+                        lastObj = obj;
+                    }
                 }
             }
 
@@ -74,15 +92,25 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
 
             if (hitObjects.Count > 0)
             {
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects);
+
                 // Reset stacking
-                for (int i = 0; i < hitObjects.Count; i++)
-                    hitObjects[i].StackHeight = 0;
+                for (int i = 0; i < span.Length; i++)
+                    span[i].StackHeight = 0;
 
                 if (beatmap.BeatmapVersion >= 6)
-                    applyStacking(beatmap, hitObjects, 0, hitObjects.Count - 1);
+                    applyStacking(beatmap, hitObjects, 0, span.Length - 1);
                 else
                     applyStackingOld(beatmap, hitObjects);
             }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static bool isStacked(Vector2 a, Vector2 b)
+        {
+            float dx = a.X - b.X;
+            float dy = a.Y - b.Y;
+            return dx * dx + dy * dy < stack_distance_squared;
         }
 
         private static void applyStacking(IBeatmap beatmap, List<OsuHitObject> hitObjects, int startIndex, int endIndex)
@@ -91,33 +119,36 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
             ArgumentOutOfRangeException.ThrowIfNegative(startIndex);
             ArgumentOutOfRangeException.ThrowIfNegative(endIndex);
 
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects);
+
+            float stackLeniency = float.IsFinite(beatmap.StackLeniency) ? beatmap.StackLeniency : 0;
             int extendedEndIndex = endIndex;
 
-            if (endIndex < hitObjects.Count - 1)
+            if (endIndex < span.Length - 1)
             {
                 // Extend the end index to include objects they are stacked on
                 for (int i = endIndex; i >= startIndex; i--)
                 {
                     int stackBaseIndex = i;
 
-                    for (int n = stackBaseIndex + 1; n < hitObjects.Count; n++)
+                    for (int n = stackBaseIndex + 1; n < span.Length; n++)
                     {
-                        OsuHitObject stackBaseObject = hitObjects[stackBaseIndex];
+                        OsuHitObject stackBaseObject = span[stackBaseIndex];
                         if (stackBaseObject is Spinner) break;
 
-                        OsuHitObject objectN = hitObjects[n];
+                        OsuHitObject objectN = span[n];
                         if (objectN is Spinner)
                             continue;
 
                         double endTime = stackBaseObject.GetEndTime();
-                        float stackThreshold = calculateStackThreshold(beatmap, objectN);
+                        float stackThreshold = calculateStackThreshold(stackLeniency, objectN.TimePreempt);
 
                         if (objectN.StartTime - endTime > stackThreshold)
                             // We are no longer within stacking range of the next object.
                             break;
 
-                        if (Vector2.DistanceSquared(stackBaseObject.Position, objectN.Position) < stack_distance_squared
-                            || (stackBaseObject is Slider && Vector2.DistanceSquared(stackBaseObject.EndPosition, objectN.Position) < stack_distance_squared))
+                        if (isStacked(stackBaseObject.Position, objectN.Position)
+                            || (stackBaseObject is Slider && isStacked(stackBaseObject.EndPosition, objectN.Position)))
                         {
                             stackBaseIndex = n;
 
@@ -129,7 +160,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                     if (stackBaseIndex > extendedEndIndex)
                     {
                         extendedEndIndex = stackBaseIndex;
-                        if (extendedEndIndex == hitObjects.Count - 1)
+                        if (extendedEndIndex == span.Length - 1)
                             break;
                     }
                 }
@@ -152,10 +183,10 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                  * 2 and 1 will be ignored in the i loop because they already have a stack value.
                  */
 
-                OsuHitObject objectI = hitObjects[i];
+                OsuHitObject objectI = span[i];
                 if (objectI.StackHeight != 0 || objectI is Spinner) continue;
 
-                float stackThreshold = calculateStackThreshold(beatmap, objectI);
+                float stackThreshold = calculateStackThreshold(stackLeniency, objectI.TimePreempt);
 
                 /* If this object is a hitcircle, then we enter this "special" case.
                  * It either ends with a stack of hitcircles only, or a stack of hitcircles that are underneath a slider.
@@ -165,7 +196,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                 {
                     while (--n >= 0)
                     {
-                        OsuHitObject objectN = hitObjects[n];
+                        OsuHitObject objectN = span[n];
                         if (objectN is Spinner) continue;
 
                         double endTime = objectN.GetEndTime();
@@ -189,7 +220,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                          *        o <- hitCircle has stack of -1
                          *         o <- hitCircle has stack of -2
                          */
-                        if (objectN is Slider && Vector2.DistanceSquared(objectN.EndPosition, objectI.Position) < stack_distance_squared)
+                        if (objectN is Slider && isStacked(objectN.EndPosition, objectI.Position))
                         {
                             int offset = objectI.StackHeight - objectN.StackHeight + 1;
                             Vector2 endPosition = objectN.EndPosition;
@@ -197,8 +228,8 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                             for (int j = n + 1; j <= i; j++)
                             {
                                 // For each object which was declared under this slider, we will offset it to appear *below* the slider end (rather than above).
-                                OsuHitObject objectJ = hitObjects[j];
-                                if (Vector2.DistanceSquared(endPosition, objectJ.Position) < stack_distance_squared)
+                                OsuHitObject objectJ = span[j];
+                                if (isStacked(endPosition, objectJ.Position))
                                     objectJ.StackHeight -= offset;
                             }
 
@@ -207,7 +238,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                             break;
                         }
 
-                        if (Vector2.DistanceSquared(objectN.Position, objectI.Position) < stack_distance_squared)
+                        if (isStacked(objectN.Position, objectI.Position))
                         {
                             // Keep processing as if there are no sliders.  If we come across a slider, this gets cancelled out.
                             //NOTE: Sliders with start positions stacking are a special case that is also handled here.
@@ -224,14 +255,14 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                      */
                     while (--n >= startIndex)
                     {
-                        OsuHitObject objectN = hitObjects[n];
+                        OsuHitObject objectN = span[n];
                         if (objectN is Spinner) continue;
 
                         if (objectI.StartTime - objectN.StartTime > stackThreshold)
                             // We are no longer within stacking range of the previous object.
                             break;
 
-                        if (Vector2.DistanceSquared(objectN.EndPosition, objectI.Position) < stack_distance_squared)
+                        if (isStacked(objectN.EndPosition, objectI.Position))
                         {
                             objectN.StackHeight = objectI.StackHeight + 1;
                             objectI = objectN;
@@ -243,16 +274,19 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
 
         private static void applyStackingOld(IBeatmap beatmap, List<OsuHitObject> hitObjects)
         {
-            for (int i = 0; i < hitObjects.Count; i++)
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects);
+            float stackLeniency = float.IsFinite(beatmap.StackLeniency) ? beatmap.StackLeniency : 0;
+
+            for (int i = 0; i < span.Length; i++)
             {
-                OsuHitObject currHitObject = hitObjects[i];
+                OsuHitObject currHitObject = span[i];
 
                 if (currHitObject.StackHeight != 0 && !(currHitObject is Slider))
                     continue;
 
                 double startTime = currHitObject.GetEndTime();
                 int sliderStack = 0;
-                float stackThreshold = calculateStackThreshold(beatmap, currHitObject);
+                float stackThreshold = calculateStackThreshold(stackLeniency, currHitObject.TimePreempt);
                 Vector2 currPosition = currHitObject.Position;
 
                 // The start position of the hitobject, or the position at the end of the path if the hitobject is a slider
@@ -260,9 +294,9 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                     ? currSlider.Position + currSlider.Path.PositionAt(1)
                     : currPosition;
 
-                for (int j = i + 1; j < hitObjects.Count; j++)
+                for (int j = i + 1; j < span.Length; j++)
                 {
-                    if (hitObjects[j].StartTime - stackThreshold > startTime)
+                    if (span[j].StartTime - stackThreshold > startTime)
                         break;
 
                     // Note the use of `StartTime` in the code below doesn't match stable's use of `EndTime`.
@@ -272,17 +306,17 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                     // Effects of this can be seen on https://osu.ppy.sh/beatmapsets/243#osu/1146 at sliders around 86647 ms, where
                     // if we use `EndTime` here it would result in unexpected stacking.
 
-                    if (Vector2.DistanceSquared(hitObjects[j].Position, currPosition) < stack_distance_squared)
+                    if (isStacked(span[j].Position, currPosition))
                     {
                         currHitObject.StackHeight++;
-                        startTime = hitObjects[j].StartTime;
+                        startTime = span[j].StartTime;
                     }
-                    else if (Vector2.DistanceSquared(hitObjects[j].Position, position2) < stack_distance_squared)
+                    else if (isStacked(span[j].Position, position2))
                     {
                         // Case for sliders - bump notes down and right, rather than up and left.
                         sliderStack++;
-                        hitObjects[j].StackHeight -= sliderStack;
-                        startTime = hitObjects[j].StartTime;
+                        span[j].StackHeight -= sliderStack;
+                        startTime = span[j].StartTime;
                     }
                 }
             }
@@ -297,12 +331,13 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
         /// see <see cref="OsuHitObject.ApplyDefaultsToSelf"/> using <see cref="IBeatmapDifficultyInfo.DifficultyRangeInt"/> when calculating it.
         /// Slider ticks and end circles are the exception to that, but they do not matter for stacking.
         /// </remarks>
-        private static float calculateStackThreshold(IBeatmap beatmap, OsuHitObject hitObject)
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static float calculateStackThreshold(float stackLeniency, double timePreempt)
         {
-            if (!float.IsFinite(beatmap.StackLeniency) || !double.IsFinite(hitObject.TimePreempt))
+            if (!double.IsFinite(timePreempt))
                 return 0;
 
-            float threshold = (int)hitObject.TimePreempt * beatmap.StackLeniency;
+            float threshold = (int)timePreempt * stackLeniency;
             return float.IsFinite(threshold) && threshold > 0 ? threshold : 0;
         }
     }

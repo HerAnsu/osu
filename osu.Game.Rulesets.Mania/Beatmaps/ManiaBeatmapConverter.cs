@@ -131,6 +131,20 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
         public override bool CanConvert()
         {
             var hitObjects = Beatmap.HitObjects;
+
+            if (hitObjects is List<HitObject> list)
+            {
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+
+                for (int i = 0; i < span.Length; i++)
+                {
+                    if (span[i] is not IHasXPosition)
+                        return false;
+                }
+
+                return true;
+            }
+
             for (int i = 0; i < hitObjects.Count; i++)
             {
                 if (hitObjects[i] is not IHasXPosition)

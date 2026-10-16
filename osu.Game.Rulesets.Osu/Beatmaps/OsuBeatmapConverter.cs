@@ -25,6 +25,20 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
         public override bool CanConvert()
         {
             var hitObjects = Beatmap.HitObjects;
+
+            if (hitObjects is List<HitObject> list)
+            {
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+
+                for (int i = 0; i < span.Length; i++)
+                {
+                    if (span[i] is not IHasPosition)
+                        return false;
+                }
+
+                return true;
+            }
+
             for (int i = 0; i < hitObjects.Count; i++)
             {
                 if (hitObjects[i] is not IHasPosition)
@@ -38,12 +52,12 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
         {
             var positionData = original as IHasPosition;
             var comboData = original as IHasCombo;
-            var sliderVelocityData = original as IHasSliderVelocity;
-            var generateTicksData = original as IHasGenerateTicks;
 
             switch (original)
             {
                 case IHasPathWithRepeats curveData:
+                    var sliderVelocityData = original as IHasSliderVelocity;
+                    var generateTicksData = original as IHasGenerateTicks;
                     target.Add(new Slider
                     {
                         StartTime = original.StartTime,

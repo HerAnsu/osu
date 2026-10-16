@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using osu.Framework.Utils;
 using osu.Game.Audio;
@@ -60,21 +61,45 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
                 double lastScrollSpeed = 1;
 
                 var originalHitObjects = original.HitObjects;
-                for (int i = 0; i < originalHitObjects.Count; i++)
+                if (originalHitObjects is List<HitObject> originalList)
                 {
-                    HitObject hitObject = originalHitObjects[i];
-                    if (hitObject is not IHasSliderVelocity hasSliderVelocity) continue;
-
-                    double nextScrollSpeed = hasSliderVelocity.SliderVelocityMultiplier;
-                    EffectControlPoint currentEffectPoint = converted.ControlPointInfo.EffectPointAt(hitObject.StartTime);
-
-                    if (!Precision.AlmostEquals(lastScrollSpeed, nextScrollSpeed, acceptableDifference: currentEffectPoint.ScrollSpeedBindable.Precision))
+                    var span = CollectionsMarshal.AsSpan(originalList);
+                    for (int i = 0; i < span.Length; i++)
                     {
-                        converted.ControlPointInfo.Add(hitObject.StartTime, new EffectControlPoint
+                        HitObject hitObject = span[i];
+                        if (hitObject is not IHasSliderVelocity hasSliderVelocity) continue;
+
+                        double nextScrollSpeed = hasSliderVelocity.SliderVelocityMultiplier;
+                        EffectControlPoint currentEffectPoint = converted.ControlPointInfo.EffectPointAt(hitObject.StartTime);
+
+                        if (!Precision.AlmostEquals(lastScrollSpeed, nextScrollSpeed, acceptableDifference: currentEffectPoint.ScrollSpeedBindable.Precision))
                         {
-                            KiaiMode = currentEffectPoint.KiaiMode,
-                            ScrollSpeed = lastScrollSpeed = nextScrollSpeed,
-                        });
+                            converted.ControlPointInfo.Add(hitObject.StartTime, new EffectControlPoint
+                            {
+                                KiaiMode = currentEffectPoint.KiaiMode,
+                                ScrollSpeed = lastScrollSpeed = nextScrollSpeed,
+                            });
+                        }
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < originalHitObjects.Count; i++)
+                    {
+                        HitObject hitObject = originalHitObjects[i];
+                        if (hitObject is not IHasSliderVelocity hasSliderVelocity) continue;
+
+                        double nextScrollSpeed = hasSliderVelocity.SliderVelocityMultiplier;
+                        EffectControlPoint currentEffectPoint = converted.ControlPointInfo.EffectPointAt(hitObject.StartTime);
+
+                        if (!Precision.AlmostEquals(lastScrollSpeed, nextScrollSpeed, acceptableDifference: currentEffectPoint.ScrollSpeedBindable.Precision))
+                        {
+                            converted.ControlPointInfo.Add(hitObject.StartTime, new EffectControlPoint
+                            {
+                                KiaiMode = currentEffectPoint.KiaiMode,
+                                ScrollSpeed = lastScrollSpeed = nextScrollSpeed,
+                            });
+                        }
                     }
                 }
             }
@@ -84,13 +109,14 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
                 // Post processing step to transform mania hit objects with the same start time into strong hits
                 var hitObjects = converted.HitObjects;
                 var deduped = new List<TaikoHitObject>(hitObjects.Count);
+                var span = CollectionsMarshal.AsSpan(hitObjects);
 
                 int i = 0;
-                while (i < hitObjects.Count)
+                while (i < span.Length)
                 {
-                    TaikoHitObject first = hitObjects[i];
+                    TaikoHitObject first = span[i];
                     int j = i + 1;
-                    while (j < hitObjects.Count && hitObjects[j].StartTime == first.StartTime)
+                    while (j < span.Length && span[j].StartTime == first.StartTime)
                         j++;
 
                     if (j > i + 1 && first is TaikoStrongableHitObject strong)

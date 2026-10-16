@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using JetBrains.Annotations;
 using Newtonsoft.Json;
@@ -114,27 +115,37 @@ namespace osu.Game.Rulesets.Objects
 
             if (nestedHitObjects.Count > 0)
             {
+                var nestedSpan = CollectionsMarshal.AsSpan(nestedHitObjects);
+
                 if (this is IHasComboInformation hasCombo)
                 {
-                    for (int i = 0; i < nestedHitObjects.Count; i++)
+                    var comboIndexBindable = hasCombo.ComboIndexBindable;
+                    var comboIndexWithOffsetsBindable = hasCombo.ComboIndexWithOffsetsBindable;
+                    var indexInCurrentComboBindable = hasCombo.IndexInCurrentComboBindable;
+                    bool canCancel = cancellationToken.CanBeCanceled;
+
+                    for (int i = 0; i < nestedSpan.Length; i++)
                     {
-                        if (cancellationToken.CanBeCanceled)
+                        if (canCancel)
                             cancellationToken.ThrowIfCancellationRequested();
 
-                        if (nestedHitObjects[i] is IHasComboInformation n)
+                        if (nestedSpan[i] is IHasComboInformation n)
                         {
-                            n.ComboIndexBindable.BindTo(hasCombo.ComboIndexBindable);
-                            n.ComboIndexWithOffsetsBindable.BindTo(hasCombo.ComboIndexWithOffsetsBindable);
-                            n.IndexInCurrentComboBindable.BindTo(hasCombo.IndexInCurrentComboBindable);
+                            n.ComboIndexBindable.BindTo(comboIndexBindable);
+                            n.ComboIndexWithOffsetsBindable.BindTo(comboIndexWithOffsetsBindable);
+                            n.IndexInCurrentComboBindable.BindTo(indexInCurrentComboBindable);
                         }
                     }
                 }
 
-                if (nestedHitObjects.Count > 1 && !isSorted(nestedHitObjects))
+                if (nestedSpan.Length > 1 && !isSorted(nestedSpan))
+                {
                     nestedHitObjects.Sort(start_time_comparison);
+                    nestedSpan = CollectionsMarshal.AsSpan(nestedHitObjects);
+                }
 
-                for (int i = 0; i < nestedHitObjects.Count; i++)
-                    nestedHitObjects[i].ApplyDefaults(controlPointInfo, difficulty, cancellationToken);
+                for (int i = 0; i < nestedSpan.Length; i++)
+                    nestedSpan[i].ApplyDefaults(controlPointInfo, difficulty, cancellationToken);
 
                 // `ApplyDefaults()` may be called multiple times on a single hitobject.
                 // to prevent subscribing to `StartTimeBindable.ValueChanged` multiple times with the same callback,
@@ -156,16 +167,17 @@ namespace osu.Game.Rulesets.Objects
         private void onStartTimeChanged(ValueChangedEvent<double> time)
         {
             double offset = time.NewValue - time.OldValue;
+            var span = CollectionsMarshal.AsSpan(nestedHitObjects);
 
-            for (int i = 0; i < nestedHitObjects.Count; i++)
-                nestedHitObjects[i].StartTime += offset;
+            for (int i = 0; i < span.Length; i++)
+                span[i].StartTime += offset;
         }
 
-        private static bool isSorted(List<HitObject> list)
+        private static bool isSorted(ReadOnlySpan<HitObject> span)
         {
-            for (int i = 1; i < list.Count; i++)
+            for (int i = 1; i < span.Length; i++)
             {
-                if (list[i - 1].StartTime > list[i].StartTime)
+                if (span[i - 1].StartTime > span[i].StartTime)
                     return false;
             }
 
@@ -225,8 +237,6 @@ namespace osu.Game.Rulesets.Objects
 
         public IList<HitSampleInfo> CreateSlidingSamples()
         {
-            var slidingSamples = new List<HitSampleInfo>();
-
             HitSampleInfo normalSample = null;
             HitSampleInfo whistleSample = null;
             var samples = Samples;
@@ -242,6 +252,11 @@ namespace osu.Game.Rulesets.Objects
                 if (normalSample != null && whistleSample != null)
                     break;
             }
+
+            if (normalSample == null && whistleSample == null)
+                return [];
+
+            var slidingSamples = new List<HitSampleInfo>(2);
 
             if (normalSample != null)
                 slidingSamples.Add(normalSample.With("sliderslide"));

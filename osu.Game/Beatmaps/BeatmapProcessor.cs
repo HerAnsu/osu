@@ -1,6 +1,9 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
 
 namespace osu.Game.Beatmaps
@@ -22,12 +25,28 @@ namespace osu.Game.Beatmaps
             IHasComboInformation? lastObj = null;
 
             var hitObjects = Beatmap.HitObjects;
-            for (int i = 0; i < hitObjects.Count; i++)
+
+            if (hitObjects is List<HitObject> list)
             {
-                if (hitObjects[i] is IHasComboInformation obj)
+                var span = CollectionsMarshal.AsSpan(list);
+                for (int i = 0; i < span.Length; i++)
                 {
-                    obj.UpdateComboInformation(lastObj);
-                    lastObj = obj;
+                    if (span[i] is IHasComboInformation obj)
+                    {
+                        obj.UpdateComboInformation(lastObj);
+                        lastObj = obj;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < hitObjects.Count; i++)
+                {
+                    if (hitObjects[i] is IHasComboInformation obj)
+                    {
+                        obj.UpdateComboInformation(lastObj);
+                        lastObj = obj;
+                    }
                 }
             }
         }

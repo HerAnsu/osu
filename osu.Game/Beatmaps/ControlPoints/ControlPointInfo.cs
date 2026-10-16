@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using JetBrains.Annotations;
 using Newtonsoft.Json;
 using osu.Framework.Bindables;
@@ -34,7 +35,7 @@ namespace osu.Game.Beatmaps.ControlPoints
         [JsonProperty]
         public IBindableList<ControlPointGroup> Groups => groups;
 
-        private readonly BindableList<ControlPointGroup> groups = new BindableList<ControlPointGroup>();
+        protected readonly BindableList<ControlPointGroup> groups = new BindableList<ControlPointGroup>();
 
         /// <summary>
         /// All timing points.
@@ -366,6 +367,39 @@ namespace osu.Game.Beatmaps.ControlPoints
         {
             ArgumentNullException.ThrowIfNull(list);
 
+            if (list is List<T> concreteList)
+                return BinarySearchWithFallback(CollectionsMarshal.AsSpan(concreteList), time, fallback);
+
+            return binarySearchWithFallbackSlow(list, time, fallback);
+        }
+
+        public static T BinarySearchWithFallback<T>(ReadOnlySpan<T> span, double time, T fallback)
+            where T : class, IControlPoint
+        {
+            int count = span.Length;
+            if (count == 0)
+                return fallback;
+
+            if (count == 1)
+                return time >= span[0].Time ? span[0] : fallback;
+
+            if (time >= span[^1].Time)
+                return span[^1];
+
+            if (time < span[0].Time)
+                return fallback;
+
+            int index = BinarySearch(span, time, EqualitySelection.Rightmost);
+
+            if (index < 0)
+                index = ~index - 1;
+
+            return (uint)index < (uint)count ? span[index] : fallback;
+        }
+
+        private static T binarySearchWithFallbackSlow<T>(IReadOnlyList<T> list, double time, T fallback)
+            where T : class, IControlPoint
+        {
             int count = list.Count;
             if (count == 0)
                 return fallback;
@@ -379,7 +413,7 @@ namespace osu.Game.Beatmaps.ControlPoints
             if (time < list[0].Time)
                 return fallback;
 
-            int index = BinarySearch(list, time, EqualitySelection.Rightmost);
+            int index = binarySearchSlow(list, time, EqualitySelection.Rightmost);
 
             if (index < 0)
                 index = ~index - 1;
@@ -398,6 +432,39 @@ namespace osu.Game.Beatmaps.ControlPoints
         {
             ArgumentNullException.ThrowIfNull(list);
 
+            if (list is List<T> concreteList)
+                return BinarySearch(CollectionsMarshal.AsSpan(concreteList), time);
+
+            return binarySearchSlow(list, time);
+        }
+
+        public static T BinarySearch<T>(ReadOnlySpan<T> span, double time)
+            where T : class, IControlPoint
+        {
+            int count = span.Length;
+            if (count == 0)
+                return null;
+
+            if (count == 1)
+                return time >= span[0].Time ? span[0] : null;
+
+            if (time >= span[^1].Time)
+                return span[^1];
+
+            if (time < span[0].Time)
+                return null;
+
+            int index = BinarySearch(span, time, EqualitySelection.Rightmost);
+
+            if (index < 0)
+                index = ~index - 1;
+
+            return index >= 0 ? span[index] : null;
+        }
+
+        private static T binarySearchSlow<T>(IReadOnlyList<T> list, double time)
+            where T : class, IControlPoint
+        {
             int count = list.Count;
             if (count == 0)
                 return null;
@@ -411,7 +478,7 @@ namespace osu.Game.Beatmaps.ControlPoints
             if (time < list[0].Time)
                 return null;
 
-            int index = BinarySearch(list, time, EqualitySelection.Rightmost);
+            int index = binarySearchSlow(list, time, EqualitySelection.Rightmost);
 
             if (index < 0)
                 index = ~index - 1;
@@ -431,6 +498,76 @@ namespace osu.Game.Beatmaps.ControlPoints
         {
             ArgumentNullException.ThrowIfNull(list);
 
+            if (list is List<T> concreteList)
+                return BinarySearch(CollectionsMarshal.AsSpan(concreteList), time, equalitySelection);
+
+            return binarySearchSlow(list, time, equalitySelection);
+        }
+
+        public static int BinarySearch<T>(ReadOnlySpan<T> span, double time, EqualitySelection equalitySelection)
+            where T : class, IControlPoint
+        {
+            int n = span.Length;
+
+            if (n == 0)
+                return -1;
+
+            if (time < span[0].Time)
+                return -1;
+
+            if (time > span[^1].Time)
+                return ~n;
+
+            int l = 0;
+            int r = n - 1;
+            bool equalityFound = false;
+
+            while (l <= r)
+            {
+                int pivot = l + ((r - l) >> 1);
+                double itemTime = span[pivot].Time;
+
+                if (itemTime < time)
+                    l = pivot + 1;
+                else if (itemTime > time)
+                    r = pivot - 1;
+                else
+                {
+                    equalityFound = true;
+
+                    switch (equalitySelection)
+                    {
+                        case EqualitySelection.Leftmost:
+                            r = pivot - 1;
+                            break;
+
+                        case EqualitySelection.Rightmost:
+                            l = pivot + 1;
+                            break;
+
+                        default:
+                        case EqualitySelection.FirstFound:
+                            return pivot;
+                    }
+                }
+            }
+
+            if (!equalityFound) return ~l;
+
+            switch (equalitySelection)
+            {
+                case EqualitySelection.Leftmost:
+                    return l;
+
+                default:
+                case EqualitySelection.Rightmost:
+                    return l - 1;
+            }
+        }
+
+        private static int binarySearchSlow<T>(IReadOnlyList<T> list, double time, EqualitySelection equalitySelection)
+            where T : class, IControlPoint
+        {
             int n = list.Count;
 
             if (n == 0)
@@ -548,12 +685,19 @@ namespace osu.Game.Beatmaps.ControlPoints
             raiseControlPointsChanged();
         }
 
-        public ControlPointInfo DeepClone()
+        public virtual ControlPointInfo DeepClone()
         {
             var controlPointInfo = (ControlPointInfo)Activator.CreateInstance(GetType())!;
 
-            foreach (var point in AllControlPoints)
-                controlPointInfo.Add(point.Time, point.DeepClone());
+            for (int i = 0; i < groups.Count; i++)
+            {
+                var group = groups[i];
+                var newGroup = controlPointInfo.GroupAt(group.Time, true);
+                var points = group.ControlPoints;
+
+                for (int j = 0; j < points.Count; j++)
+                    newGroup.Add(points[j].DeepClone());
+            }
 
             return controlPointInfo;
         }

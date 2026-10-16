@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Newtonsoft.Json;
 using osu.Framework.Bindables;
@@ -94,9 +95,13 @@ namespace osu.Game.Rulesets.Catch.Objects
 
             SliderEventGenerator.Generate(events, StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken);
 
-            for (int eventIndex = 0; eventIndex < events.Count; eventIndex++)
+            var eventsSpan = CollectionsMarshal.AsSpan(events);
+            float effectiveX = EffectiveX;
+            var path = Path;
+
+            for (int eventIndex = 0; eventIndex < eventsSpan.Length; eventIndex++)
             {
-                var e = events[eventIndex];
+                ref readonly var e = ref eventsSpan[eventIndex];
 
                 // generate tiny droplets since the last point
                 if (lastEvent != null)
@@ -116,7 +121,7 @@ namespace osu.Game.Rulesets.Catch.Objects
                             AddNested(new TinyDroplet
                             {
                                 StartTime = t + lastEvent.Value.Time,
-                                X = EffectiveX + Path.PositionAt(lastEvent.Value.PathProgress + (t / sinceLastTick) * (e.PathProgress - lastEvent.Value.PathProgress)).X,
+                                X = effectiveX + path.PositionAt(lastEvent.Value.PathProgress + (t / sinceLastTick) * (e.PathProgress - lastEvent.Value.PathProgress)).X,
                             });
                         }
                     }
@@ -133,7 +138,7 @@ namespace osu.Game.Rulesets.Catch.Objects
                         {
                             Samples = dropletSamples,
                             StartTime = e.Time,
-                            X = EffectiveX + Path.PositionAt(e.PathProgress).X,
+                            X = effectiveX + path.PositionAt(e.PathProgress).X,
                         });
                         break;
 
@@ -144,7 +149,7 @@ namespace osu.Game.Rulesets.Catch.Objects
                         {
                             Samples = this.GetNodeSamples(nodeIndex++),
                             StartTime = e.Time,
-                            X = EffectiveX + Path.PositionAt(e.PathProgress).X,
+                            X = effectiveX + path.PositionAt(e.PathProgress).X,
                         });
                         break;
                 }
