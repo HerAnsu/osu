@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -59,8 +59,21 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="p">The value of <i>p</i> to calculate the norm for.</param>
         /// <param name="values">The coefficients of the vector.</param>
         /// <returns>The <i>p</i>-norm of the vector.</returns>
-        public static double Norm(double p, params double[] values)
+        public static double Norm(double p, params ReadOnlySpan<double> values)
         {
+            if (values.IsEmpty)
+                return 0;
+
+            if (p == 2)
+            {
+                double sumSquares = 0;
+
+                foreach (double x in values)
+                    sumSquares += x * x;
+
+                return Math.Sqrt(sumSquares);
+            }
+
             double sum = 0;
 
             foreach (double x in values)

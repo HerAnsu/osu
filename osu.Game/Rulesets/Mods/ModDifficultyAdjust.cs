@@ -83,7 +83,7 @@ namespace osu.Game.Rulesets.Mods
             }
         }
 
-        protected bool IsExactlyOneSettingChanged(params DifficultyBindable[] difficultySettings)
+        protected bool IsExactlyOneSettingChanged(params ReadOnlySpan<DifficultyBindable> difficultySettings)
         {
             DifficultyBindable? changedSetting = null;
 

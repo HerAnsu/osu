@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Linq;
 using osu.Framework.Localisation;
 using osu.Game.Online.API;
@@ -44,7 +45,7 @@ namespace osu.Game.Beatmaps
             return new RomanisableString($"{metadata.GetPreferred(true)}".Trim(), $"{metadata.GetPreferred(false)}".Trim());
         }
 
-        public static bool Match(this IBeatmapInfo beatmapInfo, params FilterCriteria.OptionalTextFilter[] filters)
+        public static bool Match(this IBeatmapInfo beatmapInfo, params ReadOnlySpan<FilterCriteria.OptionalTextFilter> filters)
         {
             foreach (var filter in filters)
             {
