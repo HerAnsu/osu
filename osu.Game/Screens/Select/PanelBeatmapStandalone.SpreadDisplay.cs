@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -158,12 +159,27 @@ namespace osu.Game.Screens.Select
                 preceding.Clear();
                 succeeding.Clear();
 
-                var otherStarDifficulties = Beatmap.Value.BeatmapSet!.Beatmaps
-                                                   .Except([Beatmap.Value])
-                                                   .Where(b => b.AllowGameplayWithRuleset(ruleset.Value, showConvertedBeatmaps.Value))
-                                                   .OrderBy(b => b.StarRating)
-                                                   .Select(b => b.StarRating)
-                                                   .ToList();
+                var currentBeatmap = Beatmap.Value;
+                var set = currentBeatmap.BeatmapSet;
+                var currentRuleset = ruleset.Value;
+                bool showConverted = showConvertedBeatmaps.Value;
+
+                var otherStarDifficulties = new List<double>();
+
+                if (set != null)
+                {
+                    var setBeatmaps = set.Beatmaps;
+                    for (int i = 0; i < setBeatmaps.Count; i++)
+                    {
+                        var b = setBeatmaps[i];
+                        if (!b.Equals(currentBeatmap) && b.AllowGameplayWithRuleset(currentRuleset, showConverted))
+                            otherStarDifficulties.Add(b.StarRating);
+                    }
+
+                    if (otherStarDifficulties.Count > 1)
+                        otherStarDifficulties.Sort();
+                }
+
                 this.FadeTo(otherStarDifficulties.Count > 0 ? 1 : 0, transition_duration, Easing.OutQuint);
 
                 if (otherStarDifficulties.Count == 0)

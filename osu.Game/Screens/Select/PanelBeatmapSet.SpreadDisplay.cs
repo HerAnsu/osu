@@ -125,9 +125,18 @@ namespace osu.Game.Screens.Select
 
                 const int max_difficulties_before_collapsing = 12;
 
-                var beatmaps = BeatmapSet.Value.Beatmaps
-                                         .Where(b => b.AllowGameplayWithRuleset(ruleset.Value, showConvertedBeatmaps.Value))
-                                         .ToList();
+                var setBeatmaps = BeatmapSet.Value.Beatmaps;
+                var currentRuleset = ruleset.Value;
+                bool showConverted = showConvertedBeatmaps.Value;
+
+                var beatmaps = new List<BeatmapInfo>();
+                for (int i = 0; i < setBeatmaps.Count; i++)
+                {
+                    var b = setBeatmaps[i];
+                    if (b.AllowGameplayWithRuleset(currentRuleset, showConverted))
+                        beatmaps.Add(b);
+                }
+
                 this.FadeTo(beatmaps.Count > 0 ? 1 : 0, transition_duration, Easing.OutQuint);
 
                 if (beatmaps.Count == 0)
@@ -136,11 +145,19 @@ namespace osu.Game.Screens.Select
                 bool showVisible = VisibleBeatmaps.Value == null || VisibleBeatmaps.Value?.Count <= max_difficulties_before_collapsing;
                 bool showHidden = beatmaps.Count <= max_difficulties_before_collapsing;
 
-                var beatmapsByRuleset = beatmaps.GroupBy(beatmap => beatmap.Ruleset.OnlineID).OrderBy(group => group.Key);
-
-                foreach (var rulesetGrouping in beatmapsByRuleset)
+                if (beatmaps.Count > 1)
                 {
-                    int rulesetId = rulesetGrouping.Key;
+                    beatmaps.Sort((a, b) =>
+                    {
+                        int rComp = a.Ruleset.OnlineID.CompareTo(b.Ruleset.OnlineID);
+                        return rComp != 0 ? rComp : a.StarRating.CompareTo(b.StarRating);
+                    });
+                }
+
+                int bIdx = 0;
+                while (bIdx < beatmaps.Count)
+                {
+                    int rulesetId = beatmaps[bIdx].Ruleset.OnlineID;
                     var rulesetIcon = rulesets.GetRuleset(rulesetId)?.CreateInstance().CreateIcon() ?? new SpriteIcon { Icon = FontAwesome.Regular.QuestionCircle };
                     flow.Add(rulesetIcon.With(i =>
                     {
@@ -153,8 +170,9 @@ namespace osu.Game.Screens.Select
                     int overflowHidden = 0;
                     bool? lastBeatmapVisible = null;
 
-                    foreach (var beatmap in rulesetGrouping.OrderBy(beatmap => beatmap.StarRating))
+                    while (bIdx < beatmaps.Count && beatmaps[bIdx].Ruleset.OnlineID == rulesetId)
                     {
+                        var beatmap = beatmaps[bIdx];
                         bool visible = VisibleBeatmaps.Value?.Contains(beatmap) != false;
 
                         if ((visible && showVisible) || (!visible && showHidden))
@@ -179,6 +197,8 @@ namespace osu.Game.Screens.Select
                             else
                                 overflowHidden++;
                         }
+
+                        bIdx++;
                     }
 
                     if (overflowVisible > 0)
