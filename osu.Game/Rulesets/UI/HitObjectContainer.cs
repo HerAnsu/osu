@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -8,8 +8,10 @@ using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
+using osu.Framework.Extensions.ListExtensions;
 using osu.Framework.Extensions.TypeExtensions;
 using osu.Framework.Graphics;
+using osu.Framework.Lists;
 using osu.Game.Rulesets.Judgements;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Drawables;
@@ -19,9 +21,13 @@ namespace osu.Game.Rulesets.UI
 {
     public partial class HitObjectContainer : PooledDrawableWithLifetimeContainer<HitObjectLifetimeEntry, DrawableHitObject>, IHitObjectContainer
     {
-        public IEnumerable<DrawableHitObject> Objects => InternalChildren.Cast<DrawableHitObject>().OrderBy(h => h.HitObject.StartTime);
+        public IEnumerable<DrawableHitObject> Objects => nonPooledDrawableMap.Count == 0
+            ? AliveObjects
+            : InternalChildren.Cast<DrawableHitObject>().OrderBy(h => h.HitObject.StartTime);
 
-        public IEnumerable<DrawableHitObject> AliveObjects => AliveEntries.Values.OrderBy(h => h.HitObject.StartTime);
+        public SlimReadOnlyListWrapper<DrawableHitObject> AliveObjects => aliveObjects.AsSlimReadOnly();
+
+        IEnumerable<DrawableHitObject> IHitObjectContainer.AliveObjects => AliveObjects;
 
         /// <summary>
         /// Invoked when a <see cref="DrawableHitObject"/> is judged.
@@ -44,7 +50,11 @@ namespace osu.Game.Rulesets.UI
         /// </remarks>
         internal event Action<HitObject> HitObjectUsageFinished;
 
-        private readonly Dictionary<DrawableHitObject, IBindable> startTimeMap = new Dictionary<DrawableHitObject, IBindable>();
+        private readonly List<DrawableHitObject> aliveObjects = new List<DrawableHitObject>();
+
+        private readonly Action<ValueChangedEvent<double>> startTimeChangedDelegate;
+        private readonly Comparison<DrawableHitObject> hitObjectComparison;
+        private readonly IComparer<DrawableHitObject> hitObjectComparer;
 
         private readonly Dictionary<HitObjectLifetimeEntry, DrawableHitObject> nonPooledDrawableMap = new Dictionary<HitObjectLifetimeEntry, DrawableHitObject>();
 
@@ -54,6 +64,9 @@ namespace osu.Game.Rulesets.UI
         public HitObjectContainer()
         {
             RelativeSizeAxes = Axes.Both;
+            startTimeChangedDelegate = onStartTimeChanged;
+            hitObjectComparison = compareHitObjects;
+            hitObjectComparer = Comparer<DrawableHitObject>.Create(hitObjectComparison);
         }
 
         protected override void LoadAsyncComplete()
@@ -61,6 +74,9 @@ namespace osu.Game.Rulesets.UI
             base.LoadAsyncComplete();
 
             // Application of hitobjects during load() may have changed their start times, so ensure the correct sorting order.
+            if (aliveObjects.Count > 1)
+                aliveObjects.Sort(hitObjectComparison);
+
             SortInternal();
         }
 
@@ -88,6 +104,8 @@ namespace osu.Game.Rulesets.UI
 
         protected override void AddDrawable(HitObjectLifetimeEntry entry, DrawableHitObject drawable)
         {
+            insertAliveObject(drawable);
+
             if (nonPooledDrawableMap.ContainsKey(entry)) return;
 
             addDrawable(drawable);
@@ -96,6 +114,8 @@ namespace osu.Game.Rulesets.UI
 
         protected override void RemoveDrawable(HitObjectLifetimeEntry entry, DrawableHitObject drawable)
         {
+            aliveObjects.Remove(drawable);
+
             drawable.OnKilled();
             if (nonPooledDrawableMap.ContainsKey(entry)) return;
 
@@ -116,6 +136,8 @@ namespace osu.Game.Rulesets.UI
             drawable.OnNewResult -= onNewResult;
 
             unbindStartTime(drawable);
+
+            aliveObjects.Remove(drawable);
 
             RemoveInternal(drawable, false);
         }
@@ -150,30 +172,54 @@ namespace osu.Game.Rulesets.UI
 
         #region Comparator + StartTime tracking
 
+        private void insertAliveObject(DrawableHitObject drawable)
+        {
+            double startTime = drawable.HitObject.StartTime;
+
+            // In typical gameplay, hit objects become alive in chronological order.
+            // Fast-path: append if empty or start time is >= last element.
+            if (aliveObjects.Count == 0 || startTime >= aliveObjects[^1].HitObject.StartTime)
+            {
+                aliveObjects.Add(drawable);
+                return;
+            }
+
+            // Binary search for insertion index.
+            int index = aliveObjects.BinarySearch(drawable, hitObjectComparer);
+            if (index < 0)
+                index = ~index;
+
+            aliveObjects.Insert(index, drawable);
+        }
+
         private void bindStartTime(DrawableHitObject hitObject)
         {
-            var bindable = hitObject.StartTimeBindable.GetBoundCopy();
-
-            bindable.BindValueChanged(_ =>
-            {
-                if (LoadState >= LoadState.Ready)
-                    SortInternal();
-            });
-
-            startTimeMap[hitObject] = bindable;
+            hitObject.StartTimeBindable.ValueChanged -= startTimeChangedDelegate;
+            hitObject.StartTimeBindable.ValueChanged += startTimeChangedDelegate;
         }
 
         private void unbindStartTime(DrawableHitObject hitObject)
         {
-            startTimeMap[hitObject].UnbindAll();
-            startTimeMap.Remove(hitObject);
+            hitObject.StartTimeBindable.ValueChanged -= startTimeChangedDelegate;
         }
 
-        private void unbindAllStartTimes()
+        private void onStartTimeChanged(ValueChangedEvent<double> _)
         {
-            foreach (var kvp in startTimeMap)
-                kvp.Value.UnbindAll();
-            startTimeMap.Clear();
+            if (aliveObjects.Count > 1)
+                aliveObjects.Sort(hitObjectComparison);
+
+            if (LoadState >= LoadState.Ready)
+                SortInternal();
+        }
+
+        private int compareHitObjects(DrawableHitObject x, DrawableHitObject y)
+        {
+            if (ReferenceEquals(x, y)) return 0;
+            if (x == null) return -1;
+            if (y == null) return 1;
+
+            int i = x.HitObject.StartTime.CompareTo(y.HitObject.StartTime);
+            return i != 0 ? i : CompareReverseChildID(y, x);
         }
 
         protected override int Compare(Drawable x, Drawable y)
@@ -191,7 +237,14 @@ namespace osu.Game.Rulesets.UI
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
-            unbindAllStartTimes();
+
+            foreach (var child in InternalChildren)
+            {
+                if (child is DrawableHitObject drawable)
+                    drawable.StartTimeBindable.ValueChanged -= startTimeChangedDelegate;
+            }
+
+            aliveObjects.Clear();
         }
     }
 }

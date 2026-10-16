@@ -57,8 +57,6 @@ namespace osu.Game.Rulesets.Objects
             }
         }
 
-        private readonly IBindable<double> startTimeBindable = new BindableDouble();
-
         internal event Action? RevertResult;
 
         /// <summary>
@@ -69,13 +67,17 @@ namespace osu.Game.Rulesets.Objects
         {
             HitObject = hitObject;
 
-            startTimeBindable.BindTo(HitObject.StartTimeBindable);
-            startTimeBindable.BindValueChanged(_ => SetInitialLifetime(), true);
+            HitObject.StartTimeBindable.ValueChanged += onStartTimeChanged;
+            SetInitialLifetime();
 
             // Subscribe to this event before the DrawableHitObject so that the local callback is invoked before the entry is re-applied as a result of DefaultsApplied.
             // This way, the DrawableHitObject can use OnApply() to overwrite the LifetimeStart that was set inside setInitialLifetime().
-            HitObject.DefaultsApplied += _ => SetInitialLifetime();
+            HitObject.DefaultsApplied += onDefaultsApplied;
         }
+
+        private void onStartTimeChanged(ValueChangedEvent<double> _) => SetInitialLifetime();
+
+        private void onDefaultsApplied(HitObject _) => SetInitialLifetime();
 
         // The lifetime, as set by the hitobject.
         private double realLifetimeStart = double.MinValue;
