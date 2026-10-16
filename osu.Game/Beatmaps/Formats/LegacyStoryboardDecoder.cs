@@ -126,8 +126,11 @@ namespace osu.Game.Beatmaps.Formats
                     storyboardSprite = null;
 
                     ReadOnlySpan<char> eventTypeSpan = content[split[0]];
+                    LegacyEventType type;
 
-                    if (!Enum.TryParse(eventTypeSpan, out LegacyEventType type))
+                    if (eventTypeSpan.Length == 1 && (uint)(eventTypeSpan[0] - '0') <= 6)
+                        type = (LegacyEventType)(eventTypeSpan[0] - '0');
+                    else if (!Enum.TryParse(eventTypeSpan, out type))
                         throw new InvalidDataException($@"Unknown event type: {eventTypeSpan}");
 
                     var source = isPrimaryStream ? StoryboardElementSource.Beatmap : StoryboardElementSource.Shared;
@@ -333,6 +336,24 @@ namespace osu.Game.Beatmaps.Formats
 
         private static string parseLayer(ReadOnlySpan<char> value)
         {
+            if (value.Length == 1 && (uint)(value[0] - '0') <= 4)
+            {
+                return (value[0] - '0') switch
+                {
+                    0 => "Background",
+                    1 => "Fail",
+                    2 => "Pass",
+                    3 => "Foreground",
+                    _ => "Overlay"
+                };
+            }
+
+            if (value.SequenceEqual("Background")) return "Background";
+            if (value.SequenceEqual("Fail")) return "Fail";
+            if (value.SequenceEqual("Pass")) return "Pass";
+            if (value.SequenceEqual("Foreground")) return "Foreground";
+            if (value.SequenceEqual("Overlay")) return "Overlay";
+
             if (Enum.TryParse(value, out LegacyStoryLayer layer))
             {
                 return layer switch
@@ -341,6 +362,7 @@ namespace osu.Game.Beatmaps.Formats
                     LegacyStoryLayer.Fail => "Fail",
                     LegacyStoryLayer.Pass => "Pass",
                     LegacyStoryLayer.Foreground => "Foreground",
+                    LegacyStoryLayer.Overlay => "Overlay",
                     _ => layer.ToString()
                 };
             }
@@ -350,6 +372,23 @@ namespace osu.Game.Beatmaps.Formats
 
         private static Anchor parseOrigin(ReadOnlySpan<char> value)
         {
+            if (value.Length == 1 && (uint)(value[0] - '0') <= 9)
+            {
+                return (value[0] - '0') switch
+                {
+                    0 => Anchor.TopLeft,
+                    1 => Anchor.Centre,
+                    2 => Anchor.CentreLeft,
+                    3 => Anchor.TopRight,
+                    4 => Anchor.BottomCentre,
+                    5 => Anchor.TopCentre,
+                    6 => Anchor.TopLeft,
+                    7 => Anchor.CentreRight,
+                    8 => Anchor.BottomLeft,
+                    _ => Anchor.BottomRight
+                };
+            }
+
             if (!Enum.TryParse(value, out LegacyOrigins origin))
                 return Anchor.TopLeft;
 

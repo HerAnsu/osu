@@ -60,7 +60,7 @@ namespace osu.Game.Beatmaps.Formats
 
                 if (line.StartsWith('[') && line.EndsWith(']'))
                 {
-                    if (!Enum.TryParse(line.AsSpan(1, line.Length - 2), out section))
+                    if (!parseSection(line.AsSpan(1, line.Length - 2), out section))
                         Logger.Log($"Unknown section \"{line}\" in \"{output}\"");
 
                     OnBeginNewSection(section);
@@ -180,6 +180,63 @@ namespace osu.Game.Beatmaps.Formats
                                                        .Replace(@"\\", @"\")
                                                        .Trim('"')
                                                        .ToStandardisedPath();
+
+        private static bool parseSection(ReadOnlySpan<char> span, out Section section)
+        {
+            switch (span)
+            {
+                case "HitObjects":
+                    section = Section.HitObjects;
+                    return true;
+
+                case "TimingPoints":
+                    section = Section.TimingPoints;
+                    return true;
+
+                case "Events":
+                    section = Section.Events;
+                    return true;
+
+                case "Difficulty":
+                    section = Section.Difficulty;
+                    return true;
+
+                case "General":
+                    section = Section.General;
+                    return true;
+
+                case "Metadata":
+                    section = Section.Metadata;
+                    return true;
+
+                case "Editor":
+                    section = Section.Editor;
+                    return true;
+
+                case "Colours":
+                    section = Section.Colours;
+                    return true;
+
+                case "Variables":
+                    section = Section.Variables;
+                    return true;
+
+                case "Fonts":
+                    section = Section.Fonts;
+                    return true;
+
+                case "CatchTheBeat":
+                    section = Section.CatchTheBeat;
+                    return true;
+
+                case "Mania":
+                    section = Section.Mania;
+                    return true;
+
+                default:
+                    return Enum.TryParse(span, out section);
+            }
+        }
 
         public enum Section
         {

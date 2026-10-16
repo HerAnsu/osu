@@ -118,7 +118,7 @@ namespace osu.Game.Beatmaps.Formats
             }
 
             if (!isSorted)
-                this.beatmap.HitObjects = hitObjects.OrderBy(h => h.StartTime).ToList();
+                this.beatmap.HitObjects = hitObjects = hitObjects.OrderBy(h => h.StartTime).ToList();
 
             postProcessBreaks(this.beatmap);
 
@@ -182,13 +182,19 @@ namespace osu.Game.Beatmaps.Formats
 
         private void applyDefaults(HitObject hitObject, LegacyControlPointInfo? legacyControlPoints)
         {
-            DifficultyControlPoint difficultyControlPoint = legacyControlPoints?.DifficultyPointAt(hitObject.StartTime) ?? DifficultyControlPoint.DEFAULT;
-
             if (hitObject is IHasGenerateTicks hasGenerateTicks)
+            {
+                DifficultyControlPoint difficultyControlPoint = legacyControlPoints?.DifficultyPointAt(hitObject.StartTime) ?? DifficultyControlPoint.DEFAULT;
                 hasGenerateTicks.GenerateTicks = difficultyControlPoint.GenerateTicks;
 
-            if (hitObject is IHasSliderVelocity hasSliderVelocity)
+                if (hitObject is IHasSliderVelocity hasSliderVelocity)
+                    hasSliderVelocity.SliderVelocityMultiplier = difficultyControlPoint.SliderVelocity;
+            }
+            else if (hitObject is IHasSliderVelocity hasSliderVelocity)
+            {
+                DifficultyControlPoint difficultyControlPoint = legacyControlPoints?.DifficultyPointAt(hitObject.StartTime) ?? DifficultyControlPoint.DEFAULT;
                 hasSliderVelocity.SliderVelocityMultiplier = difficultyControlPoint.SliderVelocity;
+            }
 
             hitObject.ApplyDefaults(beatmap.ControlPointInfo, beatmap.Difficulty);
         }
@@ -214,7 +220,8 @@ namespace osu.Game.Beatmaps.Formats
             }
             else
             {
-                SampleControlPoint sampleControlPoint = legacyControlPoints?.SamplePointAt(hitObject.GetEndTime() + CONTROL_POINT_LENIENCY)
+                double time = (hitObject is IHasDuration hasDuration ? hasDuration.EndTime : hitObject.StartTime) + CONTROL_POINT_LENIENCY;
+                SampleControlPoint sampleControlPoint = legacyControlPoints?.SamplePointAt(time)
                                                         ?? SampleControlPoint.DEFAULT;
                 applySamplePoint(hitObject.Samples, sampleControlPoint);
             }
@@ -300,7 +307,14 @@ namespace osu.Game.Beatmaps.Formats
                     break;
 
                 case @"SampleSet":
-                    defaultSampleBank = Enum.Parse<LegacySampleBank>(pair.Value);
+                    defaultSampleBank = pair.Value switch
+                    {
+                        "Normal" => LegacySampleBank.Normal,
+                        "Soft" => LegacySampleBank.Soft,
+                        "Drum" => LegacySampleBank.Drum,
+                        "None" => LegacySampleBank.None,
+                        _ => Enum.TryParse(pair.Value, out LegacySampleBank bank) ? bank : LegacySampleBank.None
+                    };
                     break;
 
                 case @"SampleVolume":
@@ -336,7 +350,14 @@ namespace osu.Game.Beatmaps.Formats
                     break;
 
                 case @"Countdown":
-                    beatmap.Countdown = Enum.Parse<CountdownType>(pair.Value);
+                    beatmap.Countdown = pair.Value switch
+                    {
+                        "None" or "0" => CountdownType.None,
+                        "Normal" or "1" => CountdownType.Normal,
+                        "Half" or "2" => CountdownType.HalfSpeed,
+                        "Double" or "3" => CountdownType.DoubleSpeed,
+                        _ => Enum.TryParse(pair.Value, out CountdownType countdown) ? countdown : CountdownType.None
+                    };
                     break;
 
                 case @"CountdownOffset":
@@ -565,52 +586,57 @@ namespace osu.Game.Beatmaps.Formats
             if (splitCount == 0)
                 return;
 
-            if (Enum.TryParse(lineSpan[split[0]], out LegacyEventType type))
+            ReadOnlySpan<char> firstToken = lineSpan[split[0]];
+            LegacyEventType type;
+
+            if (firstToken.Length == 1 && (uint)(firstToken[0] - '0') <= 6)
+                type = (LegacyEventType)(firstToken[0] - '0');
+            else if (!Enum.TryParse(firstToken, out type))
+                return;
+
+            switch (type)
             {
-                switch (type)
-                {
-                    case LegacyEventType.Sprite:
-                        // Generally, the background is the first thing defined in a beatmap file.
-                        // In some older beatmaps, it is not present and replaced by a storyboard-level background instead.
-                        // Allow the first sprite (by file order) to act as the background in such cases.
-                        if (splitCount > 3 && string.IsNullOrEmpty(beatmap.BeatmapInfo.Metadata.BackgroundFile))
+                case LegacyEventType.Sprite:
+                    // Generally, the background is the first thing defined in a beatmap file.
+                    // In some older beatmaps, it is not present and replaced by a storyboard-level background instead.
+                    // Allow the first sprite (by file order) to act as the background in such cases.
+                    if (splitCount > 3 && string.IsNullOrEmpty(beatmap.BeatmapInfo.Metadata.BackgroundFile))
+                    {
+                        beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(lineSpan[split[3]].ToString());
+                    }
+
+                    break;
+
+                case LegacyEventType.Video:
+                    if (splitCount > 2)
+                    {
+                        string filename = CleanFilename(lineSpan[split[2]].ToString());
+
+                        // Some very old beatmaps had incorrect type specifications for their backgrounds (ie. using 1 for VIDEO
+                        // instead of 0 for BACKGROUND). To handle this gracefully, check the file extension against known supported
+                        // video extensions and handle similar to a background if it doesn't match.
+                        if (!SupportedExtensions.IsVideoExtension(Path.GetExtension(filename.AsSpan())))
                         {
-                            beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(lineSpan[split[3]].ToString());
+                            beatmap.BeatmapInfo.Metadata.BackgroundFile = filename;
                         }
+                    }
 
-                        break;
+                    break;
 
-                    case LegacyEventType.Video:
-                        if (splitCount > 2)
-                        {
-                            string filename = CleanFilename(lineSpan[split[2]].ToString());
+                case LegacyEventType.Background:
+                    if (splitCount > 2)
+                        beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(lineSpan[split[2]].ToString());
+                    break;
 
-                            // Some very old beatmaps had incorrect type specifications for their backgrounds (ie. using 1 for VIDEO
-                            // instead of 0 for BACKGROUND). To handle this gracefully, check the file extension against known supported
-                            // video extensions and handle similar to a background if it doesn't match.
-                            if (!SupportedExtensions.IsVideoExtension(Path.GetExtension(filename.AsSpan())))
-                            {
-                                beatmap.BeatmapInfo.Metadata.BackgroundFile = filename;
-                            }
-                        }
+                case LegacyEventType.Break:
+                    if (splitCount > 2)
+                    {
+                        double start = getOffsetTime(Parsing.ParseDouble(lineSpan[split[1]]));
+                        double end = Math.Max(start, getOffsetTime(Parsing.ParseDouble(lineSpan[split[2]])));
 
-                        break;
-
-                    case LegacyEventType.Background:
-                        if (splitCount > 2)
-                            beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(lineSpan[split[2]].ToString());
-                        break;
-
-                    case LegacyEventType.Break:
-                        if (splitCount > 2)
-                        {
-                            double start = getOffsetTime(Parsing.ParseDouble(lineSpan[split[1]]));
-                            double end = Math.Max(start, getOffsetTime(Parsing.ParseDouble(lineSpan[split[2]])));
-
-                            beatmap.Breaks.Add(new BreakPeriod(start, end));
-                        }
-                        break;
-                }
+                        beatmap.Breaks.Add(new BreakPeriod(start, end));
+                    }
+                    break;
             }
         }
 
@@ -666,8 +692,8 @@ namespace osu.Game.Beatmaps.Formats
             if (splitCount >= 8)
             {
                 LegacyEffectFlags effectFlags = (LegacyEffectFlags)Parsing.ParseInt(lineSpan[split[7]]);
-                kiaiMode = effectFlags.HasFlag(LegacyEffectFlags.Kiai);
-                omitFirstBarSignature = effectFlags.HasFlag(LegacyEffectFlags.OmitFirstBarLine);
+                kiaiMode = (effectFlags & LegacyEffectFlags.Kiai) != 0;
+                omitFirstBarSignature = (effectFlags & LegacyEffectFlags.OmitFirstBarLine) != 0;
             }
 
             string stringSampleSet = sampleSet switch
@@ -725,30 +751,27 @@ namespace osu.Game.Beatmaps.Formats
             }
             else
             {
-                pendingDifficultyPoint = new DifficultyControlPoint
-                {
-                    GenerateTicks = !double.IsNaN(beatLength),
-                    SliderVelocity = speedMultiplier,
-                };
+                if (pendingDifficultyPoint == null)
+                    pendingDifficultyPoint = new DifficultyControlPoint();
+
+                pendingDifficultyPoint.GenerateTicks = !double.IsNaN(beatLength);
+                pendingDifficultyPoint.SliderVelocity = speedMultiplier;
                 pendingHasNonTimingDifficulty = true;
 
                 int onlineRulesetID = beatmap.BeatmapInfo.Ruleset.OnlineID;
-                var effectPoint = new EffectControlPoint
-                {
-                    KiaiMode = kiaiMode,
-                };
-                if (onlineRulesetID == 1 || onlineRulesetID == 3)
-                    effectPoint.ScrollSpeed = speedMultiplier;
+                if (pendingEffectPoint == null)
+                    pendingEffectPoint = new EffectControlPoint();
 
-                pendingEffectPoint = effectPoint;
+                pendingEffectPoint.KiaiMode = kiaiMode;
+                pendingEffectPoint.ScrollSpeed = (onlineRulesetID == 1 || onlineRulesetID == 3) ? speedMultiplier : 1;
                 pendingHasNonTimingEffect = true;
 
-                pendingSamplePoint = new LegacySampleControlPoint
-                {
-                    SampleBank = stringSampleSet,
-                    SampleVolume = sampleVolume,
-                    CustomSampleBank = customSampleBank,
-                };
+                if (pendingSamplePoint == null)
+                    pendingSamplePoint = new LegacySampleControlPoint();
+
+                pendingSamplePoint.SampleBank = stringSampleSet;
+                pendingSamplePoint.SampleVolume = sampleVolume;
+                pendingSamplePoint.CustomSampleBank = customSampleBank;
                 pendingHasNonTimingSample = true;
             }
         }

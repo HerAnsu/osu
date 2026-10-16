@@ -199,7 +199,9 @@ namespace osu.Game.Beatmaps.ControlPoints
             int n = groups.Count;
             if (n == 0) return -1;
             if (time < groups[0].Time) return -1;
+            if (time == groups[0].Time) return 0;
             if (time > groups[^1].Time) return ~n;
+            if (time == groups[^1].Time) return n - 1;
 
             int l = 0;
             int r = n - 1;
@@ -377,7 +379,15 @@ namespace osu.Game.Beatmaps.ControlPoints
             if (time < list[0].Time)
                 return fallback;
 
-            return BinarySearch(list, time) ?? fallback;
+            if (time >= list[^1].Time)
+                return list[^1];
+
+            int index = BinarySearch(list, time, EqualitySelection.Rightmost);
+
+            if (index < 0)
+                index = ~index - 1;
+
+            return (uint)index < (uint)count ? list[index] : fallback;
         }
 
         /// <summary>
