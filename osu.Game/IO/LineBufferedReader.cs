@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -17,9 +17,11 @@ namespace osu.Game.IO
 
         private string? peekedLine;
 
-        public LineBufferedReader(Stream stream, bool leaveOpen = false)
+        public const int DEFAULT_BUFFER_SIZE = 16384;
+ 
+        public LineBufferedReader(Stream stream, bool leaveOpen = false, int bufferSize = DEFAULT_BUFFER_SIZE)
         {
-            streamReader = new StreamReader(stream, Encoding.UTF8, true, 1024, leaveOpen);
+            streamReader = new StreamReader(stream, Encoding.UTF8, true, bufferSize, leaveOpen);
         }
 
         /// <summary>

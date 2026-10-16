@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -59,8 +59,10 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
                 // Post processing step to transform standard slider velocity changes into scroll speed changes
                 double lastScrollSpeed = 1;
 
-                foreach (HitObject hitObject in original.HitObjects)
+                var originalHitObjects = original.HitObjects;
+                for (int i = 0; i < originalHitObjects.Count; i++)
                 {
+                    HitObject hitObject = originalHitObjects[i];
                     if (hitObject is not IHasSliderVelocity hasSliderVelocity) continue;
 
                     double nextScrollSpeed = hasSliderVelocity.SliderVelocityMultiplier;
@@ -80,13 +82,25 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
             if (original.BeatmapInfo.Ruleset.OnlineID == 3)
             {
                 // Post processing step to transform mania hit objects with the same start time into strong hits
-                converted.HitObjects = converted.HitObjects.GroupBy(t => t.StartTime).Select(x =>
+                var hitObjects = converted.HitObjects;
+                var deduped = new List<TaikoHitObject>(hitObjects.Count);
+
+                int i = 0;
+                while (i < hitObjects.Count)
                 {
-                    TaikoHitObject first = x.First();
-                    if (x.Skip(1).Any() && first is TaikoStrongableHitObject strong)
+                    TaikoHitObject first = hitObjects[i];
+                    int j = i + 1;
+                    while (j < hitObjects.Count && hitObjects[j].StartTime == first.StartTime)
+                        j++;
+
+                    if (j > i + 1 && first is TaikoStrongableHitObject strong)
                         strong.IsStrong = true;
-                    return first;
-                }).ToList();
+
+                    deduped.Add(first);
+                    i = j;
+                }
+
+                converted.HitObjects = deduped;
             }
 
             // TODO: stable makes the last tick of a drumroll non-required when the next object is too close.

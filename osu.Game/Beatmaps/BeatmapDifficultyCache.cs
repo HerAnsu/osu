@@ -111,10 +111,13 @@ namespace osu.Game.Beatmaps
             {
                 bool trackedBindablesRefreshRequired = false;
 
-                foreach (var bsd in trackedBindables.Where(bsd => bsd.BeatmapInfo.Equals(oldBeatmap)))
+                foreach (var bsd in trackedBindables)
                 {
-                    bsd.BeatmapInfo = newBeatmap;
-                    trackedBindablesRefreshRequired = true;
+                    if (bsd.BeatmapInfo.Equals(oldBeatmap))
+                    {
+                        bsd.BeatmapInfo = newBeatmap;
+                        trackedBindablesRefreshRequired = true;
+                    }
                 }
 
                 if (trackedBindablesRefreshRequired)

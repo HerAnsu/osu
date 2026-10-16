@@ -112,14 +112,15 @@ namespace osu.Game.Rulesets.Objects.Legacy
                 // One node for each repeat + the start and end nodes
                 int nodes = repeatCount + 2;
 
-                // Populate node sample bank infos with the default hit object sample bank
-                var nodeBankInfos = new List<SampleBankInfo>(nodes);
-                for (int i = 0; i < nodes; i++)
-                    nodeBankInfos.Add(bankInfo.Clone());
+                var nodeBankInfos = new SampleBankInfo[nodes];
+                Array.Fill(nodeBankInfos, bankInfo);
 
                 // Read any per-node sample banks
                 if (splitCount > 9 && !text[split[9]].IsEmpty)
                 {
+                    for (int i = 0; i < nodes; i++)
+                        nodeBankInfos[i] = bankInfo.Clone();
+
                     ReadOnlySpan<char> setsSpan = text[split[9]];
                     int nodeIdx = 0;
 
@@ -133,10 +134,8 @@ namespace osu.Game.Rulesets.Objects.Legacy
                     }
                 }
 
-                // Populate node sound types with the default hit object sound type
-                var nodeSoundTypes = new List<LegacyHitSoundType>(nodes);
-                for (int i = 0; i < nodes; i++)
-                    nodeSoundTypes.Add(soundType);
+                Span<LegacyHitSoundType> nodeSoundTypes = nodes <= 16 ? stackalloc LegacyHitSoundType[nodes] : new LegacyHitSoundType[nodes];
+                nodeSoundTypes.Fill(soundType);
 
                 // Read any per-node sound types
                 if (splitCount > 8 && !text[split[8]].IsEmpty)
@@ -353,12 +352,12 @@ namespace osu.Game.Rulesets.Objects.Legacy
                     {
                         int startIndex = segmentsBuffer[i].StartIndex;
                         int endIndex = segmentsBuffer[i + 1].StartIndex;
-                        controlPoints.AddRange(convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex, endIndex - startIndex), pointsBuffer[endIndex]));
+                        convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex, endIndex - startIndex), pointsBuffer[endIndex], controlPoints);
                     }
                     else
                     {
                         int startIndex = segmentsBuffer[i].StartIndex;
-                        controlPoints.AddRange(convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex), null));
+                        convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex), null, controlPoints);
                     }
                 }
 
@@ -397,8 +396,8 @@ namespace osu.Game.Rulesets.Objects.Legacy
         /// <param name="type">The path type of the point list.</param>
         /// <param name="points">The point list.</param>
         /// <param name="endPoint">Any extra endpoint to consider as part of the points. This will NOT be returned.</param>
-        /// <returns>The set of points contained by <paramref name="points"/> as one or more segments of the path.</returns>
-        private IEnumerable<ArraySegment<PathControlPoint>> convertPoints(PathType type, ArraySegment<Vector2> points, Vector2? endPoint)
+        /// <param name="result">The collection to append resultant segments to.</param>
+        private void convertPoints(PathType type, ArraySegment<Vector2> points, Vector2? endPoint, List<ArraySegment<PathControlPoint>> result)
         {
             var vertices = new PathControlPoint[points.Count];
 
@@ -456,32 +455,43 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
                 // Force a type on the last point, and return the current control point set as a segment.
                 vertices[endIndex - 1].Type = type;
-                yield return new ArraySegment<PathControlPoint>(vertices, startIndex, endIndex - startIndex);
+                result.Add(new ArraySegment<PathControlPoint>(vertices, startIndex, endIndex - startIndex));
 
                 // Skip the current control point - as it's the same as the one that's just been returned.
                 startIndex = endIndex + 1;
             }
 
             if (startIndex < endIndex)
-                yield return new ArraySegment<PathControlPoint>(vertices, startIndex, endIndex - startIndex);
+                result.Add(new ArraySegment<PathControlPoint>(vertices, startIndex, endIndex - startIndex));
 
             static bool isLinear(Vector2 p0, Vector2 p1, Vector2 p2)
                 => Precision.AlmostEquals(0, (p1.Y - p0.Y) * (p2.X - p0.X)
                                              - (p1.X - p0.X) * (p2.Y - p0.Y));
         }
 
-        private PathControlPoint[] mergeControlPointsLists(List<ArraySegment<PathControlPoint>> controlPointList)
+        private static PathControlPoint[] mergeControlPointsLists(List<ArraySegment<PathControlPoint>> controlPointList)
         {
-            int totalCount = 0;
+            if (controlPointList.Count == 1)
+            {
+                var single = controlPointList[0];
+                if (single.Offset == 0 && single.Count == single.Array!.Length)
+                    return single.Array;
 
-            foreach (var arr in controlPointList)
-                totalCount += arr.Count;
+                var singleArr = new PathControlPoint[single.Count];
+                single.AsSpan().CopyTo(singleArr);
+                return singleArr;
+            }
+
+            int totalCount = 0;
+            for (int i = 0; i < controlPointList.Count; i++)
+                totalCount += controlPointList[i].Count;
 
             var mergedArray = new PathControlPoint[totalCount];
             int copyIndex = 0;
 
-            foreach (var arr in controlPointList)
+            for (int i = 0; i < controlPointList.Count; i++)
             {
+                var arr = controlPointList[i];
                 arr.AsSpan().CopyTo(mergedArray.AsSpan(copyIndex));
                 copyIndex += arr.Count;
             }

@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -39,11 +39,18 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             : base(ruleset, beatmap)
         {
         }
-
         protected override Skill[] CreateSkills(IBeatmap beatmap, Mod[] mods)
         {
             isConvert = beatmap.BeatmapInfo.Ruleset.OnlineID == 0;
-            isRelax = mods.Any(h => h is TaikoModRelax);
+            isRelax = false;
+            for (int i = 0; i < mods.Length; i++)
+            {
+                if (mods[i] is TaikoModRelax)
+                {
+                    isRelax = true;
+                    break;
+                }
+            }
 
             return new Skill[]
             {

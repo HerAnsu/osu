@@ -76,16 +76,15 @@ namespace osu.Game.Rulesets.Difficulty
 
             var skills = CreateSkills(Beatmap, playableMods);
 
-            if (!Beatmap.HitObjects.Any())
+            if (Beatmap.HitObjects.Count == 0)
                 return CreateDifficultyAttributes(Beatmap, playableMods, skills);
 
             foreach (var hitObject in getDifficultyHitObjects())
             {
-                foreach (var skill in skills)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    skill.Process(hitObject);
-                }
+                cancellationToken.ThrowIfCancellationRequested();
+
+                for (int i = 0; i < skills.Length; i++)
+                    skills[i].Process(hitObject);
             }
 
             return CreateDifficultyAttributes(Beatmap, playableMods, skills);
@@ -118,7 +117,7 @@ namespace osu.Game.Rulesets.Difficulty
 
             var attribs = new List<TimedDifficultyAttributes>();
 
-            if (!Beatmap.HitObjects.Any())
+            if (Beatmap.HitObjects.Count == 0)
                 return attribs;
 
             var skills = CreateSkills(Beatmap, playableMods);
@@ -133,11 +132,10 @@ namespace osu.Game.Rulesets.Difficulty
 
                 while (currentIndex < difficultyObjects.Length && difficultyObjects[currentIndex].BaseObject.GetEndTime() <= obj.GetEndTime())
                 {
-                    foreach (var skill in skills)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        skill.Process(difficultyObjects[currentIndex]);
-                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    for (int s = 0; s < skills.Length; s++)
+                        skills[s].Process(difficultyObjects[currentIndex]);
 
                     currentIndex++;
                 }
@@ -193,7 +191,25 @@ namespace osu.Game.Rulesets.Difficulty
         /// <param name="input">The <see cref="DifficultyHitObject"/>s to sort.</param>
         /// <returns>The sorted <see cref="DifficultyHitObject"/>s.</returns>
         protected virtual IEnumerable<DifficultyHitObject> SortObjects(IEnumerable<DifficultyHitObject> input)
-            => input.OrderBy(h => h.BaseObject.StartTime);
+        {
+            if (input is IReadOnlyList<DifficultyHitObject> list)
+            {
+                bool isSorted = true;
+                for (int i = 1; i < list.Count; i++)
+                {
+                    if (list[i].BaseObject.StartTime < list[i - 1].BaseObject.StartTime)
+                    {
+                        isSorted = false;
+                        break;
+                    }
+                }
+
+                if (isSorted)
+                    return list;
+            }
+
+            return input.OrderBy(h => h.BaseObject.StartTime);
+        }
 
         /// <summary>
         /// Creates all <see cref="Mod"/> combinations which adjust the <see cref="Beatmaps.Beatmap"/> difficulty.

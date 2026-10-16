@@ -176,8 +176,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 new Reading(mods)
             };
 
-            if (mods.Any(h => h is OsuModFlashlight))
-                skills.Add(new Flashlight(mods, beatmap.HitObjects.Count));
+            for (int i = 0; i < mods.Length; i++)
+            {
+                if (mods[i] is OsuModFlashlight)
+                {
+                    skills.Add(new Flashlight(mods, beatmap.HitObjects.Count));
+                    break;
+                }
+            }
 
             return skills.ToArray();
         }
