@@ -175,15 +175,14 @@ namespace osu.Game.Beatmaps.ControlPoints
 
         public ControlPointGroup GroupAt(double time, bool addIfNotExisting = false)
         {
-            var newGroup = new ControlPointGroup(time);
-
-            int i = groups.BinarySearch(newGroup);
+            int i = findGroupIndex(time);
 
             if (i >= 0)
                 return groups[i];
 
             if (addIfNotExisting)
             {
+                var newGroup = new ControlPointGroup(time);
                 newGroup.ItemAdded += GroupItemAdded;
                 newGroup.ItemChanged += raiseControlPointsChanged;
                 newGroup.ItemRemoved += GroupItemRemoved;
@@ -193,6 +192,32 @@ namespace osu.Game.Beatmaps.ControlPoints
             }
 
             return null;
+        }
+
+        private int findGroupIndex(double time)
+        {
+            int n = groups.Count;
+            if (n == 0) return -1;
+            if (time < groups[0].Time) return -1;
+            if (time > groups[^1].Time) return ~n;
+
+            int l = 0;
+            int r = n - 1;
+
+            while (l <= r)
+            {
+                int pivot = l + ((r - l) >> 1);
+                double groupTime = groups[pivot].Time;
+
+                if (groupTime < time)
+                    l = pivot + 1;
+                else if (groupTime > time)
+                    r = pivot - 1;
+                else
+                    return pivot;
+            }
+
+            return ~l;
         }
 
         public void RemoveGroup(ControlPointGroup group)

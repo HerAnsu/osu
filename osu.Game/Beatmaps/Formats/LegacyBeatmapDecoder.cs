@@ -632,7 +632,6 @@ namespace osu.Game.Beatmaps.Formats
         }
 
         private readonly List<ControlPoint> pendingControlPoints = new List<ControlPoint>();
-        private readonly HashSet<Type> pendingControlPointTypes = new HashSet<Type>();
         private double pendingControlPointsTime;
         private bool hasApproachRate;
 
@@ -652,17 +651,31 @@ namespace osu.Game.Beatmaps.Formats
         private void flushPendingPoints()
         {
             // Changes from non-timing-points are added to the end of the list (see addControlPoint()) and should override any changes from timing-points (added to the start of the list).
-            for (int i = pendingControlPoints.Count - 1; i >= 0; i--)
+            int count = pendingControlPoints.Count;
+
+            for (int i = count - 1; i >= 0; i--)
             {
-                var type = pendingControlPoints[i].GetType();
-                if (!pendingControlPointTypes.Add(type))
+                var pt = pendingControlPoints[i];
+                var type = pt.GetType();
+
+                bool duplicate = false;
+
+                for (int j = count - 1; j > i; j--)
+                {
+                    if (pendingControlPoints[j].GetType() == type)
+                    {
+                        duplicate = true;
+                        break;
+                    }
+                }
+
+                if (duplicate)
                     continue;
 
-                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingControlPoints[i]);
+                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pt);
             }
 
             pendingControlPoints.Clear();
-            pendingControlPointTypes.Clear();
         }
 
         private void handleHitObject(string line)

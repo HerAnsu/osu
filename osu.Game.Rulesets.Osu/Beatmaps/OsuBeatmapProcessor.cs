@@ -75,8 +75,8 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
             if (hitObjects.Count > 0)
             {
                 // Reset stacking
-                foreach (var h in hitObjects)
-                    h.StackHeight = 0;
+                for (int i = 0; i < hitObjects.Count; i++)
+                    hitObjects[i].StackHeight = 0;
 
                 if (beatmap.BeatmapVersion >= 6)
                     applyStacking(beatmap, hitObjects, 0, hitObjects.Count - 1);

@@ -2,7 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
-using System.Linq;
+using System.Collections.Generic;
 using osu.Framework.Bindables;
 
 namespace osu.Game.Beatmaps.ControlPoints
@@ -33,7 +33,17 @@ namespace osu.Game.Beatmaps.ControlPoints
 
         public void Add(ControlPoint point)
         {
-            var existing = controlPoints.FirstOrDefault(p => p.GetType() == point.GetType());
+            Type pointType = point.GetType();
+            ControlPoint? existing = null;
+
+            for (int i = 0; i < controlPoints.Count; i++)
+            {
+                if (controlPoints[i].GetType() == pointType)
+                {
+                    existing = controlPoints[i];
+                    break;
+                }
+            }
 
             if (existing != null)
                 Remove(existing);
@@ -57,16 +67,28 @@ namespace osu.Game.Beatmaps.ControlPoints
                && Equals(otherGroup);
 
         public virtual bool Equals(ControlPointGroup? other)
-            => other != null
-               && Time == other.Time
-               && ControlPoints.SequenceEqual(other.ControlPoints);
+        {
+            if (other == null || Time != other.Time)
+                return false;
+
+            if (controlPoints.Count != other.controlPoints.Count)
+                return false;
+
+            for (int i = 0; i < controlPoints.Count; i++)
+            {
+                if (!EqualityComparer<ControlPoint>.Default.Equals(controlPoints[i], other.controlPoints[i]))
+                    return false;
+            }
+
+            return true;
+        }
 
         public override int GetHashCode()
         {
             HashCode hashCode = new HashCode();
             hashCode.Add(Time);
-            foreach (var point in controlPoints)
-                hashCode.Add(point);
+            for (int i = 0; i < controlPoints.Count; i++)
+                hashCode.Add(controlPoints[i]);
             return hashCode.ToHashCode();
         }
     }

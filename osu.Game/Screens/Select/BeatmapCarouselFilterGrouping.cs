@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using osu.Framework.Extensions.IEnumerableExtensions;
 using osu.Game.Beatmaps;
 using osu.Game.Collections;
 using osu.Game.Graphics.Carousel;
@@ -59,17 +58,19 @@ namespace osu.Game.Screens.Select
                 var newGroupMap = new Dictionary<GroupDefinition, HashSet<CarouselItem>>(groupMap.Count);
 
                 var criteria = GetCriteria();
-                var newItems = new List<CarouselItem>();
+                var itemList = (List<CarouselItem>)items;
+                var newItems = new List<CarouselItem>(itemList.Count * 2);
 
                 BeatmapSetsGroupedTogether = ShouldGroupBeatmapsTogether(criteria);
 
-                var groups = getGroups((List<CarouselItem>)items, criteria);
+                var groups = getGroups(itemList, criteria);
                 int displayedBeatmapsCount = 0;
 
-                foreach (var (group, itemsInGroup) in groups)
+                for (int g = 0; g < groups.Count; g++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
+                    var (group, itemsInGroup) = groups[g];
                     CarouselItem? groupItem = null;
                     HashSet<CarouselItem>? currentGroupItems = null;
                     HashSet<CarouselItem>? currentSetItems = null;
@@ -86,10 +87,11 @@ namespace osu.Game.Screens.Select
                         });
                     }
 
-                    foreach (var item in itemsInGroup)
+                    for (int it = 0; it < itemsInGroup.Count; it++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
 
+                        var item = itemsInGroup[it];
                         var beatmap = (BeatmapInfo)item.Model;
 
                         bool newBeatmapSet = lastBeatmap?.BeatmapSet!.ID != beatmap.BeatmapSet!.ID;
@@ -194,7 +196,7 @@ namespace osu.Game.Screens.Select
                         var date = b.LastPlayed;
 
                         if (date == null)
-                            return new GroupDefinition(int.MaxValue, BeatmapCarouselFilterGroupingStrings.NeverPlayed).Yield();
+                            return never_played_group;
 
                         return defineGroupByDate(date.Value);
                     }, items);
@@ -250,157 +252,231 @@ namespace osu.Game.Screens.Select
             }
         }
 
-        private List<GroupMapping> getGroupsBy(Func<BeatmapInfo, IEnumerable<GroupDefinition>> defineGroups, List<CarouselItem> items)
+        private static List<GroupMapping> getGroupsBy(Func<BeatmapInfo, GroupDefinition?> defineGroup, List<CarouselItem> items)
         {
             var groups = new Dictionary<GroupDefinition, GroupMapping>();
 
-            foreach (var item in items)
+            for (int i = 0; i < items.Count; i++)
             {
-                foreach (var groupDefinition in defineGroups((BeatmapInfo)item.Model))
-                {
-                    if (!groups.TryGetValue(groupDefinition, out var group))
-                        group = groups[groupDefinition] = new GroupMapping(groupDefinition, []);
+                var item = items[i];
+                var groupDefinition = defineGroup((BeatmapInfo)item.Model);
+                if (groupDefinition == null)
+                    continue;
 
-                    group.ItemsInGroup.Add(item);
-                }
+                if (!groups.TryGetValue(groupDefinition, out var group))
+                    groups[groupDefinition] = group = new GroupMapping(groupDefinition, []);
+
+                group.ItemsInGroup.Add(item);
             }
 
-            return groups.Values
-                         .OrderBy(g => g.Group!.Order)
-                         .ThenBy(g => g.Group!.Title.ToString())
-                         .ToList();
+            var result = new List<GroupMapping>(groups.Values);
+            result.Sort((a, b) =>
+            {
+                int cmp = a.Group!.Order.CompareTo(b.Group!.Order);
+                if (cmp != 0) return cmp;
+
+                return StringComparer.CurrentCulture.Compare(a.Group.Title.ToString(), b.Group.Title.ToString());
+            });
+
+            return result;
         }
 
-        private IEnumerable<GroupDefinition> defineGroupAlphabetically(string name)
+        private static readonly GroupDefinition digits_group = new GroupDefinition(int.MinValue, "0-9");
+        private static readonly GroupDefinition other_symbols_group = new GroupDefinition(int.MaxValue, BeatmapCarouselFilterGroupingStrings.OtherSymbols);
+        private static readonly GroupDefinition[] alphabet_groups = initAlphabetGroups();
+
+        private static readonly GroupDefinition date_today = new GroupDefinition(0, BeatmapCarouselFilterGroupingStrings.Today);
+        private static readonly GroupDefinition date_yesterday = new GroupDefinition(1, BeatmapCarouselFilterGroupingStrings.Yesterday);
+        private static readonly GroupDefinition date_last_week = new GroupDefinition(2, BeatmapCarouselFilterGroupingStrings.LastWeek);
+        private static readonly GroupDefinition date_last_month = new GroupDefinition(3, BeatmapCarouselFilterGroupingStrings.LastMonth);
+        private static readonly GroupDefinition date_over_5_months = new GroupDefinition(151, BeatmapCarouselFilterGroupingStrings.OverMonthsAgo(5));
+        private static readonly GroupDefinition[] date_months_ago =
         {
-            char firstChar = name.FirstOrDefault();
+            new GroupDefinition(60, BeatmapCarouselFilterGroupingStrings.MonthsAgo(1)),
+            new GroupDefinition(90, BeatmapCarouselFilterGroupingStrings.MonthsAgo(2)),
+            new GroupDefinition(120, BeatmapCarouselFilterGroupingStrings.MonthsAgo(3)),
+            new GroupDefinition(150, BeatmapCarouselFilterGroupingStrings.MonthsAgo(4)),
+        };
+
+        private static readonly GroupDefinition unranked_date_group = new GroupDefinition(0, BeatmapCarouselFilterGroupingStrings.Unranked);
+        private static readonly GroupDefinition never_played_group = new GroupDefinition(int.MaxValue, BeatmapCarouselFilterGroupingStrings.NeverPlayed);
+        private static readonly GroupDefinition unplayed_rank_group = new GroupDefinition(int.MaxValue, BeatmapCarouselFilterGroupingStrings.Unplayed);
+        private static readonly GroupDefinition my_maps_group = new GroupDefinition(0, BeatmapCarouselFilterGroupingStrings.MyMaps);
+        private static readonly GroupDefinition favourites_group = new GroupDefinition(0, BeatmapCarouselFilterGroupingStrings.Favourites);
+        private static readonly GroupDefinition unsourced_group = new GroupDefinition(1, BeatmapCarouselFilterGroupingStrings.Unsourced);
+
+        private static readonly RankedStatusGroupDefinition status_ranked = new RankedStatusGroupDefinition(0, BeatmapOnlineStatus.Ranked);
+        private static readonly RankedStatusGroupDefinition status_qualified = new RankedStatusGroupDefinition(1, BeatmapOnlineStatus.Qualified);
+        private static readonly RankedStatusGroupDefinition status_wip = new RankedStatusGroupDefinition(2, BeatmapOnlineStatus.WIP);
+        private static readonly RankedStatusGroupDefinition status_pending = new RankedStatusGroupDefinition(3, BeatmapOnlineStatus.Pending);
+        private static readonly RankedStatusGroupDefinition status_graveyard = new RankedStatusGroupDefinition(4, BeatmapOnlineStatus.Graveyard);
+        private static readonly RankedStatusGroupDefinition status_locally_modified = new RankedStatusGroupDefinition(5, BeatmapOnlineStatus.LocallyModified);
+        private static readonly RankedStatusGroupDefinition status_none = new RankedStatusGroupDefinition(6, BeatmapOnlineStatus.None);
+        private static readonly RankedStatusGroupDefinition status_loved = new RankedStatusGroupDefinition(7, BeatmapOnlineStatus.Loved);
+
+        private static readonly GroupDefinition bpm_under_60 = new GroupDefinition(60, BeatmapCarouselFilterGroupingStrings.UnderBPM(60));
+        private static readonly GroupDefinition bpm_over_300 = new GroupDefinition(301, BeatmapCarouselFilterGroupingStrings.OverBPM(300));
+        private static readonly GroupDefinition[] bpm_groups = initBpmGroups();
+
+        private static readonly StarDifficultyGroupDefinition stars_below_1 = new StarDifficultyGroupDefinition(0, BeatmapCarouselFilterGroupingStrings.BelowStars(1), new StarDifficulty(0, 0));
+        private static readonly StarDifficultyGroupDefinition stars_over_15 = new StarDifficultyGroupDefinition(15, BeatmapCarouselFilterGroupingStrings.OverStars(15), new StarDifficulty(15, 0));
+        private static readonly StarDifficultyGroupDefinition[] stars_groups = initStarGroups();
+
+        private static readonly GroupDefinition[] length_groups =
+        {
+            new GroupDefinition(1, BeatmapCarouselFilterGroupingStrings.MinutesOrLess(1)),
+            new GroupDefinition(2, BeatmapCarouselFilterGroupingStrings.MinutesOrLess(2)),
+            new GroupDefinition(3, BeatmapCarouselFilterGroupingStrings.MinutesOrLess(3)),
+            new GroupDefinition(4, BeatmapCarouselFilterGroupingStrings.MinutesOrLess(4)),
+            new GroupDefinition(5, BeatmapCarouselFilterGroupingStrings.MinutesOrLess(5)),
+            new GroupDefinition(10, BeatmapCarouselFilterGroupingStrings.MinutesOrLess(10)),
+            new GroupDefinition(11, BeatmapCarouselFilterGroupingStrings.OverMinutes(10)),
+        };
+
+        private static readonly Dictionary<ScoreRank, RankDisplayGroupDefinition> rank_groups = Enum.GetValues<ScoreRank>().ToDictionary(r => r, r => new RankDisplayGroupDefinition(r));
+
+        private static GroupDefinition[] initAlphabetGroups()
+        {
+            var groups = new GroupDefinition[26];
+            for (int i = 0; i < 26; i++)
+            {
+                char c = (char)('A' + i);
+                groups[i] = new GroupDefinition(i, c.ToString());
+            }
+            return groups;
+        }
+
+        private static GroupDefinition[] initBpmGroups()
+        {
+            var groups = new GroupDefinition[24];
+            for (int i = 70; i <= 300; i += 10)
+            {
+                int index = (i - 70) / 10;
+                groups[index] = new GroupDefinition(i, BeatmapCarouselFilterGroupingStrings.RangeBPM(i - 10, i));
+            }
+            return groups;
+        }
+
+        private static StarDifficultyGroupDefinition[] initStarGroups()
+        {
+            var groups = new StarDifficultyGroupDefinition[15];
+            for (int i = 1; i < 15; i++)
+                groups[i] = new StarDifficultyGroupDefinition(i, BeatmapCarouselFilterGroupingStrings.Stars(i), new StarDifficulty(i, 0));
+            return groups;
+        }
+
+        private static GroupDefinition defineGroupAlphabetically(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return other_symbols_group;
+
+            char firstChar = name[0];
 
             if (char.IsAsciiDigit(firstChar))
-                return new GroupDefinition(int.MinValue, "0-9").Yield();
+                return digits_group;
 
             if (char.IsAsciiLetter(firstChar))
-                return new GroupDefinition(char.ToUpperInvariant(firstChar) - 'A', char.ToUpperInvariant(firstChar).ToString()).Yield();
+                return alphabet_groups[char.ToUpperInvariant(firstChar) - 'A'];
 
-            return new GroupDefinition(int.MaxValue, BeatmapCarouselFilterGroupingStrings.OtherSymbols).Yield();
+            return other_symbols_group;
         }
 
-        private IEnumerable<GroupDefinition> defineGroupByDate(DateTimeOffset date)
+        private static GroupDefinition defineGroupByDate(DateTimeOffset date)
         {
             var now = DateTimeOffset.Now;
             var elapsed = now - date;
 
             if (elapsed.TotalDays < 1)
-                return new GroupDefinition(0, BeatmapCarouselFilterGroupingStrings.Today).Yield();
+                return date_today;
 
             if (elapsed.TotalDays < 2)
-                return new GroupDefinition(1, BeatmapCarouselFilterGroupingStrings.Yesterday).Yield();
+                return date_yesterday;
 
             if (elapsed.TotalDays < 7)
-                return new GroupDefinition(2, BeatmapCarouselFilterGroupingStrings.LastWeek).Yield();
+                return date_last_week;
 
             if (elapsed.TotalDays < 30)
-                return new GroupDefinition(3, BeatmapCarouselFilterGroupingStrings.LastMonth).Yield();
+                return date_last_month;
 
             for (int i = 60; i <= 150; i += 30)
             {
                 if (elapsed.TotalDays < i)
-                    return new GroupDefinition(i, BeatmapCarouselFilterGroupingStrings.MonthsAgo(i / 30 - 1)).Yield();
+                    return date_months_ago[(i - 60) / 30];
             }
 
-            return new GroupDefinition(151, BeatmapCarouselFilterGroupingStrings.OverMonthsAgo(5)).Yield();
+            return date_over_5_months;
         }
 
-        private IEnumerable<GroupDefinition> defineGroupByRankedDate(DateTimeOffset? date)
+        private static GroupDefinition defineGroupByRankedDate(DateTimeOffset? date)
         {
             if (date == null)
-                return new GroupDefinition(0, BeatmapCarouselFilterGroupingStrings.Unranked).Yield();
+                return unranked_date_group;
 
-            return new GroupDefinition(-date.Value.Year, $"{date.Value.Year}").Yield();
+            return new GroupDefinition(-date.Value.Year, $"{date.Value.Year}");
         }
 
-        private IEnumerable<GroupDefinition> defineGroupByStatus(BeatmapOnlineStatus status)
+        private static GroupDefinition defineGroupByStatus(BeatmapOnlineStatus status)
         {
-            switch (status)
+            return status switch
             {
-                case BeatmapOnlineStatus.Ranked:
-                case BeatmapOnlineStatus.Approved:
-                    return new RankedStatusGroupDefinition(0, BeatmapOnlineStatus.Ranked).Yield();
-
-                case BeatmapOnlineStatus.Qualified:
-                    return new RankedStatusGroupDefinition(1, status).Yield();
-
-                case BeatmapOnlineStatus.WIP:
-                    return new RankedStatusGroupDefinition(2, status).Yield();
-
-                case BeatmapOnlineStatus.Pending:
-                    return new RankedStatusGroupDefinition(3, status).Yield();
-
-                case BeatmapOnlineStatus.Graveyard:
-                    return new RankedStatusGroupDefinition(4, status).Yield();
-
-                case BeatmapOnlineStatus.LocallyModified:
-                    return new RankedStatusGroupDefinition(5, status).Yield();
-
-                case BeatmapOnlineStatus.None:
-                    return new RankedStatusGroupDefinition(6, status).Yield();
-
-                case BeatmapOnlineStatus.Loved:
-                    return new RankedStatusGroupDefinition(7, status).Yield();
-
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(status), status, null);
-            }
+                BeatmapOnlineStatus.Ranked or BeatmapOnlineStatus.Approved => status_ranked,
+                BeatmapOnlineStatus.Qualified => status_qualified,
+                BeatmapOnlineStatus.WIP => status_wip,
+                BeatmapOnlineStatus.Pending => status_pending,
+                BeatmapOnlineStatus.Graveyard => status_graveyard,
+                BeatmapOnlineStatus.LocallyModified => status_locally_modified,
+                BeatmapOnlineStatus.None => status_none,
+                BeatmapOnlineStatus.Loved => status_loved,
+                _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
+            };
         }
 
-        private IEnumerable<GroupDefinition> defineGroupByBPM(double bpm)
+        private static GroupDefinition defineGroupByBPM(double bpm)
         {
             if (bpm < 60)
-                return new GroupDefinition(60, BeatmapCarouselFilterGroupingStrings.UnderBPM(60)).Yield();
+                return bpm_under_60;
 
             for (int i = 70; i <= 300; i += 10)
             {
                 if (bpm < i)
-                    return new GroupDefinition(i, BeatmapCarouselFilterGroupingStrings.RangeBPM(i - 10, i)).Yield();
+                    return bpm_groups[(i - 70) / 10];
             }
 
-            return new GroupDefinition(301, BeatmapCarouselFilterGroupingStrings.OverBPM(300)).Yield();
+            return bpm_over_300;
         }
 
-        private IEnumerable<GroupDefinition> defineGroupByStars(double stars)
+        private static GroupDefinition defineGroupByStars(double stars)
         {
             // truncation is intentional - compare `FormatUtils.FormatStarRating()`
             int starInt = (int)stars;
-            var starDifficulty = new StarDifficulty(starInt, 0);
 
-            if (starInt == 0)
-                return new StarDifficultyGroupDefinition(0, BeatmapCarouselFilterGroupingStrings.BelowStars(1), starDifficulty).Yield();
+            if (starInt <= 0)
+                return stars_below_1;
 
             if (starInt < 15)
-                return new StarDifficultyGroupDefinition(starInt, BeatmapCarouselFilterGroupingStrings.Stars(starInt), starDifficulty).Yield();
+                return stars_groups[starInt];
 
-            return new StarDifficultyGroupDefinition(15, BeatmapCarouselFilterGroupingStrings.OverStars(15), new StarDifficulty(15, 0)).Yield();
+            return stars_over_15;
         }
 
-        private IEnumerable<GroupDefinition> defineGroupByLength(double length)
+        private static GroupDefinition defineGroupByLength(double length)
         {
-            for (int i = 1; i < 6; i++)
-            {
-                if (length <= i * 60_000)
-                    return new GroupDefinition(i, BeatmapCarouselFilterGroupingStrings.MinutesOrLess(i)).Yield();
-            }
+            if (length <= 1 * 60_000) return length_groups[0];
+            if (length <= 2 * 60_000) return length_groups[1];
+            if (length <= 3 * 60_000) return length_groups[2];
+            if (length <= 4 * 60_000) return length_groups[3];
+            if (length <= 5 * 60_000) return length_groups[4];
+            if (length <= 10 * 60_000) return length_groups[5];
 
-            if (length <= 10 * 60_000)
-                return new GroupDefinition(10, BeatmapCarouselFilterGroupingStrings.MinutesOrLess(10)).Yield();
-
-            return new GroupDefinition(11, BeatmapCarouselFilterGroupingStrings.OverMinutes(10)).Yield();
+            return length_groups[6];
         }
 
-        private IEnumerable<GroupDefinition> defineGroupBySource(string source)
+        private static GroupDefinition defineGroupBySource(string? source)
         {
             if (string.IsNullOrEmpty(source))
-                return new GroupDefinition(1, BeatmapCarouselFilterGroupingStrings.Unsourced).Yield();
+                return unsourced_group;
 
-            return new GroupDefinition(0, source).Yield();
+            return new GroupDefinition(0, source);
         }
 
         private List<GroupMapping> defineGroupsByCollection(List<CarouselItem> carouselItems, List<BeatmapCollection> allCollections)
@@ -432,8 +508,9 @@ namespace osu.Game.Screens.Select
             var notInCollection = new GroupDefinition(int.MaxValue, BeatmapCarouselFilterGroupingStrings.NotInCollection);
             groupMappings[notInCollection] = new GroupMapping(notInCollection, []);
 
-            foreach (var item in carouselItems)
+            for (int i = 0; i < carouselItems.Count; i++)
             {
+                var item = carouselItems[i];
                 var beatmap = (BeatmapInfo)item.Model;
 
                 if (string.IsNullOrEmpty(beatmap.MD5Hash))
@@ -443,53 +520,56 @@ namespace osu.Game.Screens.Select
                 // so it definitely helps that thanks to the mapping it needs to only be retrieved once
                 if (md5ToCollectionsMap.TryGetValue(beatmap.MD5Hash, out var collections))
                 {
-                    foreach (var collection in collections)
-                        groupMappings[collection].ItemsInGroup.Add(item);
+                    for (int j = 0; j < collections.Count; j++)
+                        groupMappings[collections[j]].ItemsInGroup.Add(item);
                 }
                 else
                     groupMappings[notInCollection].ItemsInGroup.Add(item);
             }
 
-            return groupMappings.Values
-                                // safety against potentially empty eagerly-initialised groups
-                                // (could happen if user has a collection with MD5s of maps that aren't locally available)
-                                .Where(mapping => mapping.ItemsInGroup.Count > 0)
-                                .OrderBy(mapping => mapping.Group!.Order)
-                                .ToList();
+            var result = new List<GroupMapping>(groupMappings.Count);
+            foreach (var mapping in groupMappings.Values)
+            {
+                if (mapping.ItemsInGroup.Count > 0)
+                    result.Add(mapping);
+            }
+
+            result.Sort((a, b) => a.Group!.Order.CompareTo(b.Group!.Order));
+            return result;
         }
 
-        private IEnumerable<GroupDefinition> defineGroupByOwnMaps(BeatmapInfo beatmap, int? localUserId, string? localUserUsername)
+        private static GroupDefinition? defineGroupByOwnMaps(BeatmapInfo beatmap, int? localUserId, string? localUserUsername)
         {
             var author = beatmap.BeatmapSet!.Metadata.Author;
 
             if (author.OnlineID == localUserId || (author.OnlineID <= 1 && author.Username == localUserUsername))
-                return new GroupDefinition(0, BeatmapCarouselFilterGroupingStrings.MyMaps).Yield();
+                return my_maps_group;
 
             // discard beatmaps not owned by the user.
-            return [];
+            return null;
         }
 
-        private IEnumerable<GroupDefinition> defineGroupByRankAchieved(BeatmapInfo beatmap, IReadOnlyDictionary<Guid, ScoreRank> topRankMapping)
+        private static GroupDefinition defineGroupByRankAchieved(BeatmapInfo beatmap, IReadOnlyDictionary<Guid, ScoreRank> topRankMapping)
         {
-            if (topRankMapping.TryGetValue(beatmap.ID, out var rank))
-                return new RankDisplayGroupDefinition(rank).Yield();
+            if (topRankMapping.TryGetValue(beatmap.ID, out var rank) && rank_groups.TryGetValue(rank, out var group))
+                return group;
 
-            return new GroupDefinition(int.MaxValue, BeatmapCarouselFilterGroupingStrings.Unplayed).Yield();
+            return unplayed_rank_group;
         }
 
-        private IEnumerable<GroupDefinition> defineGroupByFavourites(BeatmapInfo beatmap, HashSet<int> favouriteBeatmapSets)
+        private static GroupDefinition? defineGroupByFavourites(BeatmapInfo beatmap, HashSet<int> favouriteBeatmapSets)
         {
             if (beatmap.BeatmapSet?.OnlineID > 0 && favouriteBeatmapSets.Contains(beatmap.BeatmapSet.OnlineID))
-                return new GroupDefinition(0, BeatmapCarouselFilterGroupingStrings.Favourites).Yield();
+                return favourites_group;
 
-            return [];
+            return null;
         }
 
-        private IEnumerable<GroupDefinition> defineGroupByVariant(Ruleset rulesetInstance, BeatmapInfo beatmap, IReadOnlyList<Mod>? mods = null)
+        private static GroupDefinition defineGroupByVariant(Ruleset rulesetInstance, BeatmapInfo beatmap, IReadOnlyList<Mod>? mods = null)
         {
             int variant = rulesetInstance.GetVariantForBeatmap(beatmap, mods);
             var name = rulesetInstance.GetVariantName(variant);
-            return new GroupDefinition(variant, name).Yield();
+            return new GroupDefinition(variant, name);
         }
 
         private record GroupMapping(GroupDefinition? Group, List<CarouselItem> ItemsInGroup);
