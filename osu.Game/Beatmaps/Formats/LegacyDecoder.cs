@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -59,7 +59,7 @@ namespace osu.Game.Beatmaps.Formats
 
                 if (line.StartsWith('[') && line.EndsWith(']'))
                 {
-                    if (!Enum.TryParse(line[1..^1], out section))
+                    if (!Enum.TryParse(line.AsSpan(1, line.Length - 2), out section))
                         Logger.Log($"Unknown section \"{line}\" in \"{output}\"");
 
                     OnBeginNewSection(section);

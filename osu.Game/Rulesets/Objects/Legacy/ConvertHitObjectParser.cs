@@ -1,9 +1,10 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using osu.Framework.Utils;
@@ -49,21 +50,24 @@ namespace osu.Game.Rulesets.Objects.Legacy
             this.formatVersion = formatVersion;
         }
 
-        public override HitObject Parse(string text)
+        public override HitObject Parse(string text) => Parse(text.AsSpan());
+
+        public override HitObject Parse(ReadOnlySpan<char> text)
         {
-            string[] split = text.Split(',');
+            Span<Range> split = stackalloc Range[16];
+            int splitCount = text.Split(split, ',');
 
             // compare: https://github.com/peppy/osu-stable-reference/blob/baa8705f782c0de2b10a7387d78014c61c8b17fb/osu!/GameplayElements/HitObjectManager_LoadSave.cs#L837-L838
-            float x = Math.Clamp(Parsing.ParseFloat(split[0], Parsing.MAX_COORDINATE_VALUE), 0, 512);
-            float y = Math.Clamp(Parsing.ParseFloat(split[1], Parsing.MAX_COORDINATE_VALUE), 0, 512);
+            float x = Math.Clamp(Parsing.ParseFloat(text[split[0]], Parsing.MAX_COORDINATE_VALUE), 0, 512);
+            float y = Math.Clamp(Parsing.ParseFloat(text[split[1]], Parsing.MAX_COORDINATE_VALUE), 0, 512);
 
             Vector2 pos = formatVersion >= LegacyBeatmapEncoder.FIRST_LAZER_VERSION
                 ? new Vector2(x, y)
                 : new Vector2((int)x, (int)y);
 
-            double startTime = Parsing.ParseDouble(split[2]) + offset;
+            double startTime = Parsing.ParseDouble(text[split[2]]) + offset;
 
-            LegacyHitObjectType type = (LegacyHitObjectType)Parsing.ParseInt(split[3]);
+            LegacyHitObjectType type = (LegacyHitObjectType)Parsing.ParseInt(text[split[3]]);
 
             int comboOffset = (int)(type & LegacyHitObjectType.ComboOffset) >> 4;
             type &= ~LegacyHitObjectType.ComboOffset;
@@ -71,7 +75,7 @@ namespace osu.Game.Rulesets.Objects.Legacy
             bool combo = type.HasFlag(LegacyHitObjectType.NewCombo);
             type &= ~LegacyHitObjectType.NewCombo;
 
-            var soundType = (LegacyHitSoundType)Parsing.ParseInt(split[4]);
+            var soundType = (LegacyHitSoundType)Parsing.ParseInt(text[split[4]]);
             var bankInfo = new SampleBankInfo();
 
             ConvertHitObject? result = null;
@@ -80,14 +84,14 @@ namespace osu.Game.Rulesets.Objects.Legacy
             {
                 result = createHitCircle(pos, combo, comboOffset);
 
-                if (split.Length > 5)
-                    readCustomSampleBanks(split[5], bankInfo);
+                if (splitCount > 5)
+                    readCustomSampleBanks(text[split[5]], bankInfo);
             }
             else if (type.HasFlag(LegacyHitObjectType.Slider))
             {
                 double? length = null;
 
-                int repeatCount = Parsing.ParseInt(split[6]);
+                int repeatCount = Parsing.ParseInt(text[split[6]]);
 
                 if (repeatCount > 9000)
                     throw new FormatException(@"Repeat count is way too high");
@@ -95,56 +99,60 @@ namespace osu.Game.Rulesets.Objects.Legacy
                 // osu-stable treated the first span of the slider as a repeat, but no repeats are happening
                 repeatCount = Math.Max(0, repeatCount - 1);
 
-                if (split.Length > 7)
+                if (splitCount > 7)
                 {
-                    length = Math.Max(0, Parsing.ParseDouble(split[7], Parsing.MAX_COORDINATE_VALUE));
+                    length = Math.Max(0, Parsing.ParseDouble(text[split[7]], Parsing.MAX_COORDINATE_VALUE));
                     if (length == 0)
                         length = null;
                 }
 
-                if (split.Length > 10)
-                    readCustomSampleBanks(split[10], bankInfo, true);
+                if (splitCount > 10)
+                    readCustomSampleBanks(text[split[10]], bankInfo, true);
 
                 // One node for each repeat + the start and end nodes
                 int nodes = repeatCount + 2;
 
                 // Populate node sample bank infos with the default hit object sample bank
-                var nodeBankInfos = new List<SampleBankInfo>();
+                var nodeBankInfos = new List<SampleBankInfo>(nodes);
                 for (int i = 0; i < nodes; i++)
                     nodeBankInfos.Add(bankInfo.Clone());
 
                 // Read any per-node sample banks
-                if (split.Length > 9 && split[9].Length > 0)
+                if (splitCount > 9 && !text[split[9]].IsEmpty)
                 {
-                    string[] sets = split[9].Split('|');
+                    ReadOnlySpan<char> setsSpan = text[split[9]];
+                    int nodeIdx = 0;
 
-                    for (int i = 0; i < nodes; i++)
+                    while (!setsSpan.IsEmpty && nodeIdx < nodes)
                     {
-                        if (i >= sets.Length)
-                            break;
+                        int nextPipe = setsSpan.IndexOf('|');
+                        ReadOnlySpan<char> setPart = nextPipe >= 0 ? setsSpan[..nextPipe] : setsSpan;
+                        setsSpan = nextPipe >= 0 ? setsSpan[(nextPipe + 1)..] : default;
 
-                        SampleBankInfo info = nodeBankInfos[i];
-                        readCustomSampleBanks(sets[i], info);
+                        readCustomSampleBanks(setPart, nodeBankInfos[nodeIdx++]);
                     }
                 }
 
                 // Populate node sound types with the default hit object sound type
-                var nodeSoundTypes = new List<LegacyHitSoundType>();
+                var nodeSoundTypes = new List<LegacyHitSoundType>(nodes);
                 for (int i = 0; i < nodes; i++)
                     nodeSoundTypes.Add(soundType);
 
                 // Read any per-node sound types
-                if (split.Length > 8 && split[8].Length > 0)
+                if (splitCount > 8 && !text[split[8]].IsEmpty)
                 {
-                    string[] adds = split[8].Split('|');
+                    ReadOnlySpan<char> addsSpan = text[split[8]];
+                    int nodeIdx = 0;
 
-                    for (int i = 0; i < nodes; i++)
+                    while (!addsSpan.IsEmpty && nodeIdx < nodes)
                     {
-                        if (i >= adds.Length)
-                            break;
+                        int nextPipe = addsSpan.IndexOf('|');
+                        ReadOnlySpan<char> addPart = nextPipe >= 0 ? addsSpan[..nextPipe] : addsSpan;
+                        addsSpan = nextPipe >= 0 ? addsSpan[(nextPipe + 1)..] : default;
 
-                        int.TryParse(adds[i], out int sound);
-                        nodeSoundTypes[i] = (LegacyHitSoundType)sound;
+                        if (int.TryParse(addPart, CultureInfo.InvariantCulture, out int sound))
+                            nodeSoundTypes[nodeIdx] = (LegacyHitSoundType)sound;
+                        nodeIdx++;
                     }
                 }
 
@@ -153,35 +161,44 @@ namespace osu.Game.Rulesets.Objects.Legacy
                 for (int i = 0; i < nodes; i++)
                     nodeSamples.Add(convertSoundType(nodeSoundTypes[i], nodeBankInfos[i]));
 
-                result = createSlider(pos, combo, comboOffset, convertPathString(split[5], pos), length, repeatCount, nodeSamples);
+                result = createSlider(pos, combo, comboOffset, convertPathString(text[split[5]], pos), length, repeatCount, nodeSamples);
             }
             else if (type.HasFlag(LegacyHitObjectType.Spinner))
             {
-                double duration = Math.Max(0, Parsing.ParseDouble(split[5]) + offset - startTime);
+                double duration = Math.Max(0, Parsing.ParseDouble(text[split[5]]) + offset - startTime);
 
                 result = createSpinner(new Vector2(512, 384) / 2, combo, duration);
 
-                if (split.Length > 6)
-                    readCustomSampleBanks(split[6], bankInfo);
+                if (splitCount > 6)
+                    readCustomSampleBanks(text[split[6]], bankInfo);
             }
             else if (type.HasFlag(LegacyHitObjectType.Hold))
             {
                 // Note: Hold is generated by BMS converts
 
-                double endTime = Math.Max(startTime, Parsing.ParseDouble(split[2]));
+                double endTime = Math.Max(startTime, Parsing.ParseDouble(text[split[2]]));
 
-                if (split.Length > 5 && !string.IsNullOrEmpty(split[5]))
+                if (splitCount > 5 && !text[split[5]].IsEmpty)
                 {
-                    string[] ss = split[5].Split(':');
-                    endTime = Math.Max(startTime, Parsing.ParseDouble(ss[0]));
-                    readCustomSampleBanks(string.Join(':', ss.Skip(1)), bankInfo);
+                    ReadOnlySpan<char> holdSpan = text[split[5]];
+                    int colonIdx = holdSpan.IndexOf(':');
+
+                    if (colonIdx >= 0)
+                    {
+                        endTime = Math.Max(startTime, Parsing.ParseDouble(holdSpan[..colonIdx]));
+                        readCustomSampleBanks(holdSpan[(colonIdx + 1)..], bankInfo);
+                    }
+                    else
+                    {
+                        endTime = Math.Max(startTime, Parsing.ParseDouble(holdSpan));
+                    }
                 }
 
                 result = createHold(pos, endTime + offset - startTime);
             }
 
             if (result == null)
-                throw new InvalidDataException($"Unknown hit object type: {split[3]}");
+                throw new InvalidDataException($"Unknown hit object type: {text[split[3]].ToString()}");
 
             result.StartTime = startTime;
             result.LegacyType = type;
@@ -194,28 +211,26 @@ namespace osu.Game.Rulesets.Objects.Legacy
             return result;
         }
 
-        private void readCustomSampleBanks(string str, SampleBankInfo bankInfo, bool banksOnly = false)
+        private void readCustomSampleBanks(ReadOnlySpan<char> str, SampleBankInfo bankInfo, bool banksOnly = false)
         {
-            if (string.IsNullOrEmpty(str))
+            if (str.IsEmpty)
                 return;
 
-            string[] split = str.Split(':');
+            Span<Range> split = stackalloc Range[6];
+            int count = str.Split(split, ':');
 
-            var bank = (LegacySampleBank)Parsing.ParseInt(split[0]);
+            var bank = (LegacySampleBank)Parsing.ParseInt(str[split[0]]);
             if (!Enum.IsDefined(bank))
                 bank = LegacySampleBank.Normal;
 
-            var addBank = (LegacySampleBank)Parsing.ParseInt(split[1]);
+            var addBank = (LegacySampleBank)Parsing.ParseInt(str[split[1]]);
             if (!Enum.IsDefined(addBank))
                 addBank = LegacySampleBank.Normal;
 
-            string? stringBank = bank.ToString().ToLowerInvariant();
-            string? stringAddBank = addBank.ToString().ToLowerInvariant();
+            string? stringBank = sampleBankToString(bank);
+            string? stringAddBank = sampleBankToString(addBank);
 
-            if (stringBank == @"none")
-                stringBank = null;
-
-            if (stringAddBank == @"none")
+            if (stringAddBank == null)
             {
                 bankInfo.EditorAutoBank = true;
                 stringAddBank = null;
@@ -228,16 +243,24 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
             if (banksOnly) return;
 
-            if (split.Length > 2)
-                bankInfo.CustomSampleBank = Parsing.ParseInt(split[2]);
+            if (count > 2)
+                bankInfo.CustomSampleBank = Parsing.ParseInt(str[split[2]]);
 
-            if (split.Length > 3)
-                bankInfo.Volume = Math.Max(0, Parsing.ParseInt(split[3]));
+            if (count > 3)
+                bankInfo.Volume = Math.Max(0, Parsing.ParseInt(str[split[3]]));
 
-            bankInfo.Filename = split.Length > 4 ? split[4] : null;
+            bankInfo.Filename = count > 4 && !str[split[4]].IsEmpty ? str[split[4]].ToString() : null;
         }
 
-        private PathType convertPathType(string input)
+        private static string? sampleBankToString(LegacySampleBank bank) => bank switch
+        {
+            LegacySampleBank.Normal => HitSampleInfo.BANK_NORMAL,
+            LegacySampleBank.Soft => HitSampleInfo.BANK_SOFT,
+            LegacySampleBank.Drum => HitSampleInfo.BANK_DRUM,
+            _ => null
+        };
+
+        private PathType convertPathType(ReadOnlySpan<char> input)
         {
             switch (input[0])
             {
@@ -246,7 +269,7 @@ namespace osu.Game.Rulesets.Objects.Legacy
                     return PathType.CATMULL;
 
                 case 'B':
-                    if (input.Length > 1 && int.TryParse(input.AsSpan(1), out int degree) && degree > 0)
+                    if (input.Length > 1 && int.TryParse(input.Slice(1), CultureInfo.InvariantCulture, out int degree) && degree > 0)
                         return PathType.BSpline(degree);
 
                     return PathType.BEZIER;
@@ -280,20 +303,29 @@ namespace osu.Game.Rulesets.Objects.Legacy
         /// <param name="pointString">The point string.</param>
         /// <param name="offset">The positional offset to apply to the control points.</param>
         /// <returns>All control points in the resultant path.</returns>
-        private PathControlPoint[] convertPathString(string pointString, Vector2 offset)
+        private PathControlPoint[] convertPathString(ReadOnlySpan<char> pointString, Vector2 offset)
         {
             // This code takes on the responsibility of handling explicit segments of the path ("X" & "Y" from above). Implicit segments are handled by calls to convertPoints().
-            string[] pointStringSplit = pointString.Split('|');
+            int pipeCount = pointString.Count('|') + 1;
 
-            var pointsBuffer = ArrayPool<Vector2>.Shared.Rent(pointStringSplit.Length);
-            var segmentsBuffer = ArrayPool<(PathType Type, int StartIndex)>.Shared.Rent(pointStringSplit.Length);
+            var pointsBuffer = ArrayPool<Vector2>.Shared.Rent(pipeCount);
+            var segmentsBuffer = ArrayPool<(PathType Type, int StartIndex)>.Shared.Rent(pipeCount);
             int currentPointsIndex = 0;
             int currentSegmentsIndex = 0;
 
             try
             {
-                foreach (string s in pointStringSplit)
+                ReadOnlySpan<char> remaining = pointString;
+
+                while (!remaining.IsEmpty)
                 {
+                    int nextPipe = remaining.IndexOf('|');
+                    ReadOnlySpan<char> s = nextPipe >= 0 ? remaining[..nextPipe] : remaining;
+                    remaining = nextPipe >= 0 ? remaining[(nextPipe + 1)..] : default;
+
+                    if (s.IsEmpty)
+                        continue;
+
                     if (char.IsLetter(s[0]))
                     {
                         // The start of a new segment(indicated by having an alpha character at position 0).
@@ -338,13 +370,22 @@ namespace osu.Game.Rulesets.Objects.Legacy
                 ArrayPool<(PathType, int)>.Shared.Return(segmentsBuffer);
             }
 
-            Vector2 readPoint(string value, Vector2 startPos)
+            Vector2 readPoint(ReadOnlySpan<char> value, Vector2 startPos)
             {
-                string[] vertexSplit = value.Split(':');
+                int colonIdx = value.IndexOf(':');
+                if (colonIdx < 0)
+                    return Vector2.Zero;
+
+                ReadOnlySpan<char> xSpan = value[..colonIdx];
+                ReadOnlySpan<char> ySpan = value[(colonIdx + 1)..];
+
+                float parsedX = Parsing.ParseFloat(xSpan, Parsing.MAX_COORDINATE_VALUE);
+                float parsedY = Parsing.ParseFloat(ySpan, Parsing.MAX_COORDINATE_VALUE);
 
                 Vector2 pos = formatVersion >= LegacyBeatmapEncoder.FIRST_LAZER_VERSION
-                    ? new Vector2(Parsing.ParseFloat(vertexSplit[0], Parsing.MAX_COORDINATE_VALUE), Parsing.ParseFloat(vertexSplit[1], Parsing.MAX_COORDINATE_VALUE))
-                    : new Vector2((int)Parsing.ParseFloat(vertexSplit[0], Parsing.MAX_COORDINATE_VALUE), (int)Parsing.ParseFloat(vertexSplit[1], Parsing.MAX_COORDINATE_VALUE));
+                    ? new Vector2(parsedX, parsedY)
+                    : new Vector2((int)parsedX, (int)parsedY);
+
                 pos -= startPos;
                 return pos;
             }

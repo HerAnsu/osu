@@ -504,49 +504,60 @@ namespace osu.Game.Beatmaps.Formats
 
         private void handleTimingPoint(string line)
         {
-            string[] split = line.Split(',');
+            Span<Range> split = stackalloc Range[10];
+            int splitCount = line.AsSpan().Split(split, ',');
+            ReadOnlySpan<char> lineSpan = line.AsSpan();
 
-            double time = getOffsetTime(Parsing.ParseDouble(split[0].Trim()));
+            double time = getOffsetTime(Parsing.ParseDouble(lineSpan[split[0]].Trim()));
 
             // beatLength is allowed to be NaN to handle an edge case in which some beatmaps use NaN slider velocity to disable slider tick generation (see LegacyDifficultyControlPoint).
-            double beatLength = Parsing.ParseDouble(split[1].Trim(), allowNaN: true);
+            double beatLength = Parsing.ParseDouble(lineSpan[split[1]].Trim(), allowNaN: true);
 
             // If beatLength is NaN, speedMultiplier should still be 1 because all comparisons against NaN are false.
             double speedMultiplier = beatLength < 0 ? 100.0 / -beatLength : 1;
 
             TimeSignature timeSignature = TimeSignature.SimpleQuadruple;
-            if (split.Length >= 3)
-                timeSignature = split[2][0] == '0' ? TimeSignature.SimpleQuadruple : new TimeSignature(Parsing.ParseInt(split[2]));
+            if (splitCount >= 3)
+            {
+                ReadOnlySpan<char> sigSpan = lineSpan[split[2]];
+                timeSignature = (!sigSpan.IsEmpty && sigSpan[0] == '0') ? TimeSignature.SimpleQuadruple : new TimeSignature(Parsing.ParseInt(sigSpan));
+            }
 
             LegacySampleBank sampleSet = defaultSampleBank;
-            if (split.Length >= 4)
-                sampleSet = (LegacySampleBank)Parsing.ParseInt(split[3]);
+            if (splitCount >= 4)
+                sampleSet = (LegacySampleBank)Parsing.ParseInt(lineSpan[split[3]]);
 
             int customSampleBank = 0;
-            if (split.Length >= 5)
-                customSampleBank = Parsing.ParseInt(split[4]);
+            if (splitCount >= 5)
+                customSampleBank = Parsing.ParseInt(lineSpan[split[4]]);
 
             int sampleVolume = defaultSampleVolume;
-            if (split.Length >= 6)
-                sampleVolume = Parsing.ParseInt(split[5]);
+            if (splitCount >= 6)
+                sampleVolume = Parsing.ParseInt(lineSpan[split[5]]);
 
             bool timingChange = true;
-            if (split.Length >= 7)
-                timingChange = split[6][0] == '1';
+            if (splitCount >= 7)
+            {
+                ReadOnlySpan<char> tcSpan = lineSpan[split[6]];
+                timingChange = !tcSpan.IsEmpty && tcSpan[0] == '1';
+            }
 
             bool kiaiMode = false;
             bool omitFirstBarSignature = false;
 
-            if (split.Length >= 8)
+            if (splitCount >= 8)
             {
-                LegacyEffectFlags effectFlags = (LegacyEffectFlags)Parsing.ParseInt(split[7]);
+                LegacyEffectFlags effectFlags = (LegacyEffectFlags)Parsing.ParseInt(lineSpan[split[7]]);
                 kiaiMode = effectFlags.HasFlag(LegacyEffectFlags.Kiai);
                 omitFirstBarSignature = effectFlags.HasFlag(LegacyEffectFlags.OmitFirstBarLine);
             }
 
-            string stringSampleSet = sampleSet.ToString().ToLowerInvariant();
-            if (stringSampleSet == @"none")
-                stringSampleSet = HitSampleInfo.BANK_NORMAL;
+            string stringSampleSet = sampleSet switch
+            {
+                LegacySampleBank.Soft => HitSampleInfo.BANK_SOFT,
+                LegacySampleBank.Drum => HitSampleInfo.BANK_DRUM,
+                _ => HitSampleInfo.BANK_NORMAL
+            };
 
             if (timingChange)
             {
@@ -625,7 +636,7 @@ namespace osu.Game.Beatmaps.Formats
 
         private void handleHitObject(string line)
         {
-            var obj = parser.Parse(line);
+            var obj = parser.Parse(line.AsSpan())!;
             obj.ApplyDefaults(beatmap.ControlPointInfo, beatmap.Difficulty);
 
             beatmap.HitObjects.Add(obj);
