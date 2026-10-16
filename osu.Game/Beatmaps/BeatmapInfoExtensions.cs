@@ -20,8 +20,18 @@ namespace osu.Game.Beatmaps
         {
             beatmapInfo.Length = beatmap.CalculatePlayableLength();
             beatmapInfo.BPM = 60000 / beatmap.GetMostCommonBeatLength();
-            beatmapInfo.EndTimeObjectCount = beatmap.HitObjects.Count(h => h is IHasDuration);
-            beatmapInfo.TotalObjectCount = beatmap.HitObjects.Count;
+
+            var hitObjects = beatmap.HitObjects;
+            int count = hitObjects.Count;
+            int durationCount = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (hitObjects[i] is IHasDuration)
+                    durationCount++;
+            }
+
+            beatmapInfo.EndTimeObjectCount = durationCount;
+            beatmapInfo.TotalObjectCount = count;
         }
 
         /// <summary>

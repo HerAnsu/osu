@@ -435,6 +435,15 @@ namespace osu.Game.Beatmaps
                         BackgroundFile = decoded.Metadata.BackgroundFile,
                     };
 
+                    var hitObjects = decoded.HitObjects;
+                    int count = hitObjects.Count;
+                    int durationCount = 0;
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (hitObjects[i] is IHasDuration)
+                            durationCount++;
+                    }
+
                     var beatmap = new BeatmapInfo(ruleset, difficulty, metadata)
                     {
                         Hash = hash,
@@ -442,8 +451,8 @@ namespace osu.Game.Beatmaps
                         OnlineID = decodedInfo.OnlineID,
                         BeatDivisor = decodedInfo.BeatDivisor,
                         MD5Hash = memoryStream.ComputeMD5Hash(),
-                        EndTimeObjectCount = decoded.HitObjects.Count(h => h is IHasDuration),
-                        TotalObjectCount = decoded.HitObjects.Count
+                        EndTimeObjectCount = durationCount,
+                        TotalObjectCount = count
                     };
 
                     beatmaps.Add(beatmap);

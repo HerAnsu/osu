@@ -56,16 +56,28 @@ namespace osu.Game.Rulesets.Scoring.Legacy
 
         public static LegacyBeatmapConversionDifficultyInfo FromAPIBeatmap(APIBeatmap apiBeatmap) => FromBeatmapInfo(apiBeatmap);
 
-        public static LegacyBeatmapConversionDifficultyInfo FromBeatmap(IBeatmap beatmap) => new LegacyBeatmapConversionDifficultyInfo
+        public static LegacyBeatmapConversionDifficultyInfo FromBeatmap(IBeatmap beatmap)
         {
-            SourceRuleset = beatmap.BeatmapInfo.Ruleset,
-            DrainRate = beatmap.Difficulty.DrainRate,
-            ApproachRate = beatmap.Difficulty.ApproachRate,
-            CircleSize = beatmap.Difficulty.CircleSize,
-            OverallDifficulty = beatmap.Difficulty.OverallDifficulty,
-            EndTimeObjectCount = beatmap.HitObjects.Count(h => h is IHasDuration),
-            TotalObjectCount = beatmap.HitObjects.Count
-        };
+            var hitObjects = beatmap.HitObjects;
+            int count = hitObjects.Count;
+            int durationCount = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (hitObjects[i] is IHasDuration)
+                    durationCount++;
+            }
+
+            return new LegacyBeatmapConversionDifficultyInfo
+            {
+                SourceRuleset = beatmap.BeatmapInfo.Ruleset,
+                DrainRate = beatmap.Difficulty.DrainRate,
+                ApproachRate = beatmap.Difficulty.ApproachRate,
+                CircleSize = beatmap.Difficulty.CircleSize,
+                OverallDifficulty = beatmap.Difficulty.OverallDifficulty,
+                EndTimeObjectCount = durationCount,
+                TotalObjectCount = count
+            };
+        }
 
         public static LegacyBeatmapConversionDifficultyInfo FromBeatmapInfo(IBeatmapInfo beatmapInfo) => new LegacyBeatmapConversionDifficultyInfo
         {

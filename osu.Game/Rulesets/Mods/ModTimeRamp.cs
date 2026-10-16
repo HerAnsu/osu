@@ -81,8 +81,9 @@ namespace osu.Game.Rulesets.Mods
         {
             SpeedChange.SetDefault();
 
-            double firstObjectStart = beatmap.HitObjects.FirstOrDefault()?.StartTime ?? 0;
-            double lastObjectEnd = beatmap.HitObjects.Any() ? beatmap.GetLastObjectTime() : 0;
+            var hitObjects = beatmap.HitObjects;
+            double firstObjectStart = hitObjects.Count > 0 ? hitObjects[0].StartTime : 0;
+            double lastObjectEnd = hitObjects.Count > 0 ? beatmap.GetLastObjectTime() : 0;
 
             beginRampTime = firstObjectStart;
             finalRateTime = firstObjectStart + FINAL_RATE_PROGRESS * (lastObjectEnd - firstObjectStart);

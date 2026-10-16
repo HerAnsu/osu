@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Newtonsoft.Json;
 using osu.Framework.Lists;
 using osu.Game.Beatmaps.ControlPoints;
@@ -67,7 +68,17 @@ namespace osu.Game.Beatmaps
         public SortedList<BreakPeriod> Breaks { get; set; } = new SortedList<BreakPeriod>(Comparer<BreakPeriod>.Default);
 
         [JsonIgnore]
-        public double TotalBreakTime => Breaks.Sum(b => b.Duration);
+        public double TotalBreakTime
+        {
+            get
+            {
+                var breaks = Breaks;
+                double total = 0;
+                for (int i = 0; i < breaks.Count; i++)
+                    total += breaks[i].Duration;
+                return total;
+            }
+        }
 
         [JsonConverter(typeof(TypedListConverter<HitObject>))]
         public List<T> HitObjects { get; set; } = new List<T>();
@@ -80,45 +91,93 @@ namespace osu.Game.Beatmaps
 
         public double GetMostCommonBeatLength()
         {
+            var timingPoints = ControlPointInfo.TimingPoints;
+            int count = timingPoints.Count;
+
+            if (count == 0)
+                return TimingControlPoint.DEFAULT_BEAT_LENGTH;
+
+            if (count == 1)
+            {
+                double beatLength = timingPoints[0].BeatLength;
+                return beatLength == 0 ? TimingControlPoint.DEFAULT_BEAT_LENGTH : beatLength;
+            }
+
             double lastTime;
 
             // The last playable time in the beatmap - the last timing point extends to this time.
             // Note: This is more accurate and may present different results because osu-stable didn't have the ability to calculate slider durations in this context.
-            if (!HitObjects.Any())
-                lastTime = ControlPointInfo.TimingPoints.LastOrDefault()?.Time ?? 0;
+            if (HitObjects.Count == 0)
+                lastTime = timingPoints[^1].Time;
             else
                 lastTime = this.GetLastObjectTime();
 
-            var mostCommon =
-                // Construct a set of (beatLength, duration) tuples for each individual timing point.
-                ControlPointInfo.TimingPoints.Select((t, i) =>
-                                {
-                                    if (t.Time > lastTime)
-                                        return (beatLength: t.BeatLength, 0);
+            double minBeatLength = double.PositiveInfinity;
+            double maxBeatLength = double.NegativeInfinity;
+            bool allSame = true;
+            double firstBeatLength = timingPoints[0].BeatLength;
 
-                                    // osu-stable forced the first control point to start at 0.
-                                    // This is reproduced here to maintain compatibility around osu!mania scroll speed and song select display.
-                                    double currentTime = i == 0 ? 0 : t.Time;
-                                    double nextTime = i == ControlPointInfo.TimingPoints.Count - 1 ? lastTime : ControlPointInfo.TimingPoints[i + 1].Time;
+            for (int i = 0; i < count; i++)
+            {
+                double bl = timingPoints[i].BeatLength;
 
-                                    return (beatLength: t.BeatLength, duration: nextTime - currentTime);
-                                })
-                                // Aggregate durations into a set of (beatLength, duration) tuples for each beat length
-                                // Rounding is applied here (to 1e-3 milliseconds) to neutralise potential effects of floating point inaccuracies
-                                .GroupBy(t => Math.Round(t.beatLength * 1000) / 1000)
-                                .Select(g => (beatLength: g.Key, duration: g.Sum(t => t.duration)))
-                                // Get the most common one, or 0 as a suitable default (see handling below)
-                                .OrderByDescending(i => i.duration).FirstOrDefault();
+                if (bl < minBeatLength) minBeatLength = bl;
+                if (bl > maxBeatLength) maxBeatLength = bl;
 
-            if (mostCommon.beatLength == 0)
+                if (bl != firstBeatLength)
+                    allSame = false;
+            }
+
+            if (allSame)
+                return firstBeatLength == 0 ? TimingControlPoint.DEFAULT_BEAT_LENGTH : firstBeatLength;
+
+            var durations = BeatmapCalculationHelper.GetDurationsCache();
+            durations.Clear();
+
+            for (int i = 0; i < count; i++)
+            {
+                var t = timingPoints[i];
+                double duration;
+
+                if (t.Time > lastTime)
+                {
+                    duration = 0;
+                }
+                else
+                {
+                    // osu-stable forced the first control point to start at 0.
+                    // This is reproduced here to maintain compatibility around osu!mania scroll speed and song select display.
+                    double currentTime = i == 0 ? 0 : t.Time;
+                    double nextTime = i == count - 1 ? lastTime : timingPoints[i + 1].Time;
+                    duration = nextTime - currentTime;
+                }
+
+                // Aggregate durations into a set of (beatLength, duration) tuples for each beat length
+                // Rounding is applied here (to 1e-3 milliseconds) to neutralise potential effects of floating point inaccuracies
+                double roundedBeatLength = Math.Round(t.BeatLength * 1000) / 1000;
+                ref double totalDuration = ref CollectionsMarshal.GetValueRefOrAddDefault(durations, roundedBeatLength, out _);
+                totalDuration += duration;
+            }
+
+            double maxDuration = -1;
+            double mostCommonBeatLength = 0;
+
+            foreach (var kvp in durations)
+            {
+                if (kvp.Value > maxDuration)
+                {
+                    maxDuration = kvp.Value;
+                    mostCommonBeatLength = kvp.Key;
+                }
+            }
+
+            if (mostCommonBeatLength == 0)
                 return TimingControlPoint.DEFAULT_BEAT_LENGTH;
 
             // Because of the rounding applied to the beat length above, it is possible for the "most common" beat length as determined by the linq query above
             // to actually be less or more than the raw range of unrounded beat lengths present in the map
             // To ensure this does not become a problem anywhere else further, clamp the result to the known raw range
-            double minBeatLength = ControlPointInfo.TimingPoints.Min(t => t.BeatLength);
-            double maxBeatLength = ControlPointInfo.TimingPoints.Max(t => t.BeatLength);
-            return Math.Clamp(mostCommon.beatLength, minBeatLength, maxBeatLength);
+            return Math.Clamp(mostCommonBeatLength, minBeatLength, maxBeatLength);
         }
 
         public double AudioLeadIn { get; set; }
@@ -166,5 +225,13 @@ namespace osu.Game.Beatmaps
 
     public class Beatmap : Beatmap<HitObject>
     {
+    }
+
+    internal static class BeatmapCalculationHelper
+    {
+        [ThreadStatic]
+        private static Dictionary<double, double>? durationsCache;
+
+        public static Dictionary<double, double> GetDurationsCache() => durationsCache ??= new Dictionary<double, double>();
     }
 }

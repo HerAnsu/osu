@@ -141,8 +141,9 @@ namespace osu.Game.Beatmaps
         public static int GetMaxCombo(this IBeatmap beatmap)
         {
             int combo = 0;
-            foreach (var h in beatmap.HitObjects)
-                addCombo(h, ref combo);
+            var objects = beatmap.HitObjects;
+            for (int i = 0; i < objects.Count; i++)
+                addCombo(objects[i], ref combo);
             return combo;
 
             static void addCombo(HitObject hitObject, ref int combo)
@@ -150,8 +151,9 @@ namespace osu.Game.Beatmaps
                 if (hitObject.Judgement.MaxResult.AffectsCombo())
                     combo++;
 
-                foreach (var nested in hitObject.NestedHitObjects)
-                    addCombo(nested, ref combo);
+                var nested = hitObject.NestedHitObjects;
+                for (int i = 0; i < nested.Count; i++)
+                    addCombo(nested[i], ref combo);
             }
         }
 
@@ -183,7 +185,23 @@ namespace osu.Game.Beatmaps
         /// It's not super efficient so calls should be kept to a minimum.
         /// </remarks>
         /// <exception cref="InvalidOperationException">If <paramref name="beatmap"/> has no objects.</exception>
-        public static double GetLastObjectTime(this IBeatmap beatmap) => beatmap.HitObjects.Max(h => h.GetEndTime());
+        public static double GetLastObjectTime(this IBeatmap beatmap)
+        {
+            var objects = beatmap.HitObjects;
+            int count = objects.Count;
+            if (count == 0)
+                throw new InvalidOperationException("Beatmap has no objects.");
+
+            double max = double.MinValue;
+            for (int i = 0; i < count; i++)
+            {
+                double endTime = objects[i].GetEndTime();
+                if (endTime > max)
+                    max = endTime;
+            }
+
+            return max;
+        }
 
         #region Helper methods
 
@@ -205,13 +223,39 @@ namespace osu.Game.Beatmaps
         /// </summary>
         public static (double start, double end) CalculatePlayableBounds(IEnumerable<HitObject> objects)
         {
-            if (!objects.Any())
+            if (objects is IReadOnlyList<HitObject> list)
+            {
+                int count = list.Count;
+                if (count == 0)
+                    return (0, 0);
+
+                double firstObjectTime = list[0].StartTime;
+                double lastObjectTime = double.MinValue;
+                for (int i = 0; i < count; i++)
+                {
+                    double endTime = list[i].GetEndTime();
+                    if (endTime > lastObjectTime)
+                        lastObjectTime = endTime;
+                }
+
+                return (firstObjectTime, lastObjectTime);
+            }
+
+            using var enumerator = objects.GetEnumerator();
+            if (!enumerator.MoveNext())
                 return (0, 0);
 
-            double lastObjectTime = objects.Max(o => o.GetEndTime());
-            double firstObjectTime = objects.First().StartTime;
+            double first = enumerator.Current.StartTime;
+            double maxEnd = enumerator.Current.GetEndTime();
 
-            return (firstObjectTime, lastObjectTime);
+            while (enumerator.MoveNext())
+            {
+                double endTime = enumerator.Current.GetEndTime();
+                if (endTime > maxEnd)
+                    maxEnd = endTime;
+            }
+
+            return (first, maxEnd);
         }
 
         #endregion
