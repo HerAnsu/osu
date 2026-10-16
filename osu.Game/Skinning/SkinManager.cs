@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -123,11 +123,13 @@ namespace osu.Game.Skinning
             };
 
             CurrentSkin.Value = argonSkin;
+            updateAllSources();
             CurrentSkin.ValueChanged += skin =>
             {
                 if (!skin.NewValue.SkinInfo.Equals(CurrentSkinInfo.Value))
                     throw new InvalidOperationException($"Setting {nameof(CurrentSkin)}'s value directly is not supported. Use {nameof(CurrentSkinInfo)} instead.");
 
+                updateAllSources();
                 SourceChanged?.Invoke();
             };
 
@@ -315,34 +317,45 @@ namespace osu.Game.Skinning
 
         public IBindable<TValue> GetConfig<TLookup, TValue>(TLookup lookup) => lookupWithFallback(s => s.GetConfig<TLookup, TValue>(lookup));
 
+        private ISkin[] allSources = Array.Empty<ISkin>();
+
+        private void updateAllSources()
+        {
+            var current = CurrentSkin.Value;
+
+            if (current == null)
+            {
+                allSources = Array.Empty<ISkin>();
+                return;
+            }
+
+            var list = new List<ISkin>(3) { current };
+
+            // Skin manager provides default fallbacks.
+            // This handles cases where a user skin doesn't have the required resources for complete display of
+            // certain elements.
+            if (current is LegacySkin && current != DefaultClassicSkin)
+                list.Add(DefaultClassicSkin);
+
+            if (current != trianglesSkin)
+                list.Add(trianglesSkin);
+
+            allSources = list.ToArray();
+        }
+
         public ISkin FindProvider(Func<ISkin, bool> lookupFunction)
         {
-            foreach (var source in AllSources)
+            var sources = allSources;
+            for (int i = 0; i < sources.Length; i++)
             {
-                if (lookupFunction(source))
-                    return source;
+                if (lookupFunction(sources[i]))
+                    return sources[i];
             }
 
             return null;
         }
 
-        public IEnumerable<ISkin> AllSources
-        {
-            get
-            {
-                yield return CurrentSkin.Value;
-
-                // Skin manager provides default fallbacks.
-                // This handles cases where a user skin doesn't have the required resources for complete display of
-                // certain elements.
-
-                if (CurrentSkin.Value is LegacySkin && CurrentSkin.Value != DefaultClassicSkin)
-                    yield return DefaultClassicSkin;
-
-                if (CurrentSkin.Value != trianglesSkin)
-                    yield return trianglesSkin;
-            }
-        }
+        public IEnumerable<ISkin> AllSources => allSources;
 
         private T lookupWithFallback<T>(Func<ISkin, T> lookupFunction)
             where T : class
@@ -351,9 +364,10 @@ namespace osu.Game.Skinning
             {
                 Skin.LogLookupDebug(this, lookupFunction, Skin.LookupDebugType.Enter);
 
-                foreach (var source in AllSources)
+                var sources = allSources;
+                for (int i = 0; i < sources.Length; i++)
                 {
-                    if (lookupFunction(source) is T skinSourced)
+                    if (lookupFunction(sources[i]) is T skinSourced)
                         return skinSourced;
                 }
 
