@@ -379,9 +379,6 @@ namespace osu.Game.Beatmaps.ControlPoints
             if (time < list[0].Time)
                 return fallback;
 
-            if (time >= list[^1].Time)
-                return list[^1];
-
             int index = BinarySearch(list, time, EqualitySelection.Rightmost);
 
             if (index < 0)
