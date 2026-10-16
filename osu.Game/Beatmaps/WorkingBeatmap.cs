@@ -284,6 +284,22 @@ namespace osu.Game.Beatmaps
             }
         }
 
+        public IBeatmap GetPlayableBeatmap(Ruleset ruleset, IReadOnlyList<Mod> mods = null)
+        {
+            try
+            {
+                using (var cancellationTokenSource = new CancellationTokenSource(10_000))
+                {
+                    // don't apply the default timeout when debugger is attached (may be breakpointing / debugging).
+                    return GetPlayableBeatmap(ruleset, mods ?? Array.Empty<Mod>(), Debugger.IsAttached ? CancellationToken.None : cancellationTokenSource.Token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw new BeatmapLoadTimeoutException(BeatmapInfo);
+            }
+        }
+
         public virtual IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<Mod> mods, CancellationToken token)
         {
             var rulesetInstance = ruleset.CreateInstance();
@@ -291,11 +307,18 @@ namespace osu.Game.Beatmaps
             if (rulesetInstance == null)
                 throw new RulesetLoadException("Creating ruleset instance failed when attempting to create playable beatmap.");
 
-            IBeatmapConverter converter = CreateBeatmapConverter(Beatmap, rulesetInstance);
+            return GetPlayableBeatmap(rulesetInstance, mods, token);
+        }
+
+        public virtual IBeatmap GetPlayableBeatmap(Ruleset ruleset, IReadOnlyList<Mod> mods, CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(ruleset);
+
+            IBeatmapConverter converter = CreateBeatmapConverter(Beatmap, ruleset);
 
             // Check if the beatmap can be converted
             if (Beatmap.HitObjects.Count > 0 && !converter.CanConvert())
-                throw new BeatmapInvalidForRulesetException($"{nameof(Beatmaps.Beatmap)} can not be converted for the ruleset (ruleset: {ruleset.InstantiationInfo}, converter: {converter}).");
+                throw new BeatmapInvalidForRulesetException($"{nameof(Beatmaps.Beatmap)} can not be converted for the ruleset (ruleset: {ruleset.RulesetInfo.InstantiationInfo}, converter: {converter}).");
 
             bool hasMods = mods.Count > 0;
 
@@ -341,7 +364,7 @@ namespace osu.Game.Beatmaps
                 }
             }
 
-            var processor = rulesetInstance.CreateBeatmapProcessor(converted);
+            var processor = ruleset.CreateBeatmapProcessor(converted);
 
             if (processor != null)
             {
