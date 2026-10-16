@@ -101,6 +101,9 @@ namespace osu.Game.Screens.Ranking.Expanded.Accuracy
         }
 
         private Vector2 circlePosition(float t)
-            => DrawSize / 2 + new Vector2(MathF.Cos(t), MathF.Sin(t)) * DrawSize / 2;
+        {
+            (float sin, float cos) = MathF.SinCos(t);
+            return DrawSize / 2 + new Vector2(cos, sin) * DrawSize / 2;
+        }
     }
 }

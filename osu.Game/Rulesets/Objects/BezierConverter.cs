@@ -241,12 +241,19 @@ namespace osu.Game.Rulesets.Objects
 
             // Adjust rotation, radius, and position
             var result = new Vector2[arc.Length];
+            (double sinTheta, double cosTheta) = Math.SinCos(pr.ThetaStart);
+            double dirY = pr.Direction;
+            double radius = pr.Radius;
+            float centreX = pr.Centre.X;
+            float centreY = pr.Centre.Y;
 
             for (int i = 0; i < arc.Length; i++)
             {
+                double x = arc[i].X;
+                double y = arc[i].Y;
                 result[i] = new Vector2(
-                    (float)((Math.Cos(pr.ThetaStart) * arc[i].X + -Math.Sin(pr.ThetaStart) * pr.Direction * arc[i].Y) * pr.Radius + pr.Centre.X),
-                    (float)((Math.Sin(pr.ThetaStart) * arc[i].X + Math.Cos(pr.ThetaStart) * pr.Direction * arc[i].Y) * pr.Radius + pr.Centre.Y));
+                    (float)((cosTheta * x - sinTheta * dirY * y) * radius + centreX),
+                    (float)((sinTheta * x + cosTheta * dirY * y) * radius + centreY));
             }
 
             return result;

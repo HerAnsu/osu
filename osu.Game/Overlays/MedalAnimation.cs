@@ -282,13 +282,14 @@ namespace osu.Game.Overlays
 
         private partial class MedalParticle : CircularContainer
         {
-            private readonly float direction;
+            private readonly Vector2 unitDirection;
 
-            private Vector2 positionForOffset(float offset) => new Vector2((float)(offset * Math.Sin(direction)), (float)(offset * Math.Cos(direction)));
+            private Vector2 positionForOffset(float offset) => unitDirection * offset;
 
             public MedalParticle(float direction)
             {
-                this.direction = direction;
+                (float sin, float cos) = MathF.SinCos(direction);
+                unitDirection = new Vector2(sin, cos);
                 Anchor = Anchor.Centre;
                 Origin = Anchor.Centre;
                 Position = positionForOffset(DISC_SIZE / 2);

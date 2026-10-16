@@ -156,8 +156,8 @@ namespace osu.Game.Screens.OnlinePlay.Matchmaking.Queue
 
                 angle += angularSpeed * elapsed * 0.5f;
 
-                Position = new Vector2(0.5f) +
-                           new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * angularSpeed;
+                (float sin, float cos) = MathF.SinCos(angle);
+                Position = new Vector2(0.5f) + new Vector2(cos, sin) * angularSpeed;
             }
         }
     }

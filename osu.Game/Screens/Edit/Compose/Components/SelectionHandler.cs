@@ -553,10 +553,10 @@ namespace osu.Game.Screens.Edit.Compose.Components
                         continue;
 
                     hasValid = true;
-                    if (aabb.Left < minX) minX = aabb.Left;
-                    if (aabb.Top < minY) minY = aabb.Top;
-                    if (aabb.Right > maxX) maxX = aabb.Right;
-                    if (aabb.Bottom > maxY) maxY = aabb.Bottom;
+                    minX = MathF.Min(minX, aabb.Left);
+                    minY = MathF.Min(minY, aabb.Top);
+                    maxX = MathF.Max(maxX, aabb.Right);
+                    maxY = MathF.Max(maxY, aabb.Bottom);
                 }
 
                 if (!hasValid)

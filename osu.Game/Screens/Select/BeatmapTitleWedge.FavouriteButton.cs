@@ -352,7 +352,8 @@ namespace osu.Game.Screens.Select
                 {
                     double duration = randomFloat(600, 1000);
                     float angle = (i + randomFloat(0, 0.75f)) / num_particles * MathF.PI * 2;
-                    var direction = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+                    (float dirSin, float dirCos) = MathF.SinCos(angle);
+                    var direction = new Vector2(dirCos, dirSin);
                     float distance = randomFloat(DrawWidth / 2, DrawWidth);
 
                     var particle = new FastCircle

@@ -48,9 +48,12 @@ namespace osu.Game.Utils
             if (!float.IsFinite(angle) || !float.IsFinite(vector.X) || !float.IsFinite(vector.Y))
                 return vector;
 
+            float radians = float.DegreesToRadians(angle);
+            (float sin, float cos) = MathF.SinCos(radians);
+
             return new Vector2(
-                vector.X * MathF.Cos(float.DegreesToRadians(angle)) + vector.Y * MathF.Sin(float.DegreesToRadians(angle)),
-                vector.X * -MathF.Sin(float.DegreesToRadians(angle)) + vector.Y * MathF.Cos(float.DegreesToRadians(angle))
+                vector.X * cos + vector.Y * sin,
+                -vector.X * sin + vector.Y * cos
             );
         }
 

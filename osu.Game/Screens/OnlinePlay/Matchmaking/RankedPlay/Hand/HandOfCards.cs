@@ -345,8 +345,9 @@ namespace osu.Game.Screens.OnlinePlay.Matchmaking.RankedPlay.Hand
         protected static Vector2 GetCardUpwardsDirection(float rotation)
         {
             float angle = MathHelper.DegreesToRadians(rotation - 90);
+            (float sin, float cos) = MathF.SinCos(angle);
 
-            return new Vector2(MathF.Cos(angle), MathF.Sin(angle));
+            return new Vector2(cos, sin);
         }
 
         private partial class CardContainer : Container<HandCard>
