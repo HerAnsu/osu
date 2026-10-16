@@ -65,7 +65,7 @@ namespace osu.Game.Skinning
                 if (!userSkinIsLegacy && beatmapProvidingResources && classicFallback != null)
                     SetSources(new[] { skin, classicFallback });
                 else
-                    SetSources(new[] { skin });
+                    SetSource(skin);
             }, true);
         }
     }

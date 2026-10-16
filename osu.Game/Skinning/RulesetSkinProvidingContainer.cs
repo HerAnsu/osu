@@ -97,8 +97,15 @@ namespace osu.Game.Skinning
                 }
             }
 
-            // TODO: check
-            int lastDefaultSkinIndex = sources.IndexOf(sources.OfType<TrianglesSkin>().LastOrDefault());
+            int lastDefaultSkinIndex = -1;
+            for (int i = sources.Count - 1; i >= 0; i--)
+            {
+                if (sources[i] is TrianglesSkin)
+                {
+                    lastDefaultSkinIndex = i;
+                    break;
+                }
+            }
 
             // Ruleset resources should be given the ability to override game-wide defaults
             // This is achieved by placing them before the last instance of DefaultSkin.

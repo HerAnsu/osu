@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -60,7 +60,7 @@ namespace osu.Game.Skinning
             : this()
         {
             if (skin != null)
-                SetSources(new[] { skin });
+                SetSource(skin);
         }
 
         /// <summary>
@@ -187,6 +187,33 @@ namespace osu.Game.Skinning
         }
 
         /// <summary>
+        /// Replace the sources used for lookups in this container with a single source.
+        /// </summary>
+        protected void SetSource(ISkin skin)
+        {
+            lock (sourceSetLock)
+            {
+                for (int i = 0; i < skinSources.Length; i++)
+                {
+                    if (skinSources[i].skin is ISkinSource source)
+                        source.SourceChanged -= TriggerSourceChanged;
+                }
+
+                if (skin.IsNotNull())
+                {
+                    skinSources = new[] { (skin, new DisableableSkinSource(skin, this)) };
+
+                    if (skin is ISkinSource src)
+                        src.SourceChanged += TriggerSourceChanged;
+                }
+                else
+                {
+                    skinSources = Array.Empty<(ISkin skin, DisableableSkinSource wrapped)>();
+                }
+            }
+        }
+
+        /// <summary>
         /// Replace the sources used for lookups in this container.
         /// </summary>
         /// <remarks>
@@ -197,20 +224,44 @@ namespace osu.Game.Skinning
         {
             lock (sourceSetLock)
             {
-                foreach (var skin in skinSources)
+                for (int i = 0; i < skinSources.Length; i++)
                 {
-                    if (skin.skin is ISkinSource source)
+                    if (skinSources[i].skin is ISkinSource source)
                         source.SourceChanged -= TriggerSourceChanged;
                 }
 
-                skinSources = sources
-                              // Shouldn't be required after NRT is applied to all calling sources.
-                              .Where(skin => skin.IsNotNull())
-                              .Select(skin => (skin, new DisableableSkinSource(skin, this))).ToArray();
-
-                foreach (var skin in skinSources)
+                if (sources is IReadOnlyList<ISkin> sourceList)
                 {
-                    if (skin.skin is ISkinSource source)
+                    int nonNullCount = 0;
+                    for (int i = 0; i < sourceList.Count; i++)
+                    {
+                        if (sourceList[i].IsNotNull())
+                            nonNullCount++;
+                    }
+
+                    var newSources = new (ISkin skin, DisableableSkinSource wrapped)[nonNullCount];
+                    int idx = 0;
+
+                    for (int i = 0; i < sourceList.Count; i++)
+                    {
+                        var s = sourceList[i];
+                        if (s.IsNotNull())
+                            newSources[idx++] = (s, new DisableableSkinSource(s, this));
+                    }
+
+                    skinSources = newSources;
+                }
+                else
+                {
+                    skinSources = sources
+                                  // Shouldn't be required after NRT is applied to all calling sources.
+                                  .Where(skin => skin.IsNotNull())
+                                  .Select(skin => (skin, new DisableableSkinSource(skin, this))).ToArray();
+                }
+
+                for (int i = 0; i < skinSources.Length; i++)
+                {
+                    if (skinSources[i].skin is ISkinSource source)
                         source.SourceChanged += TriggerSourceChanged;
                 }
             }
