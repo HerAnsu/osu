@@ -347,20 +347,82 @@ namespace osu.Game.Beatmaps.Formats
             switch (pair.Key)
             {
                 case @"Bookmarks":
-                    beatmap.Bookmarks = pair.Value.Split(',').Select(v =>
+                {
+                    ReadOnlySpan<char> span = pair.Value.AsSpan();
+                    if (span.IsEmpty)
                     {
-                        bool result = int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val);
-                        return new { result, val };
-                    }).Where(p => p.result).Select(p => p.val).ToArray();
+                        beatmap.Bookmarks = Array.Empty<int>();
+                        break;
+                    }
+
+                    int count = 1;
+                    for (int i = 0; i < span.Length; i++)
+                    {
+                        if (span[i] == ',')
+                            count++;
+                    }
+
+                    int[] bookmarks = new int[count];
+                    int idx = 0;
+                    int start = 0;
+
+                    for (int i = 0; i <= span.Length; i++)
+                    {
+                        if (i == span.Length || span[i] == ',')
+                        {
+                            var piece = span.Slice(start, i - start).Trim();
+                            if (int.TryParse(piece, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val))
+                                bookmarks[idx++] = val;
+
+                            start = i + 1;
+                        }
+                    }
+
+                    if (idx != count)
+                        Array.Resize(ref bookmarks, idx);
+
+                    beatmap.Bookmarks = bookmarks;
                     break;
+                }
 
                 case @"VelocityPresets":
-                    beatmap.SliderVelocityPresets = pair.Value.Split(',').Select(v =>
+                {
+                    ReadOnlySpan<char> span = pair.Value.AsSpan();
+                    if (span.IsEmpty)
                     {
-                        bool result = double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double val);
-                        return new { result, val };
-                    }).Where(p => p.result).Select(p => p.val).ToArray();
+                        beatmap.SliderVelocityPresets = Array.Empty<double>();
+                        break;
+                    }
+
+                    int count = 1;
+                    for (int i = 0; i < span.Length; i++)
+                    {
+                        if (span[i] == ',')
+                            count++;
+                    }
+
+                    double[] presets = new double[count];
+                    int idx = 0;
+                    int start = 0;
+
+                    for (int i = 0; i <= span.Length; i++)
+                    {
+                        if (i == span.Length || span[i] == ',')
+                        {
+                            var piece = span.Slice(start, i - start).Trim();
+                            if (double.TryParse(piece, NumberStyles.Float, CultureInfo.InvariantCulture, out double val))
+                                presets[idx++] = val;
+
+                            start = i + 1;
+                        }
+                    }
+
+                    if (idx != count)
+                        Array.Resize(ref presets, idx);
+
+                    beatmap.SliderVelocityPresets = presets;
                     break;
+                }
 
                 case @"DistanceSpacing":
                     beatmap.DistanceSpacing = Math.Max(0, Parsing.ParseDouble(pair.Value));
@@ -489,9 +551,13 @@ namespace osu.Game.Beatmaps.Formats
 
         private void handleEvent(string line)
         {
-            string[] split = line.Split(',');
+            Span<Range> split = stackalloc Range[8];
+            ReadOnlySpan<char> lineSpan = line.AsSpan();
+            int splitCount = lineSpan.Split(split, ',');
+            if (splitCount == 0)
+                return;
 
-            if (Enum.TryParse(split[0], out LegacyEventType type))
+            if (Enum.TryParse(lineSpan[split[0]], out LegacyEventType type))
             {
                 switch (type)
                 {
@@ -499,35 +565,42 @@ namespace osu.Game.Beatmaps.Formats
                         // Generally, the background is the first thing defined in a beatmap file.
                         // In some older beatmaps, it is not present and replaced by a storyboard-level background instead.
                         // Allow the first sprite (by file order) to act as the background in such cases.
-                        if (string.IsNullOrEmpty(beatmap.BeatmapInfo.Metadata.BackgroundFile))
+                        if (splitCount > 3 && string.IsNullOrEmpty(beatmap.BeatmapInfo.Metadata.BackgroundFile))
                         {
-                            beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(split[3]);
+                            beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(lineSpan[split[3]].ToString());
                         }
 
                         break;
 
                     case LegacyEventType.Video:
-                        string filename = CleanFilename(split[2]);
-
-                        // Some very old beatmaps had incorrect type specifications for their backgrounds (ie. using 1 for VIDEO
-                        // instead of 0 for BACKGROUND). To handle this gracefully, check the file extension against known supported
-                        // video extensions and handle similar to a background if it doesn't match.
-                        if (!SupportedExtensions.VIDEO_EXTENSIONS.Contains(Path.GetExtension(filename).ToLowerInvariant()))
+                        if (splitCount > 2)
                         {
-                            beatmap.BeatmapInfo.Metadata.BackgroundFile = filename;
+                            string filename = CleanFilename(lineSpan[split[2]].ToString());
+
+                            // Some very old beatmaps had incorrect type specifications for their backgrounds (ie. using 1 for VIDEO
+                            // instead of 0 for BACKGROUND). To handle this gracefully, check the file extension against known supported
+                            // video extensions and handle similar to a background if it doesn't match.
+                            if (!SupportedExtensions.VIDEO_EXTENSIONS.Contains(Path.GetExtension(filename).ToLowerInvariant()))
+                            {
+                                beatmap.BeatmapInfo.Metadata.BackgroundFile = filename;
+                            }
                         }
 
                         break;
 
                     case LegacyEventType.Background:
-                        beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(split[2]);
+                        if (splitCount > 2)
+                            beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(lineSpan[split[2]].ToString());
                         break;
 
                     case LegacyEventType.Break:
-                        double start = getOffsetTime(Parsing.ParseDouble(split[1]));
-                        double end = Math.Max(start, getOffsetTime(Parsing.ParseDouble(split[2])));
+                        if (splitCount > 2)
+                        {
+                            double start = getOffsetTime(Parsing.ParseDouble(lineSpan[split[1]]));
+                            double end = Math.Max(start, getOffsetTime(Parsing.ParseDouble(lineSpan[split[2]])));
 
-                        beatmap.Breaks.Add(new BreakPeriod(start, end));
+                            beatmap.Breaks.Add(new BreakPeriod(start, end));
+                        }
                         break;
                 }
             }

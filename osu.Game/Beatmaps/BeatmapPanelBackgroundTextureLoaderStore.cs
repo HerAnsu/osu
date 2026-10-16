@@ -59,27 +59,29 @@ namespace osu.Game.Beatmaps
 
         private TextureUpload limitTextureUploadSize(TextureUpload textureUpload)
         {
-            var image = Image.LoadPixelData(textureUpload.Data, textureUpload.Width, textureUpload.Height);
-
-            // The original texture upload will no longer be returned or used.
-            textureUpload.Dispose();
-
-            Size size = image.Size;
+            int width = textureUpload.Width;
+            int height = textureUpload.Height;
 
             // Assume that panel backgrounds are always displayed using `FillMode.Fill`.
             // Also assume that all backgrounds are wider than they are tall, so the
             // fill is always going to be based on width.
             //
             // We need to include enough height to make this work for all ratio panels are displayed at.
-            int usableHeight = (int)Math.Ceiling(size.Width * 1 / minimum_display_ratio);
+            int usableHeight = (int)Math.Ceiling(width / minimum_display_ratio);
 
-            usableHeight = Math.Min(size.Height, usableHeight);
+            if (usableHeight >= height)
+                return textureUpload;
+
+            var image = Image.LoadPixelData(textureUpload.Data, width, height);
+
+            // The original texture upload will no longer be returned or used.
+            textureUpload.Dispose();
 
             // Crop the centre region of the background for now.
             Rectangle cropRectangle = new Rectangle(
                 0,
-                (size.Height - usableHeight) / 2,
-                size.Width,
+                (height - usableHeight) / 2,
+                width,
                 usableHeight
             );
 

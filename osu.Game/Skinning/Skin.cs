@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -50,6 +50,10 @@ namespace osu.Game.Skinning
 
         private readonly Dictionary<GlobalSkinnableContainers, SkinLayoutInfo> layoutInfos =
             new Dictionary<GlobalSkinnableContainers, SkinLayoutInfo>();
+
+        private static readonly GlobalSkinnableContainers[] all_skinnable_containers = Enum.GetValues<GlobalSkinnableContainers>();
+
+        protected virtual bool HasCustomLayouts => true;
 
         public abstract ISample? GetSample(ISampleInfo sampleInfo);
 
@@ -118,29 +122,33 @@ namespace osu.Game.Skinning
                 };
             }
 
-            // skininfo files may be null for default skin.
-            foreach (GlobalSkinnableContainers skinnableTarget in Enum.GetValues<GlobalSkinnableContainers>())
+            if (HasCustomLayouts)
             {
-                string filename = $"{skinnableTarget}.json";
-
-                byte[]? bytes = store?.Get(filename);
-
-                if (bytes == null)
-                    continue;
-
-                try
+                // skininfo files may be null for default skin.
+                for (int i = 0; i < all_skinnable_containers.Length; i++)
                 {
-                    string jsonContent = Encoding.UTF8.GetString(bytes);
+                    GlobalSkinnableContainers skinnableTarget = all_skinnable_containers[i];
+                    string filename = $"{skinnableTarget}.json";
 
-                    var layoutInfo = parseLayoutInfo(jsonContent, skinnableTarget);
-                    if (layoutInfo == null)
+                    byte[]? bytes = store?.Get(filename);
+
+                    if (bytes == null)
                         continue;
 
-                    LayoutInfos[skinnableTarget] = layoutInfo;
-                }
-                catch (Exception ex)
-                {
-                    Logger.Error(ex, "Failed to load skin configuration.");
+                    try
+                    {
+                        string jsonContent = Encoding.UTF8.GetString(bytes);
+
+                        var layoutInfo = parseLayoutInfo(jsonContent, skinnableTarget);
+                        if (layoutInfo == null)
+                            continue;
+
+                        LayoutInfos[skinnableTarget] = layoutInfo;
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error(ex, "Failed to load skin configuration.");
+                    }
                 }
             }
         }

@@ -130,7 +130,11 @@ namespace osu.Game.Beatmaps
                 workingCache.Add(working = new BeatmapManagerWorkingBeatmap(beatmapInfo, this));
 
                 // best effort; may be higher than expected.
-                GlobalStatistics.Get<int>("Beatmaps", $"Cached {nameof(WorkingBeatmap)}s").Value = workingCache.Count();
+                int cacheCount = 0;
+                foreach (var _ in workingCache)
+                    cacheCount++;
+
+                GlobalStatistics.Get<int>("Beatmaps", $"Cached {nameof(WorkingBeatmap)}s").Value = cacheCount;
 
                 return working;
             }
@@ -185,13 +189,14 @@ namespace osu.Game.Beatmaps
                     }
 
                     string streamMD5 = stream.ComputeMD5Hash();
-                    string streamSHA2 = stream.ComputeSHA2Hash();
-
+ 
                     if (streamMD5 != BeatmapInfo.MD5Hash)
                     {
                         Logger.Log($"Beatmap failed to load (file {BeatmapInfo.Path} does not have the expected hash).", level: LogLevel.Error);
                         return null;
                     }
+
+                    string streamSHA2 = stream.ComputeSHA2Hash();
 
                     using (var reader = new LineBufferedReader(stream))
                     {

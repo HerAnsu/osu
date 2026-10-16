@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Audio.Sample;
@@ -20,6 +20,7 @@ namespace osu.Game.Skinning
     {
         protected override bool AllowManiaConfigLookups => false;
         protected override bool UseCustomSampleBanks => true;
+        protected override bool HasCustomLayouts => false;
 
         // matches stable. references:
         //  1. https://github.com/peppy/osu-stable-reference/blob/dc0994645801010d4b628fff5ff79cd3c286ca83/osu!/Graphics/Textures/TextureManager.cs#L115-L137 (beatmap skin textures lookup)

@@ -37,7 +37,7 @@ namespace osu.Game.Screens.Select
             get => working;
             set
             {
-                if (working == null && value == null)
+                if (ReferenceEquals(working, value))
                     return;
 
                 // this guard papers over excessive refreshes of the background asset which occur if `working == value` type guards are used.

@@ -56,7 +56,7 @@ namespace osu.Game.Skinning
         }
 
         private string? getPathForFile(string filename) =>
-            fileToStoragePathMapping.Value.GetValueOrDefault(filename.ToLowerInvariant());
+            fileToStoragePathMapping.Value.GetValueOrDefault(filename);
 
         private void invalidateCache()
         {
@@ -66,10 +66,14 @@ namespace osu.Game.Skinning
 
         private Dictionary<string, string> initialiseFileCache() => liveSource.PerformRead(source =>
         {
-            var dictionary = new Dictionary<string, string>();
-            dictionary.Clear();
-            foreach (var f in source.Files)
-                dictionary[f.Filename.ToLowerInvariant()] = f.File.GetStoragePath();
+            var files = source.Files;
+            var dictionary = new Dictionary<string, string>(files.Count, StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                dictionary[f.Filename.ToStandardisedPath()] = f.File.GetStoragePath();
+            }
 
             return dictionary;
         });

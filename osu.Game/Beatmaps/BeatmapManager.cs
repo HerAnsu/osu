@@ -252,7 +252,19 @@ namespace osu.Game.Beatmaps
             if (!beatmapInfo.IsManaged)
                 beatmapInfo = r.Find<BeatmapInfo>(beatmapInfo.ID)!;
 
-            return beatmapInfo.BeatmapSet!.Beatmaps.Count(b => !b.Hidden) > 1;
+            int nonHiddenCount = 0;
+            var beatmaps = beatmapInfo.BeatmapSet!.Beatmaps;
+
+            for (int i = 0; i < beatmaps.Count; i++)
+            {
+                if (!beatmaps[i].Hidden)
+                {
+                    if (++nonHiddenCount > 1)
+                        return true;
+                }
+            }
+
+            return false;
         });
 
         /// <summary>
@@ -287,8 +299,13 @@ namespace osu.Game.Beatmaps
                     if (!beatmapSetInfo.IsManaged)
                         beatmapSetInfo = r.Find<BeatmapSetInfo>(beatmapSetInfo.ID)!;
 
-                    foreach (var beatmapInfo in beatmapSetInfo.Beatmaps.Where(b => b.Hidden))
-                        beatmapInfo.Hidden = false;
+                    var beatmaps = beatmapSetInfo.Beatmaps;
+
+                    for (int i = 0; i < beatmaps.Count; i++)
+                    {
+                        if (beatmaps[i].Hidden)
+                            beatmaps[i].Hidden = false;
+                    }
 
                     transaction.Commit();
                 }
@@ -485,7 +502,27 @@ namespace osu.Game.Beatmaps
                     // user requested abort
                     return;
 
-                var video = b.Files.FirstOrDefault(f => SupportedExtensions.VIDEO_EXTENSIONS.Any(ex => f.Filename.EndsWith(ex, StringComparison.OrdinalIgnoreCase)));
+                RealmNamedFileUsage? video = null;
+                var files = b.Files;
+
+                for (int fileIdx = 0; fileIdx < files.Count; fileIdx++)
+                {
+                    var f = files[fileIdx];
+                    string filename = f.Filename;
+                    var videoExts = SupportedExtensions.VIDEO_EXTENSIONS;
+
+                    for (int extIdx = 0; extIdx < videoExts.Length; extIdx++)
+                    {
+                        if (filename.EndsWith(videoExts[extIdx], StringComparison.OrdinalIgnoreCase))
+                        {
+                            video = f;
+                            break;
+                        }
+                    }
+
+                    if (video != null)
+                        break;
+                }
 
                 if (video != null)
                 {
