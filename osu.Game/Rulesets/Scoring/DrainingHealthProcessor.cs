@@ -5,7 +5,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using osu.Game.Beatmaps;
 using osu.Game.Rulesets.Judgements;
 using osu.Game.Rulesets.Objects;
@@ -104,20 +103,7 @@ namespace osu.Game.Rulesets.Scoring
             if (beatmap.HitObjects.Count > 0)
                 gameplayEndTime = beatmap.HitObjects[^1].GetEndTime();
 
-            noDrainPeriodTracker = new PeriodTracker(
-                beatmap.Breaks.Select(breakPeriod =>
-                    new Period(
-                        beatmap.HitObjects
-                               .Select(hitObject => hitObject.GetEndTime())
-                               .Where(endTime => endTime <= breakPeriod.StartTime)
-                               .DefaultIfEmpty(double.MinValue)
-                               .Last(),
-                        beatmap.HitObjects
-                               .Select(hitObject => hitObject.StartTime)
-                               .Where(startTime => startTime >= breakPeriod.EndTime)
-                               .DefaultIfEmpty(double.MaxValue)
-                               .First()
-                    )));
+            noDrainPeriodTracker = createNoDrainPeriodTracker(beatmap);
 
             targetMinimumHealth = IBeatmapDifficultyInfo.DifficultyRange(beatmap.Difficulty.DrainRate, min_health_target, mid_health_target, max_health_target);
 
@@ -128,6 +114,45 @@ namespace osu.Game.Rulesets.Scoring
             targetMinimumHealth = Math.Clamp(targetMinimumHealth, 0, 1);
 
             base.ApplyBeatmap(beatmap);
+        }
+
+        private static PeriodTracker createNoDrainPeriodTracker(IBeatmap beatmap)
+        {
+            var breaks = beatmap.Breaks;
+            int breakCount = breaks.Count;
+            var hitObjects = beatmap.HitObjects;
+            int hitObjectCount = hitObjects.Count;
+
+            if (breakCount == 0 || hitObjectCount == 0)
+                return new PeriodTracker(Array.Empty<Period>());
+
+            var periods = new List<Period>(breakCount);
+
+            for (int b = 0; b < breakCount; b++)
+            {
+                var breakPeriod = breaks[b];
+                double lastEndTime = double.MinValue;
+                double firstStartTime = double.MaxValue;
+
+                for (int i = 0; i < hitObjectCount; i++)
+                {
+                    var hitObject = hitObjects[i];
+                    double endTime = hitObject.GetEndTime();
+
+                    if (endTime <= breakPeriod.StartTime)
+                        lastEndTime = endTime;
+
+                    if (hitObject.StartTime >= breakPeriod.EndTime)
+                    {
+                        firstStartTime = hitObject.StartTime;
+                        break;
+                    }
+                }
+
+                periods.Add(new Period(lastEndTime, firstStartTime));
+            }
+
+            return new PeriodTracker(periods);
         }
 
         protected override void ApplyResultInternal(JudgementResult result)

@@ -379,13 +379,57 @@ namespace osu.Game.Beatmaps
                 BeatmapInfo = beatmapInfo;
                 // In the case that the user hasn't given us a ruleset, use the beatmap's default ruleset.
                 Ruleset = ruleset ?? BeatmapInfo.Ruleset;
-                OrderedMods = mods?.OrderBy(m => m.Acronym).Select(mod => mod.DeepClone()).ToArray() ?? Array.Empty<Mod>();
+                OrderedMods = orderMods(mods);
+            }
+
+            private static Mod[] orderMods(IEnumerable<Mod>? mods)
+            {
+                if (mods == null)
+                    return Array.Empty<Mod>();
+
+                if (mods is IReadOnlyList<Mod> list)
+                {
+                    int count = list.Count;
+
+                    if (count == 0)
+                        return Array.Empty<Mod>();
+
+                    if (count == 1)
+                        return new[] { list[0].DeepClone() };
+
+                    if (count == 2)
+                    {
+                        var mod0 = list[0];
+                        var mod1 = list[1];
+
+                        return string.CompareOrdinal(mod0.Acronym, mod1.Acronym) <= 0
+                            ? new[] { mod0.DeepClone(), mod1.DeepClone() }
+                            : new[] { mod1.DeepClone(), mod0.DeepClone() };
+                    }
+                }
+
+                return mods.OrderBy(m => m.Acronym).Select(mod => mod.DeepClone()).ToArray();
             }
 
             public bool Equals(DifficultyCacheLookup other)
-                => BeatmapInfo.Equals(other.BeatmapInfo)
-                   && Ruleset.Equals(other.Ruleset)
-                   && OrderedMods.SequenceEqual(other.OrderedMods);
+            {
+                if (BeatmapInfo.ID != other.BeatmapInfo.ID)
+                    return false;
+
+                if (!BeatmapInfo.Equals(other.BeatmapInfo) || !Ruleset.Equals(other.Ruleset))
+                    return false;
+
+                if (OrderedMods.Length != other.OrderedMods.Length)
+                    return false;
+
+                for (int i = 0; i < OrderedMods.Length; i++)
+                {
+                    if (!OrderedMods[i].Equals(other.OrderedMods[i]))
+                        return false;
+                }
+
+                return true;
+            }
 
             public override int GetHashCode()
             {
@@ -394,8 +438,8 @@ namespace osu.Game.Beatmaps
                 hashCode.Add(BeatmapInfo.ID);
                 hashCode.Add(Ruleset.ShortName);
 
-                foreach (var mod in OrderedMods)
-                    hashCode.Add(mod);
+                for (int i = 0; i < OrderedMods.Length; i++)
+                    hashCode.Add(OrderedMods[i]);
 
                 return hashCode.ToHashCode();
             }

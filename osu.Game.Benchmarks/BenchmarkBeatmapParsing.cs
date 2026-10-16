@@ -10,7 +10,9 @@ using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Formats;
 using osu.Game.IO;
 using osu.Game.IO.Archives;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu;
+using osu.Game.Rulesets.Scoring;
 using osu.Game.Tests.Resources;
 
 namespace osu.Game.Benchmarks
@@ -21,6 +23,7 @@ namespace osu.Game.Benchmarks
         private readonly Consumer consumer = new Consumer();
         private Beatmap decodedBeatmap = null!;
         private FlatWorkingBeatmap workingBeatmap = null!;
+        private IBeatmap playableBeatmap = null!;
         private readonly OsuRuleset osuRuleset = new OsuRuleset();
 
         public override void SetUp()
@@ -34,6 +37,7 @@ namespace osu.Game.Benchmarks
             var bufferedReader = new LineBufferedReader(beatmapStream);
             decodedBeatmap = Decoder.GetDecoder<Beatmap>(bufferedReader).Decode(bufferedReader);
             workingBeatmap = new FlatWorkingBeatmap(decodedBeatmap);
+            playableBeatmap = workingBeatmap.GetPlayableBeatmap(osuRuleset.RulesetInfo);
         }
 
         [Benchmark]
@@ -56,6 +60,26 @@ namespace osu.Game.Benchmarks
         public void BenchmarkGetStatistics()
         {
             decodedBeatmap.GetStatistics().Consume(consumer);
+        }
+
+        [Benchmark]
+        public void BenchmarkScoreProcessorApply()
+        {
+            var processor = osuRuleset.CreateScoreProcessor();
+            processor.ApplyBeatmap(playableBeatmap);
+        }
+
+        [Benchmark]
+        public void BenchmarkHealthProcessorApply()
+        {
+            var processor = osuRuleset.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
+            processor.ApplyBeatmap(playableBeatmap);
+        }
+
+        [Benchmark]
+        public void BenchmarkSliderEventGeneration()
+        {
+            SliderEventGenerator.Generate(0, 500, 1.5, 25, 750, 4).Consume(consumer);
         }
     }
 }

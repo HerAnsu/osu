@@ -226,12 +226,29 @@ namespace osu.Game.Screens.Play
         [BackgroundDependencyLoader(true)]
         private void load(OsuConfigManager config, OsuGameBase game, CancellationToken cancellationToken)
         {
-            var gameplayMods = Mods.Value.Select(m => m.DeepClone()).ToArray();
+            var rawMods = Mods.Value;
+            Mod[] gameplayMods;
 
-            if (gameplayMods.Any(m => m is UnknownMod))
+            if (rawMods.Count == 0)
             {
-                Logger.Log("Gameplay was started with an unknown mod applied.", level: LogLevel.Important);
-                return;
+                gameplayMods = Array.Empty<Mod>();
+            }
+            else
+            {
+                gameplayMods = new Mod[rawMods.Count];
+
+                for (int i = 0; i < rawMods.Count; i++)
+                {
+                    var mod = rawMods[i].DeepClone();
+
+                    if (mod is UnknownMod)
+                    {
+                        Logger.Log("Gameplay was started with an unknown mod applied.", level: LogLevel.Important);
+                        return;
+                    }
+
+                    gameplayMods[i] = mod;
+                }
             }
 
             if (Beatmap.Value is DummyWorkingBeatmap)
@@ -263,7 +280,18 @@ namespace osu.Game.Screens.Play
 
             dependencies.CacheAs(ScoreProcessor);
 
-            HealthProcessor = gameplayMods.OfType<IApplicableHealthProcessor>().FirstOrDefault()?.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
+            IApplicableHealthProcessor applicableHealth = null;
+
+            for (int i = 0; i < gameplayMods.Length; i++)
+            {
+                if (gameplayMods[i] is IApplicableHealthProcessor ahp)
+                {
+                    applicableHealth = ahp;
+                    break;
+                }
+            }
+
+            HealthProcessor = applicableHealth?.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
             HealthProcessor ??= ruleset.CreateHealthProcessor(playableBeatmap.HitObjects[0].StartTime);
             HealthProcessor.ApplyBeatmap(playableBeatmap);
 

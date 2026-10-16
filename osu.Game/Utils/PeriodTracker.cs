@@ -18,7 +18,31 @@ namespace osu.Game.Utils
 
         public PeriodTracker(IEnumerable<Period> periods)
         {
-            this.periods = periods.OrderBy(period => period.Start).ToList();
+            if (periods is IReadOnlyCollection<Period> { Count: 0 })
+            {
+                this.periods = new List<Period>();
+                return;
+            }
+
+            var list = periods as List<Period> ?? periods.ToList();
+
+            bool isSorted = true;
+            for (int i = 1; i < list.Count; i++)
+            {
+                if (list[i].Start < list[i - 1].Start)
+                {
+                    isSorted = false;
+                    break;
+                }
+            }
+
+            if (!isSorted)
+            {
+                list = ReferenceEquals(list, periods) ? new List<Period>(list) : list;
+                list.Sort((a, b) => a.Start.CompareTo(b.Start));
+            }
+
+            this.periods = list;
         }
 
         /// <summary>

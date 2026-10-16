@@ -1,8 +1,8 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
-using System.Linq;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Game.Beatmaps.Timing;
@@ -16,7 +16,7 @@ namespace osu.Game.Screens.Play
         private readonly ScoreProcessor scoreProcessor;
         private readonly double gameplayStartTime;
 
-        private PeriodTracker breaks = new PeriodTracker(Enumerable.Empty<Period>());
+        private PeriodTracker breaks = new PeriodTracker(Array.Empty<Period>());
 
         /// <summary>
         /// Whether the gameplay is currently in a break.
@@ -31,8 +31,23 @@ namespace osu.Game.Screens.Play
         {
             set
             {
-                breaks = new PeriodTracker(value.Where(b => b.HasEffect)
-                                                .Select(b => new Period(b.StartTime, b.EndTime - BreakOverlay.BREAK_FADE_DURATION)));
+                if (value == null || value.Count == 0)
+                {
+                    breaks = new PeriodTracker(Array.Empty<Period>());
+                }
+                else
+                {
+                    var periods = new List<Period>(value.Count);
+
+                    for (int i = 0; i < value.Count; i++)
+                    {
+                        var b = value[i];
+                        if (b.HasEffect)
+                            periods.Add(new Period(b.StartTime, b.EndTime - BreakOverlay.BREAK_FADE_DURATION));
+                    }
+
+                    breaks = new PeriodTracker(periods);
+                }
 
                 if (IsLoaded)
                     updateBreakTime();

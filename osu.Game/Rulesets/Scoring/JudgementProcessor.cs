@@ -174,12 +174,21 @@ namespace osu.Game.Rulesets.Scoring
         protected virtual IEnumerable<HitObject> EnumerateHitObjects(IBeatmap beatmap)
             => enumerateRecursively(beatmap.HitObjects);
 
-        private IEnumerable<HitObject> enumerateRecursively(IEnumerable<HitObject> hitObjects)
+        private static IEnumerable<HitObject> enumerateRecursively(IReadOnlyList<HitObject> hitObjects)
         {
-            foreach (var hitObject in hitObjects)
+            int count = hitObjects.Count;
+
+            for (int i = 0; i < count; i++)
             {
-                foreach (var nested in enumerateRecursively(hitObject.NestedHitObjects))
-                    yield return nested;
+                var hitObject = hitObjects[i];
+                var nested = hitObject.NestedHitObjects;
+                int nestedCount = nested.Count;
+
+                if (nestedCount > 0)
+                {
+                    foreach (var n in enumerateRecursively(nested))
+                        yield return n;
+                }
 
                 yield return hitObject;
             }

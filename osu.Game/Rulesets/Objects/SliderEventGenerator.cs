@@ -1,9 +1,8 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 
 namespace osu.Game.Rulesets.Objects
@@ -46,23 +45,65 @@ namespace osu.Game.Rulesets.Objects
 
             for (int span = 0; span < spanCount; span++)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                if (cancellationToken.CanBeCanceled)
+                    cancellationToken.ThrowIfCancellationRequested();
 
                 double spanStartTime = startTime + span * spanDuration;
                 bool reversed = span % 2 == 1;
 
                 if (tickDistance != 0)
                 {
-                    var ticks = generateTicks(span, spanStartTime, spanDuration, reversed, length, tickDistance, minDistanceFromEnd, cancellationToken);
-
-                    if (reversed)
+                    if (!reversed)
                     {
-                        // For repeat spans, ticks are returned in reverse-StartTime order, which is undesirable for some rulesets
-                        ticks = ticks.Reverse();
-                    }
+                        for (double d = tickDistance; d <= length; d += tickDistance)
+                        {
+                            if (cancellationToken.CanBeCanceled)
+                                cancellationToken.ThrowIfCancellationRequested();
 
-                    foreach (var e in ticks)
-                        yield return e;
+                            if (d >= length - minDistanceFromEnd)
+                                break;
+
+                            double pathProgress = d / length;
+
+                            yield return new SliderEventDescriptor
+                            {
+                                Type = SliderEventType.Tick,
+                                SpanIndex = span,
+                                SpanStartTime = spanStartTime,
+                                Time = spanStartTime + pathProgress * spanDuration,
+                                PathProgress = pathProgress,
+                            };
+                        }
+                    }
+                    else
+                    {
+                        // For repeat spans, ticks must be returned in reverse-distance order (which corresponds to chronological StartTime order)
+                        int estimatedTicks = (int)Math.Max(0, (length - minDistanceFromEnd) / tickDistance);
+                        var reverseTicks = new List<SliderEventDescriptor>(estimatedTicks);
+
+                        for (double d = tickDistance; d <= length; d += tickDistance)
+                        {
+                            if (cancellationToken.CanBeCanceled)
+                                cancellationToken.ThrowIfCancellationRequested();
+
+                            if (d >= length - minDistanceFromEnd)
+                                break;
+
+                            double pathProgress = d / length;
+
+                            reverseTicks.Add(new SliderEventDescriptor
+                            {
+                                Type = SliderEventType.Tick,
+                                SpanIndex = span,
+                                SpanStartTime = spanStartTime,
+                                Time = spanStartTime + (1 - pathProgress) * spanDuration,
+                                PathProgress = pathProgress,
+                            });
+                        }
+
+                        for (int i = reverseTicks.Count - 1; i >= 0; i--)
+                            yield return reverseTicks[i];
+                    }
                 }
 
                 if (span < spanCount - 1)
@@ -121,43 +162,6 @@ namespace osu.Game.Rulesets.Objects
                 Time = startTime + totalDuration,
                 PathProgress = spanCount % 2,
             };
-        }
-
-        /// <summary>
-        /// Generates the ticks for a span of the slider.
-        /// </summary>
-        /// <param name="spanIndex">The span index.</param>
-        /// <param name="spanStartTime">The start time of the span.</param>
-        /// <param name="spanDuration">The duration of the span.</param>
-        /// <param name="reversed">Whether the span is reversed.</param>
-        /// <param name="length">The length of the path.</param>
-        /// <param name="tickDistance">The distance between each tick.</param>
-        /// <param name="minDistanceFromEnd">The distance from the end of the path at which ticks are not allowed to be added.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>A <see cref="SliderEventDescriptor"/> for each tick. If <paramref name="reversed"/> is true, the ticks will be returned in reverse-StartTime order.</returns>
-        private static IEnumerable<SliderEventDescriptor> generateTicks(int spanIndex, double spanStartTime, double spanDuration, bool reversed, double length, double tickDistance,
-                                                                        double minDistanceFromEnd, CancellationToken cancellationToken = default)
-        {
-            for (double d = tickDistance; d <= length; d += tickDistance)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                if (d >= length - minDistanceFromEnd)
-                    break;
-
-                // Always generate ticks from the start of the path rather than the span to ensure that ticks in repeat spans are positioned identically to those in non-repeat spans
-                double pathProgress = d / length;
-                double timeProgress = reversed ? 1 - pathProgress : pathProgress;
-
-                yield return new SliderEventDescriptor
-                {
-                    Type = SliderEventType.Tick,
-                    SpanIndex = spanIndex,
-                    SpanStartTime = spanStartTime,
-                    Time = spanStartTime + timeProgress * spanDuration,
-                    PathProgress = pathProgress,
-                };
-            }
         }
     }
 
