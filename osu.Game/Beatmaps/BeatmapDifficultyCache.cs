@@ -409,9 +409,21 @@ namespace osu.Game.Beatmaps
                             ? new[] { mod0.DeepClone(), mod1.DeepClone() }
                             : new[] { mod1.DeepClone(), mod0.DeepClone() };
                     }
+                    var clones = new Mod[count];
+                    for (int i = 0; i < count; i++)
+                        clones[i] = list[i].DeepClone();
+
+                    Array.Sort(clones, static (a, b) => string.CompareOrdinal(a.Acronym, b.Acronym));
+                    return clones;
                 }
 
-                return mods.OrderBy(m => m.Acronym).Select(mod => mod.DeepClone()).ToArray();
+                var fallbackList = mods.ToList();
+                var result = new Mod[fallbackList.Count];
+                for (int i = 0; i < fallbackList.Count; i++)
+                    result[i] = fallbackList[i].DeepClone();
+
+                Array.Sort(result, static (a, b) => string.CompareOrdinal(a.Acronym, b.Acronym));
+                return result;
             }
 
             public bool Equals(DifficultyCacheLookup other)
