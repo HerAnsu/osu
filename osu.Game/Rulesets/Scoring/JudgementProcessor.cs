@@ -186,8 +186,20 @@ namespace osu.Game.Rulesets.Scoring
 
                 if (nestedCount > 0)
                 {
-                    foreach (var n in enumerateRecursively(nested))
-                        yield return n;
+                    for (int j = 0; j < nestedCount; j++)
+                    {
+                        var nestedObj = nested[j];
+                        var subNested = nestedObj.NestedHitObjects;
+                        int subCount = subNested.Count;
+
+                        if (subCount > 0)
+                        {
+                            foreach (var n in enumerateRecursively(subNested))
+                                yield return n;
+                        }
+
+                        yield return nestedObj;
+                    }
                 }
 
                 yield return hitObject;

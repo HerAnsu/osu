@@ -112,47 +112,53 @@ namespace osu.Game.Rulesets.Objects
 
             CreateNestedHitObjects(cancellationToken);
 
-            if (this is IHasComboInformation hasCombo)
+            if (nestedHitObjects.Count > 0)
             {
-                for (int i = 0; i < nestedHitObjects.Count; i++)
+                if (this is IHasComboInformation hasCombo)
                 {
-                    if (cancellationToken.CanBeCanceled)
-                        cancellationToken.ThrowIfCancellationRequested();
-
-                    if (nestedHitObjects[i] is IHasComboInformation n)
+                    for (int i = 0; i < nestedHitObjects.Count; i++)
                     {
-                        n.ComboIndexBindable.BindTo(hasCombo.ComboIndexBindable);
-                        n.ComboIndexWithOffsetsBindable.BindTo(hasCombo.ComboIndexWithOffsetsBindable);
-                        n.IndexInCurrentComboBindable.BindTo(hasCombo.IndexInCurrentComboBindable);
+                        if (cancellationToken.CanBeCanceled)
+                            cancellationToken.ThrowIfCancellationRequested();
+
+                        if (nestedHitObjects[i] is IHasComboInformation n)
+                        {
+                            n.ComboIndexBindable.BindTo(hasCombo.ComboIndexBindable);
+                            n.ComboIndexWithOffsetsBindable.BindTo(hasCombo.ComboIndexWithOffsetsBindable);
+                            n.IndexInCurrentComboBindable.BindTo(hasCombo.IndexInCurrentComboBindable);
+                        }
                     }
                 }
-            }
 
-            if (nestedHitObjects.Count > 1 && !isSorted(nestedHitObjects))
-                nestedHitObjects.Sort((h1, h2) => h1.StartTime.CompareTo(h2.StartTime));
-
-            for (int i = 0; i < nestedHitObjects.Count; i++)
-                nestedHitObjects[i].ApplyDefaults(controlPointInfo, difficulty, cancellationToken);
-
-            // `ApplyDefaults()` may be called multiple times on a single hitobject.
-            // to prevent subscribing to `StartTimeBindable.ValueChanged` multiple times with the same callback,
-            // remove the previous subscription (if present) before (re-)registering.
-            StartTimeBindable.ValueChanged -= onStartTimeChanged;
-
-            // this callback must be (re-)registered after default application
-            // to ensure that the read of `this.GetEndTime()` within `onStartTimeChanged` doesn't return an invalid value
-            // if `StartTimeBindable` is changed prior to default application.
-            StartTimeBindable.ValueChanged += onStartTimeChanged;
-
-            DefaultsApplied?.Invoke(this);
-
-            void onStartTimeChanged(ValueChangedEvent<double> time)
-            {
-                double offset = time.NewValue - time.OldValue;
+                if (nestedHitObjects.Count > 1 && !isSorted(nestedHitObjects))
+                    nestedHitObjects.Sort((h1, h2) => h1.StartTime.CompareTo(h2.StartTime));
 
                 for (int i = 0; i < nestedHitObjects.Count; i++)
-                    nestedHitObjects[i].StartTime += offset;
+                    nestedHitObjects[i].ApplyDefaults(controlPointInfo, difficulty, cancellationToken);
+
+                // `ApplyDefaults()` may be called multiple times on a single hitobject.
+                // to prevent subscribing to `StartTimeBindable.ValueChanged` multiple times with the same callback,
+                // remove the previous subscription (if present) before (re-)registering.
+                startTimeChangedDelegate ??= onStartTimeChanged;
+                StartTimeBindable.ValueChanged -= startTimeChangedDelegate;
+                StartTimeBindable.ValueChanged += startTimeChangedDelegate;
             }
+            else if (startTimeChangedDelegate != null)
+            {
+                StartTimeBindable.ValueChanged -= startTimeChangedDelegate;
+            }
+
+            DefaultsApplied?.Invoke(this);
+        }
+
+        private Action<ValueChangedEvent<double>> startTimeChangedDelegate;
+
+        private void onStartTimeChanged(ValueChangedEvent<double> time)
+        {
+            double offset = time.NewValue - time.OldValue;
+
+            for (int i = 0; i < nestedHitObjects.Count; i++)
+                nestedHitObjects[i].StartTime += offset;
         }
 
         private static bool isSorted(List<HitObject> list)
