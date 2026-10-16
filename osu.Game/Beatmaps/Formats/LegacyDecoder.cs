@@ -58,9 +58,9 @@ namespace osu.Game.Beatmaps.Formats
 
                 line = line.TrimEnd();
 
-                if (line.StartsWith('[') && line.EndsWith(']'))
+                if (line.AsSpan() is ['[', .. var sectionSpan, ']'])
                 {
-                    if (!parseSection(line.AsSpan(1, line.Length - 2), out section))
+                    if (!parseSection(sectionSpan, out section))
                         Logger.Log($"Unknown section \"{line}\" in \"{output}\"");
 
                     OnBeginNewSection(section);
@@ -79,7 +79,11 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        protected virtual bool ShouldSkipLine(string line) => string.IsNullOrWhiteSpace(line) || line.AsSpan().TrimStart().StartsWith("//".AsSpan(), StringComparison.Ordinal);
+        protected virtual bool ShouldSkipLine(string line)
+        {
+            ReadOnlySpan<char> span = line.AsSpan().TrimStart();
+            return span.IsEmpty || span.StartsWith("//");
+        }
 
         /// <summary>
         /// Invoked when a new <see cref="Section"/> has been entered.

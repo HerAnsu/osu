@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using osu.Framework.Extensions;
 using osu.Framework.Logging;
 using osu.Game.Audio;
@@ -107,10 +108,12 @@ namespace osu.Game.Beatmaps.Formats
             // OrderBy is used to guarantee that the parsing order of hitobjects with equal start times is maintained (stably-sorted)
             // The parsing order of hitobjects matters in mania difficulty calculation
             var hitObjects = this.beatmap.HitObjects;
+            var hitObjectsSpan = CollectionsMarshal.AsSpan(hitObjects);
             bool isSorted = true;
-            for (int i = 1; i < hitObjects.Count; i++)
+
+            for (int i = 1; i < hitObjectsSpan.Length; i++)
             {
-                if (hitObjects[i].StartTime < hitObjects[i - 1].StartTime)
+                if (hitObjectsSpan[i].StartTime < hitObjectsSpan[i - 1].StartTime)
                 {
                     isSorted = false;
                     break;
@@ -118,15 +121,18 @@ namespace osu.Game.Beatmaps.Formats
             }
 
             if (!isSorted)
+            {
                 this.beatmap.HitObjects = hitObjects = hitObjects.OrderBy(h => h.StartTime).ToList();
+                hitObjectsSpan = CollectionsMarshal.AsSpan(hitObjects);
+            }
 
             postProcessBreaks(this.beatmap);
 
             var legacyControlPoints = this.beatmap.ControlPointInfo as LegacyControlPointInfo;
 
-            for (int i = 0; i < hitObjects.Count; i++)
+            for (int i = 0; i < hitObjectsSpan.Length; i++)
             {
-                var hitObject = hitObjects[i];
+                var hitObject = hitObjectsSpan[i];
                 applyDefaults(hitObject, legacyControlPoints);
                 applySamples(hitObject, legacyControlPoints);
             }
@@ -157,18 +163,19 @@ namespace osu.Game.Beatmaps.Formats
         /// </summary>
         private static void postProcessBreaks(Beatmap beatmap)
         {
-            if (beatmap.Breaks.Count == 0)
+            var breaks = beatmap.Breaks;
+            if (breaks.Count == 0)
                 return;
 
             int currentBreak = 0;
             bool forceNewCombo = false;
-            var hitObjects = beatmap.HitObjects;
+            var hitObjectsSpan = CollectionsMarshal.AsSpan(beatmap.HitObjects);
 
-            for (int i = 0; i < hitObjects.Count; i++)
+            for (int i = 0; i < hitObjectsSpan.Length; i++)
             {
-                if (hitObjects[i] is ConvertHitObject h)
+                if (hitObjectsSpan[i] is ConvertHitObject h)
                 {
-                    while (currentBreak < beatmap.Breaks.Count && beatmap.Breaks[currentBreak].EndTime < h.StartTime)
+                    while (currentBreak < breaks.Count && breaks[currentBreak].EndTime < h.StartTime)
                     {
                         forceNewCombo = true;
                         currentBreak++;

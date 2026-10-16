@@ -243,16 +243,8 @@ namespace osu.Game.Rulesets.Objects.Legacy
             Span<Range> split = stackalloc Range[6];
             int count = str.Split(split, ':');
 
-            var bank = (LegacySampleBank)Parsing.ParseInt(str[split[0]]);
-            if ((uint)bank > (uint)LegacySampleBank.Drum)
-                bank = LegacySampleBank.Normal;
-
-            var addBank = (LegacySampleBank)Parsing.ParseInt(str[split[1]]);
-            if ((uint)addBank > (uint)LegacySampleBank.Drum)
-                addBank = LegacySampleBank.Normal;
-
-            string? stringBank = sampleBankToString(bank);
-            string? stringAddBank = sampleBankToString(addBank);
+            string? stringBank = parseBankString(str[split[0]]);
+            string? stringAddBank = parseBankString(str[split[1]]);
 
             if (stringAddBank == null)
             {
@@ -268,12 +260,42 @@ namespace osu.Game.Rulesets.Objects.Legacy
             if (banksOnly) return;
 
             if (count > 2)
-                bankInfo.CustomSampleBank = Parsing.ParseInt(str[split[2]]);
+            {
+                ReadOnlySpan<char> customSpan = str[split[2]];
+                bankInfo.CustomSampleBank = customSpan.Length == 1 && (uint)(customSpan[0] - '0') <= 9
+                    ? customSpan[0] - '0'
+                    : Parsing.ParseInt(customSpan);
+            }
 
             if (count > 3)
-                bankInfo.Volume = Math.Max(0, Parsing.ParseInt(str[split[3]]));
+            {
+                ReadOnlySpan<char> volSpan = str[split[3]];
+                bankInfo.Volume = volSpan.Length == 1 && (uint)(volSpan[0] - '0') <= 9
+                    ? volSpan[0] - '0'
+                    : Math.Max(0, Parsing.ParseInt(volSpan));
+            }
 
             bankInfo.Filename = count > 4 && !str[split[4]].IsEmpty ? str[split[4]].ToString() : null;
+        }
+
+        private static string? parseBankString(ReadOnlySpan<char> span)
+        {
+            if (span.Length == 1)
+            {
+                return span[0] switch
+                {
+                    '1' => HitSampleInfo.BANK_NORMAL,
+                    '2' => HitSampleInfo.BANK_SOFT,
+                    '3' => HitSampleInfo.BANK_DRUM,
+                    _ => null
+                };
+            }
+
+            var bank = (LegacySampleBank)Parsing.ParseInt(span);
+            if ((uint)bank > (uint)LegacySampleBank.Drum)
+                bank = LegacySampleBank.Normal;
+
+            return sampleBankToString(bank);
         }
 
         private static string? sampleBankToString(LegacySampleBank bank) => bank switch
