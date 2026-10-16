@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -15,11 +15,24 @@ namespace osu.Game.Beatmaps.Formats
     {
         protected virtual TOutput CreateTemplateObject() => new TOutput();
 
+        public TOutput Decode(LineBufferedReader primaryStream)
+        {
+            var output = CreateTemplateObject();
+            ParseStreamInto(primaryStream, true, output);
+            return output;
+        }
+
         public TOutput Decode(LineBufferedReader primaryStream, params LineBufferedReader[] otherStreams)
         {
             var output = CreateTemplateObject();
-            foreach (LineBufferedReader stream in otherStreams.Prepend(primaryStream))
-                ParseStreamInto(stream, stream == primaryStream, output);
+            ParseStreamInto(primaryStream, true, output);
+
+            if (otherStreams != null && otherStreams.Length > 0)
+            {
+                for (int i = 0; i < otherStreams.Length; i++)
+                    ParseStreamInto(otherStreams[i], false, output);
+            }
+
             return output;
         }
 
@@ -72,7 +85,16 @@ namespace osu.Game.Beatmaps.Formats
             if (line == null)
                 throw new IOException("Unknown file format (no content)");
 
-            var decoder = typedDecoders.Where(d => line.StartsWith(d.Key, StringComparison.InvariantCulture)).Select(d => d.Value).FirstOrDefault();
+            Func<string, Decoder>? decoder = null;
+
+            foreach (var (key, value) in typedDecoders)
+            {
+                if (line.StartsWith(key, StringComparison.InvariantCulture))
+                {
+                    decoder = value;
+                    break;
+                }
+            }
 
             // it's important the magic does NOT get consumed here, since sometimes it's part of the structure
             // (see JsonBeatmapDecoder - the magic string is the opening brace)
