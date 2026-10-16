@@ -29,8 +29,18 @@ namespace osu.Game.Beatmaps
         /// </summary>
         /// <param name="model">The model to operate on.</param>
         /// <param name="filename">The name of the file to get the storage path of.</param>
-        public static RealmNamedFileUsage? GetFile(this IHasRealmFiles model, string filename) =>
-            model.Files.SingleOrDefault(f => string.Equals(f.Filename, filename, StringComparison.OrdinalIgnoreCase));
+        public static RealmNamedFileUsage? GetFile(this IHasRealmFiles model, string filename)
+        {
+            var files = model.Files;
+            for (int i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                if (string.Equals(f.Filename, filename, StringComparison.OrdinalIgnoreCase))
+                    return f;
+            }
+
+            return null;
+        }
 
         /// <summary>
         /// Get the beatmapset info page URL, or <c>null</c> if unavailable.

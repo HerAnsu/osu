@@ -1,7 +1,8 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -95,257 +96,258 @@ namespace osu.Game.Beatmaps.Formats
         {
             decodeVariables(ref line);
 
+            ReadOnlySpan<char> span = line.AsSpan();
             int depth = 0;
 
-            foreach (char c in line)
+            while (depth < span.Length && (span[depth] == ' ' || span[depth] == '_'))
+                depth++;
+
+            ReadOnlySpan<char> content = span[depth..];
+
+            Span<Range> split = stackalloc Range[16];
+            int splitCount = content.Split(split, ',');
+            Range[]? rentedSplit = null;
+
+            if (splitCount > 16)
             {
-                if (c == ' ' || c == '_')
-                    depth++;
-                else
-                    break;
+                rentedSplit = ArrayPool<Range>.Shared.Rent(splitCount);
+                content.Split(rentedSplit.AsSpan(0, splitCount), ',');
+                split = rentedSplit.AsSpan(0, splitCount);
             }
 
-            line = line.Substring(depth);
-
-            string[] split = line.Split(',');
-
-            if (depth == 0)
+            try
             {
-                storyboardSprite = null;
-
-                if (!Enum.TryParse(split[0], out LegacyEventType type))
-                    throw new InvalidDataException($@"Unknown event type: {split[0]}");
-
-                var source = isPrimaryStream ? StoryboardElementSource.Beatmap : StoryboardElementSource.Shared;
-
-                switch (type)
+                if (depth == 0)
                 {
-                    case LegacyEventType.Background:
+                    storyboardSprite = null;
+
+                    ReadOnlySpan<char> eventTypeSpan = content[split[0]];
+
+                    if (!Enum.TryParse(eventTypeSpan, out LegacyEventType type))
+                        throw new InvalidDataException($@"Unknown event type: {eventTypeSpan}");
+
+                    var source = isPrimaryStream ? StoryboardElementSource.Beatmap : StoryboardElementSource.Shared;
+
+                    switch (type)
                     {
-                        // the actual filename is handled in `LegacyBeatmapDecoder`.
-                        // this only handles the background offset, because it does not logically belong in `Beatmap` or related classes.
-                        if (split.Length > 4)
+                        case LegacyEventType.Background:
                         {
-                            float x = Parsing.ParseFloat(split[3]);
-                            float y = Parsing.ParseFloat(split[4]);
-                            storyboard.BackgroundOffset = new Vector2(x, y);
-                        }
+                            // the actual filename is handled in `LegacyBeatmapDecoder`.
+                            // this only handles the background offset, because it does not logically belong in `Beatmap` or related classes.
+                            if (splitCount > 4)
+                            {
+                                float x = Parsing.ParseFloat(content[split[3]]);
+                                float y = Parsing.ParseFloat(content[split[4]]);
+                                storyboard.BackgroundOffset = new Vector2(x, y);
+                            }
 
-                        break;
-                    }
-
-                    case LegacyEventType.Video:
-                    {
-                        int offset = Parsing.ParseInt(split[1]);
-                        string path = CleanFilename(split[2]);
-
-                        // See handling in LegacyBeatmapDecoder for the special case where a video type is used but
-                        // the file extension is not a valid video.
-                        //
-                        // This avoids potential weird crashes when ffmpeg attempts to parse an image file as a video
-                        // (see https://github.com/ppy/osu/issues/22829#issuecomment-1465552451).
-                        if (!SupportedExtensions.VIDEO_EXTENSIONS.Contains(Path.GetExtension(path).ToLowerInvariant()))
                             break;
+                        }
 
-                        storyboard.GetLayer("Video").Add(storyboardSprite = new StoryboardVideo(source, path, offset));
-                        break;
+                        case LegacyEventType.Video:
+                        {
+                            int offset = Parsing.ParseInt(content[split[1]]);
+                            string path = CleanFilename(content[split[2]].ToString());
+
+                            // See handling in LegacyBeatmapDecoder for the special case where a video type is used but
+                            // the file extension is not a valid video.
+                            //
+                            // This avoids potential weird crashes when ffmpeg attempts to parse an image file as a video
+                            // (see https://github.com/ppy/osu/issues/22829#issuecomment-1465552451).
+                            if (!SupportedExtensions.VIDEO_EXTENSIONS.Contains(Path.GetExtension(path).ToLowerInvariant()))
+                                break;
+
+                            storyboard.GetLayer("Video").Add(storyboardSprite = new StoryboardVideo(source, path, offset));
+                            break;
+                        }
+
+                        case LegacyEventType.Sprite:
+                        {
+                            string layer = parseLayer(content[split[1]]);
+                            var origin = parseOrigin(content[split[2]]);
+                            string path = CleanFilename(content[split[3]].ToString());
+                            float x = Parsing.ParseFloat(content[split[4]], Parsing.MAX_COORDINATE_VALUE);
+                            float y = Parsing.ParseFloat(content[split[5]], Parsing.MAX_COORDINATE_VALUE);
+                            storyboardSprite = new StoryboardSprite(source, path, origin, new Vector2(x, y));
+                            storyboard.GetLayer(layer).Add(storyboardSprite);
+                            break;
+                        }
+
+                        case LegacyEventType.Animation:
+                        {
+                            string layer = parseLayer(content[split[1]]);
+                            var origin = parseOrigin(content[split[2]]);
+                            string path = CleanFilename(content[split[3]].ToString());
+                            float x = Parsing.ParseFloat(content[split[4]], Parsing.MAX_COORDINATE_VALUE);
+                            float y = Parsing.ParseFloat(content[split[5]], Parsing.MAX_COORDINATE_VALUE);
+                            int frameCount = Parsing.ParseInt(content[split[6]]);
+                            double frameDelay = Parsing.ParseDouble(content[split[7]]);
+
+                            if (FormatVersion < 6)
+                                // this is random as hell but taken straight from osu-stable.
+                                frameDelay = Math.Round(0.015 * frameDelay) * 1.186 * (1000 / 60f);
+
+                            var loopType = splitCount > 8 ? parseAnimationLoopType(content[split[8]]) : AnimationLoopType.LoopForever;
+                            storyboardSprite = new StoryboardAnimation(source, path, origin, new Vector2(x, y), frameCount, frameDelay, loopType);
+                            storyboard.GetLayer(layer).Add(storyboardSprite);
+                            break;
+                        }
+
+                        case LegacyEventType.Sample:
+                        {
+                            double time = Parsing.ParseDouble(content[split[1]]);
+                            string layer = parseLayer(content[split[2]]);
+                            string path = CleanFilename(content[split[3]].ToString());
+                            float volume = splitCount > 4 ? Parsing.ParseFloat(content[split[4]]) : 100;
+                            storyboard.GetLayer(layer).Add(new StoryboardSampleInfo(source, path, time, (int)volume));
+                            break;
+                        }
                     }
+                }
+                else
+                {
+                    if (depth < 2)
+                        currentCommandsGroup = storyboardSprite?.Commands;
 
-                    case LegacyEventType.Sprite:
+                    ReadOnlySpan<char> commandType = content[split[0]];
+
+                    if (commandType.SequenceEqual("T"))
                     {
-                        string layer = parseLayer(split[1]);
-                        var origin = parseOrigin(split[2]);
-                        string path = CleanFilename(split[3]);
-                        float x = Parsing.ParseFloat(split[4], Parsing.MAX_COORDINATE_VALUE);
-                        float y = Parsing.ParseFloat(split[5], Parsing.MAX_COORDINATE_VALUE);
-                        storyboardSprite = new StoryboardSprite(source, path, origin, new Vector2(x, y));
-                        storyboard.GetLayer(layer).Add(storyboardSprite);
-                        break;
+                        string triggerName = content[split[1]].ToString();
+                        double startTime = splitCount > 2 ? Parsing.ParseDouble(content[split[2]]) : double.MinValue;
+                        double endTime = splitCount > 3 ? Parsing.ParseDouble(content[split[3]]) : double.MaxValue;
+                        // negation as per https://github.com/peppy/osu-stable-reference/blob/c34a74fb61c17c5667486a12548485d1f03baa2e/osu!/GameplayElements/HitObjectManager_LoadSave.cs#L736
+                        int groupNumber = splitCount > 4 ? -Parsing.ParseInt(content[split[4]]) : 0;
+                        currentCommandsGroup = storyboardSprite?.AddTriggerGroup(triggerName, startTime, endTime, groupNumber);
                     }
-
-                    case LegacyEventType.Animation:
+                    else if (commandType.SequenceEqual("L"))
                     {
-                        string layer = parseLayer(split[1]);
-                        var origin = parseOrigin(split[2]);
-                        string path = CleanFilename(split[3]);
-                        float x = Parsing.ParseFloat(split[4], Parsing.MAX_COORDINATE_VALUE);
-                        float y = Parsing.ParseFloat(split[5], Parsing.MAX_COORDINATE_VALUE);
-                        int frameCount = Parsing.ParseInt(split[6]);
-                        double frameDelay = Parsing.ParseDouble(split[7]);
-
-                        if (FormatVersion < 6)
-                            // this is random as hell but taken straight from osu-stable.
-                            frameDelay = Math.Round(0.015 * frameDelay) * 1.186 * (1000 / 60f);
-
-                        var loopType = split.Length > 8 ? parseAnimationLoopType(split[8]) : AnimationLoopType.LoopForever;
-                        storyboardSprite = new StoryboardAnimation(source, path, origin, new Vector2(x, y), frameCount, frameDelay, loopType);
-                        storyboard.GetLayer(layer).Add(storyboardSprite);
-                        break;
+                        double startTime = Parsing.ParseDouble(content[split[1]]);
+                        int repeatCount = Parsing.ParseInt(content[split[2]]);
+                        currentCommandsGroup = storyboardSprite?.AddLoopingGroup(startTime, Math.Max(0, repeatCount - 1));
                     }
-
-                    case LegacyEventType.Sample:
+                    else
                     {
-                        double time = Parsing.ParseDouble(split[1]);
-                        string layer = parseLayer(split[2]);
-                        string path = CleanFilename(split[3]);
-                        float volume = split.Length > 4 ? Parsing.ParseFloat(split[4]) : 100;
-                        storyboard.GetLayer(layer).Add(new StoryboardSampleInfo(source, path, time, (int)volume));
-                        break;
+                        ReadOnlySpan<char> endTimeSpan = content[split[3]];
+                        if (endTimeSpan.IsEmpty)
+                            endTimeSpan = content[split[2]];
+
+                        var easing = (Easing)Parsing.ParseInt(content[split[1]]);
+                        double startTime = Parsing.ParseDouble(content[split[2]]);
+                        double endTime = Parsing.ParseDouble(endTimeSpan);
+
+                        if (commandType.SequenceEqual("F"))
+                        {
+                            float startValue = Parsing.ParseFloat(content[split[4]]);
+                            float endValue = splitCount > 5 ? Parsing.ParseFloat(content[split[5]]) : startValue;
+                            currentCommandsGroup?.AddAlpha(easing, startTime, endTime, startValue, endValue);
+                        }
+                        else if (commandType.SequenceEqual("S"))
+                        {
+                            float startValue = Parsing.ParseFloat(content[split[4]]);
+                            float endValue = splitCount > 5 ? Parsing.ParseFloat(content[split[5]]) : startValue;
+                            currentCommandsGroup?.AddScale(easing, startTime, endTime, startValue, endValue);
+                        }
+                        else if (commandType.SequenceEqual("V"))
+                        {
+                            float startX = Parsing.ParseFloat(content[split[4]]);
+                            float startY = Parsing.ParseFloat(content[split[5]]);
+                            float endX = splitCount > 6 ? Parsing.ParseFloat(content[split[6]]) : startX;
+                            float endY = splitCount > 7 ? Parsing.ParseFloat(content[split[7]]) : startY;
+                            currentCommandsGroup?.AddVectorScale(easing, startTime, endTime, new Vector2(startX, startY), new Vector2(endX, endY));
+                        }
+                        else if (commandType.SequenceEqual("R"))
+                        {
+                            float startValue = Parsing.ParseFloat(content[split[4]]);
+                            float endValue = splitCount > 5 ? Parsing.ParseFloat(content[split[5]]) : startValue;
+                            currentCommandsGroup?.AddRotation(easing, startTime, endTime, float.RadiansToDegrees(startValue), float.RadiansToDegrees(endValue));
+                        }
+                        else if (commandType.SequenceEqual("M"))
+                        {
+                            float startX = Parsing.ParseFloat(content[split[4]]);
+                            float startY = Parsing.ParseFloat(content[split[5]]);
+                            float endX = splitCount > 6 ? Parsing.ParseFloat(content[split[6]]) : startX;
+                            float endY = splitCount > 7 ? Parsing.ParseFloat(content[split[7]]) : startY;
+                            currentCommandsGroup?.AddX(easing, startTime, endTime, startX, endX);
+                            currentCommandsGroup?.AddY(easing, startTime, endTime, startY, endY);
+                        }
+                        else if (commandType.SequenceEqual("MX"))
+                        {
+                            float startValue = Parsing.ParseFloat(content[split[4]]);
+                            float endValue = splitCount > 5 ? Parsing.ParseFloat(content[split[5]]) : startValue;
+                            currentCommandsGroup?.AddX(easing, startTime, endTime, startValue, endValue);
+                        }
+                        else if (commandType.SequenceEqual("MY"))
+                        {
+                            float startValue = Parsing.ParseFloat(content[split[4]]);
+                            float endValue = splitCount > 5 ? Parsing.ParseFloat(content[split[5]]) : startValue;
+                            currentCommandsGroup?.AddY(easing, startTime, endTime, startValue, endValue);
+                        }
+                        else if (commandType.SequenceEqual("C"))
+                        {
+                            float startRed = Parsing.ParseFloat(content[split[4]]);
+                            float startGreen = Parsing.ParseFloat(content[split[5]]);
+                            float startBlue = Parsing.ParseFloat(content[split[6]]);
+                            float endRed = splitCount > 7 ? Parsing.ParseFloat(content[split[7]]) : startRed;
+                            float endGreen = splitCount > 8 ? Parsing.ParseFloat(content[split[8]]) : startGreen;
+                            float endBlue = splitCount > 9 ? Parsing.ParseFloat(content[split[9]]) : startBlue;
+                            currentCommandsGroup?.AddColour(easing, startTime, endTime,
+                                new Color4(startRed / 255f, startGreen / 255f, startBlue / 255f, 1),
+                                new Color4(endRed / 255f, endGreen / 255f, endBlue / 255f, 1));
+                        }
+                        else if (commandType.SequenceEqual("P"))
+                        {
+                            ReadOnlySpan<char> type = content[split[4]];
+
+                            if (type.SequenceEqual("A"))
+                            {
+                                currentCommandsGroup?.AddBlendingParameters(easing, startTime, endTime, BlendingParameters.Additive,
+                                    startTime == endTime ? BlendingParameters.Additive : BlendingParameters.Inherit);
+                            }
+                            else if (type.SequenceEqual("H"))
+                            {
+                                currentCommandsGroup?.AddFlipH(easing, startTime, endTime, true, startTime == endTime);
+                            }
+                            else if (type.SequenceEqual("V"))
+                            {
+                                currentCommandsGroup?.AddFlipV(easing, startTime, endTime, true, startTime == endTime);
+                            }
+                        }
+                        else
+                        {
+                            throw new InvalidDataException($@"Unknown command type: {commandType}");
+                        }
                     }
                 }
             }
-            else
+            finally
             {
-                if (depth < 2)
-                    currentCommandsGroup = storyboardSprite?.Commands;
-
-                string commandType = split[0];
-
-                switch (commandType)
-                {
-                    case "T":
-                    {
-                        string triggerName = split[1];
-                        double startTime = split.Length > 2 ? Parsing.ParseDouble(split[2]) : double.MinValue;
-                        double endTime = split.Length > 3 ? Parsing.ParseDouble(split[3]) : double.MaxValue;
-                        // negation as per https://github.com/peppy/osu-stable-reference/blob/c34a74fb61c17c5667486a12548485d1f03baa2e/osu!/GameplayElements/HitObjectManager_LoadSave.cs#L736
-                        int groupNumber = split.Length > 4 ? -Parsing.ParseInt(split[4]) : 0;
-                        currentCommandsGroup = storyboardSprite?.AddTriggerGroup(triggerName, startTime, endTime, groupNumber);
-                        break;
-                    }
-
-                    case "L":
-                    {
-                        double startTime = Parsing.ParseDouble(split[1]);
-                        int repeatCount = Parsing.ParseInt(split[2]);
-                        currentCommandsGroup = storyboardSprite?.AddLoopingGroup(startTime, Math.Max(0, repeatCount - 1));
-                        break;
-                    }
-
-                    default:
-                    {
-                        if (string.IsNullOrEmpty(split[3]))
-                            split[3] = split[2];
-
-                        var easing = (Easing)Parsing.ParseInt(split[1]);
-                        double startTime = Parsing.ParseDouble(split[2]);
-                        double endTime = Parsing.ParseDouble(split[3]);
-
-                        switch (commandType)
-                        {
-                            case "F":
-                            {
-                                float startValue = Parsing.ParseFloat(split[4]);
-                                float endValue = split.Length > 5 ? Parsing.ParseFloat(split[5]) : startValue;
-                                currentCommandsGroup?.AddAlpha(easing, startTime, endTime, startValue, endValue);
-                                break;
-                            }
-
-                            case "S":
-                            {
-                                float startValue = Parsing.ParseFloat(split[4]);
-                                float endValue = split.Length > 5 ? Parsing.ParseFloat(split[5]) : startValue;
-                                currentCommandsGroup?.AddScale(easing, startTime, endTime, startValue, endValue);
-                                break;
-                            }
-
-                            case "V":
-                            {
-                                float startX = Parsing.ParseFloat(split[4]);
-                                float startY = Parsing.ParseFloat(split[5]);
-                                float endX = split.Length > 6 ? Parsing.ParseFloat(split[6]) : startX;
-                                float endY = split.Length > 7 ? Parsing.ParseFloat(split[7]) : startY;
-                                currentCommandsGroup?.AddVectorScale(easing, startTime, endTime, new Vector2(startX, startY), new Vector2(endX, endY));
-                                break;
-                            }
-
-                            case "R":
-                            {
-                                float startValue = Parsing.ParseFloat(split[4]);
-                                float endValue = split.Length > 5 ? Parsing.ParseFloat(split[5]) : startValue;
-                                currentCommandsGroup?.AddRotation(easing, startTime, endTime, float.RadiansToDegrees(startValue), float.RadiansToDegrees(endValue));
-                                break;
-                            }
-
-                            case "M":
-                            {
-                                float startX = Parsing.ParseFloat(split[4]);
-                                float startY = Parsing.ParseFloat(split[5]);
-                                float endX = split.Length > 6 ? Parsing.ParseFloat(split[6]) : startX;
-                                float endY = split.Length > 7 ? Parsing.ParseFloat(split[7]) : startY;
-                                currentCommandsGroup?.AddX(easing, startTime, endTime, startX, endX);
-                                currentCommandsGroup?.AddY(easing, startTime, endTime, startY, endY);
-                                break;
-                            }
-
-                            case "MX":
-                            {
-                                float startValue = Parsing.ParseFloat(split[4]);
-                                float endValue = split.Length > 5 ? Parsing.ParseFloat(split[5]) : startValue;
-                                currentCommandsGroup?.AddX(easing, startTime, endTime, startValue, endValue);
-                                break;
-                            }
-
-                            case "MY":
-                            {
-                                float startValue = Parsing.ParseFloat(split[4]);
-                                float endValue = split.Length > 5 ? Parsing.ParseFloat(split[5]) : startValue;
-                                currentCommandsGroup?.AddY(easing, startTime, endTime, startValue, endValue);
-                                break;
-                            }
-
-                            case "C":
-                            {
-                                float startRed = Parsing.ParseFloat(split[4]);
-                                float startGreen = Parsing.ParseFloat(split[5]);
-                                float startBlue = Parsing.ParseFloat(split[6]);
-                                float endRed = split.Length > 7 ? Parsing.ParseFloat(split[7]) : startRed;
-                                float endGreen = split.Length > 8 ? Parsing.ParseFloat(split[8]) : startGreen;
-                                float endBlue = split.Length > 9 ? Parsing.ParseFloat(split[9]) : startBlue;
-                                currentCommandsGroup?.AddColour(easing, startTime, endTime,
-                                    new Color4(startRed / 255f, startGreen / 255f, startBlue / 255f, 1),
-                                    new Color4(endRed / 255f, endGreen / 255f, endBlue / 255f, 1));
-                                break;
-                            }
-
-                            case "P":
-                            {
-                                string type = split[4];
-
-                                switch (type)
-                                {
-                                    case "A":
-                                        currentCommandsGroup?.AddBlendingParameters(easing, startTime, endTime, BlendingParameters.Additive,
-                                            startTime == endTime ? BlendingParameters.Additive : BlendingParameters.Inherit);
-                                        break;
-
-                                    case "H":
-                                        currentCommandsGroup?.AddFlipH(easing, startTime, endTime, true, startTime == endTime);
-                                        break;
-
-                                    case "V":
-                                        currentCommandsGroup?.AddFlipV(easing, startTime, endTime, true, startTime == endTime);
-                                        break;
-                                }
-
-                                break;
-                            }
-
-                            default:
-                                throw new InvalidDataException($@"Unknown command type: {commandType}");
-                        }
-
-                        break;
-                    }
-                }
+                if (rentedSplit != null)
+                    ArrayPool<Range>.Shared.Return(rentedSplit);
             }
         }
 
-        private string parseLayer(string value) => Enum.Parse<LegacyStoryLayer>(value).ToString();
-
-        private Anchor parseOrigin(string value)
+        private static string parseLayer(ReadOnlySpan<char> value)
         {
-            var origin = Enum.Parse<LegacyOrigins>(value);
+            if (Enum.TryParse(value, out LegacyStoryLayer layer))
+            {
+                return layer switch
+                {
+                    LegacyStoryLayer.Background => "Background",
+                    LegacyStoryLayer.Fail => "Fail",
+                    LegacyStoryLayer.Pass => "Pass",
+                    LegacyStoryLayer.Foreground => "Foreground",
+                    _ => layer.ToString()
+                };
+            }
+
+            return value.ToString();
+        }
+
+        private static Anchor parseOrigin(ReadOnlySpan<char> value)
+        {
+            if (!Enum.TryParse(value, out LegacyOrigins origin))
+                return Anchor.TopLeft;
 
             switch (origin)
             {
@@ -381,10 +383,12 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private AnimationLoopType parseAnimationLoopType(string value)
+        private static AnimationLoopType parseAnimationLoopType(ReadOnlySpan<char> value)
         {
-            var parsed = Enum.Parse<AnimationLoopType>(value);
-            return Enum.IsDefined(parsed) ? parsed : AnimationLoopType.LoopForever;
+            if (Enum.TryParse(value, out AnimationLoopType parsed) && Enum.IsDefined(parsed))
+                return parsed;
+
+            return AnimationLoopType.LoopForever;
         }
 
         private void handleVariables(string line)
@@ -406,7 +410,7 @@ namespace osu.Game.Beatmaps.Formats
         /// <param name="line">The line which may contains variables.</param>
         private void decodeVariables(ref string line)
         {
-            if (!line.Contains('$'))
+            if (variables.Count == 0 || !line.Contains('$'))
                 return;
 
             foreach (var v in variables)
