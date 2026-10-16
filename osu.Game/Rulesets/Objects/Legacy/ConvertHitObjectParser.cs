@@ -44,6 +44,8 @@ namespace osu.Game.Rulesets.Objects.Legacy
         /// </summary>
         private ConvertHitObject? lastObject;
 
+        private readonly SampleBankInfo sharedBankInfo = new SampleBankInfo();
+
         internal ConvertHitObjectParser(double offset, int formatVersion)
         {
             this.offset = offset;
@@ -76,7 +78,8 @@ namespace osu.Game.Rulesets.Objects.Legacy
             type &= ~LegacyHitObjectType.NewCombo;
 
             var soundType = (LegacyHitSoundType)Parsing.ParseInt(text[split[4]]);
-            var bankInfo = new SampleBankInfo();
+            sharedBankInfo.Reset();
+            var bankInfo = sharedBankInfo;
 
             ConvertHitObject? result = null;
 
@@ -241,11 +244,11 @@ namespace osu.Game.Rulesets.Objects.Legacy
             int count = str.Split(split, ':');
 
             var bank = (LegacySampleBank)Parsing.ParseInt(str[split[0]]);
-            if (!Enum.IsDefined(bank))
+            if ((uint)bank > (uint)LegacySampleBank.Drum)
                 bank = LegacySampleBank.Normal;
 
             var addBank = (LegacySampleBank)Parsing.ParseInt(str[split[1]]);
-            if (!Enum.IsDefined(addBank))
+            if ((uint)addBank > (uint)LegacySampleBank.Drum)
                 addBank = LegacySampleBank.Normal;
 
             string? stringBank = sampleBankToString(bank);
@@ -688,6 +691,16 @@ namespace osu.Game.Rulesets.Objects.Legacy
             /// Whether the bank for additions should be inherited from the normal sample in edit.
             /// </summary>
             public bool EditorAutoBank = true;
+
+            public void Reset()
+            {
+                Filename = null;
+                BankForNormal = null;
+                BankForAdditions = null;
+                Volume = 0;
+                CustomSampleBank = 0;
+                EditorAutoBank = true;
+            }
 
             public SampleBankInfo Clone() => (SampleBankInfo)MemberwiseClone();
         }

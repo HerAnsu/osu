@@ -73,20 +73,23 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
         /// If multiple objects have the same start time, the ordering is preserved (it is a stable sorting).
         /// </remarks>
         public static List<PalpableCatchHitObject> GetPalpableObjects(IReadOnlyList<HitObject> hitObjects)
+            => GetPalpableObjects(hitObjects, null);
+
+        public static List<PalpableCatchHitObject> GetPalpableObjects(IReadOnlyList<HitObject> hitObjects, Predicate<PalpableCatchHitObject>? filter)
         {
-            var list = new List<PalpableCatchHitObject>();
+            var list = new List<PalpableCatchHitObject>(hitObjects.Count);
 
             for (int i = 0; i < hitObjects.Count; i++)
             {
                 var h = hitObjects[i];
 
-                if (h is PalpableCatchHitObject palpable)
+                if (h is PalpableCatchHitObject palpable && (filter == null || filter(palpable)))
                     list.Add(palpable);
 
                 var nested = h.NestedHitObjects;
                 for (int j = 0; j < nested.Count; j++)
                 {
-                    if (nested[j] is PalpableCatchHitObject nestedPalpable)
+                    if (nested[j] is PalpableCatchHitObject nestedPalpable && (filter == null || filter(nestedPalpable)))
                         list.Add(nestedPalpable);
                 }
             }

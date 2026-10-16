@@ -389,7 +389,7 @@ namespace osu.Game.Beatmaps.Formats
 
         private static AnimationLoopType parseAnimationLoopType(ReadOnlySpan<char> value)
         {
-            if (Enum.TryParse(value, out AnimationLoopType parsed) && Enum.IsDefined(parsed))
+            if (Enum.TryParse(value, out AnimationLoopType parsed) && (uint)parsed <= (uint)AnimationLoopType.LoopOnce)
                 return parsed;
 
             return AnimationLoopType.LoopForever;

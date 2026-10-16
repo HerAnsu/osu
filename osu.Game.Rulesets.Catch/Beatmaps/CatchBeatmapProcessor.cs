@@ -234,14 +234,9 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
 
         private static void initialiseHyperDash(IBeatmap beatmap)
         {
-            var allPalpable = CatchBeatmap.GetPalpableObjects(beatmap.HitObjects);
-            var palpableObjects = new List<PalpableCatchHitObject>(allPalpable.Count);
-            for (int i = 0; i < allPalpable.Count; i++)
-            {
-                var h = allPalpable[i];
-                if (h is Fruit || (h is Droplet && h is not TinyDroplet))
-                    palpableObjects.Add(h);
-            }
+            var palpableObjects = CatchBeatmap.GetPalpableObjects(beatmap.HitObjects, isHyperDashObject);
+
+            static bool isHyperDashObject(PalpableCatchHitObject h) => h is Fruit || (h is Droplet && h is not TinyDroplet);
 
             double halfCatcherWidth = Catcher.CalculateCatchWidth(beatmap.Difficulty) / 2;
 

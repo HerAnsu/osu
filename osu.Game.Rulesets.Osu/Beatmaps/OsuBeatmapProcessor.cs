@@ -192,12 +192,13 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                         if (objectN is Slider && Vector2.DistanceSquared(objectN.EndPosition, objectI.Position) < stack_distance_squared)
                         {
                             int offset = objectI.StackHeight - objectN.StackHeight + 1;
+                            Vector2 endPosition = objectN.EndPosition;
 
                             for (int j = n + 1; j <= i; j++)
                             {
                                 // For each object which was declared under this slider, we will offset it to appear *below* the slider end (rather than above).
                                 OsuHitObject objectJ = hitObjects[j];
-                                if (Vector2.DistanceSquared(objectN.EndPosition, objectJ.Position) < stack_distance_squared)
+                                if (Vector2.DistanceSquared(endPosition, objectJ.Position) < stack_distance_squared)
                                     objectJ.StackHeight -= offset;
                             }
 
@@ -251,18 +252,18 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
 
                 double startTime = currHitObject.GetEndTime();
                 int sliderStack = 0;
+                float stackThreshold = calculateStackThreshold(beatmap, currHitObject);
+                Vector2 currPosition = currHitObject.Position;
+
+                // The start position of the hitobject, or the position at the end of the path if the hitobject is a slider
+                Vector2 position2 = currHitObject is Slider currSlider
+                    ? currSlider.Position + currSlider.Path.PositionAt(1)
+                    : currPosition;
 
                 for (int j = i + 1; j < hitObjects.Count; j++)
                 {
-                    float stackThreshold = calculateStackThreshold(beatmap, hitObjects[i]);
-
                     if (hitObjects[j].StartTime - stackThreshold > startTime)
                         break;
-
-                    // The start position of the hitobject, or the position at the end of the path if the hitobject is a slider
-                    Vector2 position2 = currHitObject is Slider currSlider
-                        ? currSlider.Position + currSlider.Path.PositionAt(1)
-                        : currHitObject.Position;
 
                     // Note the use of `StartTime` in the code below doesn't match stable's use of `EndTime`.
                     // This is because in the stable implementation, `UpdateCalculations` is not called on the inner-loop hitobject (j)
@@ -271,7 +272,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                     // Effects of this can be seen on https://osu.ppy.sh/beatmapsets/243#osu/1146 at sliders around 86647 ms, where
                     // if we use `EndTime` here it would result in unexpected stacking.
 
-                    if (Vector2.DistanceSquared(hitObjects[j].Position, currHitObject.Position) < stack_distance_squared)
+                    if (Vector2.DistanceSquared(hitObjects[j].Position, currPosition) < stack_distance_squared)
                     {
                         currHitObject.StackHeight++;
                         startTime = hitObjects[j].StartTime;
