@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
@@ -22,7 +22,17 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
         {
         }
 
-        public override bool CanConvert() => Beatmap.HitObjects.All(h => h is IHasPosition);
+        public override bool CanConvert()
+        {
+            var hitObjects = Beatmap.HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                if (hitObjects[i] is not IHasPosition)
+                    return false;
+            }
+
+            return true;
+        }
 
         protected override IEnumerable<OsuHitObject> ConvertHitObject(HitObject original, IBeatmap beatmap, CancellationToken cancellationToken)
         {

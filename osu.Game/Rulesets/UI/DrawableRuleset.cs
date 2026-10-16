@@ -61,7 +61,7 @@ namespace osu.Game.Rulesets.UI
         /// </summary>
         protected IRulesetConfigManager Config { get; private set; }
 
-        public override double GameplayStartTime => Objects.FirstOrDefault()?.StartTime - 2000 ?? 0;
+        public override double GameplayStartTime => Beatmap.HitObjects.Count > 0 ? Beatmap.HitObjects[0].StartTime - 2000 : 0;
 
         private readonly Lazy<Playfield> playfield;
 
@@ -280,7 +280,16 @@ namespace osu.Game.Rulesets.UI
                 return true;
 
             // If the entry was not removed from the playfield, assume the hitobject is not being pooled and attempt a direct drawable removal.
-            var drawableObject = Playfield.AllHitObjects.SingleOrDefault(d => d.HitObject == hitObject);
+            DrawableHitObject drawableObject = null;
+            foreach (var d in Playfield.AllHitObjects)
+            {
+                if (d.HitObject == hitObject)
+                {
+                    drawableObject = d;
+                    break;
+                }
+            }
+
             if (drawableObject != null)
                 return Playfield.Remove(drawableObject);
 

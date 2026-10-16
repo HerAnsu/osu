@@ -98,7 +98,16 @@ namespace osu.Game.Beatmaps
 
             lock (workingCache)
             {
-                var working = workingCache.FirstOrDefault(w => beatmapInfo.Equals(w.BeatmapInfo));
+                BeatmapManagerWorkingBeatmap working = null;
+
+                foreach (var w in workingCache)
+                {
+                    if (beatmapInfo.Equals(w.BeatmapInfo))
+                    {
+                        working = w;
+                        break;
+                    }
+                }
 
                 if (working != null)
                     return working;

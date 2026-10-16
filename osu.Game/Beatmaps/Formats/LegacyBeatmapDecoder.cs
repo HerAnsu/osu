@@ -117,10 +117,13 @@ namespace osu.Game.Beatmaps.Formats
 
             postProcessBreaks(this.beatmap);
 
-            foreach (var hitObject in this.beatmap.HitObjects)
+            var legacyControlPoints = this.beatmap.ControlPointInfo as LegacyControlPointInfo;
+
+            for (int i = 0; i < hitObjects.Count; i++)
             {
-                applyDefaults(hitObject);
-                applySamples(hitObject);
+                var hitObject = hitObjects[i];
+                applyDefaults(hitObject, legacyControlPoints);
+                applySamples(hitObject, legacyControlPoints);
             }
         }
 
@@ -172,9 +175,9 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private void applyDefaults(HitObject hitObject)
+        private void applyDefaults(HitObject hitObject, LegacyControlPointInfo? legacyControlPoints)
         {
-            DifficultyControlPoint difficultyControlPoint = (beatmap.ControlPointInfo as LegacyControlPointInfo)?.DifficultyPointAt(hitObject.StartTime) ?? DifficultyControlPoint.DEFAULT;
+            DifficultyControlPoint difficultyControlPoint = legacyControlPoints?.DifficultyPointAt(hitObject.StartTime) ?? DifficultyControlPoint.DEFAULT;
 
             if (hitObject is IHasGenerateTicks hasGenerateTicks)
                 hasGenerateTicks.GenerateTicks = difficultyControlPoint.GenerateTicks;
@@ -185,11 +188,11 @@ namespace osu.Game.Beatmaps.Formats
             hitObject.ApplyDefaults(beatmap.ControlPointInfo, beatmap.Difficulty);
         }
 
-        private void applySamples(HitObject hitObject)
+        private void applySamples(HitObject hitObject, LegacyControlPointInfo? legacyControlPoints)
         {
             if (hitObject is IHasRepeats hasRepeats)
             {
-                SampleControlPoint sampleControlPoint = (beatmap.ControlPointInfo as LegacyControlPointInfo)?.SamplePointAt(hitObject.StartTime + CONTROL_POINT_LENIENCY + 1)
+                SampleControlPoint sampleControlPoint = legacyControlPoints?.SamplePointAt(hitObject.StartTime + CONTROL_POINT_LENIENCY + 1)
                                                         ?? SampleControlPoint.DEFAULT;
                 applySamplePoint(hitObject.Samples, sampleControlPoint);
 
@@ -199,14 +202,14 @@ namespace osu.Game.Beatmaps.Formats
                 for (int i = 0; i < hasRepeats.NodeSamples.Count; i++)
                 {
                     double time = hitObject.StartTime + i * spanDuration + CONTROL_POINT_LENIENCY;
-                    var nodeSamplePoint = (beatmap.ControlPointInfo as LegacyControlPointInfo)?.SamplePointAt(time) ?? SampleControlPoint.DEFAULT;
+                    var nodeSamplePoint = legacyControlPoints?.SamplePointAt(time) ?? SampleControlPoint.DEFAULT;
 
                     applySamplePoint(hasRepeats.NodeSamples[i], nodeSamplePoint);
                 }
             }
             else
             {
-                SampleControlPoint sampleControlPoint = (beatmap.ControlPointInfo as LegacyControlPointInfo)?.SamplePointAt(hitObject.GetEndTime() + CONTROL_POINT_LENIENCY)
+                SampleControlPoint sampleControlPoint = legacyControlPoints?.SamplePointAt(hitObject.GetEndTime() + CONTROL_POINT_LENIENCY)
                                                         ?? SampleControlPoint.DEFAULT;
                 applySamplePoint(hitObject.Samples, sampleControlPoint);
             }

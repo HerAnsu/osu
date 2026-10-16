@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -69,12 +69,22 @@ namespace osu.Game.Rulesets.UI
                 if (HitObjectContainer == null)
                     return Enumerable.Empty<DrawableHitObject>();
 
-                var enumerable = HitObjectContainer.Objects;
+                if (nestedPlayfields.Count == 0)
+                    return HitObjectContainer.Objects;
 
-                if (nestedPlayfields.Count != 0)
-                    enumerable = enumerable.Concat(NestedPlayfields.SelectMany(p => p.AllHitObjects));
+                return getAllHitObjectsWithNested();
+            }
+        }
 
-                return enumerable;
+        private IEnumerable<DrawableHitObject> getAllHitObjectsWithNested()
+        {
+            foreach (var obj in HitObjectContainer.Objects)
+                yield return obj;
+
+            for (int i = 0; i < nestedPlayfields.Count; i++)
+            {
+                foreach (var nested in nestedPlayfields[i].AllHitObjects)
+                    yield return nested;
             }
         }
 
@@ -160,7 +170,11 @@ namespace osu.Game.Rulesets.UI
         /// <summary>
         /// Performs post-processing tasks (if any) after all DrawableHitObjects are loaded into this Playfield.
         /// </summary>
-        public virtual void PostProcess() => NestedPlayfields.ForEach(p => p.PostProcess());
+        public virtual void PostProcess()
+        {
+            for (int i = 0; i < nestedPlayfields.Count; i++)
+                nestedPlayfields[i].PostProcess();
+        }
 
         /// <summary>
         /// Adds a DrawableHitObject to this Playfield.
@@ -264,11 +278,11 @@ namespace osu.Game.Rulesets.UI
         {
             base.Update();
 
-            if (!IsNested && mods != null)
+            if (!IsNested && mods != null && mods.Length > 0)
             {
-                foreach (Mod mod in mods)
+                for (int i = 0; i < mods.Length; i++)
                 {
-                    if (mod is IUpdatableByPlayfield updatable)
+                    if (mods[i] is IUpdatableByPlayfield updatable)
                         updatable.Update(this);
                 }
             }
@@ -407,11 +421,11 @@ namespace osu.Game.Rulesets.UI
 
                     // If this is the first time this DHO is being used, then apply the DHO mods.
                     // This is done before Apply() so that the state is updated once when the hitobject is applied.
-                    if (mods != null)
+                    if (mods != null && mods.Length > 0)
                     {
-                        foreach (Mod mod in mods)
+                        for (int i = 0; i < mods.Length; i++)
                         {
-                            if (mod is IApplicableToDrawableHitObject applicable)
+                            if (mods[i] is IApplicableToDrawableHitObject applicable)
                                 applicable.ApplyToDrawableHitObject(dho);
                         }
                     }

@@ -99,7 +99,10 @@ namespace osu.Game.Beatmaps
                 loadCancellationSource = new CancellationTokenSource();
 
                 if (beatmapLoadTask?.IsCompleted != true)
+                {
                     beatmapLoadTask = null;
+                    cachedBeatmap = null;
+                }
             }
         }
 
@@ -189,10 +192,15 @@ namespace osu.Game.Beatmaps
 
         #region Beatmap
 
+        private volatile IBeatmap cachedBeatmap;
+
         public virtual bool BeatmapLoaded
         {
             get
             {
+                if (cachedBeatmap != null)
+                    return true;
+
                 lock (beatmapFetchLock)
                     return beatmapLoadTask?.IsCompleted ?? false;
             }
@@ -202,10 +210,11 @@ namespace osu.Game.Beatmaps
         {
             get
             {
+                if (cachedBeatmap != null)
+                    return cachedBeatmap;
+
                 try
                 {
-                    // TODO: This is a touch expensive and can become an issue if being accessed every Update call.
-                    // Optimally we would not involve the async flow if things are already loaded.
                     return loadBeatmapAsync().GetResultSafely();
                 }
                 catch (AggregateException ae)
@@ -249,6 +258,7 @@ namespace osu.Game.Beatmaps
                     b.BeatmapInfo.EditorTimestamp = BeatmapInfo.EditorTimestamp;
                     b.BeatmapInfo.StarRating = BeatmapInfo.StarRating; // this could be recomputed in the decoding process but it's a bit annoying to do.
 
+                    cachedBeatmap = b;
                     return b;
                 }, loadCancellationSource.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }

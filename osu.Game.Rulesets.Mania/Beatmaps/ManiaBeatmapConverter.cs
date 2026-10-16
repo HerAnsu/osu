@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -107,14 +107,38 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
 
             if (mods != null)
             {
-                foreach (var m in mods.OfType<IApplicableToBeatmapConverter>())
-                    m.ApplyToBeatmapConverter(converter);
+                if (mods is IReadOnlyList<Mod> modList)
+                {
+                    for (int i = 0; i < modList.Count; i++)
+                    {
+                        if (modList[i] is IApplicableToBeatmapConverter applicable)
+                            applicable.ApplyToBeatmapConverter(converter);
+                    }
+                }
+                else
+                {
+                    foreach (var m in mods)
+                    {
+                        if (m is IApplicableToBeatmapConverter applicable)
+                            applicable.ApplyToBeatmapConverter(converter);
+                    }
+                }
             }
 
             return converter.TotalColumns;
         }
 
-        public override bool CanConvert() => Beatmap.HitObjects.All(h => h is IHasXPosition);
+        public override bool CanConvert()
+        {
+            var hitObjects = Beatmap.HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                if (hitObjects[i] is not IHasXPosition)
+                    return false;
+            }
+
+            return true;
+        }
 
         protected override Beatmap<ManiaHitObject> CreateBeatmap()
         {

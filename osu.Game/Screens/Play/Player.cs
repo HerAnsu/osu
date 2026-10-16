@@ -175,7 +175,17 @@ namespace osu.Game.Screens.Play
         /// Whether failing should be allowed.
         /// By default, this checks whether all selected mods allow failing.
         /// </summary>
-        protected virtual bool CheckModsAllowFailure() => GameplayState.Mods.OfType<IApplicableFailOverride>().All(m => m.PerformFail());
+        protected virtual bool CheckModsAllowFailure()
+        {
+            var mods = GameplayState.Mods;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is IApplicableFailOverride failOverride && !failOverride.PerformFail())
+                    return false;
+            }
+
+            return true;
+        }
 
         public readonly PlayerConfiguration Configuration;
 
@@ -447,14 +457,20 @@ namespace osu.Game.Screens.Play
             // this is required for mods that apply transforms to these processors.
             ScoreProcessor.OnLoadComplete += _ =>
             {
-                foreach (var mod in gameplayMods.OfType<IApplicableToScoreProcessor>())
-                    mod.ApplyToScoreProcessor(ScoreProcessor);
+                for (int i = 0; i < gameplayMods.Length; i++)
+                {
+                    if (gameplayMods[i] is IApplicableToScoreProcessor applicable)
+                        applicable.ApplyToScoreProcessor(ScoreProcessor);
+                }
             };
 
             HealthProcessor.OnLoadComplete += _ =>
             {
-                foreach (var mod in gameplayMods.OfType<IApplicableToHealthProcessor>())
-                    mod.ApplyToHealthProcessor(HealthProcessor);
+                for (int i = 0; i < gameplayMods.Length; i++)
+                {
+                    if (gameplayMods[i] is IApplicableToHealthProcessor applicable)
+                        applicable.ApplyToHealthProcessor(HealthProcessor);
+                }
             };
 
             IsBreakTime.BindTo(breakTracker.IsBreakTime);
@@ -1014,7 +1030,16 @@ namespace osu.Game.Screens.Play
             if (PauseOverlay.State.Value == Visibility.Visible)
                 PauseOverlay.Hide();
 
-            bool restartOnFail = GameplayState.Mods.OfType<IApplicableFailOverride>().Any(m => m.RestartOnFail);
+            bool restartOnFail = false;
+            var mods = GameplayState.Mods;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is IApplicableFailOverride failOverride && failOverride.RestartOnFail)
+                {
+                    restartOnFail = true;
+                    break;
+                }
+            }
             if (!restartOnFail)
                 failAnimationContainer.Start();
 
@@ -1173,14 +1198,17 @@ namespace osu.Game.Screens.Play
 
             storyboardReplacesBackground.Value = GameplayState.Storyboard.ReplacesBackground && GameplayState.Storyboard.HasDrawable;
 
-            foreach (var mod in GameplayState.Mods.OfType<IApplicableToPlayer>())
-                mod.ApplyToPlayer(this);
-
-            foreach (var mod in GameplayState.Mods.OfType<IApplicableToHUD>())
-                mod.ApplyToHUD(HUDOverlay);
-
-            foreach (var mod in GameplayState.Mods.OfType<IApplicableToTrack>())
-                mod.ApplyToTrack(GameplayClockContainer.AdjustmentsFromMods);
+            var stateMods = GameplayState.Mods;
+            for (int i = 0; i < stateMods.Count; i++)
+            {
+                var mod = stateMods[i];
+                if (mod is IApplicableToPlayer playerMod)
+                    playerMod.ApplyToPlayer(this);
+                if (mod is IApplicableToHUD hudMod)
+                    hudMod.ApplyToHUD(HUDOverlay);
+                if (mod is IApplicableToTrack trackMod)
+                    trackMod.ApplyToTrack(GameplayClockContainer.AdjustmentsFromMods);
+            }
 
             updateGameplayState();
 

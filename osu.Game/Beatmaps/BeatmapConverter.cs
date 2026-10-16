@@ -128,10 +128,22 @@ namespace osu.Game.Beatmaps
                     objectConverted.Invoke(obj, converted);
                 }
 
-                foreach (var c in converted)
+                if (converted is List<T> convertedList)
                 {
-                    if (c != null)
-                        result.Add(c);
+                    for (int j = 0; j < convertedList.Count; j++)
+                    {
+                        var c = convertedList[j];
+                        if (c != null)
+                            result.Add(c);
+                    }
+                }
+                else
+                {
+                    foreach (var c in converted)
+                    {
+                        if (c != null)
+                            result.Add(c);
+                    }
                 }
             }
 
