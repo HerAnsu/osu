@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -307,82 +307,142 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
 
                 renderer.PushLocalMatrix(DrawInfo.Matrix);
 
-                float sin = MathF.Sin(angle);
-                float cos = MathF.Cos(angle);
+                float widthBase = texture.DisplayWidth * cursorScale.X;
+                float heightBase = texture.DisplayHeight * cursorScale.Y;
 
-                foreach (var part in parts)
+                float leftFactor = -widthBase * originPosition.X;
+                float rightFactor = widthBase * (1 - originPosition.X);
+                float bottomFactor = heightBase * (1 - originPosition.Y);
+                float topFactor = -heightBase * originPosition.Y;
+
+                Color4 colourBL = DrawColourInfo.Colour.BottomLeft.Linear;
+                Color4 colourBR = DrawColourInfo.Colour.BottomRight.Linear;
+                Color4 colourTR = DrawColourInfo.Colour.TopRight.Linear;
+                Color4 colourTL = DrawColourInfo.Colour.TopLeft.Linear;
+
+                Vector2 texBL = textureRect.BottomLeft;
+                Vector2 texBR = textureRect.BottomRight;
+                Vector2 texTR = textureRect.TopRight;
+                Vector2 texTL = textureRect.TopLeft;
+                Vector4 texRect = new Vector4(0, 0, 1, 1);
+
+                if (angle == 0)
                 {
-                    if (part.InvalidationID == -1)
-                        continue;
-
-                    if (time - part.Time >= 1)
-                        continue;
-
-                    vertexBatch.Add(new TexturedTrailVertex
+                    for (int i = 0; i < parts.Length; i++)
                     {
-                        Position = rotateAround(
-                            new Vector2(
-                                part.Position.X - texture.DisplayWidth * originPosition.X * part.Scale.X * cursorScale.X,
-                                part.Position.Y + texture.DisplayHeight * (1 - originPosition.Y) * part.Scale.Y * cursorScale.Y),
-                            part.Position, sin, cos),
-                        TexturePosition = textureRect.BottomLeft,
-                        TextureRect = new Vector4(0, 0, 1, 1),
-                        Colour = DrawColourInfo.Colour.BottomLeft.Linear,
-                        Time = part.Time
-                    });
+                        ref readonly var part = ref parts[i];
+                        if (part.InvalidationID == -1 || time - part.Time >= 1)
+                            continue;
 
-                    vertexBatch.Add(new TexturedTrailVertex
-                    {
-                        Position = rotateAround(
-                            new Vector2(
-                                part.Position.X + texture.DisplayWidth * (1 - originPosition.X) * part.Scale.X * cursorScale.X,
-                                part.Position.Y + texture.DisplayHeight * (1 - originPosition.Y) * part.Scale.Y * cursorScale.Y),
-                            part.Position, sin, cos),
-                        TexturePosition = textureRect.BottomRight,
-                        TextureRect = new Vector4(0, 0, 1, 1),
-                        Colour = DrawColourInfo.Colour.BottomRight.Linear,
-                        Time = part.Time
-                    });
+                        float scaleX = part.Scale.X;
+                        float scaleY = part.Scale.Y;
+                        float px = part.Position.X;
+                        float py = part.Position.Y;
 
-                    vertexBatch.Add(new TexturedTrailVertex
-                    {
-                        Position = rotateAround(
-                            new Vector2(
-                                part.Position.X + texture.DisplayWidth * (1 - originPosition.X) * part.Scale.X * cursorScale.X,
-                                part.Position.Y - texture.DisplayHeight * originPosition.Y * part.Scale.Y * cursorScale.Y),
-                            part.Position, sin, cos),
-                        TexturePosition = textureRect.TopRight,
-                        TextureRect = new Vector4(0, 0, 1, 1),
-                        Colour = DrawColourInfo.Colour.TopRight.Linear,
-                        Time = part.Time
-                    });
+                        float l = px + leftFactor * scaleX;
+                        float r = px + rightFactor * scaleX;
+                        float b = py + bottomFactor * scaleY;
+                        float t = py + topFactor * scaleY;
+                        float partTime = part.Time;
 
-                    vertexBatch.Add(new TexturedTrailVertex
+                        vertexBatch.Add(new TexturedTrailVertex
+                        {
+                            Position = new Vector2(l, b),
+                            TexturePosition = texBL,
+                            TextureRect = texRect,
+                            Colour = colourBL,
+                            Time = partTime
+                        });
+
+                        vertexBatch.Add(new TexturedTrailVertex
+                        {
+                            Position = new Vector2(r, b),
+                            TexturePosition = texBR,
+                            TextureRect = texRect,
+                            Colour = colourBR,
+                            Time = partTime
+                        });
+
+                        vertexBatch.Add(new TexturedTrailVertex
+                        {
+                            Position = new Vector2(r, t),
+                            TexturePosition = texTR,
+                            TextureRect = texRect,
+                            Colour = colourTR,
+                            Time = partTime
+                        });
+
+                        vertexBatch.Add(new TexturedTrailVertex
+                        {
+                            Position = new Vector2(l, t),
+                            TexturePosition = texTL,
+                            TextureRect = texRect,
+                            Colour = colourTL,
+                            Time = partTime
+                        });
+                    }
+                }
+                else
+                {
+                    (float sin, float cos) = MathF.SinCos(angle);
+
+                    for (int i = 0; i < parts.Length; i++)
                     {
-                        Position = rotateAround(
-                            new Vector2(
-                                part.Position.X - texture.DisplayWidth * originPosition.X * part.Scale.X * cursorScale.X,
-                                part.Position.Y - texture.DisplayHeight * originPosition.Y * part.Scale.Y * cursorScale.Y),
-                            part.Position, sin, cos),
-                        TexturePosition = textureRect.TopLeft,
-                        TextureRect = new Vector4(0, 0, 1, 1),
-                        Colour = DrawColourInfo.Colour.TopLeft.Linear,
-                        Time = part.Time
-                    });
+                        ref readonly var part = ref parts[i];
+                        if (part.InvalidationID == -1 || time - part.Time >= 1)
+                            continue;
+
+                        float scaleX = part.Scale.X;
+                        float scaleY = part.Scale.Y;
+                        float left = leftFactor * scaleX;
+                        float right = rightFactor * scaleX;
+                        float bottom = bottomFactor * scaleY;
+                        float top = topFactor * scaleY;
+                        Vector2 pos = part.Position;
+                        float partTime = part.Time;
+
+                        vertexBatch.Add(new TexturedTrailVertex
+                        {
+                            Position = new Vector2(left * cos - bottom * sin, left * sin + bottom * cos) + pos,
+                            TexturePosition = texBL,
+                            TextureRect = texRect,
+                            Colour = colourBL,
+                            Time = partTime
+                        });
+
+                        vertexBatch.Add(new TexturedTrailVertex
+                        {
+                            Position = new Vector2(right * cos - bottom * sin, right * sin + bottom * cos) + pos,
+                            TexturePosition = texBR,
+                            TextureRect = texRect,
+                            Colour = colourBR,
+                            Time = partTime
+                        });
+
+                        vertexBatch.Add(new TexturedTrailVertex
+                        {
+                            Position = new Vector2(right * cos - top * sin, right * sin + top * cos) + pos,
+                            TexturePosition = texTR,
+                            TextureRect = texRect,
+                            Colour = colourTR,
+                            Time = partTime
+                        });
+
+                        vertexBatch.Add(new TexturedTrailVertex
+                        {
+                            Position = new Vector2(left * cos - top * sin, left * sin + top * cos) + pos,
+                            TexturePosition = texTL,
+                            TextureRect = texRect,
+                            Colour = colourTL,
+                            Time = partTime
+                        });
+                    }
                 }
 
                 renderer.PopLocalMatrix();
 
                 vertexBatch.Draw();
                 shader.Unbind();
-            }
-
-            private static Vector2 rotateAround(Vector2 input, Vector2 origin, float sin, float cos)
-            {
-                float xTranslated = input.X - origin.X;
-                float yTranslated = input.Y - origin.Y;
-
-                return new Vector2(xTranslated * cos - yTranslated * sin, xTranslated * sin + yTranslated * cos) + origin;
             }
 
             protected override void Dispose(bool isDisposing)

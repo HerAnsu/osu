@@ -151,8 +151,19 @@ namespace osu.Game.Graphics
 
             protected override void Blit(IRenderer renderer)
             {
-                foreach (var p in particles)
+                float texWidth = Texture.DisplayWidth;
+                float texHeight = Texture.DisplayHeight;
+                bool relX = relativePositionAxes.HasFlag(Axes.X);
+                bool relY = relativePositionAxes.HasFlag(Axes.Y);
+                float srcX = sourceSize.X;
+                float srcY = sourceSize.Y;
+                var baseColour = DrawColourInfo.Colour;
+                var inflation = new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / DrawRectangle.Height);
+                var matrix = DrawInfo.Matrix;
+
+                for (int i = 0; i < particles.Length; i++)
                 {
+                    ref readonly var p = ref particles[i];
                     if (p.Duration == 0)
                         continue;
 
@@ -166,49 +177,32 @@ namespace osu.Game.Graphics
                     if (alpha <= 0) continue;
 
                     var pos = p.PositionAtTime(timeSinceStart, gravity, maxDuration);
+                    if (relX) pos.X *= srcX;
+                    if (relY) pos.Y *= srcY;
+
                     float scale = p.ScaleAtTime(timeSinceStart);
+                    float hw = texWidth * scale * 0.5f;
+                    float hh = texHeight * scale * 0.5f;
+
                     float angle = p.AngleAtTime(timeSinceStart);
+                    (float sin, float cos) = MathF.SinCos(angle);
 
-                    var rect = createDrawRect(pos, scale);
+                    float dxCos = hw * cos;
+                    float dxSin = hw * sin;
+                    float dyCos = hh * cos;
+                    float dySin = hh * sin;
 
-                    var quad = new Quad(
-                        transformPosition(rect.TopLeft, rect.Centre, angle),
-                        transformPosition(rect.TopRight, rect.Centre, angle),
-                        transformPosition(rect.BottomLeft, rect.Centre, angle),
-                        transformPosition(rect.BottomRight, rect.Centre, angle)
-                    );
+                    Vector2 tl = Vector2Extensions.Transform(new Vector2(pos.X - dxCos - dySin, pos.Y - dyCos + dxSin), matrix);
+                    Vector2 tr = Vector2Extensions.Transform(new Vector2(pos.X + dxCos - dySin, pos.Y - dyCos - dxSin), matrix);
+                    Vector2 bl = Vector2Extensions.Transform(new Vector2(pos.X - dxCos + dySin, pos.Y + dyCos + dxSin), matrix);
+                    Vector2 br = Vector2Extensions.Transform(new Vector2(pos.X + dxCos + dySin, pos.Y + dyCos - dxSin), matrix);
 
-                    renderer.DrawQuad(Texture, quad, DrawColourInfo.Colour.MultiplyAlpha(alpha),
-                        inflationPercentage: new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / DrawRectangle.Height),
+                    var quad = new Quad(tl, tr, bl, br);
+
+                    renderer.DrawQuad(Texture, quad, baseColour.MultiplyAlpha(alpha),
+                        inflationPercentage: inflation,
                         textureCoords: TextureCoords);
                 }
-            }
-
-            private RectangleF createDrawRect(Vector2 position, float scale)
-            {
-                float width = Texture.DisplayWidth * scale;
-                float height = Texture.DisplayHeight * scale;
-
-                if (relativePositionAxes.HasFlag(Axes.X))
-                    position.X *= sourceSize.X;
-                if (relativePositionAxes.HasFlag(Axes.Y))
-                    position.Y *= sourceSize.Y;
-
-                return new RectangleF(
-                    position.X - width / 2,
-                    position.Y - height / 2,
-                    width,
-                    height);
-            }
-
-            private Vector2 transformPosition(Vector2 pos, Vector2 centre, float angle)
-            {
-                (float sin, float cos) = MathF.SinCos(angle);
-
-                float x = centre.X + (pos.X - centre.X) * cos + (pos.Y - centre.Y) * sin;
-                float y = centre.Y + (pos.Y - centre.Y) * cos - (pos.X - centre.X) * sin;
-
-                return Vector2Extensions.Transform(new Vector2(x, y), DrawInfo.Matrix);
             }
 
             protected override bool CanDrawOpaqueInterior => false;

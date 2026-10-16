@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -232,7 +233,7 @@ namespace osu.Game.Graphics.Backgrounds
                 texelSize = 1.5f / triangleQuad.Height;
 
                 parts.Clear();
-                parts.AddRange(Source.parts);
+                parts.AddRange(CollectionsMarshal.AsSpan(Source.parts));
             }
 
             private IUniformBuffer<TriangleBorderData>? borderDataBuffer;
@@ -255,28 +256,36 @@ namespace osu.Game.Graphics.Backgrounds
                 shader.BindUniformBlock(@"m_BorderData", borderDataBuffer);
 
                 Vector2 relativeSize = Vector2.Divide(triangleSize, size);
+                float halfRelX = relativeSize.X * 0.5f;
+                float invRelX = 1f / relativeSize.X;
+                float invRelY = 1f / relativeSize.Y;
+                var matrix = DrawInfo.Matrix;
+                var colour = DrawColourInfo.Colour;
 
-                foreach (TriangleParticle particle in parts)
+                ReadOnlySpan<TriangleParticle> partsSpan = CollectionsMarshal.AsSpan(parts);
+
+                for (int i = 0; i < partsSpan.Length; i++)
                 {
-                    Vector2 topLeft = particle.Position - new Vector2(relativeSize.X * 0.5f, 0f);
+                    ref readonly var particle = ref partsSpan[i];
+                    Vector2 topLeft = particle.Position - new Vector2(halfRelX, 0f);
 
                     Quad triangleQuad = getClampedQuad(clampAxes, topLeft, relativeSize);
 
                     var drawQuad = new Quad(
-                        Vector2Extensions.Transform(triangleQuad.TopLeft * size, DrawInfo.Matrix),
-                        Vector2Extensions.Transform(triangleQuad.TopRight * size, DrawInfo.Matrix),
-                        Vector2Extensions.Transform(triangleQuad.BottomLeft * size, DrawInfo.Matrix),
-                        Vector2Extensions.Transform(triangleQuad.BottomRight * size, DrawInfo.Matrix)
+                        Vector2Extensions.Transform(triangleQuad.TopLeft * size, matrix),
+                        Vector2Extensions.Transform(triangleQuad.TopRight * size, matrix),
+                        Vector2Extensions.Transform(triangleQuad.BottomLeft * size, matrix),
+                        Vector2Extensions.Transform(triangleQuad.BottomRight * size, matrix)
                     );
 
                     RectangleF textureCoords = new RectangleF(
-                        triangleQuad.TopLeft.X - topLeft.X,
-                        triangleQuad.TopLeft.Y - topLeft.Y,
-                        triangleQuad.Width,
-                        triangleQuad.Height
-                    ) / relativeSize;
+                        (triangleQuad.TopLeft.X - topLeft.X) * invRelX,
+                        (triangleQuad.TopLeft.Y - topLeft.Y) * invRelY,
+                        triangleQuad.Width * invRelX,
+                        triangleQuad.Height * invRelY
+                    );
 
-                    renderer.DrawQuad(texture, drawQuad, DrawColourInfo.Colour.Interpolate(triangleQuad), new RectangleF(0, 0, 1, 1), textureCoords: textureCoords);
+                    renderer.DrawQuad(texture, drawQuad, colour.Interpolate(triangleQuad), new RectangleF(0, 0, 1, 1), textureCoords: textureCoords);
                 }
 
                 shader.Unbind();

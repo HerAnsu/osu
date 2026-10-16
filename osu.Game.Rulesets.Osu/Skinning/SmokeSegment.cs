@@ -1,9 +1,11 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using osu.Framework.Allocation;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
@@ -232,9 +234,13 @@ namespace osu.Game.Rulesets.Osu.Skinning
                 int futurePointIndex = ~Source.SmokePoints.BinarySearch(new SmokePoint { Time = CurrentTime }, new SmokePoint.UpperBoundComparer());
 
                 points.Clear();
+                int count = futurePointIndex - firstVisiblePointIndex;
 
-                for (int i = firstVisiblePointIndex; i < futurePointIndex; i++)
-                    points.Add(Source.SmokePoints[i]);
+                if (count > 0)
+                {
+                    ReadOnlySpan<SmokePoint> visibleSpan = CollectionsMarshal.AsSpan(Source.SmokePoints).Slice(firstVisiblePointIndex, count);
+                    points.AddRange(visibleSpan);
+                }
             }
 
             protected sealed override void Draw(IRenderer renderer)
@@ -262,11 +268,20 @@ namespace osu.Game.Rulesets.Osu.Skinning
 
                 texture.Bind();
 
-                for (int i = 0; i < points.Count; i++)
-                    drawPointQuad(renderer, points[i], textureRect, i + firstVisiblePointIndex);
+                ReadOnlySpan<SmokePoint> pointsSpan = CollectionsMarshal.AsSpan(points);
+
+                for (int i = 0; i < pointsSpan.Length; i++)
+                    drawPointQuad(renderer, pointsSpan[i], textureRect, i + firstVisiblePointIndex);
 
                 UnbindTextureShader(renderer);
                 renderer.PopLocalMatrix();
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private static float pow5(float x)
+            {
+                float x2 = x * x;
+                return x2 * x2 * x;
             }
 
             protected Color4 ColourAtPosition(Vector2 localPos) => DrawColourInfo.Colour.HasSingleColour
@@ -282,7 +297,7 @@ namespace osu.Game.Rulesets.Osu.Skinning
                 if (timeDoingFinalFadeOut > 0 && point.Time >= firstVisiblePointTimeAfterSmokeEnded)
                 {
                     float fraction = Math.Clamp((float)(timeDoingFinalFadeOut / final_fade_out_duration), 0, 1);
-                    fraction = MathF.Pow(fraction, 5);
+                    fraction = pow5(fraction);
                     color.A = (1 - fraction) * re_fade_in_alpha;
                 }
                 else
@@ -302,7 +317,7 @@ namespace osu.Game.Rulesets.Osu.Skinning
                         if (timeDoingReFadeIn > 0)
                         {
                             float fraction = Math.Clamp((float)(timeDoingReFadeIn / re_fade_in_duration), 0, 1);
-                            fraction = 1 - MathF.Pow(1 - fraction, 5);
+                            fraction = 1 - pow5(1 - fraction);
                             color.A = fraction * (re_fade_in_alpha - color.A) + color.A;
                         }
                     }
@@ -315,7 +330,7 @@ namespace osu.Game.Rulesets.Osu.Skinning
             {
                 double timeDoingScale = CurrentTime - point.Time;
                 float fraction = Math.Clamp((float)(timeDoingScale / scale_duration), 0, 1);
-                fraction = 1 - MathF.Pow(1 - fraction, 5);
+                fraction = 1 - pow5(1 - fraction);
                 return fraction * (final_scale - initial_scale) + initial_scale;
             }
 
@@ -323,10 +338,11 @@ namespace osu.Game.Rulesets.Osu.Skinning
             {
                 double timeDoingRotation = CurrentTime - point.Time;
                 float fraction = Math.Clamp((float)(timeDoingRotation / rotation_duration), 0, 1);
-                fraction = 1 - MathF.Pow(1 - fraction, 5);
+                fraction = 1 - pow5(1 - fraction);
                 float angle = fraction * getRotation(index) + point.Angle;
 
-                return new Vector2(MathF.Sin(angle), -MathF.Cos(angle));
+                (float sin, float cos) = MathF.SinCos(angle);
+                return new Vector2(sin, -cos);
             }
 
             private float getRotation(int index) => max_rotation * (StatelessRNG.NextSingle(rotationSeed, index) * 2 - 1);

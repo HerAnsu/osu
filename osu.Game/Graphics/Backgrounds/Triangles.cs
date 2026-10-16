@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Microsoft.Toolkit.HighPerformance;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -300,7 +301,7 @@ namespace osu.Game.Graphics.Backgrounds
                 clampAxes = Source.ClampAxes;
 
                 parts.Clear();
-                parts.AddRange(Source.parts);
+                parts.AddRange(CollectionsMarshal.AsSpan(Source.parts));
             }
 
             private IUniformBuffer<TriangleBorderData> borderDataBuffer;
@@ -321,8 +322,14 @@ namespace osu.Game.Graphics.Backgrounds
                 shader.Bind();
                 shader.BindUniformBlock(@"m_BorderData", borderDataBuffer);
 
-                foreach (TriangleParticle particle in parts)
+                var matrix = DrawInfo.Matrix;
+                var baseColour = DrawColourInfo.Colour;
+
+                ReadOnlySpan<TriangleParticle> partsSpan = CollectionsMarshal.AsSpan(parts);
+
+                for (int i = 0; i < partsSpan.Length; i++)
                 {
+                    ref readonly var particle = ref partsSpan[i];
                     Vector2 relativeSize = Vector2.Divide(triangleSize * particle.Scale, size);
 
                     Vector2 topLeft = particle.Position - new Vector2(relativeSize.X * 0.5f, 0f);
@@ -330,13 +337,13 @@ namespace osu.Game.Graphics.Backgrounds
                     Quad triangleQuad = getClampedQuad(clampAxes, topLeft, relativeSize);
 
                     var drawQuad = new Quad(
-                        Vector2Extensions.Transform(triangleQuad.TopLeft * size, DrawInfo.Matrix),
-                        Vector2Extensions.Transform(triangleQuad.TopRight * size, DrawInfo.Matrix),
-                        Vector2Extensions.Transform(triangleQuad.BottomLeft * size, DrawInfo.Matrix),
-                        Vector2Extensions.Transform(triangleQuad.BottomRight * size, DrawInfo.Matrix)
+                        Vector2Extensions.Transform(triangleQuad.TopLeft * size, matrix),
+                        Vector2Extensions.Transform(triangleQuad.TopRight * size, matrix),
+                        Vector2Extensions.Transform(triangleQuad.BottomLeft * size, matrix),
+                        Vector2Extensions.Transform(triangleQuad.BottomRight * size, matrix)
                     );
 
-                    ColourInfo colourInfo = DrawColourInfo.Colour;
+                    ColourInfo colourInfo = baseColour;
                     colourInfo.ApplyChild(particle.Colour);
 
                     RectangleF textureCoords = new RectangleF(

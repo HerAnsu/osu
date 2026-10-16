@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Rendering;
@@ -91,16 +92,31 @@ namespace osu.Game.Graphics
             {
                 double time = currentTime - startTime;
 
-                foreach (var p in parts)
+                float halfWidth = Texture.DisplayWidth * 0.5f;
+                float halfHeight = Texture.DisplayHeight * 0.5f;
+                float width = Texture.DisplayWidth;
+                float height = Texture.DisplayHeight;
+                float srcX = sourceSize.X;
+                float srcY = sourceSize.Y;
+                var baseColour = DrawColourInfo.Colour;
+                var inflation = new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / DrawRectangle.Height);
+
+                ReadOnlySpan<ParticlePart> partsSpan = CollectionsMarshal.AsSpan(parts);
+
+                for (int i = 0; i < partsSpan.Length; i++)
                 {
-                    Vector2 pos = p.PositionAtTime(time);
+                    ref readonly var p = ref partsSpan[i];
                     float alpha = p.AlphaAtTime(time);
+                    if (alpha <= 0)
+                        continue;
+
+                    Vector2 pos = p.PositionAtTime(time);
 
                     var rect = new RectangleF(
-                        pos.X * sourceSize.X - Texture.DisplayWidth / 2,
-                        pos.Y * sourceSize.Y - Texture.DisplayHeight / 2,
-                        Texture.DisplayWidth,
-                        Texture.DisplayHeight);
+                        pos.X * srcX - halfWidth,
+                        pos.Y * srcY - halfHeight,
+                        width,
+                        height);
 
                     // convert to screen space.
                     var quad = new Quad(
@@ -110,8 +126,8 @@ namespace osu.Game.Graphics
                         Vector2Extensions.Transform(rect.BottomRight, DrawInfo.Matrix)
                     );
 
-                    renderer.DrawQuad(Texture, quad, DrawColourInfo.Colour.MultiplyAlpha(alpha),
-                        inflationPercentage: new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / DrawRectangle.Height),
+                    renderer.DrawQuad(Texture, quad, baseColour.MultiplyAlpha(alpha),
+                        inflationPercentage: inflation,
                         textureCoords: TextureCoords);
                 }
             }
@@ -122,14 +138,16 @@ namespace osu.Game.Graphics
         private readonly struct ParticlePart
         {
             private readonly double duration;
-            private readonly float direction;
+            private readonly Vector2 directionVector;
             private readonly float distance;
 
             public ParticlePart(double availableDuration)
             {
                 distance = RNG.NextSingle(0.5f);
                 duration = RNG.NextDouble(availableDuration / 3, availableDuration);
-                direction = RNG.NextSingle(0, MathF.PI * 2);
+                float direction = RNG.NextSingle(0, MathF.PI * 2);
+                (float sin, float cos) = MathF.SinCos(direction);
+                directionVector = new Vector2(sin, cos);
             }
 
             public float AlphaAtTime(double time) => 1 - progressAtTime(time);
@@ -137,8 +155,7 @@ namespace osu.Game.Graphics
             public Vector2 PositionAtTime(double time)
             {
                 float travelledDistance = distance * progressAtTime(time);
-                (float sin, float cos) = MathF.SinCos(direction);
-                return new Vector2(0.5f + travelledDistance * sin, 0.5f + travelledDistance * cos);
+                return new Vector2(0.5f) + directionVector * travelledDistance;
             }
 
             private float progressAtTime(double time) => (float)Math.Clamp(time / duration, 0, 1);

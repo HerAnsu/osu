@@ -46,8 +46,17 @@ namespace osu.Game.Screens.Play.HUD.ArgonHealthDisplayParts
             {
                 base.BindUniformResources(shader, renderer);
 
-                parametersBuffer ??= renderer.CreateUniformBuffer<ArgonBarPathBackgroundParameters>();
-                parametersBuffer.Data = new ArgonBarPathBackgroundParameters { Size = size };
+                var newParams = new ArgonBarPathBackgroundParameters { Size = size };
+
+                if (parametersBuffer == null)
+                {
+                    parametersBuffer = renderer.CreateUniformBuffer<ArgonBarPathBackgroundParameters>();
+                    parametersBuffer.Data = newParams;
+                }
+                else if (!parametersBuffer.Data.Equals(newParams))
+                {
+                    parametersBuffer.Data = newParams;
+                }
 
                 shader.BindUniformBlock("m_ArgonBarPathBackgroundParameters", parametersBuffer);
             }

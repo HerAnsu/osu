@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -59,6 +59,8 @@ namespace osu.Game.Screens.Menu
         /// The minimum amplitude to show a bar.
         /// </summary>
         private const float amplitude_dead_zone = 1f / bar_length;
+
+        private static readonly float bar_width_factor = MathF.Sqrt(2 * (1 - MathF.Cos(float.DegreesToRadians(360f / bars_per_visualiser)))) / 2f;
 
         private int indexOffset;
 
@@ -204,6 +206,9 @@ namespace osu.Game.Screens.Menu
                 ColourInfo colourInfo = DrawColourInfo.Colour;
                 colourInfo.ApplyChild(transparent_white);
 
+                float barWidth = size * bar_width_factor;
+                float halfBarWidth = barWidth * 0.5f;
+
                 for (int j = 0; j < visualiser_rounds; j++)
                 {
                     for (int i = 0; i < bars_per_visualiser; i++)
@@ -212,16 +217,16 @@ namespace osu.Game.Screens.Menu
                             continue;
 
                         float rotation = float.DegreesToRadians(i / (float)bars_per_visualiser * 360 + j * 360 / visualiser_rounds);
-                        float rotationCos = MathF.Cos(rotation);
-                        float rotationSin = MathF.Sin(rotation);
+                        (float rotationSin, float rotationCos) = MathF.SinCos(rotation);
                         // taking the cos and sin to the 0..1 range
-                        var barPosition = new Vector2(rotationCos / 2 + 0.5f, rotationSin / 2 + 0.5f) * size;
+                        var barPosition = new Vector2(rotationCos * 0.5f + 0.5f, rotationSin * 0.5f + 0.5f) * size;
 
-                        var barSize = new Vector2(size * MathF.Sqrt(2 * (1 - MathF.Cos(float.DegreesToRadians(360f / bars_per_visualiser)))) / 2f, bar_length * audioData[i]);
+                        float barHeight = bar_length * audioData[i];
+                        var barSize = new Vector2(barWidth, barHeight);
                         // The distance between the position and the sides of the bar.
-                        var bottomOffset = new Vector2(-rotationSin * barSize.X / 2, rotationCos * barSize.X / 2);
+                        var bottomOffset = new Vector2(-rotationSin * halfBarWidth, rotationCos * halfBarWidth);
                         // The distance between the bottom side of the bar and the top side.
-                        var amplitudeOffset = new Vector2(rotationCos * barSize.Y, rotationSin * barSize.Y);
+                        var amplitudeOffset = new Vector2(rotationCos * barHeight, rotationSin * barHeight);
 
                         var rectangle = new Quad(
                             Vector2Extensions.Transform(barPosition - bottomOffset, DrawInfo.Matrix),

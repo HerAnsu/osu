@@ -143,8 +143,7 @@ namespace osu.Game.Screens.Play.HUD.ArgonHealthDisplayParts
             {
                 base.BindUniformResources(shader, renderer);
 
-                parametersBuffer ??= renderer.CreateUniformBuffer<ArgonBarPathParameters>();
-                parametersBuffer.Data = new ArgonBarPathParameters
+                var newParams = new ArgonBarPathParameters
                 {
                     BarColour = new Vector4(barColour.R, barColour.G, barColour.B, barColour.A),
                     GlowColour = new Vector4(glowColour.R, glowColour.G, glowColour.B, glowColour.A),
@@ -153,6 +152,16 @@ namespace osu.Game.Screens.Play.HUD.ArgonHealthDisplayParts
                     ProgressRange = progressRange,
                     PathRadius = pathRadius
                 };
+
+                if (parametersBuffer == null)
+                {
+                    parametersBuffer = renderer.CreateUniformBuffer<ArgonBarPathParameters>();
+                    parametersBuffer.Data = newParams;
+                }
+                else if (!parametersBuffer.Data.Equals(newParams))
+                {
+                    parametersBuffer.Data = newParams;
+                }
 
                 shader.BindUniformBlock("m_ArgonBarPathParameters", parametersBuffer);
             }
