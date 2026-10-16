@@ -294,104 +294,103 @@ namespace osu.Game.Beatmaps.Formats
 
         private void handleGeneral(string line)
         {
-            var pair = SplitKeyVal(line);
+            var (key, val) = SplitKeyVal(line.AsSpan());
 
             var metadata = beatmap.BeatmapInfo.Metadata;
 
-            switch (pair.Key)
+            switch (key)
             {
                 case @"AudioFilename":
-                    metadata.AudioFile = pair.Value.ToStandardisedPath();
+                    metadata.AudioFile = val.ToString().ToStandardisedPath();
                     break;
 
                 case @"AudioLeadIn":
-                    beatmap.AudioLeadIn = Parsing.ParseInt(pair.Value);
+                    beatmap.AudioLeadIn = Parsing.ParseInt(val);
                     break;
 
                 case @"PreviewTime":
-                    int time = Parsing.ParseInt(pair.Value);
+                    int time = Parsing.ParseInt(val);
                     metadata.PreviewTime = time == -1 ? time : getOffsetTime(time);
                     break;
 
                 case @"SampleSet":
-                    defaultSampleBank = pair.Value switch
+                    defaultSampleBank = val switch
                     {
                         "Normal" => LegacySampleBank.Normal,
                         "Soft" => LegacySampleBank.Soft,
                         "Drum" => LegacySampleBank.Drum,
                         "None" => LegacySampleBank.None,
-                        _ => Enum.TryParse(pair.Value, out LegacySampleBank bank) ? bank : LegacySampleBank.None
+                        _ => Enum.TryParse(val, out LegacySampleBank bank) ? bank : LegacySampleBank.None
                     };
                     break;
 
                 case @"SampleVolume":
-                    defaultSampleVolume = Parsing.ParseInt(pair.Value);
+                    defaultSampleVolume = Parsing.ParseInt(val);
                     break;
 
                 case @"StackLeniency":
-                    beatmap.StackLeniency = Parsing.ParseFloat(pair.Value);
+                    beatmap.StackLeniency = Parsing.ParseFloat(val);
                     break;
 
                 case @"Mode":
-                    beatmap.BeatmapInfo.Ruleset = RulesetStore?.GetRuleset(Parsing.ParseInt(pair.Value)) ?? throw new ArgumentException("Ruleset is not available locally.");
+                    beatmap.BeatmapInfo.Ruleset = RulesetStore?.GetRuleset(Parsing.ParseInt(val)) ?? throw new ArgumentException("Ruleset is not available locally.");
                     break;
 
                 case @"LetterboxInBreaks":
-                    beatmap.LetterboxInBreaks = Parsing.ParseInt(pair.Value) == 1;
+                    beatmap.LetterboxInBreaks = Parsing.ParseInt(val) == 1;
                     break;
 
                 case @"SpecialStyle":
-                    beatmap.SpecialStyle = Parsing.ParseInt(pair.Value) == 1;
+                    beatmap.SpecialStyle = Parsing.ParseInt(val) == 1;
                     break;
 
                 case @"WidescreenStoryboard":
-                    beatmap.WidescreenStoryboard = Parsing.ParseInt(pair.Value) == 1;
+                    beatmap.WidescreenStoryboard = Parsing.ParseInt(val) == 1;
                     break;
 
                 case @"EpilepsyWarning":
-                    beatmap.EpilepsyWarning = Parsing.ParseInt(pair.Value) == 1;
+                    beatmap.EpilepsyWarning = Parsing.ParseInt(val) == 1;
                     break;
 
                 case @"SamplesMatchPlaybackRate":
-                    beatmap.SamplesMatchPlaybackRate = Parsing.ParseInt(pair.Value) == 1;
+                    beatmap.SamplesMatchPlaybackRate = Parsing.ParseInt(val) == 1;
                     break;
 
                 case @"Countdown":
-                    beatmap.Countdown = pair.Value switch
+                    beatmap.Countdown = val switch
                     {
                         "None" or "0" => CountdownType.None,
                         "Normal" or "1" => CountdownType.Normal,
                         "Half" or "2" => CountdownType.HalfSpeed,
                         "Double" or "3" => CountdownType.DoubleSpeed,
-                        _ => Enum.TryParse(pair.Value, out CountdownType countdown) ? countdown : CountdownType.None
+                        _ => Enum.TryParse(val, out CountdownType countdown) ? countdown : CountdownType.None
                     };
                     break;
 
                 case @"CountdownOffset":
-                    beatmap.CountdownOffset = Parsing.ParseInt(pair.Value);
+                    beatmap.CountdownOffset = Parsing.ParseInt(val);
                     break;
             }
         }
 
         private void handleEditor(string line)
         {
-            var pair = SplitKeyVal(line);
+            var (key, val) = SplitKeyVal(line.AsSpan());
 
-            switch (pair.Key)
+            switch (key)
             {
                 case @"Bookmarks":
                 {
-                    ReadOnlySpan<char> span = pair.Value.AsSpan();
-                    if (span.IsEmpty)
+                    if (val.IsEmpty)
                     {
-                        beatmap.Bookmarks = Array.Empty<int>();
+                        beatmap.Bookmarks = [];
                         break;
                     }
 
                     int count = 1;
-                    for (int i = 0; i < span.Length; i++)
+                    for (int i = 0; i < val.Length; i++)
                     {
-                        if (span[i] == ',')
+                        if (val[i] == ',')
                             count++;
                     }
 
@@ -399,13 +398,13 @@ namespace osu.Game.Beatmaps.Formats
                     int idx = 0;
                     int start = 0;
 
-                    for (int i = 0; i <= span.Length; i++)
+                    for (int i = 0; i <= val.Length; i++)
                     {
-                        if (i == span.Length || span[i] == ',')
+                        if (i == val.Length || val[i] == ',')
                         {
-                            var piece = span.Slice(start, i - start).Trim();
-                            if (int.TryParse(piece, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val))
-                                bookmarks[idx++] = val;
+                            var piece = val.Slice(start, i - start).Trim();
+                            if (int.TryParse(piece, NumberStyles.Integer, CultureInfo.InvariantCulture, out int bookmarkVal))
+                                bookmarks[idx++] = bookmarkVal;
 
                             start = i + 1;
                         }
@@ -420,17 +419,16 @@ namespace osu.Game.Beatmaps.Formats
 
                 case @"VelocityPresets":
                 {
-                    ReadOnlySpan<char> span = pair.Value.AsSpan();
-                    if (span.IsEmpty)
+                    if (val.IsEmpty)
                     {
-                        beatmap.SliderVelocityPresets = Array.Empty<double>();
+                        beatmap.SliderVelocityPresets = [];
                         break;
                     }
 
                     int count = 1;
-                    for (int i = 0; i < span.Length; i++)
+                    for (int i = 0; i < val.Length; i++)
                     {
-                        if (span[i] == ',')
+                        if (val[i] == ',')
                             count++;
                     }
 
@@ -438,13 +436,13 @@ namespace osu.Game.Beatmaps.Formats
                     int idx = 0;
                     int start = 0;
 
-                    for (int i = 0; i <= span.Length; i++)
+                    for (int i = 0; i <= val.Length; i++)
                     {
-                        if (i == span.Length || span[i] == ',')
+                        if (i == val.Length || val[i] == ',')
                         {
-                            var piece = span.Slice(start, i - start).Trim();
-                            if (double.TryParse(piece, NumberStyles.Float, CultureInfo.InvariantCulture, out double val))
-                                presets[idx++] = val;
+                            var piece = val.Slice(start, i - start).Trim();
+                            if (double.TryParse(piece, NumberStyles.Float, CultureInfo.InvariantCulture, out double presetVal))
+                                presets[idx++] = presetVal;
 
                             start = i + 1;
                         }
@@ -458,29 +456,28 @@ namespace osu.Game.Beatmaps.Formats
                 }
 
                 case @"DistanceSpacing":
-                    beatmap.DistanceSpacing = Math.Max(0, Parsing.ParseDouble(pair.Value));
+                    beatmap.DistanceSpacing = Math.Max(0, Parsing.ParseDouble(val));
                     break;
 
                 case @"BeatDivisor":
-                    beatmap.BeatmapInfo.BeatDivisor = Math.Clamp(Parsing.ParseInt(pair.Value), BindableBeatDivisor.MINIMUM_DIVISOR, BindableBeatDivisor.MAXIMUM_DIVISOR);
+                    beatmap.BeatmapInfo.BeatDivisor = Math.Clamp(Parsing.ParseInt(val), BindableBeatDivisor.MINIMUM_DIVISOR, BindableBeatDivisor.MAXIMUM_DIVISOR);
                     break;
 
                 case @"GridSize":
-                    beatmap.GridSize = Parsing.ParseInt(pair.Value);
+                    beatmap.GridSize = Parsing.ParseInt(val);
                     break;
 
                 case @"GridType":
-                    if (Enum.TryParse<PositionSnapGridType>(pair.Value, true, out var gridType))
+                    if (Enum.TryParse<PositionSnapGridType>(val, true, out var gridType))
                         beatmap.GridType = gridType;
                     break;
 
                 case @"GridOffset":
                 {
-                    ReadOnlySpan<char> offsetSpan = pair.Value.AsSpan();
-                    int commaIdx = offsetSpan.IndexOf(',');
+                    int commaIdx = val.IndexOf(',');
                     if (commaIdx >= 0 &&
-                        float.TryParse(offsetSpan[..commaIdx].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float ox) &&
-                        float.TryParse(offsetSpan[(commaIdx + 1)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float oy))
+                        float.TryParse(val[..commaIdx].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float ox) &&
+                        float.TryParse(val[(commaIdx + 1)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float oy))
                     {
                         beatmap.GridOffset = new Vector2(ox, oy);
                     }
@@ -488,99 +485,99 @@ namespace osu.Game.Beatmaps.Formats
                 }
 
                 case @"GridRotation":
-                    if (float.TryParse(pair.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float rot))
+                    if (float.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out float rot))
                         beatmap.GridRotation = rot;
                     break;
 
                 case @"TimelineZoom":
-                    beatmap.TimelineZoom = Math.Max(0, Parsing.ParseDouble(pair.Value));
+                    beatmap.TimelineZoom = Math.Max(0, Parsing.ParseDouble(val));
                     break;
             }
         }
 
         private void handleMetadata(string line)
         {
-            var pair = SplitKeyVal(line);
+            var (key, val) = SplitKeyVal(line.AsSpan());
 
             var metadata = beatmap.BeatmapInfo.Metadata;
 
-            switch (pair.Key)
+            switch (key)
             {
                 case @"Title":
-                    metadata.Title = pair.Value;
+                    metadata.Title = val.ToString();
                     break;
 
                 case @"TitleUnicode":
-                    metadata.TitleUnicode = pair.Value;
+                    metadata.TitleUnicode = val.ToString();
                     break;
 
                 case @"Artist":
-                    metadata.Artist = pair.Value;
+                    metadata.Artist = val.ToString();
                     break;
 
                 case @"ArtistUnicode":
-                    metadata.ArtistUnicode = pair.Value;
+                    metadata.ArtistUnicode = val.ToString();
                     break;
 
                 case @"Creator":
-                    metadata.Author.Username = pair.Value;
+                    metadata.Author.Username = val.ToString();
                     break;
 
                 case @"Version":
-                    beatmap.BeatmapInfo.DifficultyName = pair.Value;
+                    beatmap.BeatmapInfo.DifficultyName = val.ToString();
                     break;
 
                 case @"Source":
-                    metadata.Source = pair.Value;
+                    metadata.Source = val.ToString();
                     break;
 
                 case @"Tags":
-                    metadata.Tags = pair.Value;
+                    metadata.Tags = val.ToString();
                     break;
 
                 case @"BeatmapID":
-                    beatmap.BeatmapInfo.OnlineID = Parsing.ParseInt(pair.Value);
+                    beatmap.BeatmapInfo.OnlineID = Parsing.ParseInt(val);
                     break;
 
                 case @"BeatmapSetID":
-                    beatmap.BeatmapInfo.BeatmapSet = new BeatmapSetInfo { OnlineID = Parsing.ParseInt(pair.Value) };
+                    beatmap.BeatmapInfo.BeatmapSet = new BeatmapSetInfo { OnlineID = Parsing.ParseInt(val) };
                     break;
             }
         }
 
         private void handleDifficulty(string line)
         {
-            var pair = SplitKeyVal(line);
+            var (key, val) = SplitKeyVal(line.AsSpan());
 
             var difficulty = beatmap.Difficulty;
 
-            switch (pair.Key)
+            switch (key)
             {
                 case @"HPDrainRate":
-                    difficulty.DrainRate = Parsing.ParseFloat(pair.Value);
+                    difficulty.DrainRate = Parsing.ParseFloat(val);
                     break;
 
                 case @"CircleSize":
-                    difficulty.CircleSize = Parsing.ParseFloat(pair.Value);
+                    difficulty.CircleSize = Parsing.ParseFloat(val);
                     break;
 
                 case @"OverallDifficulty":
-                    difficulty.OverallDifficulty = Parsing.ParseFloat(pair.Value);
+                    difficulty.OverallDifficulty = Parsing.ParseFloat(val);
                     if (!hasApproachRate)
                         difficulty.ApproachRate = difficulty.OverallDifficulty;
                     break;
 
                 case @"ApproachRate":
-                    difficulty.ApproachRate = Parsing.ParseFloat(pair.Value);
+                    difficulty.ApproachRate = Parsing.ParseFloat(val);
                     hasApproachRate = true;
                     break;
 
                 case @"SliderMultiplier":
-                    difficulty.SliderMultiplier = Parsing.ParseDouble(pair.Value);
+                    difficulty.SliderMultiplier = Parsing.ParseDouble(val);
                     break;
 
                 case @"SliderTickRate":
-                    difficulty.SliderTickRate = Parsing.ParseDouble(pair.Value);
+                    difficulty.SliderTickRate = Parsing.ParseDouble(val);
                     break;
             }
         }

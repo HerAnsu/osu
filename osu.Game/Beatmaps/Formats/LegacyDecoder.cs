@@ -139,14 +139,32 @@ namespace osu.Game.Beatmaps.Formats
             return colour;
         }
 
+        public readonly ref struct KeyValueSpan
+        {
+            public readonly ReadOnlySpan<char> Key;
+            public readonly ReadOnlySpan<char> Value;
+
+            public KeyValueSpan(ReadOnlySpan<char> key, ReadOnlySpan<char> value)
+            {
+                Key = key;
+                Value = value;
+            }
+
+            public void Deconstruct(out ReadOnlySpan<char> key, out ReadOnlySpan<char> value)
+            {
+                key = Key;
+                value = Value;
+            }
+        }
+
         protected void HandleColours<TModel>(TModel output, string line, bool allowAlpha)
         {
-            var pair = SplitKeyVal(line);
+            var (key, val) = SplitKeyVal(line.AsSpan());
 
-            Color4 colour = convertSettingStringToColor4(pair.Value.AsSpan(), allowAlpha, pair.Value);
+            Color4 colour = convertSettingStringToColor4(val, allowAlpha, line);
 
-            bool isCombo = pair.Key.StartsWith(@"Combo", StringComparison.Ordinal)
-                           && int.TryParse(pair.Key.AsSpan(5), CultureInfo.InvariantCulture, out int comboIndex)
+            bool isCombo = key.StartsWith(@"Combo", StringComparison.Ordinal)
+                           && int.TryParse(key.Length > 5 ? key[5..] : default, CultureInfo.InvariantCulture, out int comboIndex)
                            && comboIndex >= 1 && comboIndex <= MAX_COMBO_COLOUR_COUNT;
 
             if (isCombo)
@@ -159,8 +177,24 @@ namespace osu.Game.Beatmaps.Formats
             {
                 if (!(output is IHasCustomColours tHasCustomColours)) return;
 
-                tHasCustomColours.CustomColours[pair.Key] = colour;
+                tHasCustomColours.CustomColours[key.ToString()] = colour;
             }
+        }
+
+        protected static KeyValueSpan SplitKeyVal(ReadOnlySpan<char> line, char separator = ':', bool shouldTrim = true)
+        {
+            int sepIndex = line.IndexOf(separator);
+
+            if (sepIndex < 0)
+            {
+                var singleKey = shouldTrim ? line.Trim() : line;
+                return new KeyValueSpan(singleKey, ReadOnlySpan<char>.Empty);
+            }
+
+            var key = shouldTrim ? line.Slice(0, sepIndex).Trim() : line.Slice(0, sepIndex);
+            var val = shouldTrim ? line.Slice(sepIndex + 1).Trim() : line.Slice(sepIndex + 1);
+
+            return new KeyValueSpan(key, val);
         }
 
         protected KeyValuePair<string, string> SplitKeyVal(string line, char separator = ':', bool shouldTrim = true)

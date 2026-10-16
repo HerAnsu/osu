@@ -82,16 +82,16 @@ namespace osu.Game.Beatmaps.Formats
 
         private void handleGeneral(Storyboard storyboard, string line)
         {
-            var pair = SplitKeyVal(line);
+            var (key, val) = SplitKeyVal(line.AsSpan());
 
-            switch (pair.Key)
+            switch (key)
             {
                 case "UseSkinSprites":
-                    storyboard.UseSkinSprites = pair.Value == "1";
+                    storyboard.UseSkinSprites = val is "1";
                     break;
 
                 case @"WidescreenStoryboard":
-                    storyboard.Beatmap.WidescreenStoryboard = Parsing.ParseInt(pair.Value) == 1;
+                    storyboard.Beatmap.WidescreenStoryboard = Parsing.ParseInt(val) == 1;
                     break;
             }
         }

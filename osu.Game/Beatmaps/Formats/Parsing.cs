@@ -50,6 +50,24 @@ namespace osu.Game.Beatmaps.Formats
 
         public static int ParseInt(ReadOnlySpan<char> input, int parseLimit = (int)MAX_PARSE_VALUE)
         {
+            if (input.Length == 1)
+            {
+                uint d = (uint)(input[0] - '0');
+                if (d <= 9 && (int)d <= parseLimit)
+                    return (int)d;
+            }
+            else if (input.Length == 2)
+            {
+                uint d0 = (uint)(input[0] - '0');
+                uint d1 = (uint)(input[1] - '0');
+                if (d0 <= 9 && d1 <= 9)
+                {
+                    int val = (int)(d0 * 10 + d1);
+                    if (val <= parseLimit)
+                        return val;
+                }
+            }
+
             int output = int.Parse(input, CultureInfo.InvariantCulture);
 
             if (output < -parseLimit) throw new OverflowException("Value is too low");
