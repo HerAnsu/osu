@@ -1,7 +1,7 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System.Linq;
+using System;
 
 namespace osu.Game.Beatmaps.Formats
 {
@@ -22,7 +22,11 @@ namespace osu.Game.Beatmaps.Formats
 
         public new static void Register()
         {
-            AddDecoder<Beatmap>(@"osu file format v", m => new LegacyDifficultyCalculatorBeatmapDecoder(int.Parse(m.Split('v').Last())));
+            AddDecoder<Beatmap>(@"osu file format v", m =>
+            {
+                int lastV = m.LastIndexOf('v');
+                return new LegacyDifficultyCalculatorBeatmapDecoder(lastV >= 0 ? Parsing.ParseInt(m.AsSpan(lastV + 1)) : LATEST_VERSION);
+            });
             SetFallbackDecoder<Beatmap>(() => new LegacyDifficultyCalculatorBeatmapDecoder());
         }
     }

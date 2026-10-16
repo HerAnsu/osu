@@ -1,6 +1,8 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
+
 namespace osu.Game.Utils
 {
     public static class SupportedExtensions
@@ -15,5 +17,16 @@ namespace osu.Game.Utils
             .. AUDIO_EXTENSIONS,
             .. IMAGE_EXTENSIONS
         ];
+
+        public static bool IsVideoExtension(ReadOnlySpan<char> extension)
+        {
+            for (int i = 0; i < VIDEO_EXTENSIONS.Length; i++)
+            {
+                if (extension.Equals(VIDEO_EXTENSIONS[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
+        }
     }
 }

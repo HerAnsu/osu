@@ -34,7 +34,11 @@ namespace osu.Game.Beatmaps.Formats
         public static void Register()
         {
             // note that this isn't completely correct
-            AddDecoder<Storyboard>(@"osu file format v", m => new LegacyStoryboardDecoder(Parsing.ParseInt(m.Split('v').Last())));
+            AddDecoder<Storyboard>(@"osu file format v", m =>
+            {
+                int lastV = m.LastIndexOf('v');
+                return new LegacyStoryboardDecoder(lastV >= 0 ? Parsing.ParseInt(m.AsSpan(lastV + 1)) : LATEST_VERSION);
+            });
             AddDecoder<Storyboard>(@"[Events]", _ => new LegacyStoryboardDecoder());
             SetFallbackDecoder<Storyboard>(() => new LegacyStoryboardDecoder());
         }
@@ -154,7 +158,7 @@ namespace osu.Game.Beatmaps.Formats
                             //
                             // This avoids potential weird crashes when ffmpeg attempts to parse an image file as a video
                             // (see https://github.com/ppy/osu/issues/22829#issuecomment-1465552451).
-                            if (!SupportedExtensions.VIDEO_EXTENSIONS.Contains(Path.GetExtension(path).ToLowerInvariant()))
+                            if (!SupportedExtensions.IsVideoExtension(Path.GetExtension(path.AsSpan())))
                                 break;
 
                             storyboard.GetLayer("Video").Add(storyboardSprite = new StoryboardVideo(source, path, offset));

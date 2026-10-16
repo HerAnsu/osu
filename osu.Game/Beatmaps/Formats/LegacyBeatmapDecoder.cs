@@ -53,7 +53,11 @@ namespace osu.Game.Beatmaps.Formats
 
         public static void Register()
         {
-            AddDecoder<Beatmap>(@"osu file format v", m => new LegacyBeatmapDecoder(Parsing.ParseInt(m.Split('v').Last())));
+            AddDecoder<Beatmap>(@"osu file format v", m =>
+            {
+                int lastV = m.LastIndexOf('v');
+                return new LegacyBeatmapDecoder(lastV >= 0 ? Parsing.ParseInt(m.AsSpan(lastV + 1)) : LATEST_VERSION);
+            });
             SetFallbackDecoder<Beatmap>(() => new LegacyBeatmapDecoder());
         }
 
@@ -88,6 +92,7 @@ namespace osu.Game.Beatmaps.Formats
             this.beatmap = beatmap;
             this.beatmap.BeatmapVersion = FormatVersion;
             parser = new ConvertHitObjectParser(getOffsetTime(), FormatVersion);
+            pendingControlPointsTime = double.NaN;
 
             ApplyLegacyDefaults(this.beatmap);
 
@@ -442,14 +447,17 @@ namespace osu.Game.Beatmaps.Formats
                     break;
 
                 case @"GridOffset":
-                    var offsetParts = pair.Value.Split(',');
-                    if (offsetParts.Length == 2 &&
-                        float.TryParse(offsetParts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float ox) &&
-                        float.TryParse(offsetParts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float oy))
+                {
+                    ReadOnlySpan<char> offsetSpan = pair.Value.AsSpan();
+                    int commaIdx = offsetSpan.IndexOf(',');
+                    if (commaIdx >= 0 &&
+                        float.TryParse(offsetSpan[..commaIdx].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float ox) &&
+                        float.TryParse(offsetSpan[(commaIdx + 1)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float oy))
                     {
                         beatmap.GridOffset = new Vector2(ox, oy);
                     }
                     break;
+                }
 
                 case @"GridRotation":
                     if (float.TryParse(pair.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float rot))
@@ -580,7 +588,7 @@ namespace osu.Game.Beatmaps.Formats
                             // Some very old beatmaps had incorrect type specifications for their backgrounds (ie. using 1 for VIDEO
                             // instead of 0 for BACKGROUND). To handle this gracefully, check the file extension against known supported
                             // video extensions and handle similar to a background if it doesn't match.
-                            if (!SupportedExtensions.VIDEO_EXTENSIONS.Contains(Path.GetExtension(filename).ToLowerInvariant()))
+                            if (!SupportedExtensions.IsVideoExtension(Path.GetExtension(filename.AsSpan())))
                             {
                                 beatmap.BeatmapInfo.Metadata.BackgroundFile = filename;
                             }
@@ -613,6 +621,12 @@ namespace osu.Game.Beatmaps.Formats
             ReadOnlySpan<char> lineSpan = line.AsSpan();
 
             double time = getOffsetTime(Parsing.ParseDouble(lineSpan[split[0]].Trim()));
+
+            if (time != pendingControlPointsTime)
+            {
+                flushPendingPoints();
+                pendingControlPointsTime = time;
+            }
 
             // beatLength is allowed to be NaN to handle an edge case in which some beatmaps use NaN slider velocity to disable slider tick generation (see LegacyDifficultyControlPoint).
             double beatLength = Parsing.ParseDouble(lineSpan[split[1]].Trim(), allowNaN: true);
@@ -668,94 +682,120 @@ namespace osu.Game.Beatmaps.Formats
                 if (double.IsNaN(beatLength))
                     throw new InvalidDataException("Beat length cannot be NaN in a timing control point");
 
-                var controlPoint = CreateTimingControlPoint();
+                if (pendingTimingPoint == null)
+                {
+                    var controlPoint = CreateTimingControlPoint();
+                    controlPoint.BeatLength = beatLength;
+                    controlPoint.TimeSignature = timeSignature;
+                    controlPoint.OmitFirstBarLine = omitFirstBarSignature;
+                    pendingTimingPoint = controlPoint;
+                }
 
-                controlPoint.BeatLength = beatLength;
-                controlPoint.TimeSignature = timeSignature;
-                controlPoint.OmitFirstBarLine = omitFirstBarSignature;
+                if (!pendingHasNonTimingDifficulty && pendingDifficultyPoint == null)
+                {
+                    pendingDifficultyPoint = new DifficultyControlPoint
+                    {
+                        GenerateTicks = !double.IsNaN(beatLength),
+                        SliderVelocity = speedMultiplier,
+                    };
+                }
 
-                addControlPoint(time, controlPoint, true);
+                if (!pendingHasNonTimingEffect && pendingEffectPoint == null)
+                {
+                    int onlineRulesetID = beatmap.BeatmapInfo.Ruleset.OnlineID;
+                    var effectPoint = new EffectControlPoint
+                    {
+                        KiaiMode = kiaiMode,
+                    };
+                    if (onlineRulesetID == 1 || onlineRulesetID == 3)
+                        effectPoint.ScrollSpeed = speedMultiplier;
+
+                    pendingEffectPoint = effectPoint;
+                }
+
+                if (!pendingHasNonTimingSample && pendingSamplePoint == null)
+                {
+                    pendingSamplePoint = new LegacySampleControlPoint
+                    {
+                        SampleBank = stringSampleSet,
+                        SampleVolume = sampleVolume,
+                        CustomSampleBank = customSampleBank,
+                    };
+                }
             }
-
-            int onlineRulesetID = beatmap.BeatmapInfo.Ruleset.OnlineID;
-
-            addControlPoint(time, new DifficultyControlPoint
-            {
-                GenerateTicks = !double.IsNaN(beatLength),
-                SliderVelocity = speedMultiplier,
-            }, timingChange);
-
-            var effectPoint = new EffectControlPoint
-            {
-                KiaiMode = kiaiMode,
-            };
-
-            // osu!taiko and osu!mania use effect points rather than difficulty points for scroll speed adjustments.
-            if (onlineRulesetID == 1 || onlineRulesetID == 3)
-                effectPoint.ScrollSpeed = speedMultiplier;
-
-            addControlPoint(time, effectPoint, timingChange);
-
-            addControlPoint(time, new LegacySampleControlPoint
-            {
-                SampleBank = stringSampleSet,
-                SampleVolume = sampleVolume,
-                CustomSampleBank = customSampleBank,
-            }, timingChange);
-        }
-
-        private readonly List<ControlPoint> pendingControlPoints = new List<ControlPoint>();
-        private double pendingControlPointsTime;
-        private bool hasApproachRate;
-
-        private void addControlPoint(double time, ControlPoint point, bool timingChange)
-        {
-            if (time != pendingControlPointsTime)
-                flushPendingPoints();
-
-            if (timingChange)
-                pendingControlPoints.Insert(0, point);
             else
-                pendingControlPoints.Add(point);
+            {
+                pendingDifficultyPoint = new DifficultyControlPoint
+                {
+                    GenerateTicks = !double.IsNaN(beatLength),
+                    SliderVelocity = speedMultiplier,
+                };
+                pendingHasNonTimingDifficulty = true;
 
-            pendingControlPointsTime = time;
+                int onlineRulesetID = beatmap.BeatmapInfo.Ruleset.OnlineID;
+                var effectPoint = new EffectControlPoint
+                {
+                    KiaiMode = kiaiMode,
+                };
+                if (onlineRulesetID == 1 || onlineRulesetID == 3)
+                    effectPoint.ScrollSpeed = speedMultiplier;
+
+                pendingEffectPoint = effectPoint;
+                pendingHasNonTimingEffect = true;
+
+                pendingSamplePoint = new LegacySampleControlPoint
+                {
+                    SampleBank = stringSampleSet,
+                    SampleVolume = sampleVolume,
+                    CustomSampleBank = customSampleBank,
+                };
+                pendingHasNonTimingSample = true;
+            }
         }
+
+        private TimingControlPoint? pendingTimingPoint;
+        private DifficultyControlPoint? pendingDifficultyPoint;
+        private EffectControlPoint? pendingEffectPoint;
+        private LegacySampleControlPoint? pendingSamplePoint;
+        private bool pendingHasNonTimingDifficulty;
+        private bool pendingHasNonTimingEffect;
+        private bool pendingHasNonTimingSample;
+        private double pendingControlPointsTime = double.NaN;
+        private bool hasApproachRate;
 
         private void flushPendingPoints()
         {
-            // Changes from non-timing-points are added to the end of the list (see addControlPoint()) and should override any changes from timing-points (added to the start of the list).
-            int count = pendingControlPoints.Count;
-
-            for (int i = count - 1; i >= 0; i--)
+            if (pendingTimingPoint != null)
             {
-                var pt = pendingControlPoints[i];
-                var type = pt.GetType();
-
-                bool duplicate = false;
-
-                for (int j = count - 1; j > i; j--)
-                {
-                    if (pendingControlPoints[j].GetType() == type)
-                    {
-                        duplicate = true;
-                        break;
-                    }
-                }
-
-                if (duplicate)
-                    continue;
-
-                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pt);
+                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingTimingPoint);
+                pendingTimingPoint = null;
             }
 
-            pendingControlPoints.Clear();
+            if (pendingDifficultyPoint != null)
+            {
+                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingDifficultyPoint);
+                pendingDifficultyPoint = null;
+                pendingHasNonTimingDifficulty = false;
+            }
+
+            if (pendingEffectPoint != null)
+            {
+                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingEffectPoint);
+                pendingEffectPoint = null;
+                pendingHasNonTimingEffect = false;
+            }
+
+            if (pendingSamplePoint != null)
+            {
+                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingSamplePoint);
+                pendingSamplePoint = null;
+                pendingHasNonTimingSample = false;
+            }
         }
 
         private void handleHitObject(string line)
         {
             var obj = parser.Parse(line.AsSpan())!;
-            obj.ApplyDefaults(beatmap.ControlPointInfo, beatmap.Difficulty);
-
             beatmap.HitObjects.Add(obj);
         }
 
