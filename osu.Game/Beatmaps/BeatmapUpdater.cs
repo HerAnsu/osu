@@ -51,8 +51,10 @@ namespace osu.Game.Beatmaps
                 if (lookupScope != MetadataLookupScope.None)
                     metadataLookup.Update(beatmapSet, lookupScope == MetadataLookupScope.OnlineFirst);
 
-                foreach (BeatmapInfo beatmap in beatmapSet.Beatmaps)
+                var beatmaps = beatmapSet.Beatmaps;
+                for (int i = 0; i < beatmaps.Count; i++)
                 {
+                    BeatmapInfo beatmap = beatmaps[i];
                     var working = workingBeatmapCache.GetWorkingBeatmap(beatmap);
 
                     difficultyCache.Invalidate(beatmap, working.BeatmapInfo);
@@ -79,8 +81,16 @@ namespace osu.Game.Beatmaps
                 var working = workingBeatmapCache.GetWorkingBeatmap(beatmapInfo);
                 var beatmap = working.Beatmap;
 
-                beatmapInfo.EndTimeObjectCount = beatmap.HitObjects.Count(h => h is IHasDuration);
-                beatmapInfo.TotalObjectCount = beatmap.HitObjects.Count;
+                int durationCount = 0;
+                var hitObjects = beatmap.HitObjects;
+                for (int i = 0; i < hitObjects.Count; i++)
+                {
+                    if (hitObjects[i] is IHasDuration)
+                        durationCount++;
+                }
+
+                beatmapInfo.EndTimeObjectCount = durationCount;
+                beatmapInfo.TotalObjectCount = hitObjects.Count;
 
                 // And invalidate again afterwards as re-fetching the most up-to-date database metadata will be required.
                 workingBeatmapCache.Invalidate(beatmapInfo);

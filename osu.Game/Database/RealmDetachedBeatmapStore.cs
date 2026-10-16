@@ -127,12 +127,13 @@ namespace osu.Game.Database
                 }
             }
 
-            foreach (int i in changes.DeletedIndices.OrderDescending())
+            var deletedIndices = changes.DeletedIndices;
+            for (int idx = deletedIndices.Length - 1; idx >= 0; idx--)
             {
                 pendingOperations.Enqueue(new OperationArgs
                 {
                     Type = OperationType.Remove,
-                    Index = i,
+                    Index = deletedIndices[idx],
                 });
             }
 

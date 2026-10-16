@@ -195,7 +195,9 @@ namespace osu.Game.Database
         /// <returns>A list containing non-managed copies of provided items.</returns>
         public static List<T> Detach<T>(this IEnumerable<T> items) where T : RealmObjectBase
         {
-            var list = new List<T>();
+            var list = items is IReadOnlyCollection<T> roc
+                ? new List<T>(roc.Count)
+                : (items is ICollection<T> col ? new List<T>(col.Count) : new List<T>());
 
             foreach (var obj in items)
                 list.Add(obj.Detach());

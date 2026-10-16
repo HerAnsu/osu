@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using osu.Framework.Extensions;
 using osu.Framework.Logging;
 using osu.Game.Audio;
@@ -107,17 +108,24 @@ namespace osu.Game.Beatmaps.Formats
             return line;
         }
 
-        private Color4 convertSettingStringToColor4(string[] split, bool allowAlpha, KeyValuePair<string, string> pair)
+        private Color4 convertSettingStringToColor4(ReadOnlySpan<char> valSpan, bool allowAlpha, string originalValue)
         {
-            if (split.Length != 3 && split.Length != 4)
-                throw new InvalidOperationException($@"Color specified in incorrect format (should be R,G,B or R,G,B,A): {pair.Value}");
+            Span<Range> split = stackalloc Range[5];
+            int count = valSpan.Split(split, ',');
+
+            if (count != 3 && count != 4)
+                throw new InvalidOperationException($@"Color specified in incorrect format (should be R,G,B or R,G,B,A): {originalValue}");
 
             Color4 colour;
 
             try
             {
-                byte alpha = allowAlpha && split.Length == 4 ? byte.Parse(split[3]) : (byte)255;
-                colour = new Color4(byte.Parse(split[0]), byte.Parse(split[1]), byte.Parse(split[2]), alpha);
+                byte alpha = allowAlpha && count == 4 ? byte.Parse(valSpan[split[3]].Trim(), CultureInfo.InvariantCulture) : (byte)255;
+                colour = new Color4(
+                    byte.Parse(valSpan[split[0]].Trim(), CultureInfo.InvariantCulture),
+                    byte.Parse(valSpan[split[1]].Trim(), CultureInfo.InvariantCulture),
+                    byte.Parse(valSpan[split[2]].Trim(), CultureInfo.InvariantCulture),
+                    alpha);
             }
             catch
             {
@@ -131,11 +139,10 @@ namespace osu.Game.Beatmaps.Formats
         {
             var pair = SplitKeyVal(line);
 
-            string[] split = pair.Value.Split(',');
-            Color4 colour = convertSettingStringToColor4(split, allowAlpha, pair);
+            Color4 colour = convertSettingStringToColor4(pair.Value.AsSpan(), allowAlpha, pair.Value);
 
             bool isCombo = pair.Key.StartsWith(@"Combo", StringComparison.Ordinal)
-                           && int.TryParse(pair.Key[5..], out int comboIndex)
+                           && int.TryParse(pair.Key.AsSpan(5), CultureInfo.InvariantCulture, out int comboIndex)
                            && comboIndex >= 1 && comboIndex <= MAX_COMBO_COLOUR_COUNT;
 
             if (isCombo)
@@ -154,13 +161,18 @@ namespace osu.Game.Beatmaps.Formats
 
         protected KeyValuePair<string, string> SplitKeyVal(string line, char separator = ':', bool shouldTrim = true)
         {
-            string[] split = line.Split(separator, 2, shouldTrim ? StringSplitOptions.TrimEntries : StringSplitOptions.None);
+            int sepIndex = line.IndexOf(separator);
 
-            return new KeyValuePair<string, string>
-            (
-                split[0],
-                split.Length > 1 ? split[1] : string.Empty
-            );
+            if (sepIndex < 0)
+            {
+                string singleKey = shouldTrim ? line.Trim() : line;
+                return new KeyValuePair<string, string>(singleKey, string.Empty);
+            }
+
+            string key = shouldTrim ? line.AsSpan(0, sepIndex).Trim().ToString() : line.Substring(0, sepIndex);
+            string val = shouldTrim ? line.AsSpan(sepIndex + 1).Trim().ToString() : line.Substring(sepIndex + 1);
+
+            return new KeyValuePair<string, string>(key, val);
         }
 
         protected string CleanFilename(string path) => path

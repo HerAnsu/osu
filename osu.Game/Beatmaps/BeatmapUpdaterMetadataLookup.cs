@@ -82,15 +82,31 @@ namespace osu.Game.Beatmaps
                 }
             }
 
-            if (beatmapSet.Beatmaps.All(b => b.MatchesOnlineVersion)
-                && lookupResults.All(r => r != null)
-                && lookupResults.Select(r => r!.BeatmapSetID).Distinct().Count() == 1)
-            {
-                var representative = lookupResults.First()!;
+            bool allMatch = beatmapSet.Beatmaps.Count == lookupResults.Count && lookupResults.Count > 0;
 
-                beatmapSet.Status = representative.BeatmapSetStatus ?? BeatmapOnlineStatus.None;
-                beatmapSet.DateRanked = representative.DateRanked;
-                beatmapSet.DateSubmitted = representative.DateSubmitted;
+            if (allMatch)
+            {
+                int firstSetId = lookupResults[0]?.BeatmapSetID ?? 0;
+                var beatmaps = beatmapSet.Beatmaps;
+
+                for (int i = 0; i < beatmaps.Count; i++)
+                {
+                    var res = lookupResults[i];
+                    if (!beatmaps[i].MatchesOnlineVersion || res == null || res.BeatmapSetID != firstSetId)
+                    {
+                        allMatch = false;
+                        break;
+                    }
+                }
+
+                if (allMatch)
+                {
+                    var representative = lookupResults[0]!;
+
+                    beatmapSet.Status = representative.BeatmapSetStatus ?? BeatmapOnlineStatus.None;
+                    beatmapSet.DateRanked = representative.DateRanked;
+                    beatmapSet.DateSubmitted = representative.DateSubmitted;
+                }
             }
         }
 

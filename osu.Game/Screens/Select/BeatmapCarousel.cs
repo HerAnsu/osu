@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -145,27 +145,44 @@ namespace osu.Game.Screens.Select
 
             // TODO: moving management of BeatmapInfo tracking to BeatmapStore might be something we want to consider.
             // right now we are managing this locally which is a bit of added overhead.
-            IEnumerable<BeatmapSetInfo>? newItems = changed.NewItems?.Cast<BeatmapSetInfo>();
-            IEnumerable<BeatmapSetInfo>? oldItems = changed.OldItems?.Cast<BeatmapSetInfo>();
-
             switch (changed.Action)
             {
                 case NotifyCollectionChangedAction.Add:
-                    if (!newItems!.Any())
+                    if (changed.NewItems == null || changed.NewItems.Count == 0)
                         return;
 
-                    Items.AddRange(newItems!.SelectMany(s => s.Beatmaps));
+                    var beatmapsToAdd = new List<BeatmapInfo>();
+                    for (int i = 0; i < changed.NewItems.Count; i++)
+                    {
+                        if (changed.NewItems[i] is BeatmapSetInfo set)
+                        {
+                            var bms = set.Beatmaps;
+                            for (int j = 0; j < bms.Count; j++)
+                                beatmapsToAdd.Add(bms[j]);
+                        }
+                    }
+
+                    if (beatmapsToAdd.Count > 0)
+                        Items.AddRange(beatmapsToAdd);
                     break;
 
                 case NotifyCollectionChangedAction.Remove:
                     bool selectedSetDeleted = false;
 
-                    foreach (var set in oldItems!)
+                    if (changed.OldItems != null)
                     {
-                        foreach (var beatmap in set.Beatmaps)
+                        for (int sIdx = 0; sIdx < changed.OldItems.Count; sIdx++)
                         {
-                            Items.RemoveAll(i => i is BeatmapInfo bi && beatmap.Equals(bi));
-                            selectedSetDeleted |= CheckModelEquality((CurrentSelection as GroupedBeatmap)?.Beatmap, beatmap);
+                            if (changed.OldItems[sIdx] is BeatmapSetInfo set)
+                            {
+                                var bms = set.Beatmaps;
+                                for (int bIdx = 0; bIdx < bms.Count; bIdx++)
+                                {
+                                    var beatmap = bms[bIdx];
+                                    Items.RemoveAll(i => i is BeatmapInfo bi && beatmap.Equals(bi));
+                                    selectedSetDeleted |= CheckModelEquality((CurrentSelection as GroupedBeatmap)?.Beatmap, beatmap);
+                                }
+                            }
                         }
                     }
 
@@ -219,7 +236,7 @@ namespace osu.Game.Screens.Select
 
                                 if (item.Model is GroupedBeatmapSet groupedSet)
                                 {
-                                    if (oldItems.Contains(groupedSet.BeatmapSet))
+                                    if (changed.OldItems?.Contains(groupedSet.BeatmapSet) == true)
                                         return false;
 
                                     selectRecommendedDifficultyForBeatmapSet(groupedSet);
@@ -238,8 +255,14 @@ namespace osu.Game.Screens.Select
                     break;
 
                 case NotifyCollectionChangedAction.Replace:
-                    var oldSetBeatmaps = oldItems!.Single().Beatmaps;
-                    var newSetBeatmaps = newItems!.Single().Beatmaps.ToList();
+                    var oldSet = (changed.OldItems != null && changed.OldItems.Count > 0) ? changed.OldItems[0] as BeatmapSetInfo : null;
+                    var newSet = (changed.NewItems != null && changed.NewItems.Count > 0) ? changed.NewItems[0] as BeatmapSetInfo : null;
+
+                    if (oldSet == null || newSet == null)
+                        break;
+
+                    var oldSetBeatmaps = oldSet.Beatmaps;
+                    var newSetBeatmaps = new List<BeatmapInfo>(newSet.Beatmaps);
 
                     // Handling replace operations is a touch manual, as we need to locally diff the beatmaps of each version of the beatmap set.
                     // Matching is done based on online IDs, then difficulty names as these are the most stable thing between updates (which are usually triggered
@@ -248,16 +271,38 @@ namespace osu.Game.Screens.Select
                     // In the case of difficulty reprocessing, this will trigger multiple times per beatmap as it's always triggering a set update.
                     // We may want to look to improve this in the future either here or at the source (only trigger an update after all difficulties
                     // have been processed) if it becomes an issue for animation or performance reasons.
-                    foreach (var beatmap in oldSetBeatmaps)
+                    for (int oIdx = 0; oIdx < oldSetBeatmaps.Count; oIdx++)
                     {
+                        var beatmap = oldSetBeatmaps[oIdx];
                         int previousIndex = Items.IndexOf(beatmap);
                         Debug.Assert(previousIndex >= 0);
 
                         // we're intentionally being lenient with there being two difficulties with equal online ID or difficulty name.
                         // this can be the case when the user modifies the beatmap using the editor's "external edit" feature.
-                        BeatmapInfo? matchingNewBeatmap =
-                            newSetBeatmaps.FirstOrDefault(b => b.OnlineID > 0 && b.OnlineID == beatmap.OnlineID) ??
-                            newSetBeatmaps.FirstOrDefault(b => b.DifficultyName == beatmap.DifficultyName && b.Ruleset.Equals(beatmap.Ruleset));
+                        BeatmapInfo? matchingNewBeatmap = null;
+
+                        for (int nIdx = 0; nIdx < newSetBeatmaps.Count; nIdx++)
+                        {
+                            var b = newSetBeatmaps[nIdx];
+                            if (b.OnlineID > 0 && b.OnlineID == beatmap.OnlineID)
+                            {
+                                matchingNewBeatmap = b;
+                                break;
+                            }
+                        }
+
+                        if (matchingNewBeatmap == null)
+                        {
+                            for (int nIdx = 0; nIdx < newSetBeatmaps.Count; nIdx++)
+                            {
+                                var b = newSetBeatmaps[nIdx];
+                                if (b.DifficultyName == beatmap.DifficultyName && b.Ruleset.Equals(beatmap.Ruleset))
+                                {
+                                    matchingNewBeatmap = b;
+                                    break;
+                                }
+                            }
+                        }
 
                         if (matchingNewBeatmap != null)
                         {
@@ -292,8 +337,8 @@ namespace osu.Game.Screens.Select
                     }
 
                     // Add any items which weren't found in the previous pass (difficulty names didn't match).
-                    foreach (var beatmap in newSetBeatmaps)
-                        Items.Add(beatmap);
+                    for (int nIdx = 0; nIdx < newSetBeatmaps.Count; nIdx++)
+                        Items.Add(newSetBeatmaps[nIdx]);
 
                     break;
 

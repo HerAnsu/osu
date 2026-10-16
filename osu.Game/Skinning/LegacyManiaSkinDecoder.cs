@@ -44,7 +44,17 @@ namespace osu.Game.Skinning
                             currentConfig = new LegacyManiaSkinConfiguration(int.Parse(pair.Value, CultureInfo.InvariantCulture));
 
                             // Silently ignore duplicate configurations.
-                            if (output.All(c => c.Keys != currentConfig.Keys))
+                            bool exists = false;
+                            for (int i = 0; i < output.Count; i++)
+                            {
+                                if (output[i].Keys == currentConfig.Keys)
+                                {
+                                    exists = true;
+                                    break;
+                                }
+                            }
+
+                            if (!exists)
                                 output.Add(currentConfig);
 
                             // All existing lines can be flushed now that we have a valid configuration.

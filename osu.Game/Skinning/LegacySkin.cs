@@ -70,14 +70,20 @@ namespace osu.Game.Skinning
         {
             base.ParseConfigurationStream(stream);
 
-            stream.Seek(0, SeekOrigin.Begin);
-
-            using (LineBufferedReader reader = new LineBufferedReader(stream))
+            if (AllowManiaConfigLookups)
             {
-                var maniaList = new LegacyManiaSkinDecoder().Decode(reader);
+                stream.Seek(0, SeekOrigin.Begin);
 
-                foreach (var config in maniaList)
-                    ManiaConfigurations[config.Keys] = config;
+                using (LineBufferedReader reader = new LineBufferedReader(stream))
+                {
+                    var maniaList = new LegacyManiaSkinDecoder().Decode(reader);
+
+                    for (int i = 0; i < maniaList.Count; i++)
+                    {
+                        var config = maniaList[i];
+                        ManiaConfigurations[config.Keys] = config;
+                    }
+                }
             }
         }
 

@@ -322,15 +322,14 @@ namespace osu.Game.Beatmaps
                         Stream storyboardFileStream = null;
 
                         string mainStoryboardFilename = getMainStoryboardFilename(BeatmapSetInfo.Metadata);
+                        string storyboardFileStorePath = BeatmapSetInfo?.GetPathForFile(mainStoryboardFilename);
 
-                        if (BeatmapSetInfo?.Files.FirstOrDefault(f => f.Filename.Equals(mainStoryboardFilename, StringComparison.OrdinalIgnoreCase))?.Filename is string
-                            storyboardFilename)
+                        if (storyboardFileStorePath != null)
                         {
-                            string storyboardFileStorePath = BeatmapSetInfo?.GetPathForFile(storyboardFilename);
                             storyboardFileStream = GetStream(storyboardFileStorePath);
 
                             if (storyboardFileStream == null)
-                                Logger.Log($"Storyboard failed to load (file {storyboardFilename} not found on disk at expected location {storyboardFileStorePath})", level: LogLevel.Error);
+                                Logger.Log($"Storyboard failed to load (file {mainStoryboardFilename} not found on disk at expected location {storyboardFileStorePath})", level: LogLevel.Error);
                         }
 
                         if (storyboardFileStream != null)
