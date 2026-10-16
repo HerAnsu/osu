@@ -150,7 +150,7 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
             return beatmap;
         }
 
-        protected override IEnumerable<ManiaHitObject> ConvertHitObject(HitObject original, IBeatmap beatmap, CancellationToken cancellationToken)
+        protected override void ConvertHitObject(HitObject original, IBeatmap beatmap, List<ManiaHitObject> target, CancellationToken cancellationToken)
         {
             LegacyHitObjectType legacyType;
 
@@ -158,9 +158,8 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
             {
                 case ManiaHitObject maniaObj:
                 {
-                    yield return maniaObj;
-
-                    yield break;
+                    target.Add(maniaObj);
+                    return;
                 }
 
                 case IHasLegacyHitObjectType legacy:
@@ -254,8 +253,15 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
 
                 var patternObjects = newPattern.HitObjects;
                 for (int i = 0; i < patternObjects.Count; i++)
-                    yield return patternObjects[i];
+                    target.Add(patternObjects[i]);
             }
+        }
+
+        protected override IEnumerable<ManiaHitObject> ConvertHitObject(HitObject original, IBeatmap beatmap, CancellationToken cancellationToken)
+        {
+            var list = new List<ManiaHitObject>();
+            ConvertHitObject(original, beatmap, list, cancellationToken);
+            return list;
         }
 
         private readonly LimitedCapacityQueue<double> prevNoteTimes = new LimitedCapacityQueue<double>(max_notes_for_density);

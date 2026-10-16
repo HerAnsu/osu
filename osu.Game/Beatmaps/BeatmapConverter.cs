@@ -120,30 +120,19 @@ namespace osu.Game.Beatmaps
                     continue;
                 }
 
-                var converted = ConvertHitObject(obj, beatmap, cancellationToken);
-
                 if (objectConverted != null)
                 {
-                    converted = converted.ToList();
-                    objectConverted.Invoke(obj, converted);
-                }
-
-                if (converted is List<T> convertedList)
-                {
-                    for (int j = 0; j < convertedList.Count; j++)
-                    {
-                        var c = convertedList[j];
-                        if (c != null)
-                            result.Add(c);
-                    }
+                    int countBefore = result.Count;
+                    ConvertHitObject(obj, beatmap, result, cancellationToken);
+                    int countAdded = result.Count - countBefore;
+                    var convertedList = new List<T>(countAdded);
+                    for (int j = countBefore; j < result.Count; j++)
+                        convertedList.Add(result[j]);
+                    objectConverted.Invoke(obj, convertedList);
                 }
                 else
                 {
-                    foreach (var c in converted)
-                    {
-                        if (c != null)
-                            result.Add(c);
-                    }
+                    ConvertHitObject(obj, beatmap, result, cancellationToken);
                 }
             }
 
@@ -154,6 +143,37 @@ namespace osu.Game.Beatmaps
         /// Creates the <see cref="Beatmap{T}"/> that will be returned by this <see cref="BeatmapProcessor"/>.
         /// </summary>
         protected virtual Beatmap<T> CreateBeatmap() => new Beatmap<T>();
+
+        /// <summary>
+        /// Performs the conversion of a hit object, adding converted objects directly to <paramref name="target"/>.
+        /// This method is generally executed sequentially for all objects in a beatmap.
+        /// </summary>
+        /// <param name="original">The hit object to convert.</param>
+        /// <param name="beatmap">The un-converted Beatmap.</param>
+        /// <param name="target">The target list to which converted hit objects should be added.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        protected virtual void ConvertHitObject(HitObject original, IBeatmap beatmap, List<T> target, CancellationToken cancellationToken)
+        {
+            var converted = ConvertHitObject(original, beatmap, cancellationToken);
+
+            if (converted is IReadOnlyList<T> convertedList)
+            {
+                for (int j = 0; j < convertedList.Count; j++)
+                {
+                    var c = convertedList[j];
+                    if (c != null)
+                        target.Add(c);
+                }
+            }
+            else
+            {
+                foreach (var c in converted)
+                {
+                    if (c != null)
+                        target.Add(c);
+                }
+            }
+        }
 
         /// <summary>
         /// Performs the conversion of a hit object.

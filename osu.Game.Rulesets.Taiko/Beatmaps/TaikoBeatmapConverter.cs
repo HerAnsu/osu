@@ -114,7 +114,7 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
             return converted;
         }
 
-        protected override IEnumerable<TaikoHitObject> ConvertHitObject(HitObject obj, IBeatmap beatmap, CancellationToken cancellationToken)
+        protected override void ConvertHitObject(HitObject obj, IBeatmap beatmap, List<TaikoHitObject> target, CancellationToken cancellationToken)
         {
             // Old osu! used hit sounding to determine various hit type information
             IList<HitSampleInfo> samples = obj.Samples;
@@ -125,21 +125,22 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
                 {
                     if (shouldConvertSliderToHits(obj, beatmap, pathData, out int taikoDuration, out double tickSpacing))
                     {
-                        IList<IList<HitSampleInfo>> allSamples = obj is IHasPathWithRepeats curveData ? curveData.NodeSamples : new List<IList<HitSampleInfo>>(new[] { samples });
+                        IList<IList<HitSampleInfo>>? allSamples = obj is IHasPathWithRepeats curveData ? curveData.NodeSamples : null;
 
                         int i = 0;
 
                         for (double j = obj.StartTime; j <= obj.StartTime + taikoDuration + tickSpacing / 8; j += tickSpacing)
                         {
-                            IList<HitSampleInfo> currentSamples = allSamples[i];
+                            IList<HitSampleInfo> currentSamples = allSamples != null ? allSamples[i] : samples;
 
-                            yield return new Hit
+                            target.Add(new Hit
                             {
                                 StartTime = j,
                                 Samples = currentSamples,
-                            };
+                            });
 
-                            i = (i + 1) % allSamples.Count;
+                            if (allSamples != null)
+                                i = (i + 1) % allSamples.Count;
 
                             if (Precision.AlmostEquals(0, tickSpacing))
                                 break;
@@ -147,12 +148,12 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
                     }
                     else
                     {
-                        yield return new DrumRoll
+                        target.Add(new DrumRoll
                         {
                             StartTime = obj.StartTime,
                             Samples = obj.Samples,
                             Duration = taikoDuration,
-                        };
+                        });
                     }
 
                     break;
@@ -162,28 +163,35 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
                 {
                     double hitMultiplier = RequiredSwellHitsPerSecond(beatmap.Difficulty.OverallDifficulty);
 
-                    yield return new Swell
+                    target.Add(new Swell
                     {
                         StartTime = obj.StartTime,
                         Samples = obj.Samples,
                         Duration = endTimeData.Duration,
                         RequiredHits = (int)Math.Max(1, endTimeData.Duration / 1000 * hitMultiplier)
-                    };
+                    });
 
                     break;
                 }
 
                 default:
                 {
-                    yield return new Hit
+                    target.Add(new Hit
                     {
                         StartTime = obj.StartTime,
                         Samples = samples,
-                    };
+                    });
 
                     break;
                 }
             }
+        }
+
+        protected override IEnumerable<TaikoHitObject> ConvertHitObject(HitObject obj, IBeatmap beatmap, CancellationToken cancellationToken)
+        {
+            var list = new List<TaikoHitObject>();
+            ConvertHitObject(obj, beatmap, list, cancellationToken);
+            return list;
         }
 
         public static double RequiredSwellHitsPerSecond(double overallDifficulty)

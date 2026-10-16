@@ -32,7 +32,7 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
             return true;
         }
 
-        protected override IEnumerable<CatchHitObject> ConvertHitObject(HitObject obj, IBeatmap beatmap, CancellationToken cancellationToken)
+        protected override void ConvertHitObject(HitObject obj, IBeatmap beatmap, List<CatchHitObject> target, CancellationToken cancellationToken)
         {
             var xPositionData = obj as IHasXPosition;
             var yPositionData = obj as IHasYPosition;
@@ -42,7 +42,7 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
             switch (obj)
             {
                 case IHasPathWithRepeats curveData:
-                    return new JuiceStream
+                    target.Add(new JuiceStream
                     {
                         StartTime = obj.StartTime,
                         Samples = obj.Samples,
@@ -57,20 +57,22 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
                         // this results in more (or less) ticks being generated in <v8 maps for the same time duration.
                         TickDistanceMultiplier = beatmap.BeatmapVersion < 8 ? 1f / ((LegacyControlPointInfo)beatmap.ControlPointInfo).DifficultyPointAt(obj.StartTime).SliderVelocity : 1,
                         SliderVelocityMultiplier = sliderVelocityData?.SliderVelocityMultiplier ?? 1
-                    }.Yield();
+                    });
+                    break;
 
                 case IHasDuration endTime:
-                    return new BananaShower
+                    target.Add(new BananaShower
                     {
                         StartTime = obj.StartTime,
                         Samples = obj.Samples,
                         Duration = endTime.Duration,
                         NewCombo = comboData?.NewCombo ?? false,
                         ComboOffset = comboData?.ComboOffset ?? 0,
-                    }.Yield();
+                    });
+                    break;
 
                 default:
-                    return new Fruit
+                    target.Add(new Fruit
                     {
                         StartTime = obj.StartTime,
                         Samples = obj.Samples,
@@ -78,8 +80,16 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
                         ComboOffset = comboData?.ComboOffset ?? 0,
                         X = xPositionData?.X ?? 0,
                         LegacyConvertedY = yPositionData?.Y ?? CatchHitObject.DEFAULT_LEGACY_CONVERT_Y
-                    }.Yield();
+                    });
+                    break;
             }
+        }
+
+        protected override IEnumerable<CatchHitObject> ConvertHitObject(HitObject obj, IBeatmap beatmap, CancellationToken cancellationToken)
+        {
+            var list = new List<CatchHitObject>(1);
+            ConvertHitObject(obj, beatmap, list, cancellationToken);
+            return list;
         }
 
         protected override Beatmap<CatchHitObject> CreateBeatmap() => new CatchBeatmap();

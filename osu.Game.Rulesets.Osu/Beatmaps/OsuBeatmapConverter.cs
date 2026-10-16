@@ -34,7 +34,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
             return true;
         }
 
-        protected override IEnumerable<OsuHitObject> ConvertHitObject(HitObject original, IBeatmap beatmap, CancellationToken cancellationToken)
+        protected override void ConvertHitObject(HitObject original, IBeatmap beatmap, List<OsuHitObject> target, CancellationToken cancellationToken)
         {
             var positionData = original as IHasPosition;
             var comboData = original as IHasCombo;
@@ -44,7 +44,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
             switch (original)
             {
                 case IHasPathWithRepeats curveData:
-                    return new Slider
+                    target.Add(new Slider
                     {
                         StartTime = original.StartTime,
                         Samples = original.Samples,
@@ -59,10 +59,11 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                         TickDistanceMultiplier = beatmap.BeatmapVersion < 8 ? 1f / ((LegacyControlPointInfo)beatmap.ControlPointInfo).DifficultyPointAt(original.StartTime).SliderVelocity : 1,
                         GenerateTicks = generateTicksData?.GenerateTicks ?? true,
                         SliderVelocityMultiplier = sliderVelocityData?.SliderVelocityMultiplier ?? 1,
-                    }.Yield();
+                    });
+                    break;
 
                 case IHasDuration endTimeData:
-                    return new Spinner
+                    target.Add(new Spinner
                     {
                         StartTime = original.StartTime,
                         Samples = original.Samples,
@@ -70,18 +71,27 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                         Position = positionData?.Position ?? OsuPlayfield.BASE_SIZE / 2,
                         NewCombo = comboData?.NewCombo ?? false,
                         ComboOffset = comboData?.ComboOffset ?? 0,
-                    }.Yield();
+                    });
+                    break;
 
                 default:
-                    return new HitCircle
+                    target.Add(new HitCircle
                     {
                         StartTime = original.StartTime,
                         Samples = original.Samples,
                         Position = positionData?.Position ?? Vector2.Zero,
                         NewCombo = comboData?.NewCombo ?? false,
                         ComboOffset = comboData?.ComboOffset ?? 0,
-                    }.Yield();
+                    });
+                    break;
             }
+        }
+
+        protected override IEnumerable<OsuHitObject> ConvertHitObject(HitObject original, IBeatmap beatmap, CancellationToken cancellationToken)
+        {
+            var list = new List<OsuHitObject>(1);
+            ConvertHitObject(original, beatmap, list, cancellationToken);
+            return list;
         }
 
         protected override Beatmap<OsuHitObject> CreateBeatmap() => new OsuBeatmap();
