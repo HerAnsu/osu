@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -206,6 +206,18 @@ namespace osu.Game.Rulesets.Osu.Objects
             ComboIndexWithOffsets = indexWithOffsets;
             IndexInCurrentCombo = inCurrentCombo;
         }
+
+        private static readonly string[] combo_string_cache = createComboStringCache();
+
+        private static string[] createComboStringCache()
+        {
+            var cache = new string[256];
+            for (int i = 0; i < cache.Length; i++)
+                cache[i] = (i + 1).ToString();
+            return cache;
+        }
+
+        public static string GetComboIndexString(int index) => (uint)index < (uint)combo_string_cache.Length ? combo_string_cache[index] : (index + 1).ToString();
 
         protected override HitWindows CreateHitWindows() => new OsuHitWindows();
     }

@@ -215,7 +215,11 @@ namespace osu.Game.Graphics.UserInterface
                 drawSize = Source.DrawSize;
 
                 segments.Clear();
-                segments.AddRange(Source.segments.Where(s => s.Length * drawSize.X > 1));
+                foreach (var s in Source.segments)
+                {
+                    if (s.Length * drawSize.X > 1)
+                        segments.Add(s);
+                }
 
                 tierColours.Clear();
                 tierColours.AddRange(Source.tierColours);
@@ -225,33 +229,45 @@ namespace osu.Game.Graphics.UserInterface
             {
                 base.Draw(renderer);
 
+                var segmentsSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(segments);
+                if (segmentsSpan.IsEmpty)
+                    return;
+
                 shader.Bind();
 
-                foreach (SegmentInfo segment in segments)
+                var matrix = DrawInfo.Matrix;
+                var baseColour = DrawColourInfo.Colour;
+
+                for (int i = 0; i < segmentsSpan.Length; i++)
                 {
-                    Vector2 topLeft = new Vector2(segment.Start * drawSize.X, 0);
-                    Vector2 topRight = new Vector2(segment.End * drawSize.X, 0);
-                    Vector2 bottomLeft = new Vector2(segment.Start * drawSize.X, drawSize.Y);
-                    Vector2 bottomRight = new Vector2(segment.End * drawSize.X, drawSize.Y);
+                    ref readonly var segment = ref segmentsSpan[i];
+
+                    float startX = segment.Start * drawSize.X;
+                    float endX = segment.End * drawSize.X;
+
+                    Vector2 topLeft = new Vector2(startX, 0);
+                    Vector2 topRight = new Vector2(endX, 0);
+                    Vector2 bottomLeft = new Vector2(startX, drawSize.Y);
+                    Vector2 bottomRight = new Vector2(endX, drawSize.Y);
 
                     renderer.DrawQuad(
                         texture,
                         new Quad(
-                            Vector2Extensions.Transform(topLeft, DrawInfo.Matrix),
-                            Vector2Extensions.Transform(topRight, DrawInfo.Matrix),
-                            Vector2Extensions.Transform(bottomLeft, DrawInfo.Matrix),
-                            Vector2Extensions.Transform(bottomRight, DrawInfo.Matrix)),
-                        getSegmentColour(segment));
+                            Vector2Extensions.Transform(topLeft, matrix),
+                            Vector2Extensions.Transform(topRight, matrix),
+                            Vector2Extensions.Transform(bottomLeft, matrix),
+                            Vector2Extensions.Transform(bottomRight, matrix)),
+                        getSegmentColour(in segment, in baseColour));
                 }
 
                 shader.Unbind();
             }
 
-            private ColourInfo getSegmentColour(SegmentInfo segment)
+            private ColourInfo getSegmentColour(ref readonly SegmentInfo segment, in ColourInfo baseColour)
             {
-                var segmentColour = DrawColourInfo.Colour.Interpolate(new Quad(segment.Start, 0f, segment.End - segment.Start, 1f));
+                var segmentColour = baseColour.Interpolate(new Quad(segment.Start, 0f, segment.End - segment.Start, 1f));
 
-                var tierColour = segment.Tier >= 0 ? tierColours[segment.Tier] : new Colour4(0, 0, 0, 0);
+                var tierColour = (uint)segment.Tier < (uint)tierColours.Count ? tierColours[segment.Tier] : new Colour4(0, 0, 0, 0);
                 segmentColour.ApplyChild(tierColour);
 
                 return segmentColour;
@@ -341,8 +357,9 @@ namespace osu.Game.Graphics.UserInterface
 
             public bool IsTierStarted(int tier) => tier >= 0 && pendingSegments[tier].HasValue;
 
-            public IEnumerator<SegmentInfo> GetEnumerator() => segments.GetEnumerator();
-            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+            public List<SegmentInfo>.Enumerator GetEnumerator() => segments.GetEnumerator();
+            IEnumerator<SegmentInfo> IEnumerable<SegmentInfo>.GetEnumerator() => segments.GetEnumerator();
+            IEnumerator IEnumerable.GetEnumerator() => segments.GetEnumerator();
         }
     }
 }

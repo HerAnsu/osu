@@ -66,7 +66,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Default
                 circle.Colour = colour.NewValue;
             }, true);
 
-            indexInCurrentCombo.BindValueChanged(index => number.Text = (index.NewValue + 1).ToString(), true);
+            indexInCurrentCombo.BindValueChanged(index => number.Text = OsuHitObject.GetComboIndexString(index.NewValue), true);
 
             drawableObject.ApplyCustomUpdateState += updateStateTransforms;
             updateStateTransforms(drawableObject, drawableObject.State.Value);

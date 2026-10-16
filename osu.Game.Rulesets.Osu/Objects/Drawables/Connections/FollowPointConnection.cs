@@ -62,9 +62,11 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
 
             Vector2 distanceVector = endPosition - startPosition;
             int distance = (int)distanceVector.Length;
-            float rotation = (float)(Math.Atan2(distanceVector.Y, distanceVector.X) * (180 / Math.PI));
+            float rotation = float.RadiansToDegrees(MathF.Atan2(distanceVector.Y, distanceVector.X));
 
             double finalTransformEndTime = startTime;
+            float targetScale = end.Scale;
+            Vector2 initialScale = new Vector2(1.5f * targetScale);
 
             for (int d = (int)(SPACING * 1.5); d < distance - SPACING; d += SPACING)
             {
@@ -72,7 +74,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
                 Vector2 pointStartPosition = startPosition + (fraction - 0.1f) * distanceVector;
                 Vector2 pointEndPosition = startPosition + fraction * distanceVector;
 
-                GetFadeTimes(start, end, (float)d / distance, out double fadeInTime, out double fadeOutTime);
+                GetFadeTimes(start, end, fraction, out double fadeInTime, out double fadeOutTime);
 
                 FollowPoint fp;
 
@@ -82,7 +84,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
                 fp.Position = pointStartPosition;
                 fp.Rotation = rotation;
                 fp.Alpha = 0;
-                fp.Scale = new Vector2(1.5f * end.Scale);
+                fp.Scale = initialScale;
 
                 fp.AnimationStartTime.Value = fadeInTime;
 
@@ -95,7 +97,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
                     const float duration = 400;
 
                     fp.FadeIn(duration);
-                    fp.ScaleTo(end.Scale, duration, Easing.Out);
+                    fp.ScaleTo(targetScale, duration, Easing.Out);
                     fp.MoveTo(pointEndPosition, duration, Easing.Out);
                     fp.Delay(fadeOutTime - fadeInTime).FadeOut(duration).Expire();
 

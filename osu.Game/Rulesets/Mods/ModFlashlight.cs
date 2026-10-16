@@ -305,13 +305,17 @@ namespace osu.Game.Rulesets.Mods
                     }
 
                     flashlightParametersBuffer ??= renderer.CreateUniformBuffer<FlashlightParameters>();
-                    flashlightParametersBuffer.Data = flashlightParametersBuffer.Data with
+
+                    var newParams = new FlashlightParameters
                     {
                         Position = flashlightPosition,
                         Size = flashlightSize,
                         Dim = flashlightDim,
                         Smoothness = flashlightSmoothness
                     };
+
+                    if (!flashlightParametersBuffer.Data.Equals(newParams))
+                        flashlightParametersBuffer.Data = newParams;
 
                     shader.Bind();
                     shader.BindUniformBlock(@"m_FlashlightParameters", flashlightParametersBuffer);

@@ -158,13 +158,17 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
                 private void bindGlowUniformResources(IShader shader, IRenderer renderer)
                 {
                     progressGlowParametersBuffer ??= renderer.CreateUniformBuffer<ProgressGlowParameters>();
-                    progressGlowParametersBuffer.Data = new ProgressGlowParameters
+
+                    var newParams = new ProgressGlowParameters
                     {
                         InnerRadius = InnerRadius,
                         Progress = Progress,
                         TexelSize = TexelSize,
                         GlowSize = relativeGlowSize
                     };
+
+                    if (!progressGlowParametersBuffer.Data.Equals(newParams))
+                        progressGlowParametersBuffer.Data = newParams;
 
                     shader.BindUniformBlock("m_ProgressGlowParameters", progressGlowParametersBuffer);
                 }

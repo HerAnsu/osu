@@ -127,7 +127,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
         {
             base.LoadComplete();
 
-            indexInCurrentCombo.BindValueChanged(index => number.Text = (index.NewValue + 1).ToString(), true);
+            indexInCurrentCombo.BindValueChanged(index => number.Text = OsuHitObject.GetComboIndexString(index.NewValue), true);
 
             accentColour.BindValueChanged(colour =>
             {

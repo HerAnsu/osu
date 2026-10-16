@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -138,51 +138,128 @@ namespace osu.Game.Graphics.UserInterface
             {
                 base.Draw(renderer);
 
+                var lengthsSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(lengths);
+                if (lengthsSpan.IsEmpty)
+                    return;
+
                 shader.Bind();
 
-                for (int i = 0; i < lengths.Count; i++)
+                var matrix = DrawInfo.Matrix;
+                var colour = DrawColourInfo.Colour;
+
+                switch (direction)
                 {
-                    float barHeight = drawSize.Y * ((direction == BarDirection.TopToBottom || direction == BarDirection.BottomToTop) ? lengths[i] : barBreadth);
-                    float barWidth = drawSize.X * ((direction == BarDirection.LeftToRight || direction == BarDirection.RightToLeft) ? lengths[i] : barBreadth);
-
-                    if (barHeight == 0 || barWidth == 0)
-                        continue;
-
-                    // Apply minimum sizing to hide the fact that we don't have fractional anti-aliasing.
-                    barHeight = Math.Max(barHeight, 1.5f);
-                    barWidth = Math.Max(barWidth, 1.5f);
-
-                    Vector2 topLeft;
-
-                    switch (direction)
+                    case BarDirection.BottomToTop:
                     {
-                        default:
-                        case BarDirection.LeftToRight:
-                            topLeft = new Vector2(0, i * barHeight);
-                            break;
+                        float barWidth = drawSize.X * barBreadth;
+                        if (barWidth != 0)
+                        {
+                            barWidth = Math.Max(barWidth, 1.5f);
+                            for (int i = 0; i < lengthsSpan.Length; i++)
+                            {
+                                float length = lengthsSpan[i];
+                                if (length == 0) continue;
 
-                        case BarDirection.RightToLeft:
-                            topLeft = new Vector2(drawSize.X - barWidth, i * barHeight);
-                            break;
+                                float barHeight = Math.Max(drawSize.Y * length, 1.5f);
+                                Vector2 topLeft = new Vector2(i * barWidth, drawSize.Y - barHeight);
 
-                        case BarDirection.TopToBottom:
-                            topLeft = new Vector2(i * barWidth, 0);
-                            break;
-
-                        case BarDirection.BottomToTop:
-                            topLeft = new Vector2(i * barWidth, drawSize.Y - barHeight);
-                            break;
+                                renderer.DrawQuad(
+                                    texture,
+                                    new Quad(
+                                        Vector2Extensions.Transform(topLeft, matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y), matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y + barHeight), matrix)
+                                    ),
+                                    colour);
+                            }
+                        }
+                        break;
                     }
 
-                    renderer.DrawQuad(
-                        texture,
-                        new Quad(
-                            Vector2Extensions.Transform(topLeft, DrawInfo.Matrix),
-                            Vector2Extensions.Transform(topLeft + new Vector2(barWidth, 0), DrawInfo.Matrix),
-                            Vector2Extensions.Transform(topLeft + new Vector2(0, barHeight), DrawInfo.Matrix),
-                            Vector2Extensions.Transform(topLeft + new Vector2(barWidth, barHeight), DrawInfo.Matrix)
-                        ),
-                        DrawColourInfo.Colour);
+                    case BarDirection.TopToBottom:
+                    {
+                        float barWidth = drawSize.X * barBreadth;
+                        if (barWidth != 0)
+                        {
+                            barWidth = Math.Max(barWidth, 1.5f);
+                            for (int i = 0; i < lengthsSpan.Length; i++)
+                            {
+                                float length = lengthsSpan[i];
+                                if (length == 0) continue;
+
+                                float barHeight = Math.Max(drawSize.Y * length, 1.5f);
+                                Vector2 topLeft = new Vector2(i * barWidth, 0);
+
+                                renderer.DrawQuad(
+                                    texture,
+                                    new Quad(
+                                        Vector2Extensions.Transform(topLeft, matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y), matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y + barHeight), matrix)
+                                    ),
+                                    colour);
+                            }
+                        }
+                        break;
+                    }
+
+                    case BarDirection.LeftToRight:
+                    {
+                        float barHeight = drawSize.Y * barBreadth;
+                        if (barHeight != 0)
+                        {
+                            barHeight = Math.Max(barHeight, 1.5f);
+                            for (int i = 0; i < lengthsSpan.Length; i++)
+                            {
+                                float length = lengthsSpan[i];
+                                if (length == 0) continue;
+
+                                float barWidth = Math.Max(drawSize.X * length, 1.5f);
+                                Vector2 topLeft = new Vector2(0, i * barHeight);
+
+                                renderer.DrawQuad(
+                                    texture,
+                                    new Quad(
+                                        Vector2Extensions.Transform(topLeft, matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y), matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y + barHeight), matrix)
+                                    ),
+                                    colour);
+                            }
+                        }
+                        break;
+                    }
+
+                    case BarDirection.RightToLeft:
+                    {
+                        float barHeight = drawSize.Y * barBreadth;
+                        if (barHeight != 0)
+                        {
+                            barHeight = Math.Max(barHeight, 1.5f);
+                            for (int i = 0; i < lengthsSpan.Length; i++)
+                            {
+                                float length = lengthsSpan[i];
+                                if (length == 0) continue;
+
+                                float barWidth = Math.Max(drawSize.X * length, 1.5f);
+                                Vector2 topLeft = new Vector2(drawSize.X - barWidth, i * barHeight);
+
+                                renderer.DrawQuad(
+                                    texture,
+                                    new Quad(
+                                        Vector2Extensions.Transform(topLeft, matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y), matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y + barHeight), matrix)
+                                    ),
+                                    colour);
+                            }
+                        }
+                        break;
+                    }
                 }
 
                 shader.Unbind();

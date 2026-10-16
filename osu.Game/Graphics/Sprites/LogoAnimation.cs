@@ -83,7 +83,9 @@ namespace osu.Game.Graphics.Sprites
                 animationDataBuffer ??= renderer.CreateUniformBuffer<AnimationData>();
                 animationVertexBatch ??= renderer.CreateQuadBatch<LogoAnimationVertex>(1, 2);
 
-                animationDataBuffer.Data = animationDataBuffer.Data with { Progress = progress };
+                var newAnimationData = new AnimationData { Progress = progress };
+                if (!animationDataBuffer.Data.Equals(newAnimationData))
+                    animationDataBuffer.Data = newAnimationData;
 
                 shader.BindUniformBlock(@"m_AnimationData", animationDataBuffer);
             }

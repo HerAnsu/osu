@@ -311,13 +311,15 @@ namespace osu.Game.Graphics.Backgrounds
                 base.Draw(renderer);
 
                 borderDataBuffer ??= renderer.CreateUniformBuffer<TriangleBorderData>();
-                borderDataBuffer.Data = borderDataBuffer.Data with
+                var newBorderData = new TriangleBorderData
                 {
                     Thickness = fill,
                     // Due to triangles having various sizes we would need to set a different "TexelSize" value for each of them, which is insanely expensive, thus we should use one single value.
                     // TexelSize computed for an average triangle (size 100) will result in big triangles becoming blurry, so we may just use 0 for all of them.
                     TexelSize = 0
                 };
+                if (!borderDataBuffer.Data.Equals(newBorderData))
+                    borderDataBuffer.Data = newBorderData;
 
                 shader.Bind();
                 shader.BindUniformBlock(@"m_BorderData", borderDataBuffer);

@@ -5,6 +5,7 @@ using System;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
+using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Rendering;
@@ -114,7 +115,7 @@ namespace osu.Game.Screens.Select
                     for (int i = 0; i < displayedData.Length; i++)
                     {
                         float before = displayedData[i];
-                        float value = data.ElementAtOrDefault(i);
+                        float value = (uint)i < (uint)data.Length ? data[i] : 0f;
                         displayedData[i] = (float)Interpolation.DampContinuously(displayedData[i], value, 40, Time.Elapsed);
                         changed |= displayedData[i] != before;
                     }
@@ -164,13 +165,17 @@ namespace osu.Game.Screens.Select
                         float spacing = totalSpacing / (displayedData.Length - 1);
 
                         quadBatch ??= renderer.CreateQuadBatch<TexturedVertex2D>(displayedData.Length * 4, 1);
+                        var addAction = quadBatch.AddAction;
+                        var matrix = DrawInfo.Matrix;
+                        var colour = DrawColourInfo.Colour;
+
                         shader.Bind();
 
                         for (int i = 0; i < displayedData.Length; i++)
                         {
                             float barHeight = MathF.Max(drawSize.Y * displayedData[i], barWidth);
 
-                            drawBar(renderer, position, barWidth, barHeight);
+                            drawBar(renderer, addAction, in matrix, in colour, position, barWidth, barHeight);
 
                             position += barWidth + spacing;
                         }
@@ -178,7 +183,7 @@ namespace osu.Game.Screens.Select
                         shader.Unbind();
                     }
 
-                    private void drawBar(IRenderer renderer, float position, float width, float height)
+                    private void drawBar(IRenderer renderer, Action<TexturedVertex2D> addAction, in Matrix3 matrix, in ColourInfo colour, float position, float width, float height)
                     {
                         // Since bars have corner radius, to avoid masking usage and draw all bars in a single draw call
                         // we are using FastCircle implementation.
@@ -186,41 +191,41 @@ namespace osu.Game.Screens.Select
 
                         RectangleF drawRectangle = new RectangleF(new Vector2(position, drawSize.Y - height), new Vector2(width, height));
                         Vector4 textureRectangle = new Vector4(0, 0, drawRectangle.Width, drawRectangle.Height);
-                        Quad screenSpaceDrawQuad = Quad.FromRectangle(drawRectangle) * DrawInfo.Matrix;
+                        Quad screenSpaceDrawQuad = Quad.FromRectangle(drawRectangle) * matrix;
 
-                        var blend = new Vector2(Math.Min(drawRectangle.Width, drawRectangle.Height) / Math.Min(screenSpaceDrawQuad.Width, screenSpaceDrawQuad.Height));
+                        var blend = new Vector2(MathF.Min(drawRectangle.Width, drawRectangle.Height) / MathF.Min(screenSpaceDrawQuad.Width, screenSpaceDrawQuad.Height));
 
-                        quadBatch?.AddAction(new TexturedVertex2D(renderer)
+                        addAction(new TexturedVertex2D(renderer)
                         {
                             Position = screenSpaceDrawQuad.BottomLeft,
                             TexturePosition = new Vector2(0, drawRectangle.Height),
                             TextureRect = textureRectangle,
                             BlendRange = blend,
-                            Colour = DrawColourInfo.Colour.BottomLeft.SRGB,
+                            Colour = colour.BottomLeft.SRGB,
                         });
-                        quadBatch?.AddAction(new TexturedVertex2D(renderer)
+                        addAction(new TexturedVertex2D(renderer)
                         {
                             Position = screenSpaceDrawQuad.BottomRight,
                             TexturePosition = new Vector2(drawRectangle.Width, drawRectangle.Height),
                             TextureRect = textureRectangle,
                             BlendRange = blend,
-                            Colour = DrawColourInfo.Colour.BottomRight.SRGB,
+                            Colour = colour.BottomRight.SRGB,
                         });
-                        quadBatch?.AddAction(new TexturedVertex2D(renderer)
+                        addAction(new TexturedVertex2D(renderer)
                         {
                             Position = screenSpaceDrawQuad.TopRight,
                             TexturePosition = new Vector2(drawRectangle.Width, 0),
                             TextureRect = textureRectangle,
                             BlendRange = blend,
-                            Colour = DrawColourInfo.Colour.TopRight.SRGB,
+                            Colour = colour.TopRight.SRGB,
                         });
-                        quadBatch?.AddAction(new TexturedVertex2D(renderer)
+                        addAction(new TexturedVertex2D(renderer)
                         {
                             Position = screenSpaceDrawQuad.TopLeft,
                             TexturePosition = Vector2.Zero,
                             TextureRect = textureRectangle,
                             BlendRange = blend,
-                            Colour = DrawColourInfo.Colour.TopLeft.SRGB,
+                            Colour = colour.TopLeft.SRGB,
                         });
                     }
 

@@ -152,7 +152,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             }, true);
 
             if (hasNumber)
-                indexInCurrentCombo.BindValueChanged(index => hitCircleText.Text = (index.NewValue + 1).ToString(), true);
+                indexInCurrentCombo.BindValueChanged(index => hitCircleText.Text = OsuHitObject.GetComboIndexString(index.NewValue), true);
 
             if (drawableObject != null)
             {

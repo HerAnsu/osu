@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
@@ -89,13 +89,15 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 {
                 }
 
+                private float triangleHeightRatio;
                 private float triangleScreenSpaceHeight;
 
                 public override void ApplyState()
                 {
                     base.ApplyState();
 
-                    triangleScreenSpaceHeight = ScreenSpaceDrawQuad.Width * Source.TriangleHeightRatio;
+                    triangleHeightRatio = Source.TriangleHeightRatio;
+                    triangleScreenSpaceHeight = ScreenSpaceDrawQuad.Width * triangleHeightRatio;
                 }
 
                 protected override void Blit(IRenderer renderer)
@@ -103,26 +105,31 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                     if (triangleScreenSpaceHeight == 0 || DrawRectangle.Width == 0 || DrawRectangle.Height == 0)
                         return;
 
-                    Vector2 inflation = new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / (DrawRectangle.Width * Source.TriangleHeightRatio));
+                    Vector2 inflation = new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / (DrawRectangle.Width * triangleHeightRatio));
+
+                    float halfWidth = ScreenSpaceDrawQuad.Width * 0.5f;
+                    Vector2 topOffset = new Vector2(halfWidth, -triangleScreenSpaceHeight);
+                    Vector2 bottomOffset = new Vector2(halfWidth, triangleScreenSpaceHeight);
 
                     Quad topTriangle = new Quad
                     (
                         ScreenSpaceDrawQuad.TopLeft,
-                        ScreenSpaceDrawQuad.TopLeft + new Vector2(ScreenSpaceDrawQuad.Width * 0.5f, -triangleScreenSpaceHeight),
-                        ScreenSpaceDrawQuad.TopLeft + new Vector2(ScreenSpaceDrawQuad.Width * 0.5f, triangleScreenSpaceHeight),
+                        ScreenSpaceDrawQuad.TopLeft + topOffset,
+                        ScreenSpaceDrawQuad.TopLeft + bottomOffset,
                         ScreenSpaceDrawQuad.TopRight
                     );
 
                     Quad bottomTriangle = new Quad
                     (
                         ScreenSpaceDrawQuad.BottomLeft,
-                        ScreenSpaceDrawQuad.BottomLeft + new Vector2(ScreenSpaceDrawQuad.Width * 0.5f, -triangleScreenSpaceHeight),
-                        ScreenSpaceDrawQuad.BottomLeft + new Vector2(ScreenSpaceDrawQuad.Width * 0.5f, triangleScreenSpaceHeight),
+                        ScreenSpaceDrawQuad.BottomLeft + topOffset,
+                        ScreenSpaceDrawQuad.BottomLeft + bottomOffset,
                         ScreenSpaceDrawQuad.BottomRight
                     );
 
-                    renderer.DrawQuad(Texture, topTriangle, DrawColourInfo.Colour, inflationPercentage: inflation);
-                    renderer.DrawQuad(Texture, bottomTriangle, DrawColourInfo.Colour, inflationPercentage: inflation);
+                    var colour = DrawColourInfo.Colour;
+                    renderer.DrawQuad(Texture, topTriangle, colour, inflationPercentage: inflation);
+                    renderer.DrawQuad(Texture, bottomTriangle, colour, inflationPercentage: inflation);
                 }
 
                 protected override bool CanDrawOpaqueInterior => false;

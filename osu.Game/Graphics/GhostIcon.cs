@@ -64,7 +64,7 @@ namespace osu.Game.Graphics
                 screenSpaceDrawQuad = Source.ScreenSpaceDrawQuad;
                 drawRectangle = new Vector4(0, 0, Source.DrawWidth, Source.DrawHeight);
                 shader = Source.ghostShader;
-                blend = new Vector2(Math.Min(Source.DrawWidth, Source.DrawHeight) / Math.Min(screenSpaceDrawQuad.Width, screenSpaceDrawQuad.Height));
+                blend = new Vector2(MathF.Min(Source.DrawWidth, Source.DrawHeight) / MathF.Min(screenSpaceDrawQuad.Width, screenSpaceDrawQuad.Height));
                 time = (float)(Source.Time.Current / Source.AnimationDuration) % 1f;
             }
 
@@ -82,15 +82,19 @@ namespace osu.Game.Graphics
                 quadBatch ??= renderer.CreateQuadBatch<TexturedVertex2D>(1, 2);
                 ghostParametersBuffer ??= renderer.CreateUniformBuffer<GhostParameters>();
 
-                ghostParametersBuffer.Data = new GhostParameters
+                var newParams = new GhostParameters
                 {
                     Time = time
                 };
+
+                if (!ghostParametersBuffer.Data.Equals(newParams))
+                    ghostParametersBuffer.Data = newParams;
 
                 shader.Bind();
                 shader.BindUniformBlock("m_GhostParameters", ghostParametersBuffer);
 
                 var vertexAction = quadBatch.AddAction;
+                var colour = DrawColourInfo.Colour;
 
                 vertexAction(new TexturedVertex2D(renderer)
                 {
@@ -98,7 +102,7 @@ namespace osu.Game.Graphics
                     TexturePosition = new Vector2(0, 1),
                     TextureRect = drawRectangle,
                     BlendRange = blend,
-                    Colour = DrawColourInfo.Colour.BottomLeft.SRGB,
+                    Colour = colour.BottomLeft.SRGB,
                 });
                 vertexAction(new TexturedVertex2D(renderer)
                 {
@@ -106,7 +110,7 @@ namespace osu.Game.Graphics
                     TexturePosition = new Vector2(1, 1),
                     TextureRect = drawRectangle,
                     BlendRange = blend,
-                    Colour = DrawColourInfo.Colour.BottomRight.SRGB,
+                    Colour = colour.BottomRight.SRGB,
                 });
                 vertexAction(new TexturedVertex2D(renderer)
                 {
@@ -114,7 +118,7 @@ namespace osu.Game.Graphics
                     TexturePosition = new Vector2(1, 0),
                     TextureRect = drawRectangle,
                     BlendRange = blend,
-                    Colour = DrawColourInfo.Colour.TopRight.SRGB,
+                    Colour = colour.TopRight.SRGB,
                 });
                 vertexAction(new TexturedVertex2D(renderer)
                 {
@@ -122,7 +126,7 @@ namespace osu.Game.Graphics
                     TexturePosition = Vector2.Zero,
                     TextureRect = drawRectangle,
                     BlendRange = blend,
-                    Colour = DrawColourInfo.Colour.TopLeft.SRGB,
+                    Colour = colour.TopLeft.SRGB,
                 });
 
                 shader.Unbind();

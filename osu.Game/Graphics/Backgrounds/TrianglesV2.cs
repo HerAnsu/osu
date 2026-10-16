@@ -246,11 +246,13 @@ namespace osu.Game.Graphics.Backgrounds
                     return;
 
                 borderDataBuffer ??= renderer.CreateUniformBuffer<TriangleBorderData>();
-                borderDataBuffer.Data = borderDataBuffer.Data with
+                var newBorderData = new TriangleBorderData
                 {
                     Thickness = thickness,
                     TexelSize = texelSize
                 };
+                if (!borderDataBuffer.Data.Equals(newBorderData))
+                    borderDataBuffer.Data = newBorderData;
 
                 shader.Bind();
                 shader.BindUniformBlock(@"m_BorderData", borderDataBuffer);
