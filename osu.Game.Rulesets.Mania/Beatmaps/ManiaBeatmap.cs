@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -35,8 +35,24 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
 
         public override IEnumerable<BeatmapStatistic> GetStatistics()
         {
-            int notes = HitObjects.Count(s => s is Note);
-            int holdNotes = HitObjects.Count(s => s is HoldNote);
+            int notes = 0;
+            int holdNotes = 0;
+
+            var hitObjects = HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                switch (hitObjects[i])
+                {
+                    case Note:
+                        notes++;
+                        break;
+
+                    case HoldNote:
+                        holdNotes++;
+                        break;
+                }
+            }
+
             int sum = Math.Max(1, notes + holdNotes);
 
             return new[]

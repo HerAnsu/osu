@@ -137,19 +137,26 @@ namespace osu.Game.Beatmaps.Formats
         /// </summary>
         private static void postProcessBreaks(Beatmap beatmap)
         {
+            if (beatmap.Breaks.Count == 0)
+                return;
+
             int currentBreak = 0;
             bool forceNewCombo = false;
+            var hitObjects = beatmap.HitObjects;
 
-            foreach (var h in beatmap.HitObjects.OfType<ConvertHitObject>())
+            for (int i = 0; i < hitObjects.Count; i++)
             {
-                while (currentBreak < beatmap.Breaks.Count && beatmap.Breaks[currentBreak].EndTime < h.StartTime)
+                if (hitObjects[i] is ConvertHitObject h)
                 {
-                    forceNewCombo = true;
-                    currentBreak++;
-                }
+                    while (currentBreak < beatmap.Breaks.Count && beatmap.Breaks[currentBreak].EndTime < h.StartTime)
+                    {
+                        forceNewCombo = true;
+                        currentBreak++;
+                    }
 
-                h.NewCombo |= forceNewCombo;
-                forceNewCombo = false;
+                    h.NewCombo |= forceNewCombo;
+                    forceNewCombo = false;
+                }
             }
         }
 
@@ -172,22 +179,31 @@ namespace osu.Game.Beatmaps.Formats
             {
                 SampleControlPoint sampleControlPoint = (beatmap.ControlPointInfo as LegacyControlPointInfo)?.SamplePointAt(hitObject.StartTime + CONTROL_POINT_LENIENCY + 1)
                                                         ?? SampleControlPoint.DEFAULT;
-                hitObject.Samples = hitObject.Samples.Select(sampleControlPoint.ApplyTo).ToList();
+                applySamplePoint(hitObject.Samples, sampleControlPoint);
+
+                int spanCount = hasRepeats.SpanCount();
+                double spanDuration = spanCount > 0 ? hasRepeats.Duration / spanCount : 0;
 
                 for (int i = 0; i < hasRepeats.NodeSamples.Count; i++)
                 {
-                    double time = hitObject.StartTime + i * hasRepeats.Duration / hasRepeats.SpanCount() + CONTROL_POINT_LENIENCY;
+                    double time = hitObject.StartTime + i * spanDuration + CONTROL_POINT_LENIENCY;
                     var nodeSamplePoint = (beatmap.ControlPointInfo as LegacyControlPointInfo)?.SamplePointAt(time) ?? SampleControlPoint.DEFAULT;
 
-                    hasRepeats.NodeSamples[i] = hasRepeats.NodeSamples[i].Select(nodeSamplePoint.ApplyTo).ToList();
+                    applySamplePoint(hasRepeats.NodeSamples[i], nodeSamplePoint);
                 }
             }
             else
             {
                 SampleControlPoint sampleControlPoint = (beatmap.ControlPointInfo as LegacyControlPointInfo)?.SamplePointAt(hitObject.GetEndTime() + CONTROL_POINT_LENIENCY)
                                                         ?? SampleControlPoint.DEFAULT;
-                hitObject.Samples = hitObject.Samples.Select(sampleControlPoint.ApplyTo).ToList();
+                applySamplePoint(hitObject.Samples, sampleControlPoint);
             }
+        }
+
+        private static void applySamplePoint(IList<HitSampleInfo> samples, SampleControlPoint sampleControlPoint)
+        {
+            for (int i = 0; i < samples.Count; i++)
+                samples[i] = sampleControlPoint.ApplyTo(samples[i]);
         }
 
         /// <summary>

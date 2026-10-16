@@ -269,10 +269,11 @@ namespace osu.Game.Screens.Select
                 {
                     // This can take time as it is a synchronous task.
                     // TODO: We're calling `GetPlayableBeatmap` multiple times every map load at song select.
-                    var playableBeatmap = beatmap.Value.GetPlayableBeatmap(ruleset.Value);
-                    var statistics = playableBeatmap.GetStatistics()
-                                                    .Select(s => new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content))
-                                                    .ToList();
+                    var playableBeatmap = beatmap.Value.GetPlayableBeatmap(ruleset.Value, Array.Empty<Mod>(), cancellationToken);
+                    var rawStats = playableBeatmap.GetStatistics();
+                    var statistics = new List<StatisticDifficulty.Data>();
+                    foreach (var s in rawStats)
+                        statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
 
                     Schedule(() =>
                     {

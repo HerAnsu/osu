@@ -1,13 +1,16 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Collections.Generic;
 using System.IO;
 using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Engines;
 using osu.Framework.IO.Stores;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Formats;
 using osu.Game.IO;
 using osu.Game.IO.Archives;
+using osu.Game.Rulesets.Osu;
 using osu.Game.Tests.Resources;
 
 namespace osu.Game.Benchmarks
@@ -15,6 +18,10 @@ namespace osu.Game.Benchmarks
     public class BenchmarkBeatmapParsing : BenchmarkTest
     {
         private readonly MemoryStream beatmapStream = new MemoryStream();
+        private readonly Consumer consumer = new Consumer();
+        private Beatmap decodedBeatmap = null!;
+        private FlatWorkingBeatmap workingBeatmap = null!;
+        private readonly OsuRuleset osuRuleset = new OsuRuleset();
 
         public override void SetUp()
         {
@@ -22,6 +29,11 @@ namespace osu.Game.Benchmarks
             using (var archive = resources.GetStream("Resources/Archives/241526 Soleily - Renatus.osz"))
             using (var reader = new ZipArchiveReader(archive))
                 reader.GetStream("Soleily - Renatus (Gamu) [Insane].osu").CopyTo(beatmapStream);
+
+            beatmapStream.Seek(0, SeekOrigin.Begin);
+            var bufferedReader = new LineBufferedReader(beatmapStream);
+            decodedBeatmap = Decoder.GetDecoder<Beatmap>(bufferedReader).Decode(bufferedReader);
+            workingBeatmap = new FlatWorkingBeatmap(decodedBeatmap);
         }
 
         [Benchmark]
@@ -32,6 +44,18 @@ namespace osu.Game.Benchmarks
 
             var decoder = Decoder.GetDecoder<Beatmap>(reader);
             return decoder.Decode(reader);
+        }
+
+        [Benchmark]
+        public IBeatmap BenchmarkPlayableBeatmapLoad()
+        {
+            return workingBeatmap.GetPlayableBeatmap(osuRuleset.RulesetInfo);
+        }
+
+        [Benchmark]
+        public void BenchmarkGetStatistics()
+        {
+            decodedBeatmap.GetStatistics().Consume(consumer);
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -114,11 +114,12 @@ namespace osu.Game.Rulesets.Objects
 
             if (this is IHasComboInformation hasCombo)
             {
-                foreach (HitObject hitObject in nestedHitObjects)
+                for (int i = 0; i < nestedHitObjects.Count; i++)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    if (cancellationToken.CanBeCanceled)
+                        cancellationToken.ThrowIfCancellationRequested();
 
-                    if (hitObject is IHasComboInformation n)
+                    if (nestedHitObjects[i] is IHasComboInformation n)
                     {
                         n.ComboIndexBindable.BindTo(hasCombo.ComboIndexBindable);
                         n.ComboIndexWithOffsetsBindable.BindTo(hasCombo.ComboIndexWithOffsetsBindable);
@@ -127,10 +128,11 @@ namespace osu.Game.Rulesets.Objects
                 }
             }
 
-            nestedHitObjects.Sort((h1, h2) => h1.StartTime.CompareTo(h2.StartTime));
+            if (nestedHitObjects.Count > 1 && !isSorted(nestedHitObjects))
+                nestedHitObjects.Sort((h1, h2) => h1.StartTime.CompareTo(h2.StartTime));
 
-            foreach (var h in nestedHitObjects)
-                h.ApplyDefaults(controlPointInfo, difficulty, cancellationToken);
+            for (int i = 0; i < nestedHitObjects.Count; i++)
+                nestedHitObjects[i].ApplyDefaults(controlPointInfo, difficulty, cancellationToken);
 
             // `ApplyDefaults()` may be called multiple times on a single hitobject.
             // to prevent subscribing to `StartTimeBindable.ValueChanged` multiple times with the same callback,
@@ -148,9 +150,20 @@ namespace osu.Game.Rulesets.Objects
             {
                 double offset = time.NewValue - time.OldValue;
 
-                foreach (var nested in nestedHitObjects)
-                    nested.StartTime += offset;
+                for (int i = 0; i < nestedHitObjects.Count; i++)
+                    nestedHitObjects[i].StartTime += offset;
             }
+        }
+
+        private static bool isSorted(List<HitObject> list)
+        {
+            for (int i = 1; i < list.Count; i++)
+            {
+                if (list[i - 1].StartTime > list[i].StartTime)
+                    return false;
+            }
+
+            return true;
         }
 
         protected virtual void ApplyDefaultsToSelf(ControlPointInfo controlPointInfo, IBeatmapDifficultyInfo difficulty)

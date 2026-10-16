@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -15,9 +15,29 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
     {
         public override IEnumerable<BeatmapStatistic> GetStatistics()
         {
-            int fruits = HitObjects.Count(s => s is Fruit);
-            int juiceStreams = HitObjects.Count(s => s is JuiceStream);
-            int bananaShowers = HitObjects.Count(s => s is BananaShower);
+            int fruits = 0;
+            int juiceStreams = 0;
+            int bananaShowers = 0;
+
+            var hitObjects = HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                switch (hitObjects[i])
+                {
+                    case Fruit:
+                        fruits++;
+                        break;
+
+                    case JuiceStream:
+                        juiceStreams++;
+                        break;
+
+                    case BananaShower:
+                        bananaShowers++;
+                        break;
+                }
+            }
+
             int sum = Math.Max(1, fruits + juiceStreams);
 
             return new[]

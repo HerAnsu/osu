@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -14,9 +14,29 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
     {
         public override IEnumerable<BeatmapStatistic> GetStatistics()
         {
-            int circles = HitObjects.Count(c => c is HitCircle);
-            int sliders = HitObjects.Count(s => s is Slider);
-            int spinners = HitObjects.Count(s => s is Spinner);
+            int circles = 0;
+            int sliders = 0;
+            int spinners = 0;
+
+            var hitObjects = HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                switch (hitObjects[i])
+                {
+                    case HitCircle:
+                        circles++;
+                        break;
+
+                    case Slider:
+                        sliders++;
+                        break;
+
+                    case Spinner:
+                        spinners++;
+                        break;
+                }
+            }
+
             int sum = Math.Max(1, circles + sliders);
 
             return new[]

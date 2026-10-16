@@ -205,20 +205,29 @@ namespace osu.Game.Rulesets.UI
         /// </summary>
         private void loadObjects(CancellationToken cancellationToken)
         {
-            foreach (TObject h in Beatmap.HitObjects)
+            var hitObjects = Beatmap.HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                AddHitObject(h);
+                if (cancellationToken.CanBeCanceled)
+                    cancellationToken.ThrowIfCancellationRequested();
+                AddHitObject(hitObjects[i]);
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.CanBeCanceled)
+                cancellationToken.ThrowIfCancellationRequested();
 
             Playfield.PostProcess();
 
-            foreach (var mod in Mods.OfType<IApplicableToDrawableHitObject>())
+            if (Mods.Count > 0)
             {
-                foreach (var drawableHitObject in Playfield.AllHitObjects)
-                    mod.ApplyToDrawableHitObject(drawableHitObject);
+                for (int i = 0; i < Mods.Count; i++)
+                {
+                    if (Mods[i] is IApplicableToDrawableHitObject mod)
+                    {
+                        foreach (var drawableHitObject in Playfield.AllHitObjects)
+                            mod.ApplyToDrawableHitObject(drawableHitObject);
+                    }
+                }
             }
         }
 

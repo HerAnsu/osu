@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 #nullable disable
@@ -287,30 +287,47 @@ namespace osu.Game.Beatmaps
             if (Beatmap.HitObjects.Count > 0 && !converter.CanConvert())
                 throw new BeatmapInvalidForRulesetException($"{nameof(Beatmaps.Beatmap)} can not be converted for the ruleset (ruleset: {ruleset.InstantiationInfo}, converter: {converter}).");
 
+            bool hasMods = mods.Count > 0;
+
             // Apply conversion mods
-            foreach (var mod in mods.OfType<IApplicableToBeatmapConverter>())
+            if (hasMods)
             {
-                token.ThrowIfCancellationRequested();
-                mod.ApplyToBeatmapConverter(converter);
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    if (mods[i] is IApplicableToBeatmapConverter convMod)
+                    {
+                        if (token.CanBeCanceled)
+                            token.ThrowIfCancellationRequested();
+                        convMod.ApplyToBeatmapConverter(converter);
+                    }
+                }
             }
 
             // Convert
             IBeatmap converted = converter.Convert(token);
 
             // Apply conversion mods to the result
-            foreach (var mod in mods.OfType<IApplicableAfterBeatmapConversion>())
+            if (hasMods)
             {
-                token.ThrowIfCancellationRequested();
-                mod.ApplyToBeatmap(converted);
-            }
-
-            // Apply difficulty mods
-            if (mods.Any(m => m is IApplicableToDifficulty))
-            {
-                foreach (var mod in mods.OfType<IApplicableToDifficulty>())
+                for (int i = 0; i < mods.Count; i++)
                 {
-                    token.ThrowIfCancellationRequested();
-                    mod.ApplyToDifficulty(converted.Difficulty);
+                    if (mods[i] is IApplicableAfterBeatmapConversion afterMod)
+                    {
+                        if (token.CanBeCanceled)
+                            token.ThrowIfCancellationRequested();
+                        afterMod.ApplyToBeatmap(converted);
+                    }
+                }
+
+                // Apply difficulty mods
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    if (mods[i] is IApplicableToDifficulty diffMod)
+                    {
+                        if (token.CanBeCanceled)
+                            token.ThrowIfCancellationRequested();
+                        diffMod.ApplyToDifficulty(converted.Difficulty);
+                    }
                 }
             }
 
@@ -318,34 +335,56 @@ namespace osu.Game.Beatmaps
 
             if (processor != null)
             {
-                foreach (var mod in mods.OfType<IApplicableToBeatmapProcessor>())
-                    mod.ApplyToBeatmapProcessor(processor);
+                if (hasMods)
+                {
+                    for (int i = 0; i < mods.Count; i++)
+                    {
+                        if (mods[i] is IApplicableToBeatmapProcessor procMod)
+                            procMod.ApplyToBeatmapProcessor(processor);
+                    }
+                }
 
                 processor.PreProcess();
             }
 
             // Compute default values for hitobjects, including creating nested hitobjects in-case they're needed
-            foreach (var obj in converted.HitObjects)
+            var convertedHitObjects = converted.HitObjects;
+            for (int i = 0; i < convertedHitObjects.Count; i++)
             {
-                token.ThrowIfCancellationRequested();
-                obj.ApplyDefaults(converted.ControlPointInfo, converted.Difficulty, token);
+                if (token.CanBeCanceled)
+                    token.ThrowIfCancellationRequested();
+                convertedHitObjects[i].ApplyDefaults(converted.ControlPointInfo, converted.Difficulty, token);
             }
 
-            foreach (var mod in mods.OfType<IApplicableToHitObject>())
+            if (hasMods)
             {
-                foreach (var obj in converted.HitObjects)
+                for (int i = 0; i < mods.Count; i++)
                 {
-                    token.ThrowIfCancellationRequested();
-                    mod.ApplyToHitObject(obj);
+                    if (mods[i] is IApplicableToHitObject hitObjectMod)
+                    {
+                        for (int j = 0; j < convertedHitObjects.Count; j++)
+                        {
+                            if (token.CanBeCanceled)
+                                token.ThrowIfCancellationRequested();
+                            hitObjectMod.ApplyToHitObject(convertedHitObjects[j]);
+                        }
+                    }
                 }
             }
 
             processor?.PostProcess();
 
-            foreach (var mod in mods.OfType<IApplicableToBeatmap>())
+            if (hasMods)
             {
-                token.ThrowIfCancellationRequested();
-                mod.ApplyToBeatmap(converted);
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    if (mods[i] is IApplicableToBeatmap beatmapMod)
+                    {
+                        if (token.CanBeCanceled)
+                            token.ThrowIfCancellationRequested();
+                        beatmapMod.ApplyToBeatmap(converted);
+                    }
+                }
             }
 
             return converted;

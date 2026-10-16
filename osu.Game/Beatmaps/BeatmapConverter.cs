@@ -70,7 +70,8 @@ namespace osu.Game.Beatmaps
 
             beatmap.BeatmapInfo = original.BeatmapInfo;
             beatmap.ControlPointInfo = original.ControlPointInfo;
-            beatmap.HitObjects = convertHitObjects(original.HitObjects, original, cancellationToken).OrderBy(s => s.StartTime).ToList();
+            var objects = convertHitObjects(original.HitObjects, original, cancellationToken);
+            beatmap.HitObjects = isSorted(objects) ? objects : objects.OrderBy(s => s.StartTime).ToList();
             beatmap.Breaks = original.Breaks;
             beatmap.AudioLeadIn = original.AudioLeadIn;
             beatmap.StackLeniency = original.StackLeniency;
@@ -94,12 +95,25 @@ namespace osu.Game.Beatmaps
             return beatmap;
         }
 
+        private static bool isSorted(List<T> hitObjects)
+        {
+            for (int i = 1; i < hitObjects.Count; i++)
+            {
+                if (hitObjects[i - 1].StartTime > hitObjects[i].StartTime)
+                    return false;
+            }
+
+            return true;
+        }
+
         private List<T> convertHitObjects(IReadOnlyList<HitObject> hitObjects, IBeatmap beatmap, CancellationToken cancellationToken)
         {
             var result = new List<T>(hitObjects.Count);
 
-            foreach (var obj in hitObjects)
+            for (int i = 0; i < hitObjects.Count; i++)
             {
+                var obj = hitObjects[i];
+
                 if (obj is T tObj)
                 {
                     result.Add(tObj);
