@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -94,8 +94,9 @@ namespace osu.Game.Rulesets.Mania.Beatmaps.Patterns.Legacy
                 if (conversionDifficulty != null)
                     return conversionDifficulty.Value;
 
-                HitObject? lastObject = Beatmap.HitObjects.LastOrDefault();
-                HitObject? firstObject = Beatmap.HitObjects.FirstOrDefault();
+                var beatmapObjects = Beatmap.HitObjects;
+                HitObject? lastObject = beatmapObjects.Count > 0 ? beatmapObjects[^1] : null;
+                HitObject? firstObject = beatmapObjects.Count > 0 ? beatmapObjects[0] : null;
 
                 // Drain time in seconds
                 int drainTime = (int)(((lastObject?.StartTime ?? 0) - (firstObject?.StartTime ?? 0) - Beatmap.TotalBreakTime) / 1000);

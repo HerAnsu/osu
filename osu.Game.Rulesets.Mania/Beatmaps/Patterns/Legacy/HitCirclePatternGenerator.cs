@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -102,9 +102,10 @@ namespace osu.Game.Rulesets.Mania.Beatmaps.Patterns.Legacy
                     return pattern;
                 }
 
-                int lastColumn = PreviousPattern.HitObjects.FirstOrDefault()?.Column ?? 0;
+                var prevObjects = PreviousPattern.HitObjects;
+                int lastColumn = prevObjects.Count > 0 ? prevObjects[0].Column : 0;
 
-                if (convertType.HasFlag(PatternType.Reverse) && PreviousPattern.HitObjects.Any())
+                if (convertType.HasFlag(PatternType.Reverse) && prevObjects.Count > 0)
                 {
                     // Generate a new pattern by copying the last hit objects in reverse-column order
                     for (int i = RandomStart; i < TotalColumns; i++)
@@ -116,7 +117,7 @@ namespace osu.Game.Rulesets.Mania.Beatmaps.Patterns.Legacy
                     return pattern;
                 }
 
-                if (convertType.HasFlag(PatternType.Cycle) && PreviousPattern.HitObjects.Count() == 1
+                if (convertType.HasFlag(PatternType.Cycle) && prevObjects.Count == 1
                                                            // If we convert to 7K + 1, let's not overload the special key
                                                            && (TotalColumns != 8 || lastColumn != 0)
                                                            // Make sure the last column was not the centre column
@@ -129,7 +130,7 @@ namespace osu.Game.Rulesets.Mania.Beatmaps.Patterns.Legacy
                     return pattern;
                 }
 
-                if (convertType.HasFlag(PatternType.ForceStack) && PreviousPattern.HitObjects.Any())
+                if (convertType.HasFlag(PatternType.ForceStack) && prevObjects.Count > 0)
                 {
                     // Generate a new pattern by placing on the already filled columns
                     for (int i = RandomStart; i < TotalColumns; i++)
@@ -141,7 +142,7 @@ namespace osu.Game.Rulesets.Mania.Beatmaps.Patterns.Legacy
                     return pattern;
                 }
 
-                if (PreviousPattern.HitObjects.Count() == 1)
+                if (prevObjects.Count == 1)
                 {
                     if (convertType.HasFlag(PatternType.Stair))
                     {
@@ -208,8 +209,10 @@ namespace osu.Game.Rulesets.Mania.Beatmaps.Patterns.Legacy
 
             var p = generateCore();
 
-            foreach (var obj in p.HitObjects)
+            var pHitObjects = p.HitObjects;
+            for (int i = 0; i < pHitObjects.Count; i++)
             {
+                var obj = pHitObjects[i];
                 if (convertType.HasFlag(PatternType.Stair) && obj.Column == TotalColumns - 1)
                     StairType = PatternType.ReverseStair;
                 if (convertType.HasFlag(PatternType.ReverseStair) && obj.Column == RandomStart)

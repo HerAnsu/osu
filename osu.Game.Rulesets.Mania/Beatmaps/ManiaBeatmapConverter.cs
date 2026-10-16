@@ -252,8 +252,9 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
                 if (conversion is HitCirclePatternGenerator || conversion is SliderPatternGenerator)
                     lastPattern = newPattern;
 
-                foreach (var obj in newPattern.HitObjects)
-                    yield return obj;
+                var patternObjects = newPattern.HitObjects;
+                for (int i = 0; i < patternObjects.Count; i++)
+                    yield return patternObjects[i];
             }
         }
 

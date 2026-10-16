@@ -72,17 +72,59 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
         /// <remarks>
         /// If multiple objects have the same start time, the ordering is preserved (it is a stable sorting).
         /// </remarks>
+        public static List<PalpableCatchHitObject> GetPalpableObjects(IReadOnlyList<HitObject> hitObjects)
+        {
+            var list = new List<PalpableCatchHitObject>();
+
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                var h = hitObjects[i];
+
+                if (h is PalpableCatchHitObject palpable)
+                    list.Add(palpable);
+
+                var nested = h.NestedHitObjects;
+                for (int j = 0; j < nested.Count; j++)
+                {
+                    if (nested[j] is PalpableCatchHitObject nestedPalpable)
+                        list.Add(nestedPalpable);
+                }
+            }
+
+            bool isSorted = true;
+            for (int i = 1; i < list.Count; i++)
+            {
+                if (list[i].StartTime < list[i - 1].StartTime)
+                {
+                    isSorted = false;
+                    break;
+                }
+            }
+
+            if (!isSorted)
+                return list.OrderBy(h => h.StartTime).ToList();
+
+            return list;
+        }
+
         public static IEnumerable<PalpableCatchHitObject> GetPalpableObjects(IEnumerable<HitObject> hitObjects)
         {
+            if (hitObjects is IReadOnlyList<HitObject> list)
+                return GetPalpableObjects(list);
+
             return hitObjects.SelectMany(selectPalpableObjects).OrderBy(h => h.StartTime);
 
-            IEnumerable<PalpableCatchHitObject> selectPalpableObjects(HitObject h)
+            static IEnumerable<PalpableCatchHitObject> selectPalpableObjects(HitObject h)
             {
                 if (h is PalpableCatchHitObject palpable)
                     yield return palpable;
 
-                foreach (var nested in h.NestedHitObjects.OfType<PalpableCatchHitObject>())
-                    yield return nested;
+                var nested = h.NestedHitObjects;
+                for (int j = 0; j < nested.Count; j++)
+                {
+                    if (nested[j] is PalpableCatchHitObject nestedPalpable)
+                        yield return nestedPalpable;
+                }
             }
         }
     }

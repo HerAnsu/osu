@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -64,7 +64,7 @@ namespace osu.Game.Rulesets.Mania.Beatmaps.Patterns.Legacy
         {
             var originalPattern = generate();
 
-            if (originalPattern.HitObjects.Count() == 1)
+            if (originalPattern.HitObjects.Count == 1)
             {
                 yield return originalPattern;
 
@@ -77,8 +77,10 @@ namespace osu.Game.Rulesets.Mania.Beatmaps.Patterns.Legacy
             var intermediatePattern = new Pattern();
             var endTimePattern = new Pattern();
 
-            foreach (var obj in originalPattern.HitObjects)
+            var originalObjects = originalPattern.HitObjects;
+            for (int i = 0; i < originalObjects.Count; i++)
             {
+                var obj = originalObjects[i];
                 if (EndTime != (int)Math.Round(obj.GetEndTime()))
                     intermediatePattern.Add(obj);
                 else

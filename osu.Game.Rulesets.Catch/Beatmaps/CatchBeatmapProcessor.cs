@@ -1,7 +1,8 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using osu.Game.Beatmaps;
 using osu.Game.Rulesets.Catch.Objects;
@@ -28,11 +29,15 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
 
             // For sanity, ensures that both the first hitobject and the first hitobject after a banana shower start a new combo.
             // This is normally enforced by the legacy decoder, but is not enforced by the editor.
-            foreach (var obj in Beatmap.HitObjects.OfType<IHasComboInformation>())
+            var hitObjects = Beatmap.HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
             {
-                if (obj is not BananaShower && (lastObj == null || lastObj is BananaShower))
-                    obj.NewCombo = true;
-                lastObj = obj;
+                if (hitObjects[i] is IHasComboInformation obj)
+                {
+                    if (obj is not BananaShower && (lastObj == null || lastObj is BananaShower))
+                        obj.NewCombo = true;
+                    lastObj = obj;
+                }
             }
 
             base.PreProcess();
@@ -45,17 +50,26 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
             ApplyPositionOffsets(Beatmap);
 
             int index = 0;
+            var hitObjects = Beatmap.HitObjects;
 
-            foreach (var obj in Beatmap.HitObjects.OfType<CatchHitObject>())
+            for (int i = 0; i < hitObjects.Count; i++)
             {
-                obj.IndexInBeatmap = index;
-                foreach (var nested in obj.NestedHitObjects.OfType<CatchHitObject>())
-                    nested.IndexInBeatmap = index;
+                if (hitObjects[i] is CatchHitObject obj)
+                {
+                    obj.IndexInBeatmap = index;
+                    var nestedObjects = obj.NestedHitObjects;
 
-                if (obj.LastInCombo && obj.NestedHitObjects.LastOrDefault() is IHasComboInformation lastNested)
-                    lastNested.LastInCombo = true;
+                    for (int j = 0; j < nestedObjects.Count; j++)
+                    {
+                        if (nestedObjects[j] is CatchHitObject nested)
+                            nested.IndexInBeatmap = index;
+                    }
 
-                index++;
+                    if (obj.LastInCombo && nestedObjects.Count > 0 && nestedObjects[^1] is IHasComboInformation lastNested)
+                        lastNested.LastInCombo = true;
+
+                    index++;
+                }
             }
         }
 
@@ -65,9 +79,13 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
 
             float? lastPosition = null;
             double lastStartTime = 0;
+            var hitObjects = beatmap.HitObjects;
 
-            foreach (var obj in beatmap.HitObjects.OfType<CatchHitObject>())
+            for (int i = 0; i < hitObjects.Count; i++)
             {
+                if (hitObjects[i] is not CatchHitObject obj)
+                    continue;
+
                 obj.XOffset = 0;
 
                 switch (obj)
@@ -78,12 +96,16 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
                         break;
 
                     case BananaShower bananaShower:
-                        foreach (var banana in bananaShower.NestedHitObjects.OfType<Banana>())
+                        var bananaNested = bananaShower.NestedHitObjects;
+                        for (int j = 0; j < bananaNested.Count; j++)
                         {
-                            banana.XOffset = (float)(rng.NextDouble() * CatchPlayfield.WIDTH);
-                            rng.Next(); // osu!stable retrieved a random banana type
-                            rng.Next(); // osu!stable retrieved a random banana rotation
-                            rng.Next(); // osu!stable retrieved a random banana colour
+                            if (bananaNested[j] is Banana banana)
+                            {
+                                banana.XOffset = (float)(rng.NextDouble() * CatchPlayfield.WIDTH);
+                                rng.Next(); // osu!stable retrieved a random banana type
+                                rng.Next(); // osu!stable retrieved a random banana rotation
+                                rng.Next(); // osu!stable retrieved a random banana colour
+                            }
                         }
 
                         break;
@@ -95,9 +117,10 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
                         // Todo: BUG!! Stable attempted to use the end time of the stream, but referenced it too early in execution and used the start time instead.
                         lastStartTime = juiceStream.StartTime;
 
-                        foreach (var nested in juiceStream.NestedHitObjects)
+                        var juiceNested = juiceStream.NestedHitObjects;
+                        for (int j = 0; j < juiceNested.Count; j++)
                         {
-                            var catchObject = (CatchHitObject)nested;
+                            var catchObject = (CatchHitObject)juiceNested[j];
                             catchObject.XOffset = 0;
 
                             if (catchObject is TinyDroplet)
@@ -211,9 +234,14 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
 
         private static void initialiseHyperDash(IBeatmap beatmap)
         {
-            var palpableObjects = CatchBeatmap.GetPalpableObjects(beatmap.HitObjects)
-                                              .Where(h => h is Fruit || (h is Droplet && h is not TinyDroplet))
-                                              .ToArray();
+            var allPalpable = CatchBeatmap.GetPalpableObjects(beatmap.HitObjects);
+            var palpableObjects = new List<PalpableCatchHitObject>(allPalpable.Count);
+            for (int i = 0; i < allPalpable.Count; i++)
+            {
+                var h = allPalpable[i];
+                if (h is Fruit || (h is Droplet && h is not TinyDroplet))
+                    palpableObjects.Add(h);
+            }
 
             double halfCatcherWidth = Catcher.CalculateCatchWidth(beatmap.Difficulty) / 2;
 
@@ -225,7 +253,7 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
             int lastDirection = 0;
             double lastExcess = halfCatcherWidth;
 
-            for (int i = 0; i < palpableObjects.Length - 1; i++)
+            for (int i = 0; i < palpableObjects.Count - 1; i++)
             {
                 var currentObject = palpableObjects[i];
                 var nextObject = palpableObjects[i + 1];
