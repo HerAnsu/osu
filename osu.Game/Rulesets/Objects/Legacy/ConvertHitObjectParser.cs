@@ -653,14 +653,25 @@ namespace osu.Game.Rulesets.Objects.Legacy
             return soundTypes;
         }
 
+        private static readonly LegacyHitSampleInfo default_normal_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_NORMAL, null, 0, true, 0, false);
+        private static readonly LegacyHitSampleInfo default_finish_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_FINISH, null, 0, true, 0, false);
+        private static readonly LegacyHitSampleInfo default_whistle_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_WHISTLE, null, 0, true, 0, false);
+        private static readonly LegacyHitSampleInfo default_clap_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_CLAP, null, 0, true, 0, false);
+
         private static void populateSamples(ICollection<HitSampleInfo> soundTypes, LegacyHitSoundType type, SampleBankInfo bankInfo)
         {
             if (string.IsNullOrEmpty(bankInfo.Filename))
             {
-                soundTypes.Add(new LegacyHitSampleInfo(HitSampleInfo.HIT_NORMAL, bankInfo.BankForNormal, bankInfo.Volume, true, bankInfo.CustomSampleBank,
-                    // if the sound type doesn't have the Normal flag set, attach it anyway as a layered sample.
-                    // None also counts as a normal non-layered sample: https://osu.ppy.sh/help/wiki/osu!_File_Formats/Osu_(file_format)#hitsounds
-                    type != LegacyHitSoundType.None && (type & LegacyHitSoundType.Normal) == 0));
+                bool isLayered = type != LegacyHitSoundType.None && (type & LegacyHitSoundType.Normal) == 0;
+
+                if (bankInfo.BankForNormal == null && bankInfo.Volume == 0 && bankInfo.CustomSampleBank == 0 && !isLayered)
+                {
+                    soundTypes.Add(default_normal_sample);
+                }
+                else
+                {
+                    soundTypes.Add(new LegacyHitSampleInfo(HitSampleInfo.HIT_NORMAL, bankInfo.BankForNormal, bankInfo.Volume, true, bankInfo.CustomSampleBank, isLayered));
+                }
             }
             else
             {
@@ -668,13 +679,28 @@ namespace osu.Game.Rulesets.Objects.Legacy
             }
 
             if ((type & LegacyHitSoundType.Finish) != 0)
-                soundTypes.Add(new LegacyHitSampleInfo(HitSampleInfo.HIT_FINISH, bankInfo.BankForAdditions, bankInfo.Volume, bankInfo.EditorAutoBank, bankInfo.CustomSampleBank));
+            {
+                if (bankInfo.BankForAdditions == null && bankInfo.Volume == 0 && bankInfo.EditorAutoBank && bankInfo.CustomSampleBank == 0)
+                    soundTypes.Add(default_finish_sample);
+                else
+                    soundTypes.Add(new LegacyHitSampleInfo(HitSampleInfo.HIT_FINISH, bankInfo.BankForAdditions, bankInfo.Volume, bankInfo.EditorAutoBank, bankInfo.CustomSampleBank));
+            }
 
             if ((type & LegacyHitSoundType.Whistle) != 0)
-                soundTypes.Add(new LegacyHitSampleInfo(HitSampleInfo.HIT_WHISTLE, bankInfo.BankForAdditions, bankInfo.Volume, bankInfo.EditorAutoBank, bankInfo.CustomSampleBank));
+            {
+                if (bankInfo.BankForAdditions == null && bankInfo.Volume == 0 && bankInfo.EditorAutoBank && bankInfo.CustomSampleBank == 0)
+                    soundTypes.Add(default_whistle_sample);
+                else
+                    soundTypes.Add(new LegacyHitSampleInfo(HitSampleInfo.HIT_WHISTLE, bankInfo.BankForAdditions, bankInfo.Volume, bankInfo.EditorAutoBank, bankInfo.CustomSampleBank));
+            }
 
             if ((type & LegacyHitSoundType.Clap) != 0)
-                soundTypes.Add(new LegacyHitSampleInfo(HitSampleInfo.HIT_CLAP, bankInfo.BankForAdditions, bankInfo.Volume, bankInfo.EditorAutoBank, bankInfo.CustomSampleBank));
+            {
+                if (bankInfo.BankForAdditions == null && bankInfo.Volume == 0 && bankInfo.EditorAutoBank && bankInfo.CustomSampleBank == 0)
+                    soundTypes.Add(default_clap_sample);
+                else
+                    soundTypes.Add(new LegacyHitSampleInfo(HitSampleInfo.HIT_CLAP, bankInfo.BankForAdditions, bankInfo.Volume, bankInfo.EditorAutoBank, bankInfo.CustomSampleBank));
+            }
         }
 
         private class SampleBankInfo

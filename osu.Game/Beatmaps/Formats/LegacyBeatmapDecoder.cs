@@ -97,6 +97,12 @@ namespace osu.Game.Beatmaps.Formats
 
             ApplyLegacyDefaults(this.beatmap);
 
+            if (stream.Length is long streamLength and > 0)
+            {
+                int estimatedHitObjects = Math.Clamp((int)(streamLength / 40), 64, 8192);
+                this.beatmap.HitObjects.EnsureCapacity(estimatedHitObjects);
+            }
+
             base.ParseStreamInto(stream, isPrimaryStream, beatmap);
 
             applyDifficultyRestrictions(beatmap.Difficulty, beatmap);

@@ -25,6 +25,11 @@ namespace osu.Game.IO
         }
 
         /// <summary>
+        /// The length of the underlying stream in bytes, if seekable.
+        /// </summary>
+        public long? Length => streamReader.BaseStream.CanSeek ? streamReader.BaseStream.Length : null;
+
+        /// <summary>
         /// Reads the next line from the stream without consuming it.
         /// Subsequent calls to <see cref="PeekLine"/> without a <see cref="ReadLine"/> will return the same string.
         /// </summary>

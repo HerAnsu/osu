@@ -300,10 +300,17 @@ namespace osu.Game.Beatmaps.Formats
             {
                 if (hitSampleInfo is ConvertHitObjectParser.LegacyHitSampleInfo legacy)
                 {
+                    int targetCustomSampleBank = legacy.CustomSampleBank > 0 ? legacy.CustomSampleBank : CustomSampleBank;
+                    int targetVolume = hitSampleInfo.Volume > 0 ? hitSampleInfo.Volume : SampleVolume;
+                    string targetBank = legacy.BankSpecified ? legacy.Bank : SampleBank;
+
+                    if (legacy.BankSpecified && targetCustomSampleBank == legacy.CustomSampleBank && targetVolume == legacy.Volume && targetBank == legacy.Bank)
+                        return hitSampleInfo;
+
                     return legacy.With(
-                        newCustomSampleBank: legacy.CustomSampleBank > 0 ? legacy.CustomSampleBank : CustomSampleBank,
-                        newVolume: hitSampleInfo.Volume > 0 ? hitSampleInfo.Volume : SampleVolume,
-                        newBank: legacy.BankSpecified ? legacy.Bank : SampleBank
+                        newCustomSampleBank: targetCustomSampleBank,
+                        newVolume: targetVolume,
+                        newBank: targetBank
                     );
                 }
 
