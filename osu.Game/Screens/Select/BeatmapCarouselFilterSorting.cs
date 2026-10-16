@@ -30,7 +30,7 @@ namespace osu.Game.Screens.Select
 
             bool groupedSets = BeatmapCarouselFilterGrouping.ShouldGroupBeatmapsTogether(criteria);
 
-            BeatmapItemsCount = items.Count();
+            BeatmapItemsCount = items is IReadOnlyCollection<CarouselItem> coll ? coll.Count : items.Count();
 
             return items.Order(Comparer<CarouselItem>.Create((a, b) =>
             {
@@ -143,17 +143,33 @@ namespace osu.Game.Screens.Select
 
         private static int compareUsingAggregateMax(BeatmapInfo a, BeatmapInfo b, Func<BeatmapInfo, double> func)
         {
-            var aMatchedBeatmaps = a.BeatmapSet!.Beatmaps.Where(bb => !bb.Hidden);
-            var bMatchedBeatmaps = b.BeatmapSet!.Beatmaps.Where(bb => !bb.Hidden);
+            bool aHasValue = tryGetAggregateMax(a.BeatmapSet!.Beatmaps, func, out double aMax);
+            bool bHasValue = tryGetAggregateMax(b.BeatmapSet!.Beatmaps, func, out double bMax);
 
-            bool aAny = aMatchedBeatmaps.Any();
-            bool bAny = bMatchedBeatmaps.Any();
+            if (!aHasValue && !bHasValue) return 0;
+            if (!aHasValue) return -1;
+            if (!bHasValue) return 1;
 
-            if (!aAny && !bAny) return 0;
-            if (!aAny) return -1;
-            if (!bAny) return 1;
+            return aMax.CompareTo(bMax);
+        }
 
-            return aMatchedBeatmaps.Max(func).CompareTo(bMatchedBeatmaps.Max(func));
+        private static bool tryGetAggregateMax(IList<BeatmapInfo> beatmaps, Func<BeatmapInfo, double> func, out double max)
+        {
+            max = double.NegativeInfinity;
+            bool any = false;
+
+            for (int i = 0; i < beatmaps.Count; i++)
+            {
+                var b = beatmaps[i];
+                if (b.Hidden) continue;
+
+                double val = func(b);
+                if (!any || val > max)
+                    max = val;
+                any = true;
+            }
+
+            return any;
         }
     }
 }

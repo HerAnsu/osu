@@ -56,7 +56,20 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// All control points, of all types.
         /// </summary>
         [JsonIgnore]
-        public IEnumerable<ControlPoint> AllControlPoints => Groups.SelectMany(g => g.ControlPoints).ToArray();
+        public IEnumerable<ControlPoint> AllControlPoints
+        {
+            get
+            {
+                var list = new List<ControlPoint>();
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    var cps = groups[i].ControlPoints;
+                    for (int j = 0; j < cps.Count; j++)
+                        list.Add(cps[j]);
+                }
+                return list;
+            }
+        }
 
         /// <summary>
         /// Finds the effect control point that is active at <paramref name="time"/>.
@@ -324,6 +337,21 @@ namespace osu.Game.Beatmaps.ControlPoints
         public static T BinarySearchWithFallback<T>(IReadOnlyList<T> list, double time, T fallback)
             where T : class, IControlPoint
         {
+            ArgumentNullException.ThrowIfNull(list);
+
+            int count = list.Count;
+            if (count == 0)
+                return fallback;
+
+            if (count == 1)
+                return time >= list[0].Time ? list[0] : fallback;
+
+            if (time >= list[^1].Time)
+                return list[^1];
+
+            if (time < list[0].Time)
+                return fallback;
+
             return BinarySearch(list, time) ?? fallback;
         }
 
@@ -337,6 +365,19 @@ namespace osu.Game.Beatmaps.ControlPoints
             where T : class, IControlPoint
         {
             ArgumentNullException.ThrowIfNull(list);
+
+            int count = list.Count;
+            if (count == 0)
+                return null;
+
+            if (count == 1)
+                return time >= list[0].Time ? list[0] : null;
+
+            if (time >= list[^1].Time)
+                return list[^1];
+
+            if (time < list[0].Time)
+                return null;
 
             int index = BinarySearch(list, time, EqualitySelection.Rightmost);
 

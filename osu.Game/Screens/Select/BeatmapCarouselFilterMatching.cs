@@ -27,15 +27,13 @@ namespace osu.Game.Screens.Select
         {
             var criteria = getCriteria();
 
-            return matchItems(items, criteria).ToList();
-        }, cancellationToken).ConfigureAwait(false);
-
-        private IEnumerable<CarouselItem> matchItems(IEnumerable<CarouselItem> items, FilterCriteria criteria)
-        {
-            int countMatching = 0;
+            int initialCapacity = items is IReadOnlyCollection<CarouselItem> coll ? coll.Count : 32;
+            var matched = new List<CarouselItem>(initialCapacity);
 
             foreach (var item in items)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 var beatmap = (BeatmapInfo)item.Model;
 
                 if (beatmap.Hidden)
@@ -44,12 +42,12 @@ namespace osu.Game.Screens.Select
                 if (!CheckCriteriaMatch(beatmap, criteria))
                     continue;
 
-                countMatching++;
-                yield return item;
+                matched.Add(item);
             }
 
-            BeatmapItemsCount = countMatching;
-        }
+            BeatmapItemsCount = matched.Count;
+            return matched;
+        }, cancellationToken).ConfigureAwait(false);
 
         public static bool CheckCriteriaMatch(BeatmapInfo beatmap, FilterCriteria criteria)
         {
@@ -74,87 +72,120 @@ namespace osu.Game.Screens.Select
                     match = (beatmap.OnlineID == criteria.SearchNumber.Value) ||
                             (beatmap.BeatmapSet?.OnlineID == criteria.SearchNumber.Value);
                 }
+
+                if (!match) return false;
             }
 
-            if (!match) return false;
+            if (criteria.StarDifficulty.HasFilter && !criteria.StarDifficulty.IsInRange(beatmap.StarRating.FloorToDecimalDigits(2)))
+                return false;
+            if (criteria.ApproachRate.HasFilter && !criteria.ApproachRate.IsInRange(beatmap.Difficulty.ApproachRate))
+                return false;
+            if (criteria.DrainRate.HasFilter && !criteria.DrainRate.IsInRange(beatmap.Difficulty.DrainRate))
+                return false;
+            if (criteria.CircleSize.HasFilter && !criteria.CircleSize.IsInRange(beatmap.Difficulty.CircleSize))
+                return false;
+            if (criteria.OverallDifficulty.HasFilter && !criteria.OverallDifficulty.IsInRange(beatmap.Difficulty.OverallDifficulty))
+                return false;
+            if (criteria.Length.HasFilter && !criteria.Length.IsInRange(beatmap.Length))
+                return false;
+            if (criteria.LastPlayed.HasFilter && !criteria.LastPlayed.IsInRange(beatmap.LastPlayed ?? DateTimeOffset.MinValue))
+                return false;
+            if (criteria.DateRanked.HasFilter && (beatmap.BeatmapSet?.DateRanked == null || !criteria.DateRanked.IsInRange(beatmap.BeatmapSet.DateRanked.Value)))
+                return false;
+            if (criteria.DateSubmitted.HasFilter && (beatmap.BeatmapSet?.DateSubmitted == null || !criteria.DateSubmitted.IsInRange(beatmap.BeatmapSet.DateSubmitted.Value)))
+                return false;
+            if (criteria.BPM.HasFilter && !criteria.BPM.IsInRange(beatmap.BPM))
+                return false;
+            if (criteria.BeatDivisor.HasFilter && !criteria.BeatDivisor.IsInRange(beatmap.BeatDivisor))
+                return false;
+            if (criteria.OnlineStatus.HasFilter && !criteria.OnlineStatus.IsInRange(beatmap.Status))
+                return false;
 
-            match &= !criteria.StarDifficulty.HasFilter || criteria.StarDifficulty.IsInRange(beatmap.StarRating.FloorToDecimalDigits(2));
-            match &= !criteria.ApproachRate.HasFilter || criteria.ApproachRate.IsInRange(beatmap.Difficulty.ApproachRate);
-            match &= !criteria.DrainRate.HasFilter || criteria.DrainRate.IsInRange(beatmap.Difficulty.DrainRate);
-            match &= !criteria.CircleSize.HasFilter || criteria.CircleSize.IsInRange(beatmap.Difficulty.CircleSize);
-            match &= !criteria.OverallDifficulty.HasFilter || criteria.OverallDifficulty.IsInRange(beatmap.Difficulty.OverallDifficulty);
-            match &= !criteria.Length.HasFilter || criteria.Length.IsInRange(beatmap.Length);
-            match &= !criteria.LastPlayed.HasFilter || criteria.LastPlayed.IsInRange(beatmap.LastPlayed ?? DateTimeOffset.MinValue);
-            match &= !criteria.DateRanked.HasFilter || (beatmap.BeatmapSet?.DateRanked != null && criteria.DateRanked.IsInRange(beatmap.BeatmapSet.DateRanked.Value));
-            match &= !criteria.DateSubmitted.HasFilter || (beatmap.BeatmapSet?.DateSubmitted != null && criteria.DateSubmitted.IsInRange(beatmap.BeatmapSet.DateSubmitted.Value));
-            match &= !criteria.BPM.HasFilter || criteria.BPM.IsInRange(beatmap.BPM);
-
-            match &= !criteria.BeatDivisor.HasFilter || criteria.BeatDivisor.IsInRange(beatmap.BeatDivisor);
-            match &= !criteria.OnlineStatus.HasFilter || criteria.OnlineStatus.IsInRange(beatmap.Status);
-
-            if (!match) return false;
-
-            match &= !criteria.Creator.HasFilter || criteria.Creator.Matches(beatmap.Metadata.Author.Username);
+            if (criteria.Creator.HasFilter && !criteria.Creator.Matches(beatmap.Metadata.Author.Username))
+                return false;
 
             if (criteria.Artist.HasFilter)
             {
                 if (criteria.Artist.ExcludeTerm)
-                    match &= criteria.Artist.Matches(beatmap.Metadata.Artist) && criteria.Artist.Matches(beatmap.Metadata.ArtistUnicode);
+                {
+                    if (!criteria.Artist.Matches(beatmap.Metadata.Artist) || !criteria.Artist.Matches(beatmap.Metadata.ArtistUnicode))
+                        return false;
+                }
                 else
-                    match &= criteria.Artist.Matches(beatmap.Metadata.Artist) || criteria.Artist.Matches(beatmap.Metadata.ArtistUnicode);
+                {
+                    if (!criteria.Artist.Matches(beatmap.Metadata.Artist) && !criteria.Artist.Matches(beatmap.Metadata.ArtistUnicode))
+                        return false;
+                }
             }
 
             if (criteria.Title.HasFilter)
             {
                 if (criteria.Title.ExcludeTerm)
-                    match &= criteria.Title.Matches(beatmap.Metadata.Title) && criteria.Title.Matches(beatmap.Metadata.TitleUnicode);
+                {
+                    if (!criteria.Title.Matches(beatmap.Metadata.Title) || !criteria.Title.Matches(beatmap.Metadata.TitleUnicode))
+                        return false;
+                }
                 else
-                    match &= criteria.Title.Matches(beatmap.Metadata.Title) || criteria.Title.Matches(beatmap.Metadata.TitleUnicode);
+                {
+                    if (!criteria.Title.Matches(beatmap.Metadata.Title) && !criteria.Title.Matches(beatmap.Metadata.TitleUnicode))
+                        return false;
+                }
             }
 
-            match &= !criteria.DifficultyName.HasFilter || criteria.DifficultyName.Matches(beatmap.DifficultyName);
-            match &= !criteria.Source.HasFilter || criteria.Source.Matches(beatmap.Metadata.Source);
+            if (criteria.DifficultyName.HasFilter && !criteria.DifficultyName.Matches(beatmap.DifficultyName))
+                return false;
 
-            if (criteria.UserTags.Any())
+            if (criteria.Source.HasFilter && !criteria.Source.Matches(beatmap.Metadata.Source))
+                return false;
+
+            if (criteria.UserTags.Count > 0)
             {
-                foreach (var tagFilter in criteria.UserTags)
+                var userTags = beatmap.Metadata.UserTags;
+                for (int i = 0; i < criteria.UserTags.Count; i++)
                 {
+                    var tagFilter = criteria.UserTags[i];
                     if (tagFilter.ExcludeTerm)
                     {
-                        // if `ExcludeTerm` is true, `Matches()` will return true if a user tag *doesn't match* the excluded term.
-                        // thus, every user tag must pass this filter.
-                        foreach (string tag in beatmap.Metadata.UserTags)
-                            match &= tagFilter.Matches(tag);
+                        for (int j = 0; j < userTags.Count; j++)
+                        {
+                            if (!tagFilter.Matches(userTags[j]))
+                                return false;
+                        }
                     }
                     else
                     {
-                        // if `ExcludeTerm` is false, `Matches()` will return true if a user tag *matches* the expected term.
-                        // the expected behaviour is that a beatmap should be displayed if at least one of the user tags passes the filter.
                         bool anyTagMatched = false;
+                        for (int j = 0; j < userTags.Count; j++)
+                        {
+                            if (tagFilter.Matches(userTags[j]))
+                            {
+                                anyTagMatched = true;
+                                break;
+                            }
+                        }
 
-                        foreach (string tag in beatmap.Metadata.UserTags)
-                            anyTagMatched |= tagFilter.Matches(tag);
-
-                        match &= anyTagMatched;
+                        if (!anyTagMatched)
+                            return false;
                     }
                 }
             }
 
-            match &= !criteria.UserStarDifficulty.HasFilter || criteria.UserStarDifficulty.IsInRange(beatmap.StarRating);
+            if (criteria.UserStarDifficulty.HasFilter && !criteria.UserStarDifficulty.IsInRange(beatmap.StarRating))
+                return false;
 
-            if (!match) return false;
+            if (criteria.CollectionBeatmapMD5Hashes != null && !criteria.CollectionBeatmapMD5Hashes.Contains(beatmap.MD5Hash))
+                return false;
 
-            match &= criteria.CollectionBeatmapMD5Hashes?.Contains(beatmap.MD5Hash) ?? true;
-            if (match && criteria.RulesetCriteria != null)
-                match &= criteria.RulesetCriteria.Matches(beatmap, criteria);
+            if (criteria.RulesetCriteria != null && !criteria.RulesetCriteria.Matches(beatmap, criteria))
+                return false;
 
-            if (match && criteria.HasOnlineID == true)
-                match &= beatmap.OnlineID >= 0;
+            if (criteria.HasOnlineID == true && beatmap.OnlineID < 0)
+                return false;
 
-            if (match && criteria.BeatmapSetId != null)
-                match &= criteria.BeatmapSetId == beatmap.BeatmapSet?.OnlineID;
+            if (criteria.BeatmapSetId != null && criteria.BeatmapSetId != beatmap.BeatmapSet?.OnlineID)
+                return false;
 
-            return match;
+            return true;
         }
     }
 }

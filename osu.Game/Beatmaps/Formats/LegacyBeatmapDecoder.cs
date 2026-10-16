@@ -101,7 +101,19 @@ namespace osu.Game.Beatmaps.Formats
             // Unfortunately there are ranked maps in this state (example: https://osu.ppy.sh/s/594828).
             // OrderBy is used to guarantee that the parsing order of hitobjects with equal start times is maintained (stably-sorted)
             // The parsing order of hitobjects matters in mania difficulty calculation
-            this.beatmap.HitObjects = this.beatmap.HitObjects.OrderBy(h => h.StartTime).ToList();
+            var hitObjects = this.beatmap.HitObjects;
+            bool isSorted = true;
+            for (int i = 1; i < hitObjects.Count; i++)
+            {
+                if (hitObjects[i].StartTime < hitObjects[i - 1].StartTime)
+                {
+                    isSorted = false;
+                    break;
+                }
+            }
+
+            if (!isSorted)
+                this.beatmap.HitObjects = hitObjects.OrderBy(h => h.StartTime).ToList();
 
             postProcessBreaks(this.beatmap);
 

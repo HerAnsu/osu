@@ -310,7 +310,19 @@ namespace osu.Game.Rulesets.Objects
         {
             ensureValid();
 
-            return segmentEndDistances.Select(d => Distance > 0 && double.IsFinite(Distance) ? d / Distance : 0.0);
+            if (segmentEndDistances.Length == 0)
+                return Array.Empty<double>();
+
+            double dist = Distance;
+            if (dist <= 0 || !double.IsFinite(dist))
+                return new double[segmentEndDistances.Length];
+
+            double invDist = 1.0 / dist;
+            double[] ends = new double[segmentEndDistances.Length];
+            for (int i = 0; i < ends.Length; i++)
+                ends[i] = segmentEndDistances[i] * invDist;
+
+            return ends;
         }
 
         private void invalidate()
@@ -367,17 +379,27 @@ namespace osu.Game.Rulesets.Objects
                         calculatedPath.Add(segmentVertices[0]);
                     else if (segmentVertices.Length > 1)
                     {
-                        List<Vector2> subPath = calculateSubPath(segmentVertices, segmentType);
+                        if (segmentType.Type == SplineType.Linear)
+                        {
+                            bool skipFirst = calculatedPath.Count > 0 && calculatedPath[^1] == segmentVertices[0];
+                            ReadOnlySpan<Vector2> subSpan = skipFirst ? segmentVertices.Slice(1) : segmentVertices;
+                            calculatedPath.EnsureCapacity(calculatedPath.Count + subSpan.Length);
+                            calculatedPath.AddRange(subSpan);
+                        }
+                        else
+                        {
+                            List<Vector2> subPath = calculateSubPath(segmentVertices, segmentType);
 
-                        // Skip the first vertex if it is the same as the last vertex from the previous segment
-                        bool skipFirst = calculatedPath.Count > 0 && subPath.Count > 0 && calculatedPath[^1] == subPath[0];
-                        ReadOnlySpan<Vector2> subSpan = CollectionsMarshal.AsSpan(subPath);
+                            // Skip the first vertex if it is the same as the last vertex from the previous segment
+                            bool skipFirst = calculatedPath.Count > 0 && subPath.Count > 0 && calculatedPath[^1] == subPath[0];
+                            ReadOnlySpan<Vector2> subSpan = CollectionsMarshal.AsSpan(subPath);
 
-                        if (skipFirst)
-                            subSpan = subSpan.Slice(1);
+                            if (skipFirst)
+                                subSpan = subSpan.Slice(1);
 
-                        calculatedPath.EnsureCapacity(calculatedPath.Count + subSpan.Length);
-                        calculatedPath.AddRange(subSpan);
+                            calculatedPath.EnsureCapacity(calculatedPath.Count + subSpan.Length);
+                            calculatedPath.AddRange(subSpan);
+                        }
                     }
 
                     if (i > 0)
