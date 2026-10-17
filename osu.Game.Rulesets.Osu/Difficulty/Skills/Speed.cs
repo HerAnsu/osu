@@ -21,6 +21,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
     {
         private readonly List<double> sliderStrains = new List<double>();
 
+        public override void EnsureCapacity(int expectedHitObjects)
+        {
+            base.EnsureCapacity(expectedHitObjects);
+            if (expectedHitObjects / 2 > sliderStrains.Capacity)
+                sliderStrains.EnsureCapacity(expectedHitObjects / 2);
+        }
+
         private double currentStrain;
 
         protected override double HarmonicScale => 20;

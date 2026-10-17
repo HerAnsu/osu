@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Objects;
@@ -177,6 +178,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// <summary>
         /// Returns how possible is it to doubletap this object together with the next one and get perfect judgement in range from 0 to 1
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public double CalculateDoubleTapFeasibility(OsuDifficultyHitObject? nextObj)
         {
             if (nextObj == null) return 0;
@@ -352,9 +354,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                     // There is both a lazy end position as well as the actual end slider position. We assume the player takes the simpler movement.
                     // For sliders that are circular, the lazy end position may actually be farther away than the sliders true end.
                     // This code is designed to prevent buffing situations where lazy end is actually a less efficient movement.
-                    Vector2 lazyMovement = Vector2.Subtract((Vector2)LazyEndPosition, currCursorPosition);
+                    Vector2 lazyMovement = LazyEndPosition.Value - currCursorPosition;
 
-                    if (lazyMovement.Length < currMovement.Length)
+                    if (lazyMovement.LengthSquared < currMovement.LengthSquared)
                         currMovement = lazyMovement;
 
                     currMovementLength = scalingFactor * currMovement.Length;
@@ -368,8 +370,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 if (currMovementLength > requiredMovement)
                 {
                     // this finds the positional delta from the required radius and the current position, and updates the currCursorPosition accordingly, as well as rewarding distance.
-                    currCursorPosition = Vector2.Add(currCursorPosition, Vector2.Multiply(currMovement, (float)((currMovementLength - requiredMovement) / currMovementLength)));
-                    currMovementLength *= (currMovementLength - requiredMovement) / currMovementLength;
+                    double movementFactor = (currMovementLength - requiredMovement) / currMovementLength;
+                    currCursorPosition += currMovement * (float)movementFactor;
+                    currMovementLength *= movementFactor;
                     LazyTravelDistance += currMovementLength;
                 }
 
@@ -391,7 +394,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             return calculateAngle(BaseObject.StackedPosition, lastCursorPosition, lastLastCursorPosition);
         }
 
-        private double calculateAngle(Vector2 currentPosition, Vector2 lastPosition, Vector2 lastLastPosition)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static double calculateAngle(Vector2 currentPosition, Vector2 lastPosition, Vector2 lastLastPosition)
         {
             Vector2 v1 = lastLastPosition - lastPosition;
             Vector2 v2 = currentPosition - lastPosition;
@@ -402,7 +406,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             return Math.Abs(Math.Atan2(det, dot));
         }
 
-        private Vector2 getEndCursorPosition(OsuDifficultyHitObject difficultyHitObject)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector2 getEndCursorPosition(OsuDifficultyHitObject difficultyHitObject)
         {
             return difficultyHitObject.LazyEndPosition ?? difficultyHitObject.BaseObject.StackedPosition;
         }

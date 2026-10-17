@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
@@ -30,6 +30,16 @@ namespace osu.Game.Rulesets.Difficulty.Skills
         protected Skill(Mod[] mods)
         {
             this.mods = mods;
+        }
+
+        /// <summary>
+        /// Pre-allocates space for hit objects to prevent repeated resizing of internal buffers.
+        /// </summary>
+        /// <param name="expectedHitObjects">Expected number of difficulty hit objects.</param>
+        public virtual void EnsureCapacity(int expectedHitObjects)
+        {
+            if (expectedHitObjects > ObjectDifficulties.Capacity)
+                ObjectDifficulties.EnsureCapacity(expectedHitObjects);
         }
 
         /// <summary>

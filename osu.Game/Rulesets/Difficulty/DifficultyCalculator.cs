@@ -81,6 +81,10 @@ namespace osu.Game.Rulesets.Difficulty
 
             var diffObjects = getDifficultyHitObjects();
 
+            int expectedCount = diffObjects is ICollection<DifficultyHitObject> col ? col.Count : Beatmap.HitObjects.Count;
+            for (int i = 0; i < skills.Length; i++)
+                skills[i].EnsureCapacity(expectedCount);
+
             if (diffObjects is List<DifficultyHitObject> diffList)
             {
                 var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(diffList);
@@ -132,7 +136,7 @@ namespace osu.Game.Rulesets.Difficulty
             // ReSharper disable once PossiblyMistakenUseOfCancellationToken
             preProcess(mods, cancellationToken);
 
-            var attribs = new List<TimedDifficultyAttributes>();
+            var attribs = new List<TimedDifficultyAttributes>(Beatmap.HitObjects.Count);
 
             if (Beatmap.HitObjects.Count == 0)
                 return attribs;
@@ -140,6 +144,9 @@ namespace osu.Game.Rulesets.Difficulty
             var skills = CreateSkills(Beatmap, playableMods);
             var progressiveBeatmap = new ProgressiveCalculationBeatmap(Beatmap);
             var difficultyObjects = getDifficultyHitObjects().ToArray();
+
+            for (int s = 0; s < skills.Length; s++)
+                skills[s].EnsureCapacity(difficultyObjects.Length);
 
             int currentIndex = 0;
 
@@ -173,11 +180,10 @@ namespace osu.Game.Rulesets.Difficulty
         public IEnumerable<DifficultyAttributes> CalculateAllLegacyCombinations(CancellationToken cancellationToken = default)
         {
             var rulesetInstance = ruleset.CreateInstance();
+            Mod classicMod = rulesetInstance.CreateMod<ModClassic>();
 
             foreach (var combination in CreateDifficultyAdjustmentModCombinations())
             {
-                Mod classicMod = rulesetInstance.CreateMod<ModClassic>();
-
                 var finalCombination = ModUtils.FlattenMod(combination);
                 if (classicMod != null)
                     finalCombination = finalCombination.Append(classicMod);

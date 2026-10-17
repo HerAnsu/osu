@@ -62,6 +62,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         private readonly List<double> sliderStrains = new List<double>();
 
+        public override void EnsureCapacity(int expectedHitObjects)
+        {
+            base.EnsureCapacity(expectedHitObjects);
+            if (expectedHitObjects / 2 > sliderStrains.Capacity)
+                sliderStrains.EnsureCapacity(expectedHitObjects / 2);
+        }
+
         private double strainDecay(double ms) => DiffUtils.Pow(0.2, ms / 1000);
 
         protected override double CalculateInitialStrain(double time, DifficultyHitObject current) =>

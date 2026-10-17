@@ -63,6 +63,13 @@ namespace osu.Game.Rulesets.Difficulty.Skills
             return strain;
         }
 
+        public override void EnsureCapacity(int expectedHitObjects)
+        {
+            base.EnsureCapacity(expectedHitObjects);
+            if (expectedHitObjects / 2 > strainPeaks.Capacity)
+                strainPeaks.EnsureCapacity(expectedHitObjects / 2);
+        }
+
         /// <summary>
         /// Calculates the number of strains weighted against the top strain.
         /// The result is scaled by clock rate as it affects the total number of strains.

@@ -9,6 +9,7 @@ using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Legacy;
 using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Osu.Difficulty.Utils;
 using osu.Game.Rulesets.Osu.Mods;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Scoring;
@@ -30,50 +31,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         private double scoreMultiplier;
 
         public LegacyScoreAttributes Simulate(IWorkingBeatmap workingBeatmap, IBeatmap playableBeatmap)
+            => Simulate(workingBeatmap.Beatmap, playableBeatmap, LegacyScoreUtils.CalculateDifficultyPeppyStars(workingBeatmap.Beatmap));
+
+        public LegacyScoreAttributes Simulate(IBeatmap baseBeatmap, IBeatmap playableBeatmap, double baseMultiplier)
         {
-            IBeatmap baseBeatmap = workingBeatmap.Beatmap;
-
-            int countNormal = 0;
-            int countSlider = 0;
-            int countSpinner = 0;
-
-            var baseHitObjects = workingBeatmap.Beatmap.HitObjects;
-            for (int i = 0; i < baseHitObjects.Count; i++)
-            {
-                switch (baseHitObjects[i])
-                {
-                    case IHasPath:
-                        countSlider++;
-                        break;
-
-                    case IHasDuration:
-                        countSpinner++;
-                        break;
-
-                    default:
-                        countNormal++;
-                        break;
-                }
-            }
-
-            int objectCount = countNormal + countSlider + countSpinner;
-
-            int drainLength = 0;
-
-            if (baseBeatmap.HitObjects.Count > 0)
-            {
-                int breakLength = 0;
-                var breaks = baseBeatmap.Breaks;
-                for (int i = 0; i < breaks.Count; i++)
-                {
-                    var b = breaks[i];
-                    breakLength += (int)Math.Round(b.EndTime) - (int)Math.Round(b.StartTime);
-                }
-
-                drainLength = ((int)Math.Round(baseBeatmap.HitObjects[^1].StartTime) - (int)Math.Round(baseBeatmap.HitObjects[0].StartTime) - breakLength) / 1000;
-            }
-
-            scoreMultiplier = LegacyRulesetExtensions.CalculateDifficultyPeppyStars(baseBeatmap.Difficulty, objectCount, drainLength);
+            scoreMultiplier = baseMultiplier;
 
             LegacyScoreAttributes attributes = new LegacyScoreAttributes();
 
@@ -191,13 +153,21 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         public double GetLegacyScoreMultiplier(IReadOnlyList<Mod> mods, LegacyBeatmapConversionDifficultyInfo difficulty)
         {
-            bool scoreV2 = mods.Any(m => m is ModScoreV2);
+            bool scoreV2 = false;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is ModScoreV2)
+                {
+                    scoreV2 = true;
+                    break;
+                }
+            }
 
             double multiplier = 1.0;
 
-            foreach (var mod in mods)
+            for (int i = 0; i < mods.Count; i++)
             {
-                switch (mod)
+                switch (mods[i])
                 {
                     case OsuModNoFail:
                         multiplier *= scoreV2 ? 1.0 : 0.5;

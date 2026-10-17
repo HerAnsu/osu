@@ -19,6 +19,7 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="bpm">Beats per minute</param>
         /// <param name="delimiter">Which rhythm delimiter to use, default is 1/4</param>
         /// <returns>BPM converted to milliseconds</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double BPMToMilliseconds(double bpm, int delimiter = 4)
         {
             return 60000.0 / delimiter / bpm;
@@ -30,6 +31,7 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="ms">Milliseconds</param>
         /// <param name="delimiter">Which rhythm delimiter to use, default is 1/4</param>
         /// <returns>Milliseconds converted to beats per minute</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double MillisecondsToBPM(double ms, int delimiter = 4)
         {
             return 60000.0 / (ms * delimiter);

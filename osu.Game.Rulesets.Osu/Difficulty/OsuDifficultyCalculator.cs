@@ -130,7 +130,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             double legacyScoreBaseMultiplier = LegacyScoreUtils.CalculateDifficultyPeppyStars(WorkingBeatmap.Beatmap);
 
             var simulator = new OsuLegacyScoreSimulator();
-            var scoreAttributes = simulator.Simulate(WorkingBeatmap, beatmap);
+            var scoreAttributes = simulator.Simulate(WorkingBeatmap.Beatmap, beatmap, legacyScoreBaseMultiplier);
 
             double baseAimPerformance = OsuPerformanceCalculator.DifficultyToPerformance(aimRating);
             double baseSpeedPerformance = HarmonicSkill.DifficultyToPerformance(speedRating);
@@ -197,15 +197,22 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
         {
-            List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
+            var hitObjects = beatmap.HitObjects;
+            List<DifficultyHitObject> objects = new List<DifficultyHitObject>(hitObjects.Count);
+
+            if (hitObjects.Count < 2)
+                return objects;
 
             double clockRate = ModUtils.CalculateRateWithMods(mods);
 
             // The first jump is formed by the first two hitobjects of the map.
             // If the map has less than two OsuHitObjects, the enumerator will not return anything.
-            for (int i = 1; i < beatmap.HitObjects.Count; i++)
+            var lastObj = hitObjects[0];
+            for (int i = 1; i < hitObjects.Count; i++)
             {
-                objects.Add(new OsuDifficultyHitObject(beatmap.HitObjects[i], beatmap.HitObjects[i - 1], clockRate, objects, objects.Count));
+                var currentObj = hitObjects[i];
+                objects.Add(new OsuDifficultyHitObject(currentObj, lastObj, clockRate, objects, objects.Count));
+                lastObj = currentObj;
             }
 
             return objects;
