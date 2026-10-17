@@ -25,7 +25,15 @@ namespace osu.Game.Rulesets.Objects
         public static IEnumerable<SliderEventDescriptor> Generate(double startTime, double spanDuration, double velocity, double tickDistance, double totalDistance, int spanCount,
                                                                   CancellationToken cancellationToken = default)
         {
-            var list = new List<SliderEventDescriptor>();
+            const double max_length = 100000;
+            double length = Math.Min(max_length, totalDistance);
+            double clampedTickDistance = Math.Clamp(tickDistance, 0, length);
+            double minDistanceFromEnd = velocity * 10;
+            double maxD = length - minDistanceFromEnd;
+            int ticksPerSpan = (clampedTickDistance > 0 && maxD > 0) ? Math.Max(0, (int)Math.Ceiling(maxD / clampedTickDistance) - 1) : 0;
+            int estimatedEvents = 3 + Math.Max(0, spanCount - 1) + spanCount * ticksPerSpan;
+
+            var list = new List<SliderEventDescriptor>(estimatedEvents);
             Generate(list, startTime, spanDuration, velocity, tickDistance, totalDistance, spanCount, cancellationToken);
             return list;
         }
@@ -43,6 +51,10 @@ namespace osu.Game.Rulesets.Objects
             tickDistance = Math.Clamp(tickDistance, 0, length);
 
             double minDistanceFromEnd = velocity * 10;
+            double maxD = length - minDistanceFromEnd;
+            int ticksPerSpan = (tickDistance > 0 && maxD > 0) ? Math.Max(0, (int)Math.Ceiling(maxD / tickDistance) - 1) : 0;
+            int estimatedEvents = 3 + Math.Max(0, spanCount - 1) + spanCount * ticksPerSpan;
+            target.EnsureCapacity(target.Count + estimatedEvents);
 
             target.Add(new SliderEventDescriptor
             {

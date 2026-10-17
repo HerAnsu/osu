@@ -95,6 +95,8 @@ namespace osu.Game.Rulesets.Catch.Objects
 
             SliderEventGenerator.Generate(events, StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken);
 
+            EnsureNestedCapacity(events.Count);
+
             var eventsSpan = CollectionsMarshal.AsSpan(events);
             float effectiveX = EffectiveX;
             var path = Path;

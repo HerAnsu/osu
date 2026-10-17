@@ -198,6 +198,8 @@ namespace osu.Game.Rulesets.Objects
 
         protected void AddNested(HitObject hitObject) => nestedHitObjects.Add(hitObject);
 
+        protected void EnsureNestedCapacity(int capacity) => nestedHitObjects.EnsureCapacity(capacity);
+
         /// <summary>
         /// The <see cref="Judgement"/> that represents the scoring information for this <see cref="HitObject"/>.
         /// </summary>

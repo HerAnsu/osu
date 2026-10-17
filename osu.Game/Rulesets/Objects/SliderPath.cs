@@ -61,7 +61,8 @@ namespace osu.Game.Rulesets.Objects
         private double calculatedLength;
 
         private readonly List<int> segmentEnds = new List<int>();
-        private double[] segmentEndDistances = Array.Empty<double>();
+        private readonly List<double> segmentEndDistances = new List<double>();
+        private double pathDistance;
 
         /// <summary>
         /// Creates a new <see cref="SliderPath"/>.
@@ -134,7 +135,7 @@ namespace osu.Game.Rulesets.Objects
             get
             {
                 ensureValid();
-                return cumulativeLength.Count == 0 ? 0 : cumulativeLength[^1];
+                return pathDistance;
             }
         }
 
@@ -251,7 +252,17 @@ namespace osu.Game.Rulesets.Objects
         {
             ensureValid();
 
-            double d = progressToDistance(progress);
+            var pathSpan = CollectionsMarshal.AsSpan(calculatedPath);
+            if (pathSpan.Length == 0)
+                return Vector2.Zero;
+
+            if (progress <= 0 || !double.IsFinite(progress))
+                return pathSpan[0];
+
+            if (progress >= 1)
+                return pathSpan[^1];
+
+            double d = progress * pathDistance;
             return interpolateVertices(indexOfDistance(d), d);
         }
 
@@ -310,17 +321,16 @@ namespace osu.Game.Rulesets.Objects
         {
             ensureValid();
 
-            if (segmentEndDistances.Length == 0)
+            if (segmentEndDistances.Count == 0)
                 return Array.Empty<double>();
 
             double dist = Distance;
             if (dist <= 0 || !double.IsFinite(dist))
-                return new double[segmentEndDistances.Length];
+                return new double[segmentEndDistances.Count];
 
-            double invDist = 1.0 / dist;
-            double[] ends = new double[segmentEndDistances.Length];
+            double[] ends = new double[segmentEndDistances.Count];
             for (int i = 0; i < ends.Length; i++)
-                ends[i] = segmentEndDistances[i] * invDist;
+                ends[i] = segmentEndDistances[i] / dist;
 
             return ends;
         }
@@ -386,6 +396,10 @@ namespace osu.Game.Rulesets.Objects
                             calculatedPath.EnsureCapacity(calculatedPath.Count + subSpan.Length);
                             calculatedPath.AddRange(subSpan);
                         }
+                        else if (segmentType.Type == SplineType.PerfectCurve && segmentVertices.Length == 3 && tryAppendCircularArc(calculatedPath, segmentVertices))
+                        {
+                            // Appended directly into calculatedPath with zero allocations.
+                        }
                         else
                         {
                             List<Vector2> subPath = calculateSubPath(segmentVertices, segmentType);
@@ -417,6 +431,48 @@ namespace osu.Game.Rulesets.Objects
                 if (rentedVertices != null)
                     ArrayPool<Vector2>.Shared.Return(rentedVertices);
             }
+        }
+
+        private static bool tryAppendCircularArc(List<Vector2> target, ReadOnlySpan<Vector2> subControlPoints)
+        {
+            CircularArcProperties circularArcProperties = new CircularArcProperties(subControlPoints);
+
+            // `PathApproximator` will already internally revert to B-spline if the arc isn't valid.
+            if (!circularArcProperties.IsValid)
+                return false;
+
+            // taken from https://github.com/ppy/osu-framework/blob/1201e641699a1d50d2f6f9295192dad6263d5820/osu.Framework/Utils/PathApproximator.cs#L181-L186
+            int subPoints = (2f * circularArcProperties.Radius <= 0.1f) ? 2 : Math.Max(2, (int)Math.Ceiling(circularArcProperties.ThetaRange / (2.0 * Math.Acos(1f - (0.1f / circularArcProperties.Radius)))));
+
+            // 1000 subpoints requires an arc length of at least ~120 thousand to occur
+            // See here for calculations https://www.desmos.com/calculator/umj6jvmcz7
+            if (subPoints >= 1000)
+                return false;
+
+            double thetaStart = circularArcProperties.ThetaStart;
+            double dir = circularArcProperties.Direction;
+            double thetaRange = circularArcProperties.ThetaRange;
+            float radius = circularArcProperties.Radius;
+            Vector2 centre = circularArcProperties.Centre;
+
+            Vector2 firstVertex = centre + new Vector2((float)Math.Cos(thetaStart), (float)Math.Sin(thetaStart)) * radius;
+            bool skipFirst = target.Count > 0 && target[^1] == firstVertex;
+            int startIndex = skipFirst ? 1 : 0;
+            int countToAdd = subPoints - startIndex;
+
+            target.EnsureCapacity(target.Count + countToAdd);
+
+            double invSubPointsMinus1 = 1.0 / (subPoints - 1);
+
+            for (int i = startIndex; i < subPoints; i++)
+            {
+                double fract = i * invSubPointsMinus1;
+                double theta = thetaStart + dir * fract * thetaRange;
+                Vector2 o = new Vector2((float)Math.Cos(theta), (float)Math.Sin(theta)) * radius;
+                target.Add(centre + o);
+            }
+
+            return true;
         }
 
         private List<Vector2> calculateSubPath(ReadOnlySpan<Vector2> subControlPoints, PathType type)
@@ -527,12 +583,13 @@ namespace osu.Game.Rulesets.Objects
             }
 
             // Store the distances of the segment ends now, because after shortening the indices may be out of range
-            if (segmentEndDistances.Length != segmentEnds.Count)
-                segmentEndDistances = new double[segmentEnds.Count];
+            segmentEndDistances.Clear();
+            segmentEndDistances.EnsureCapacity(segmentEnds.Count);
 
+            var cumLenSpan = CollectionsMarshal.AsSpan(cumulativeLength);
             for (int i = 0; i < segmentEnds.Count; i++)
             {
-                segmentEndDistances[i] = cumulativeLength[segmentEnds[i]];
+                segmentEndDistances.Add(cumLenSpan[segmentEnds[i]]);
             }
 
             if (ExpectedDistance.Value is double expectedDistance && double.IsFinite(expectedDistance) && calculatedLength != expectedDistance)
@@ -543,6 +600,7 @@ namespace osu.Game.Rulesets.Objects
                 if (calculatedPath.Count >= 2 && calculatedPath[^1] == calculatedPath[^2] && expectedDistance > calculatedLength)
                 {
                     cumulativeLength.Add(calculatedLength);
+                    pathDistance = cumulativeLength.Count == 0 ? 0 : cumulativeLength[^1];
                     return;
                 }
 
@@ -566,6 +624,7 @@ namespace osu.Game.Rulesets.Objects
                     // The expected distance is negative or zero
                     // TODO: Perhaps negative path lengths should be disallowed altogether
                     cumulativeLength.Add(0);
+                    pathDistance = cumulativeLength.Count == 0 ? 0 : cumulativeLength[^1];
                     return;
                 }
 
@@ -576,11 +635,14 @@ namespace osu.Game.Rulesets.Objects
                 calculatedPath[pathEndIndex] = calculatedPath[pathEndIndex - 1] + dir * (float)(expectedDistance - cumulativeLength[^1]);
                 cumulativeLength.Add(expectedDistance);
             }
+
+            pathDistance = cumulativeLength.Count == 0 ? 0 : cumulativeLength[^1];
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private int indexOfDistance(double d)
         {
-            int i = cumulativeLength.BinarySearch(d);
+            int i = CollectionsMarshal.AsSpan(cumulativeLength).BinarySearch(d);
             if (i < 0) i = ~i;
 
             return i;
@@ -594,23 +656,26 @@ namespace osu.Game.Rulesets.Objects
             return Math.Clamp(progress, 0, 1) * Distance;
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private Vector2 interpolateVertices(int i, double d)
         {
-            if (calculatedPath.Count == 0)
+            var pathSpan = CollectionsMarshal.AsSpan(calculatedPath);
+            if (pathSpan.Length == 0)
                 return Vector2.Zero;
 
             if (i <= 0)
-                return calculatedPath[0];
-            if (i >= calculatedPath.Count)
-                return calculatedPath[^1];
+                return pathSpan[0];
+            if (i >= pathSpan.Length)
+                return pathSpan[^1];
 
-            Vector2 p0 = calculatedPath[i - 1];
-            Vector2 p1 = calculatedPath[i];
+            Vector2 p0 = pathSpan[i - 1];
+            Vector2 p1 = pathSpan[i];
 
-            double d0 = cumulativeLength[i - 1];
-            double d1 = cumulativeLength[i];
+            var lenSpan = CollectionsMarshal.AsSpan(cumulativeLength);
+            double d0 = lenSpan[i - 1];
+            double d1 = lenSpan[i];
 
-            // Avoid division by and almost-zero number in case two points are extremely close to each other.
+            // Avoid division by an almost-zero number in case two points are extremely close to each other.
             if (Precision.AlmostEquals(d0, d1))
                 return p0;
 

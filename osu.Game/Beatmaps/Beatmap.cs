@@ -16,7 +16,7 @@ using osuTK;
 
 namespace osu.Game.Beatmaps
 {
-    public class Beatmap<T> : IBeatmap<T>
+    public class Beatmap<T> : IBeatmap<T>, IHitObjectSpanProvider
         where T : HitObject
     {
         private BeatmapDifficulty difficulty = new BeatmapDifficulty();
@@ -218,9 +218,39 @@ namespace osu.Game.Beatmaps
 
         IBeatmap IBeatmap.Clone() => Clone();
 
+        void IHitObjectSpanProvider.ApplyDefaults(ControlPointInfo controlPointInfo, IBeatmapDifficultyInfo difficulty, System.Threading.CancellationToken token)
+        {
+            bool canCancel = token.CanBeCanceled;
+            var span = CollectionsMarshal.AsSpan(HitObjects);
+            for (int i = 0; i < span.Length; i++)
+            {
+                if (canCancel)
+                    token.ThrowIfCancellationRequested();
+                span[i].ApplyDefaults(controlPointInfo, difficulty, token);
+            }
+        }
+
+        void IHitObjectSpanProvider.ApplyHitObjectMod(Rulesets.Mods.IApplicableToHitObject mod, System.Threading.CancellationToken token)
+        {
+            bool canCancel = token.CanBeCanceled;
+            var span = CollectionsMarshal.AsSpan(HitObjects);
+            for (int i = 0; i < span.Length; i++)
+            {
+                if (canCancel)
+                    token.ThrowIfCancellationRequested();
+                mod.ApplyToHitObject(span[i]);
+            }
+        }
+
         public Beatmap<T> Clone() => (Beatmap<T>)MemberwiseClone();
 
         public override string ToString() => BeatmapInfo.ToString();
+    }
+
+    internal interface IHitObjectSpanProvider
+    {
+        void ApplyDefaults(ControlPointInfo controlPointInfo, IBeatmapDifficultyInfo difficulty, System.Threading.CancellationToken token);
+        void ApplyHitObjectMod(Rulesets.Mods.IApplicableToHitObject mod, System.Threading.CancellationToken token);
     }
 
     public class Beatmap : Beatmap<HitObject>

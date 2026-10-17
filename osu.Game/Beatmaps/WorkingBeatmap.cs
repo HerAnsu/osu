@@ -388,16 +388,17 @@ namespace osu.Game.Beatmaps
             var difficulty = converted.Difficulty;
             bool canCancel = token.CanBeCanceled;
 
-            var hitObjectList = convertedHitObjects as List<HitObject>;
-
-            if (hitObjectList != null)
+            if (converted is IHitObjectSpanProvider spanProvider)
             {
-                var hitObjectsSpan = CollectionsMarshal.AsSpan(hitObjectList);
-                for (int i = 0; i < hitObjectsSpan.Length; i++)
+                spanProvider.ApplyDefaults(controlPointInfo, difficulty, token);
+
+                if (hasMods)
                 {
-                    if (canCancel)
-                        token.ThrowIfCancellationRequested();
-                    hitObjectsSpan[i].ApplyDefaults(controlPointInfo, difficulty, token);
+                    for (int i = 0; i < mods.Count; i++)
+                    {
+                        if (mods[i] is IApplicableToHitObject hitObjectMod)
+                            spanProvider.ApplyHitObjectMod(hitObjectMod, token);
+                    }
                 }
             }
             else
@@ -408,27 +409,8 @@ namespace osu.Game.Beatmaps
                         token.ThrowIfCancellationRequested();
                     convertedHitObjects[i].ApplyDefaults(controlPointInfo, difficulty, token);
                 }
-            }
 
-            if (hasMods)
-            {
-                if (hitObjectList != null)
-                {
-                    var hitObjectsSpan = CollectionsMarshal.AsSpan(hitObjectList);
-                    for (int i = 0; i < mods.Count; i++)
-                    {
-                        if (mods[i] is IApplicableToHitObject hitObjectMod)
-                        {
-                            for (int j = 0; j < hitObjectsSpan.Length; j++)
-                            {
-                                if (canCancel)
-                                    token.ThrowIfCancellationRequested();
-                                hitObjectMod.ApplyToHitObject(hitObjectsSpan[j]);
-                            }
-                        }
-                    }
-                }
-                else
+                if (hasMods)
                 {
                     for (int i = 0; i < mods.Count; i++)
                     {

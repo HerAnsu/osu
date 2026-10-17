@@ -187,6 +187,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                 if (objectI.StackHeight != 0 || objectI is Spinner) continue;
 
                 float stackThreshold = calculateStackThreshold(stackLeniency, objectI.TimePreempt);
+                Vector2 posI = objectI.Position;
 
                 /* If this object is a hitcircle, then we enter this "special" case.
                  * It either ends with a stack of hitcircles only, or a stack of hitcircles that are underneath a slider.
@@ -220,7 +221,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                          *        o <- hitCircle has stack of -1
                          *         o <- hitCircle has stack of -2
                          */
-                        if (objectN is Slider && isStacked(objectN.EndPosition, objectI.Position))
+                        if (objectN is Slider && isStacked(objectN.EndPosition, posI))
                         {
                             int offset = objectI.StackHeight - objectN.StackHeight + 1;
                             Vector2 endPosition = objectN.EndPosition;
@@ -238,13 +239,14 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                             break;
                         }
 
-                        if (isStacked(objectN.Position, objectI.Position))
+                        if (isStacked(objectN.Position, posI))
                         {
                             // Keep processing as if there are no sliders.  If we come across a slider, this gets cancelled out.
                             //NOTE: Sliders with start positions stacking are a special case that is also handled here.
 
                             objectN.StackHeight = objectI.StackHeight + 1;
                             objectI = objectN;
+                            posI = objectI.Position;
                         }
                     }
                 }
@@ -262,10 +264,11 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                             // We are no longer within stacking range of the previous object.
                             break;
 
-                        if (isStacked(objectN.EndPosition, objectI.Position))
+                        if (isStacked(objectN.EndPosition, posI))
                         {
                             objectN.StackHeight = objectI.StackHeight + 1;
                             objectI = objectN;
+                            posI = objectI.Position;
                         }
                     }
                 }

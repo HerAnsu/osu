@@ -27,7 +27,18 @@ namespace osu.Game.Rulesets.Osu.Objects
 {
     public class Slider : OsuHitObject, IHasPathWithRepeats, IHasSliderVelocity, IHasGenerateTicks
     {
-        public double EndTime => StartTime + this.SpanCount() * Path.Distance / Velocity;
+        private double? lazyEndTime;
+
+        public double EndTime
+        {
+            get
+            {
+                if (lazyEndTime != null)
+                    return lazyEndTime.Value;
+
+                return (lazyEndTime = StartTime + this.SpanCount() * Path.Distance / Velocity).Value;
+            }
+        }
 
         [JsonIgnore]
         public double Duration
@@ -93,6 +104,7 @@ namespace osu.Game.Rulesets.Osu.Objects
             set
             {
                 repeatCount = value;
+                lazyEndTime = null;
                 updateNestedPositions();
             }
         }
@@ -162,12 +174,18 @@ namespace osu.Game.Rulesets.Osu.Objects
         public Slider()
         {
             SamplesBindable.CollectionChanged += (_, _) => UpdateNestedSamples();
-            Path.Version.ValueChanged += _ => updateNestedPositions();
+            Path.Version.ValueChanged += _ =>
+            {
+                lazyEndTime = null;
+                updateNestedPositions();
+            };
+            StartTimeBindable.ValueChanged += _ => lazyEndTime = null;
         }
 
         protected override void ApplyDefaultsToSelf(ControlPointInfo controlPointInfo, IBeatmapDifficultyInfo difficulty)
         {
             base.ApplyDefaultsToSelf(controlPointInfo, difficulty);
+            lazyEndTime = null;
 
             TimingControlPoint timingPoint = controlPointInfo.TimingPointAt(StartTime);
 
@@ -191,6 +209,8 @@ namespace osu.Game.Rulesets.Osu.Objects
 
             SliderEventGenerator.Generate(events, StartTime, SpanDuration, Velocity, TickDistance, Path.Distance, this.SpanCount(), cancellationToken);
 
+            EnsureNestedCapacity(events.Count);
+
             var pos = Position;
             int stack = StackHeight;
             bool classic = ClassicSliderBehaviour;
@@ -198,6 +218,7 @@ namespace osu.Game.Rulesets.Osu.Objects
             double spanDuration = SpanDuration;
             var path = Path;
             var endPos = EndPosition;
+            var curveEndPos = pos + path.PositionAt(1);
             var span = CollectionsMarshal.AsSpan(events);
 
             for (int i = 0; i < span.Length; i++)
@@ -244,7 +265,7 @@ namespace osu.Game.Rulesets.Osu.Objects
                         {
                             RepeatIndex = e.SpanIndex,
                             StartTime = startTime + (e.SpanIndex + 1) * spanDuration,
-                            Position = pos + path.PositionAt(e.PathProgress),
+                            Position = e.PathProgress == 1 ? curveEndPos : pos,
                             StackHeight = stack,
                             PathProgress = e.PathProgress,
                         });
@@ -270,6 +291,7 @@ namespace osu.Game.Rulesets.Osu.Objects
             var pos = Position;
             var endPos = EndPosition;
             var path = Path;
+            var curveEndPos = pos + path.PositionAt(1);
 
             for (int i = 0; i < count; i++)
             {
@@ -284,7 +306,7 @@ namespace osu.Game.Rulesets.Osu.Objects
                         break;
 
                     case SliderRepeat repeat:
-                        repeat.Position = pos + path.PositionAt(repeat.PathProgress);
+                        repeat.Position = repeat.PathProgress == 1 ? curveEndPos : pos;
                         break;
 
                     case SliderTick tick:
