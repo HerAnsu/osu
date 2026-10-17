@@ -135,6 +135,13 @@ namespace osu.Game.Beatmaps
         IBeatmap GetPlayableBeatmap(Ruleset ruleset, IReadOnlyList<Mod> mods, CancellationToken cancellationToken);
 
         /// <summary>
+        /// Retrieves beatmap statistics (circles, sliders, spinners, etc.) for the specified ruleset.
+        /// </summary>
+        /// <param name="ruleset">The <see cref="IRulesetInfo"/> to get statistics for.</param>
+        /// <returns>A collection of <see cref="BeatmapStatistic"/>.</returns>
+        IEnumerable<BeatmapStatistic> GetStatistics(IRulesetInfo ruleset) => GetPlayableBeatmap(ruleset).GetStatistics();
+
+        /// <summary>
         /// Load a new audio track instance for this beatmap. This should be called once before accessing <see cref="Track"/>.
         /// The caller of this method is responsible for the lifetime of the track.
         /// </summary>

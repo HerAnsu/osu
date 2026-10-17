@@ -200,13 +200,11 @@ namespace osu.Game.Screens.OnlinePlay.Matchmaking.RankedPlay
                 BeatmapInfo? localBeatmap =
                     beatmapManager.QueryBeatmap($@"{nameof(BeatmapInfo.OnlineID)} == $0 AND {nameof(BeatmapInfo.MD5Hash)} == {nameof(BeatmapInfo.OnlineMD5Hash)}", item.BeatmapID);
                 WorkingBeatmap workingBeatmap = beatmapManager.GetWorkingBeatmap(localBeatmap);
-                IBeatmap playableBeatmap = workingBeatmap.GetPlayableBeatmap(ruleset);
-
                 difficultyText.Text = beatmap.DifficultyName;
                 mapperText.Text = beatmap.Metadata.Author.Username;
                 starRatingDisplay.Current.Value = new StarDifficulty(beatmap.StarRating, beatmap.MaxCombo ?? 0);
 
-                countStatisticsDisplay.Statistics = playableBeatmap.GetStatistics()
+                countStatisticsDisplay.Statistics = workingBeatmap.GetStatistics(ruleset)
                                                                    .Select(s => new BeatmapTitleWedge.StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content))
                                                                    .ToList();
 

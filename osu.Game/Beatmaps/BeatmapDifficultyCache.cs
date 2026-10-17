@@ -513,6 +513,7 @@ namespace osu.Game.Beatmaps
             void IWorkingBeatmap.BeginAsyncLoad() => working.BeginAsyncLoad();
             void IWorkingBeatmap.CancelAsyncLoad() => working.CancelAsyncLoad();
             void IWorkingBeatmap.PrepareTrackForPreview(bool looping, double? offsetFromPreviewPoint) => working.PrepareTrackForPreview(looping, offsetFromPreviewPoint);
+            IEnumerable<BeatmapStatistic> IWorkingBeatmap.GetStatistics(IRulesetInfo ruleset) => working.GetStatistics(ruleset);
         }
     }
 }

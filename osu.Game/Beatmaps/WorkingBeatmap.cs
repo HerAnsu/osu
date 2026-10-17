@@ -453,6 +453,45 @@ namespace osu.Game.Beatmaps
         /// <returns>The applicable <see cref="IBeatmapConverter"/>.</returns>
         protected virtual IBeatmapConverter CreateBeatmapConverter(IBeatmap beatmap, Ruleset ruleset) => ruleset.CreateBeatmapConverter(beatmap);
 
+        private readonly Dictionary<string, IReadOnlyList<BeatmapStatistic>> cachedStatistics = new Dictionary<string, IReadOnlyList<BeatmapStatistic>>();
+
+        /// <summary>
+        /// Retrieves beatmap statistics (circles, sliders, spinners, etc.) for the specified ruleset, caching the result.
+        /// </summary>
+        public virtual IEnumerable<BeatmapStatistic> GetStatistics(IRulesetInfo ruleset)
+        {
+            ArgumentNullException.ThrowIfNull(ruleset);
+
+            string key = ruleset.ShortName;
+
+            lock (cachedStatistics)
+            {
+                if (cachedStatistics.TryGetValue(key, out var stats))
+                    return stats;
+            }
+
+            try
+            {
+                var rulesetInstance = ruleset.GetCachedInstance() ?? ruleset.CreateInstance();
+                if (rulesetInstance == null)
+                    return Array.Empty<BeatmapStatistic>();
+
+                var playable = GetPlayableBeatmap(rulesetInstance, Array.Empty<Mod>());
+                var list = playable.GetStatistics().ToArray();
+
+                lock (cachedStatistics)
+                {
+                    cachedStatistics[key] = list;
+                }
+
+                return list;
+            }
+            catch (BeatmapInvalidForRulesetException)
+            {
+                return Array.Empty<BeatmapStatistic>();
+            }
+        }
+
         #endregion
 
         public override string ToString() => BeatmapInfo.ToString();

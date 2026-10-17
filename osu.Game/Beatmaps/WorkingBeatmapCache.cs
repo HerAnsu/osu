@@ -31,6 +31,17 @@ namespace osu.Game.Beatmaps
     public class WorkingBeatmapCache : IBeatmapResourceProvider, IWorkingBeatmapCache
     {
         private readonly WeakList<BeatmapManagerWorkingBeatmap> workingCache = new WeakList<BeatmapManagerWorkingBeatmap>();
+        private const int max_strong_cache_size = 24;
+        private readonly System.Collections.Generic.List<BeatmapManagerWorkingBeatmap> strongCache = new System.Collections.Generic.List<BeatmapManagerWorkingBeatmap>(max_strong_cache_size);
+
+        private void touchStrongCache(BeatmapManagerWorkingBeatmap working)
+        {
+            strongCache.Remove(working);
+            strongCache.Add(working);
+
+            if (strongCache.Count > max_strong_cache_size)
+                strongCache.RemoveAt(0);
+        }
 
         /// <summary>
         /// Beatmap files may specify this filename to denote that they don't have an audio track.
@@ -93,7 +104,12 @@ namespace osu.Game.Beatmaps
                 {
                     Logger.Log($"Invalidating working beatmap cache for {info}");
                     workingCache.Remove(working);
+                    strongCache.Remove(working);
                     OnInvalidated?.Invoke(working);
+                }
+                else
+                {
+                    strongCache.RemoveAll(w => info.Equals(w.BeatmapInfo));
                 }
             }
         }
@@ -119,7 +135,10 @@ namespace osu.Game.Beatmaps
                 }
 
                 if (working != null)
+                {
+                    touchStrongCache(working);
                     return working;
+                }
 
                 beatmapInfo = beatmapInfo.Detach();
 
@@ -128,6 +147,7 @@ namespace osu.Game.Beatmaps
                 Debug.Assert(confirmFileHashIsUpToDate(beatmapInfo), "working beatmap returned with outdated path");
 
                 workingCache.Add(working = new BeatmapManagerWorkingBeatmap(beatmapInfo, this));
+                touchStrongCache(working);
 
                 // best effort; may be higher than expected.
                 int cacheCount = 0;
@@ -196,7 +216,10 @@ namespace osu.Game.Beatmaps
                         return null;
                     }
 
-                    string streamSHA2 = stream.ComputeSHA2Hash();
+                    string streamSHA2 = !string.IsNullOrEmpty(BeatmapInfo.Hash) ? BeatmapInfo.Hash : stream.ComputeSHA2Hash();
+
+                    if (stream.CanSeek)
+                        stream.Seek(0, SeekOrigin.Begin);
 
                     using (var reader = new LineBufferedReader(stream))
                     {
