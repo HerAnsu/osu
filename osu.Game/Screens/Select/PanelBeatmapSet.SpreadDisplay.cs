@@ -121,8 +121,6 @@ namespace osu.Game.Screens.Select
                     return;
                 }
 
-                flow.Clear();
-
                 const int max_difficulties_before_collapsing = 12;
 
                 var setBeatmaps = BeatmapSet.Value.Beatmaps;
@@ -140,7 +138,11 @@ namespace osu.Game.Screens.Select
                 this.FadeTo(beatmaps.Count > 0 ? 1 : 0, transition_duration, Easing.OutQuint);
 
                 if (beatmaps.Count == 0)
+                {
+                    while (flow.Count > 0)
+                        flow.Remove(flow[^1], true);
                     return;
+                }
 
                 bool showVisible = VisibleBeatmaps.Value == null || VisibleBeatmaps.Value?.Count <= max_difficulties_before_collapsing;
                 bool showHidden = beatmaps.Count <= max_difficulties_before_collapsing;
@@ -155,16 +157,42 @@ namespace osu.Game.Screens.Select
                 }
 
                 int bIdx = 0;
+                int childIdx = 0;
+
                 while (bIdx < beatmaps.Count)
                 {
                     int rulesetId = beatmaps[bIdx].Ruleset.OnlineID;
-                    var rulesetIcon = rulesets.GetRuleset(rulesetId)?.CreateIcon() ?? new SpriteIcon { Icon = FontAwesome.Regular.QuestionCircle };
-                    flow.Add(rulesetIcon.With(i =>
+                    var desiredMargin = new MarginPadding { Left = childIdx > 0 ? 9 : 0 };
+
+                    if (childIdx < flow.Count && flow[childIdx] is RulesetIcon existingIcon && existingIcon.RulesetId == rulesetId)
                     {
-                        i.Size = new Vector2(14);
-                        i.Anchor = i.Origin = Anchor.CentreLeft;
-                        i.Margin = new MarginPadding { Left = flow.Count > 0 ? 9 : 0 };
-                    }));
+                        existingIcon.Margin = desiredMargin;
+                        existingIcon.Show();
+                    }
+                    else
+                    {
+                        var iconDrawable = rulesets.GetRuleset(rulesetId)?.CreateIcon() ?? new SpriteIcon { Icon = FontAwesome.Regular.QuestionCircle };
+                        iconDrawable.Size = new Vector2(14);
+                        iconDrawable.Anchor = iconDrawable.Origin = Anchor.Centre;
+
+                        var rulesetIcon = new RulesetIcon
+                        {
+                            RulesetId = rulesetId,
+                            Margin = desiredMargin,
+                            Child = iconDrawable,
+                        };
+
+                        if (childIdx < flow.Count)
+                        {
+                            flow.Remove(flow[childIdx], true);
+                            flow.Insert(childIdx, rulesetIcon);
+                        }
+                        else
+                        {
+                            flow.Add(rulesetIcon);
+                        }
+                    }
+                    childIdx++;
 
                     int overflowVisible = 0;
                     int overflowHidden = 0;
@@ -177,16 +205,42 @@ namespace osu.Game.Screens.Select
 
                         if ((visible && showVisible) || (!visible && showHidden))
                         {
-                            var circle = new Circle
+                            var targetMargin = new MarginPadding { Left = lastBeatmapVisible != null && lastBeatmapVisible != visible ? 1 : 0 };
+                            var targetSize = visible ? new Vector2(7, 12) : new Vector2(5, 10);
+                            float targetAlpha = visible ? 1 : 0.5f;
+                            var targetColour = colours.ForStarDifficulty(beatmap.StarRating);
+
+                            if (childIdx < flow.Count && flow[childIdx] is Circle existingCircle)
                             {
-                                Size = visible ? new Vector2(7, 12) : new Vector2(5, 10),
-                                Alpha = visible ? 1 : 0.5f,
-                                Anchor = Anchor.CentreLeft,
-                                Origin = Anchor.CentreLeft,
-                                Colour = colours.ForStarDifficulty(beatmap.StarRating),
-                                Margin = new MarginPadding { Left = lastBeatmapVisible != null && lastBeatmapVisible != visible ? 1 : 0 }
-                            };
-                            flow.Add(circle);
+                                existingCircle.Size = targetSize;
+                                existingCircle.Alpha = targetAlpha;
+                                existingCircle.Colour = targetColour;
+                                existingCircle.Margin = targetMargin;
+                                existingCircle.Show();
+                            }
+                            else
+                            {
+                                var circle = new Circle
+                                {
+                                    Size = targetSize,
+                                    Alpha = targetAlpha,
+                                    Anchor = Anchor.CentreLeft,
+                                    Origin = Anchor.CentreLeft,
+                                    Colour = targetColour,
+                                    Margin = targetMargin
+                                };
+
+                                if (childIdx < flow.Count)
+                                {
+                                    flow.Remove(flow[childIdx], true);
+                                    flow.Insert(childIdx, circle);
+                                }
+                                else
+                                {
+                                    flow.Add(circle);
+                                }
+                            }
+                            childIdx++;
 
                             lastBeatmapVisible = visible;
                         }
@@ -203,26 +257,73 @@ namespace osu.Game.Screens.Select
 
                     if (overflowVisible > 0)
                     {
-                        flow.Add(new OsuSpriteText
+                        var text = overflowVisible.ToLocalisableString();
+                        if (childIdx < flow.Count && flow[childIdx] is OsuSpriteText existingText)
                         {
-                            Anchor = Anchor.CentreLeft,
-                            Origin = Anchor.CentreLeft,
-                            Font = OsuFont.Style.Caption2,
-                            Text = overflowVisible.ToLocalisableString(),
-                        });
+                            existingText.Text = text;
+                            existingText.Alpha = 1;
+                            existingText.Show();
+                        }
+                        else
+                        {
+                            var spriteText = new OsuSpriteText
+                            {
+                                Anchor = Anchor.CentreLeft,
+                                Origin = Anchor.CentreLeft,
+                                Font = OsuFont.Style.Caption2,
+                                Text = text,
+                            };
+
+                            if (childIdx < flow.Count)
+                            {
+                                flow.Remove(flow[childIdx], true);
+                                flow.Insert(childIdx, spriteText);
+                            }
+                            else
+                            {
+                                flow.Add(spriteText);
+                            }
+                        }
+                        childIdx++;
                     }
 
                     if (overflowHidden > 0)
                     {
-                        flow.Add(new OsuSpriteText
+                        var text = LocalisableString.Interpolate($@"+{overflowHidden}");
+                        if (childIdx < flow.Count && flow[childIdx] is OsuSpriteText existingText)
                         {
-                            Anchor = Anchor.CentreLeft,
-                            Origin = Anchor.CentreLeft,
-                            Font = OsuFont.Style.Caption2,
-                            Text = LocalisableString.Interpolate($@"+{overflowHidden}"),
-                            Alpha = 0.7f,
-                        });
+                            existingText.Text = text;
+                            existingText.Alpha = 0.7f;
+                            existingText.Show();
+                        }
+                        else
+                        {
+                            var spriteText = new OsuSpriteText
+                            {
+                                Anchor = Anchor.CentreLeft,
+                                Origin = Anchor.CentreLeft,
+                                Font = OsuFont.Style.Caption2,
+                                Text = text,
+                                Alpha = 0.7f,
+                            };
+
+                            if (childIdx < flow.Count)
+                            {
+                                flow.Remove(flow[childIdx], true);
+                                flow.Insert(childIdx, spriteText);
+                            }
+                            else
+                            {
+                                flow.Add(spriteText);
+                            }
+                        }
+                        childIdx++;
                     }
+                }
+
+                while (flow.Count > childIdx)
+                {
+                    flow.Remove(flow[^1], true);
                 }
 
                 Action = () => songSelect?.ScopeToBeatmapSet(BeatmapSet.Value);
@@ -283,6 +384,17 @@ namespace osu.Game.Screens.Select
 
                 HoverColour = isInteractable.Value ? Colour4.White.Opacity(0.1f) : Colour4.Transparent;
                 icon.FadeTo(isInteractable.Value ? 1 : 0, transition_duration, Easing.OutQuint);
+            }
+
+            private partial class RulesetIcon : Container
+            {
+                public int RulesetId { get; set; }
+
+                public RulesetIcon()
+                {
+                    Size = new Vector2(14);
+                    Anchor = Origin = Anchor.CentreLeft;
+                }
             }
         }
     }

@@ -12,6 +12,7 @@ using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Threading;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Drawables;
 using osu.Game.Configuration;
@@ -258,33 +259,49 @@ namespace osu.Game.Screens.Select
                 updateDifficultyStatistics();
             }
 
+            private ScheduledDelegate? countStatisticsScheduledDelegate;
+
             private void updateCountStatistics(CancellationToken cancellationToken)
             {
+                countStatisticsScheduledDelegate?.Cancel();
+
                 if (beatmap.IsDefault)
                 {
                     countStatisticsDisplay.FadeOut(300, Easing.OutQuint);
                     return;
                 }
 
-                Task.Run(() =>
-                {
-                    // This can take time as it is a synchronous task.
-                    // TODO: We're calling `GetPlayableBeatmap` multiple times every map load at song select.
-                    var playableBeatmap = beatmap.Value.GetPlayableBeatmap(ruleset.Value, Array.Empty<Mod>(), cancellationToken);
-                    var rawStats = playableBeatmap.GetStatistics();
-                    var statistics = new List<StatisticDifficulty.Data>();
-                    foreach (var s in rawStats)
-                        statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
+                int delay = beatmap.Value.BeatmapLoaded ? 0 : 75;
 
-                    Schedule(() =>
+                countStatisticsScheduledDelegate = Scheduler.AddDelayed(() =>
+                {
+                    Task.Run(() =>
                     {
                         if (cancellationToken.IsCancellationRequested)
                             return;
 
-                        countStatisticsDisplay.FadeIn(200, Easing.OutQuint);
-                        countStatisticsDisplay.Statistics = statistics;
-                    });
-                }, cancellationToken);
+                        // This can take time as it is a synchronous task.
+                        // TODO: We're calling `GetPlayableBeatmap` multiple times every map load at song select.
+                        var playableBeatmap = beatmap.Value.GetPlayableBeatmap(ruleset.Value, Array.Empty<Mod>(), cancellationToken);
+
+                        if (cancellationToken.IsCancellationRequested)
+                            return;
+
+                        var rawStats = playableBeatmap.GetStatistics();
+                        var statistics = new List<StatisticDifficulty.Data>();
+                        foreach (var s in rawStats)
+                            statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
+
+                        Schedule(() =>
+                        {
+                            if (cancellationToken.IsCancellationRequested)
+                                return;
+
+                            countStatisticsDisplay.FadeIn(200, Easing.OutQuint);
+                            countStatisticsDisplay.Statistics = statistics;
+                        });
+                    }, cancellationToken);
+                }, delay);
             }
 
             private void updateDifficultyStatistics() => Scheduler.AddOnce(() =>
@@ -320,6 +337,15 @@ namespace osu.Game.Screens.Select
                     countStatisticsDisplay.AccentColour = col;
                     difficultyStatisticsDisplay.AccentColour = col;
                 }
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                countStatisticsScheduledDelegate?.Cancel();
+                cancellationSource?.Cancel();
+                cancellationSource?.Dispose();
+                cancellationSource = null;
+                base.Dispose(isDisposing);
             }
 
             private partial class MapperLinkContainer : OsuHoverContainer

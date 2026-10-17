@@ -139,6 +139,12 @@ namespace osu.Game.Screens.Select
 
             if (beatmapCarousel != null)
             {
+                if (beatmapCarousel.IsScrollingFast)
+                {
+                    timeSinceUnpool = 0;
+                    return;
+                }
+
                 Quad containingSsdq = beatmapCarousel.ScreenSpaceDrawQuad;
 
                 // One may ask why we are not using `DelayedLoadWrapper` for this delayed load logic.
@@ -149,7 +155,7 @@ namespace osu.Game.Screens.Select
                 // - By using a slightly customised formula to decide when to start the load, we can coerce the loading of backgrounds into an order that
                 //   prioritises panels which are closest to the centre of the screen. Basically, we want to load backgrounds "outwards" from the visual
                 //   centre to give the user the best experience possible.
-                float timeUpdatingBeforeLoad = Math.Abs(containingSsdq.Centre.Y - ScreenSpaceDrawQuad.Centre.Y) / containingSsdq.Height * 100;
+                float timeUpdatingBeforeLoad = 60 + Math.Abs(containingSsdq.Centre.Y - ScreenSpaceDrawQuad.Centre.Y) / containingSsdq.Height * 60;
 
                 timeSinceUnpool += Time.Elapsed;
 

@@ -156,9 +156,6 @@ namespace osu.Game.Screens.Select
                     return;
                 }
 
-                preceding.Clear();
-                succeeding.Clear();
-
                 var currentBeatmap = Beatmap.Value;
                 var set = currentBeatmap.BeatmapSet;
                 var currentRuleset = ruleset.Value;
@@ -183,7 +180,13 @@ namespace osu.Game.Screens.Select
                 this.FadeTo(otherStarDifficulties.Count > 0 ? 1 : 0, transition_duration, Easing.OutQuint);
 
                 if (otherStarDifficulties.Count == 0)
+                {
+                    while (preceding.Count > 0)
+                        preceding.Remove(preceding[^1], true);
+                    while (succeeding.Count > 0)
+                        succeeding.Remove(succeeding[^1], true);
                     return;
+                }
 
                 const int max_difficulties_total = 11;
 
@@ -205,21 +208,44 @@ namespace osu.Game.Screens.Select
                     endIndex = Math.Clamp(startIndex + max_difficulties_total, 0, otherStarDifficulties.Count - 1);
                 }
 
+                int precedingIndex = 0;
+                int succeedingIndex = 0;
+
                 for (int i = startIndex; i <= endIndex; i++)
                 {
                     double otherStarDifficulty = otherStarDifficulties[i];
-                    var target = otherStarDifficulty < StarDifficulty.Value.Stars ? preceding : succeeding;
+                    bool isPreceding = otherStarDifficulty < StarDifficulty.Value.Stars;
+                    var target = isPreceding ? preceding : succeeding;
+                    ref int targetIndex = ref isPreceding ? ref precedingIndex : ref succeedingIndex;
 
-                    var circle = new Circle
+                    Circle circle;
+                    if (targetIndex < target.Count)
                     {
-                        Size = new Vector2(5, 10),
-                        Anchor = Anchor.CentreLeft,
-                        Origin = Anchor.CentreLeft,
-                        Colour = colours.ForStarDifficulty(otherStarDifficulty)
-                    };
-                    target.Add(circle);
+                        circle = (Circle)target[targetIndex];
+                        circle.Colour = colours.ForStarDifficulty(otherStarDifficulty);
+                        circle.Show();
+                    }
+                    else
+                    {
+                        circle = new Circle
+                        {
+                            Size = new Vector2(5, 10),
+                            Anchor = Anchor.CentreLeft,
+                            Origin = Anchor.CentreLeft,
+                            Colour = colours.ForStarDifficulty(otherStarDifficulty)
+                        };
+                        target.Add(circle);
+                    }
+
                     target.SetLayoutPosition(circle, (float)otherStarDifficulty);
+                    targetIndex++;
                 }
+
+                while (preceding.Count > precedingIndex)
+                    preceding.Remove(preceding[^1], true);
+
+                while (succeeding.Count > succeedingIndex)
+                    succeeding.Remove(succeeding[^1], true);
 
                 int countNotShown = otherStarDifficulties.Count - (preceding.Count + succeeding.Count);
                 countText.Alpha = countNotShown > 0 ? 1 : 0;
@@ -233,6 +259,11 @@ namespace osu.Game.Screens.Select
                         dot.Alpha = (1 + 4 * (float)(i + 1) / preceding.Count) / 5;
                     }
                 }
+                else
+                {
+                    for (int i = 0; i < preceding.Count; ++i)
+                        preceding[i].Alpha = 1;
+                }
 
                 if (endIndex < otherStarDifficulties.Count - 1)
                 {
@@ -241,6 +272,11 @@ namespace osu.Game.Screens.Select
                         var dot = succeeding[i];
                         dot.Alpha = (1 + 4 * (float)(succeeding.Count - i) / succeeding.Count) / 5;
                     }
+                }
+                else
+                {
+                    for (int i = 0; i < succeeding.Count; ++i)
+                        succeeding[i].Alpha = 1;
                 }
             }
 

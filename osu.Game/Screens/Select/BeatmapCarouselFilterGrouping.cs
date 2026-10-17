@@ -35,12 +35,18 @@ namespace osu.Game.Screens.Select
         public IDictionary<GroupedBeatmapSet, HashSet<CarouselItem>> SetItems => setMap;
 
         /// <summary>
+        /// A precomputed list of all visible beatmap sets post filter, providing O(1) indexed access.
+        /// </summary>
+        public IReadOnlyList<GroupedBeatmapSet> SetList => setList;
+
+        /// <summary>
         /// Groups contain children which are group-selectable. This dictionary holds the relationships between groups-panels to allow expanding them on selection.
         /// </summary>
         public IDictionary<GroupDefinition, HashSet<CarouselItem>> GroupItems => groupMap;
 
         private Dictionary<object, (CarouselItem, int)> itemMap = new Dictionary<object, (CarouselItem, int)>();
         private Dictionary<GroupedBeatmapSet, HashSet<CarouselItem>> setMap = new Dictionary<GroupedBeatmapSet, HashSet<CarouselItem>>();
+        private GroupedBeatmapSet[] setList = Array.Empty<GroupedBeatmapSet>();
         private Dictionary<GroupDefinition, HashSet<CarouselItem>> groupMap = new Dictionary<GroupDefinition, HashSet<CarouselItem>>();
 
         public required Func<FilterCriteria> GetCriteria { get; init; }
@@ -147,6 +153,7 @@ namespace osu.Game.Screens.Select
 
                 Interlocked.Exchange(ref itemMap, newItemMap);
                 Interlocked.Exchange(ref setMap, newSetMap);
+                Interlocked.Exchange(ref setList, newSetMap.Keys.ToArray());
                 Interlocked.Exchange(ref groupMap, newGroupMap);
                 BeatmapItemsCount = displayedBeatmapsCount;
                 return newItems;

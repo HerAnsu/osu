@@ -103,6 +103,8 @@ namespace osu.Game.Input
                     // this is much faster as a result.
                     var existingBindings = r.All<RealmKeyBinding>().ToList();
 
+                    remediateMisalignedEditorBindings(r, existingBindings);
+
                     insertDefaults(r, existingBindings, container.DefaultKeyBindings);
 
                     foreach (var ruleset in rulesets)
@@ -116,6 +118,44 @@ namespace osu.Game.Input
                 }
             });
         }
+
+        private void remediateMisalignedEditorBindings(Realm realm, List<RealmKeyBinding> existingBindings)
+        {
+            // Detect historical enum insertion shift where EditorSeekBackwards was mapped to Space
+            // or EditorSeekForwards was mapped to V or EditorToggleAdditionSoftBank was mapped to Z.
+            bool isShifted = existingBindings.Any(b => string.IsNullOrEmpty(b.RulesetName)
+                && ((b.ActionInt == (int)GlobalAction.EditorSeekBackwards && b.KeyCombination.Keys.Contains(InputKey.Space))
+                    || (b.ActionInt == (int)GlobalAction.EditorSeekForwards && b.KeyCombination.Keys.Contains(InputKey.V))
+                    || (b.ActionInt == (int)GlobalAction.EditorToggleAdditionSoftBank && b.KeyCombination.Keys.Contains(InputKey.Z))));
+
+            if (!isShifted)
+                return;
+
+            var affectedActions = new HashSet<int>
+            {
+                (int)GlobalAction.EditorToggleNormalSoftBank,
+                (int)GlobalAction.EditorToggleNormalDrumBank,
+                (int)GlobalAction.EditorToggleAdditionAutoBank,
+                (int)GlobalAction.EditorToggleAdditionNormalBank,
+                (int)GlobalAction.EditorToggleAdditionSoftBank,
+                (int)GlobalAction.EditorToggleAdditionDrumBank,
+                (int)GlobalAction.EditorSeekBackwards,
+                (int)GlobalAction.EditorSeekForwards,
+                (int)GlobalAction.EditorSeekToPreviousTimingPoint,
+                (int)GlobalAction.EditorSeekToNextTimingPoint,
+                (int)GlobalAction.EditorSeekToStart,
+                (int)GlobalAction.EditorPlayFromStart,
+                (int)GlobalAction.EditorTogglePause,
+                (int)GlobalAction.EditorSeekToEnd,
+            };
+
+            foreach (var b in existingBindings.Where(k => string.IsNullOrEmpty(k.RulesetName) && k.Variant == null && affectedActions.Contains(k.ActionInt)).ToArray())
+            {
+                realm.Remove(b);
+                existingBindings.Remove(b);
+            }
+        }
+
 
         private void insertDefaults(Realm realm, List<RealmKeyBinding> existingBindings, IEnumerable<IKeyBinding> defaults, string? rulesetName = null, int? variant = null)
         {

@@ -93,7 +93,7 @@ namespace osu.Game.Screens.Select
         }
 
         [Resolved]
-        private BeatmapCarousel? carousel { get; set; }
+        protected BeatmapCarousel? carousel { get; private set; }
 
         [BackgroundDependencyLoader]
         private void load(OverlayColourProvider colourProvider, OsuColour colours)

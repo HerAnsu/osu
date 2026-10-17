@@ -12,6 +12,7 @@ using osu.Framework.Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Localisation;
+using osu.Framework.Threading;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.Drawables;
 using osu.Game.Configuration;
@@ -185,8 +186,7 @@ namespace osu.Game.Screens.Select
             base.LoadComplete();
 
             working.BindValueChanged(_ => updateDisplay());
-            ruleset.BindValueChanged(_ => updateDisplay());
-            onlineLookupResult.BindValueChanged(_ => updateDisplay());
+            onlineLookupResult.BindValueChanged(_ => updateOnlineDisplay());
 
             mods.BindValueChanged(m =>
             {
@@ -224,43 +224,63 @@ namespace osu.Game.Screens.Select
             statusPill.Status = beatmapInfo.Status;
 
             var titleText = new RomanisableString(metadata.TitleUnicode, metadata.Title);
-            titleLabel.CreateContent = () => new OsuSpriteText
+            string titleString = titleText.ToString();
+            if (DisplayedTitle != titleString)
             {
-                Text = titleText,
-                Shadow = true,
-                Font = OsuFont.Style.Title,
-            };
-            titleLink.Action = () => songSelect?.AddToSearch(titleText.GetPreferred(localisation.CurrentParameters.Value.PreferOriginalScript));
-            DisplayedTitle = titleText.ToString();
+                titleLabel.CreateContent = () => new OsuSpriteText
+                {
+                    Text = titleText,
+                    Shadow = true,
+                    Font = OsuFont.Style.Title,
+                };
+                titleLink.Action = () => songSelect?.AddToSearch(titleText.GetPreferred(localisation.CurrentParameters.Value.PreferOriginalScript));
+                DisplayedTitle = titleString;
+            }
 
             var artistText = new RomanisableString(metadata.ArtistUnicode, metadata.Artist);
-            artistLabel.CreateContent = () => new OsuSpriteText
+            string artistString = artistText.ToString();
+            if (DisplayedArtist != artistString)
             {
-                Text = artistText,
-                Shadow = true,
-                Font = OsuFont.Style.Heading2,
-            };
-            artistLink.Action = () => songSelect?.AddToSearch(artistText.GetPreferred(localisation.CurrentParameters.Value.PreferOriginalScript));
-            DisplayedArtist = artistText.ToString();
+                artistLabel.CreateContent = () => new OsuSpriteText
+                {
+                    Text = artistText,
+                    Shadow = true,
+                    Font = OsuFont.Style.Heading2,
+                };
+                artistLink.Action = () => songSelect?.AddToSearch(artistText.GetPreferred(localisation.CurrentParameters.Value.PreferOriginalScript));
+                DisplayedArtist = artistString;
+            }
 
             updateLengthAndBpmStatistics();
             updateOnlineDisplay();
         }
 
+        private ScheduledDelegate? lengthBpmScheduledDelegate;
         private CancellationTokenSource? lengthBpmCancellationSource;
 
         private void updateLengthAndBpmStatistics()
         {
+            lengthBpmScheduledDelegate?.Cancel();
             lengthBpmCancellationSource?.Cancel();
             lengthBpmCancellationSource = new CancellationTokenSource();
 
             var token = lengthBpmCancellationSource.Token;
 
-            Task.Run(() =>
+            int delay = working.Value.BeatmapLoaded ? 0 : 75;
+
+            lengthBpmScheduledDelegate = Scheduler.AddDelayed(() =>
             {
+                Task.Run(() =>
+                {
+                if (token.IsCancellationRequested)
+                    return;
+
                 var beatmapInfo = working.Value.BeatmapInfo;
                 // This can take time as it is a synchronous task.
                 var beatmap = working.Value.Beatmap;
+
+                if (token.IsCancellationRequested)
+                    return;
 
                 double rate = ModUtils.CalculateRateWithMods(mods.Value);
 
@@ -284,7 +304,8 @@ namespace osu.Game.Screens.Select
                         : LocalisableString.Interpolate($"{bpmMin}-{bpmMax} ({SongSelectStrings.MostlyBPM(mostCommonBPM)})");
                 });
             }, token);
-        }
+        }, delay);
+    }
 
         private CancellationTokenSource? onlineDisplayCancellationSource;
 
@@ -337,6 +358,9 @@ namespace osu.Game.Screens.Select
 
         protected override void Dispose(bool isDisposing)
         {
+            lengthBpmScheduledDelegate?.Cancel();
+            lengthBpmCancellationSource?.Dispose();
+            lengthBpmCancellationSource = null;
             onlineDisplayCancellationSource?.Dispose();
             onlineDisplayCancellationSource = null;
             base.Dispose(isDisposing);

@@ -210,7 +210,12 @@ namespace osu.Game.Screens.Select
             difficultyText.Text = beatmap.DifficultyName;
             authorText.Text = BeatmapsetsStrings.ShowDetailsMappedBy(beatmap.Metadata.Author.Username);
 
-            computeStarRating();
+            starRatingDisplay.Current.Value = new StarDifficulty(beatmap.StarRating, 0);
+            starCounter.Current = (float)beatmap.StarRating;
+
+            if (carousel?.IsScrollingFast != true)
+                computeStarRating();
+
             updateKeyCount();
         }
 
@@ -232,6 +237,7 @@ namespace osu.Game.Screens.Select
             starDifficultyBindable = null;
 
             starDifficultyCancellationSource?.Cancel();
+            starDifficultyCancellationSource = null;
         }
 
         private void computeStarRating()
@@ -258,6 +264,10 @@ namespace osu.Game.Screens.Select
             {
                 starDifficultyCancellationSource?.Cancel();
                 starDifficultyCancellationSource = null;
+            }
+            else if (starDifficultyBindable == null && carousel?.IsScrollingFast != true)
+            {
+                computeStarRating();
             }
 
             // Dirty hack to make sure we don't take up spacing in parent fill flow when not displaying a rank.

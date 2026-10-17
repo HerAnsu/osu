@@ -288,6 +288,9 @@ namespace osu.Game.Overlays
 
         protected override void PopIn()
         {
+            if (currentBeatmap != null && currentBeatmap != backgroundBeatmap)
+                loadBackground(currentBeatmap);
+
             this.FadeIn(transition_length, Easing.OutQuint);
             dragContainer.ScaleTo(1, transition_length, Easing.OutElasticHalf);
         }
@@ -353,6 +356,45 @@ namespace osu.Game.Overlays
         private CancellationTokenSource? backgroundLoadCancellation;
 
         private WorkingBeatmap? currentBeatmap;
+        private WorkingBeatmap? backgroundBeatmap;
+
+        private void loadBackground(WorkingBeatmap beatmap, TrackChangeDirection direction = TrackChangeDirection.None)
+        {
+            if (beatmap == backgroundBeatmap)
+                return;
+
+            backgroundLoadCancellation?.Cancel();
+
+            LoadComponentAsync(new Background(beatmap) { Depth = float.MaxValue }, newBackground =>
+            {
+                if (beatmap != currentBeatmap)
+                {
+                    newBackground.Dispose();
+                    return;
+                }
+
+                switch (direction)
+                {
+                    case TrackChangeDirection.Next:
+                        newBackground.Position = new Vector2(player_width, 0);
+                        newBackground.MoveToX(0, 500, Easing.OutCubic);
+                        background.MoveToX(-player_width, 500, Easing.OutCubic);
+                        break;
+
+                    case TrackChangeDirection.Prev:
+                        newBackground.Position = new Vector2(-player_width, 0);
+                        newBackground.MoveToX(0, 500, Easing.OutCubic);
+                        background.MoveToX(player_width, 500, Easing.OutCubic);
+                        break;
+                }
+
+                background.Expire();
+                background = newBackground;
+                backgroundBeatmap = beatmap;
+
+                playerContainer.Add(newBackground);
+            }, (backgroundLoadCancellation = new CancellationTokenSource()).Token);
+        }
 
         private void trackChanged(WorkingBeatmap beatmap, TrackChangeDirection direction = TrackChangeDirection.None)
         {
@@ -378,36 +420,8 @@ namespace osu.Game.Overlays
                     Origin = Anchor.Centre,
                 };
 
-                backgroundLoadCancellation?.Cancel();
-
-                LoadComponentAsync(new Background(beatmap) { Depth = float.MaxValue }, newBackground =>
-                {
-                    if (beatmap != currentBeatmap)
-                    {
-                        newBackground.Dispose();
-                        return;
-                    }
-
-                    switch (direction)
-                    {
-                        case TrackChangeDirection.Next:
-                            newBackground.Position = new Vector2(player_width, 0);
-                            newBackground.MoveToX(0, 500, Easing.OutCubic);
-                            background.MoveToX(-player_width, 500, Easing.OutCubic);
-                            break;
-
-                        case TrackChangeDirection.Prev:
-                            newBackground.Position = new Vector2(-player_width, 0);
-                            newBackground.MoveToX(0, 500, Easing.OutCubic);
-                            background.MoveToX(player_width, 500, Easing.OutCubic);
-                            break;
-                    }
-
-                    background.Expire();
-                    background = newBackground;
-
-                    playerContainer.Add(newBackground);
-                }, (backgroundLoadCancellation = new CancellationTokenSource()).Token);
+                if (State.Value == Visibility.Visible)
+                    loadBackground(beatmap, direction);
             };
         }
 

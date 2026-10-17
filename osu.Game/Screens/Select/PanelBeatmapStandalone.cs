@@ -224,7 +224,7 @@ namespace osu.Game.Screens.Select
 
             var beatmapSet = beatmap.BeatmapSet!;
 
-            scheduledBackgroundRetrieval = Scheduler.AddDelayed(b => beatmapBackground.Beatmap = beatmaps.GetWorkingBeatmap(b), beatmap, 50);
+            scheduleBackgroundRetrieval(beatmap);
 
             titleText.Text = new RomanisableString(beatmapSet.Metadata.TitleUnicode, beatmapSet.Metadata.Title);
             artistText.Text = new RomanisableString(beatmapSet.Metadata.ArtistUnicode, beatmapSet.Metadata.Artist);
@@ -238,9 +238,29 @@ namespace osu.Game.Screens.Select
             difficultyText.Text = beatmap.DifficultyName;
             authorText.Text = BeatmapsetsStrings.ShowDetailsMappedBy(beatmap.Metadata.Author.Username);
 
-            computeStarRating();
+            starRatingDisplay.Current.Value = new StarDifficulty(beatmap.StarRating, 0);
+            spreadDisplay.StarDifficulty.Value = new StarDifficulty(beatmap.StarRating, 0);
+
+            if (carousel?.IsScrollingFast != true)
+                computeStarRating();
+
             spreadDisplay.Beatmap.Value = beatmap;
             updateKeyCount();
+        }
+
+        private void scheduleBackgroundRetrieval(BeatmapInfo b)
+        {
+            scheduledBackgroundRetrieval?.Cancel();
+            scheduledBackgroundRetrieval = Scheduler.AddDelayed(info =>
+            {
+                if (carousel?.IsScrollingFast == true)
+                {
+                    scheduleBackgroundRetrieval(info);
+                    return;
+                }
+
+                beatmapBackground.Beatmap = beatmaps.GetWorkingBeatmap(info);
+            }, b, 60);
         }
 
         protected override void FreeAfterUse()
@@ -256,6 +276,7 @@ namespace osu.Game.Screens.Select
             spreadDisplay.Beatmap.Value = null;
 
             starDifficultyCancellationSource?.Cancel();
+            starDifficultyCancellationSource = null;
         }
 
         private void computeStarRating()
@@ -282,6 +303,10 @@ namespace osu.Game.Screens.Select
             {
                 starDifficultyCancellationSource?.Cancel();
                 starDifficultyCancellationSource = null;
+            }
+            else if (starDifficultyBindable == null && carousel?.IsScrollingFast != true)
+            {
+                computeStarRating();
             }
 
             // Dirty hack to make sure we don't take up spacing in parent fill flow when not displaying a rank.

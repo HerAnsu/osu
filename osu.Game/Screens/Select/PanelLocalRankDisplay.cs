@@ -44,6 +44,9 @@ namespace osu.Game.Screens.Select
         [Resolved]
         private RealmAccess realm { get; set; } = null!;
 
+        [Resolved]
+        private BeatmapCarousel? carousel { get; set; }
+
         private readonly IBindable<APIUser> localUser = new Bindable<APIUser>();
 
         private IDisposable? scoreSubscription;
@@ -79,15 +82,32 @@ namespace osu.Game.Screens.Select
             localUser.BindValueChanged(_ => updateSubscription(), true);
         }
 
+        protected override void Update()
+        {
+            base.Update();
+
+            if (scoreSubscription == null && beatmap != null && carousel?.IsScrollingFast != true)
+                updateSubscription();
+        }
+
         private void updateSubscription()
         {
             scoreSubscription?.Dispose();
+            scoreSubscription = null;
             setRankFromScore(null);
 
             if (beatmap == null)
                 return;
 
-            scoreSubscription = realm.RegisterForNotifications(r => r.All<ScoreInfo>().Where(s => s.BeatmapHash == beatmap.Hash && !s.DeletePending), localScoresChanged);
+            if (carousel?.IsScrollingFast == true)
+                return;
+
+            string rulesetShortName = ruleset.Value.ShortName;
+            scoreSubscription = realm.RegisterForNotifications(r =>
+                r.All<ScoreInfo>().Filter($"{nameof(ScoreInfo.BeatmapHash)} == $0"
+                                          + $" AND {nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $1"
+                                          + $" AND {nameof(ScoreInfo.DeletePending)} == false",
+                    beatmap.Hash, rulesetShortName), localScoresChanged);
         }
 
         private void localScoresChanged(IRealmCollection<ScoreInfo> sender, ChangeSet? changes)
@@ -101,11 +121,10 @@ namespace osu.Game.Screens.Select
             long maxTotalScore = -1;
             long minTicks = long.MaxValue;
             int localUserId = localUser.Value.Id;
-            var currentRuleset = ruleset.Value;
 
             foreach (var s in sender)
             {
-                if ((s.UserID == localUserId || s.UserID <= 1) && currentRuleset.Equals(s.Ruleset))
+                if (s.UserID == localUserId || s.UserID <= 1)
                 {
                     long totalScore = s.TotalScore;
                     long ticks = s.Date.UtcDateTime.Ticks;

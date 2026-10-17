@@ -95,7 +95,8 @@ namespace osu.Game.Screens.Select
                             new Dimension(GridSizeMode.AutoSize),
                             new Dimension(GridSizeMode.Absolute, 8),
                             new Dimension(GridSizeMode.AutoSize),
-                        }
+                        },
+                        Content = Array.Empty<Drawable[]>(),
                     },
                 };
 
@@ -141,9 +142,12 @@ namespace osu.Game.Screens.Select
 
                 if (displayedTinyStatistics != tiny)
                 {
+                    displayedTinyStatistics = tiny;
+
                     if (tiny)
                     {
                         statisticsFlow.Hide();
+                        updateTinyStatistics();
                         // Slow fade hides fill flow layout weirdness.
                         tinyStatisticsGrid.FadeIn(200, Easing.InQuint);
                     }
@@ -153,8 +157,6 @@ namespace osu.Game.Screens.Select
                         // Slow fade hides fill flow layout weirdness.
                         statisticsFlow.FadeIn(200, Easing.InQuint);
                     }
-
-                    displayedTinyStatistics = tiny;
                 }
             }
 
@@ -197,6 +199,13 @@ namespace osu.Game.Screens.Select
 
             private void updateTinyStatistics()
             {
+                if (!displayedTinyStatistics || statistics.Count == 0)
+                {
+                    tinyStatisticsGrid.RowDimensions = Array.Empty<Dimension>();
+                    tinyStatisticsGrid.Content = Array.Empty<Drawable[]>();
+                    return;
+                }
+
                 tinyStatisticsGrid.RowDimensions = statistics.Select(_ => new Dimension(GridSizeMode.AutoSize)).ToArray();
                 tinyStatisticsGrid.Content = statistics.Select(s => new[]
                 {

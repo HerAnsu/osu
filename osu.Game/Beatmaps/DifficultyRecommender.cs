@@ -32,24 +32,7 @@ namespace osu.Game.Beatmaps
 
         private readonly Dictionary<string, double> recommendedDifficultyMapping = new Dictionary<string, double>();
 
-        /// <returns>
-        /// Rulesets ordered descending by their respective recommended difficulties.
-        /// The currently selected ruleset will always be first.
-        /// </returns>
-        private IEnumerable<string> orderedRulesets
-        {
-            get
-            {
-                if (LoadState < LoadState.Ready || gameRuleset.Value == null)
-                    return Enumerable.Empty<string>();
-
-                return recommendedDifficultyMapping
-                       .OrderByDescending(pair => pair.Value)
-                       .Select(pair => pair.Key)
-                       .Where(r => !r.Equals(gameRuleset.Value.ShortName, StringComparison.Ordinal))
-                       .Prepend(gameRuleset.Value.ShortName);
-            }
-        }
+        private string[] orderedRulesets = Array.Empty<string>();
 
         public DifficultyRecommender(LocalUserStatisticsProvider statisticsProvider)
         {
@@ -71,6 +54,8 @@ namespace osu.Game.Beatmaps
             base.LoadComplete();
 
             statisticsProvider.StatisticsUpdated += onStatisticsUpdated;
+            gameRuleset.BindValueChanged(_ => updateOrderedRulesets());
+            updateOrderedRulesets();
         }
 
         private void onStatisticsUpdated(UserStatisticsUpdate update) => updateMapping(update.Ruleset, update.NewStatistics);
@@ -83,7 +68,28 @@ namespace osu.Game.Beatmaps
                     ? Math.Pow((double)(statistics.PP ?? 0), 0.35) * 0.27
                     : Math.Pow((double)(statistics.PP ?? 0), 0.4) * 0.195;
 
+            updateOrderedRulesets();
             StarRatingUpdated?.Invoke();
+        }
+
+        private void updateOrderedRulesets()
+        {
+            if (LoadState < LoadState.Ready || gameRuleset.Value == null)
+            {
+                orderedRulesets = Array.Empty<string>();
+                return;
+            }
+
+            string current = gameRuleset.Value.ShortName;
+            var list = new List<string> { current };
+
+            foreach (var pair in recommendedDifficultyMapping.OrderByDescending(p => p.Value))
+            {
+                if (!pair.Key.Equals(current, StringComparison.Ordinal))
+                    list.Add(pair.Key);
+            }
+
+            orderedRulesets = list.ToArray();
         }
 
         public double? GetRecommendedStarRatingFor(RulesetInfo ruleset)
@@ -99,16 +105,32 @@ namespace osu.Game.Beatmaps
         /// <returns>The recommended difficulty, or null if a recommendation could not be provided.</returns>
         public BeatmapInfo? GetRecommendedBeatmap(IEnumerable<BeatmapInfo> beatmaps)
         {
-            foreach (string r in orderedRulesets)
+            var rulesetsArray = orderedRulesets;
+
+            for (int i = 0; i < rulesetsArray.Length; i++)
             {
+                string r = rulesetsArray[i];
+
                 if (!recommendedDifficultyMapping.TryGetValue(r, out double recommendation))
                     continue;
 
-                BeatmapInfo? beatmapInfo = beatmaps.Where(b => b.Ruleset.ShortName.Equals(r, StringComparison.Ordinal)).MinBy(b =>
+                BeatmapInfo? beatmapInfo = null;
+                double minScore = double.MaxValue;
+
+                foreach (var b in beatmaps)
                 {
+                    if (!b.Ruleset.ShortName.Equals(r, StringComparison.Ordinal))
+                        continue;
+
                     double difference = b.StarRating - recommendation;
-                    return difference >= 0 ? difference * 2 : difference * -1; // prefer easier over harder
-                });
+                    double score = difference >= 0 ? difference * 2 : difference * -1; // prefer easier over harder
+
+                    if (beatmapInfo == null || score < minScore)
+                    {
+                        beatmapInfo = b;
+                        minScore = score;
+                    }
+                }
 
                 if (beatmapInfo != null)
                     return beatmapInfo;

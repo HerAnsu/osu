@@ -487,11 +487,10 @@ namespace osu.Game.Overlays
                 }
                 else
                 {
-                    // figure out the best direction based on order in playlist.
-                    int last = getBeatmapSets(allowProtectedTracks: false).TakeWhile(b => !b.Value.Equals(current.BeatmapSetInfo)).Count();
-                    int next = getBeatmapSets(allowProtectedTracks: false).TakeWhile(b => !b.Value.Equals(newWorking.BeatmapSetInfo)).Count();
-
-                    direction = last > next ? TrackChangeDirection.Prev : TrackChangeDirection.Next;
+                    // Direction is only meaningful for explicit Next/Previous track navigation (which sets queuedDirection).
+                    // For external beatmap selections (e.g. song select, random roulette, search), avoid scanning
+                    // the entire Realm library on the update thread.
+                    direction = TrackChangeDirection.None;
                 }
             }
 

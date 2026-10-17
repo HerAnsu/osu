@@ -561,8 +561,8 @@ namespace osu.Game.Screens.Select
             }
 
             // Transfer the previous flag states across to the new models.
-            if (ExpandedBeatmapSet != null) setExpandedSet(ExpandedBeatmapSet);
-            if (ExpandedGroup != null) setExpandedGroup(ExpandedGroup);
+            if (ExpandedBeatmapSet != null) setExpandedSet(ExpandedBeatmapSet, force: true);
+            if (ExpandedGroup != null) setExpandedGroup(ExpandedGroup, force: true);
 
             var panels = Scroll.Panels;
             int panelCount = panels.Count;
@@ -661,9 +661,12 @@ namespace osu.Game.Screens.Select
             }
         }
 
-        private void setExpandedGroup(GroupDefinition? group)
+        private void setExpandedGroup(GroupDefinition? group, bool force = false)
         {
-            if (ExpandedGroup != null)
+            if (ExpandedGroup == group && !force)
+                return;
+
+            if (ExpandedGroup != null && ExpandedGroup != group)
                 setExpansionStateOfGroup(ExpandedGroup, false);
 
             ExpandedGroup = group;
@@ -720,8 +723,11 @@ namespace osu.Game.Screens.Select
             }
         }
 
-        private void setExpandedSet(GroupedBeatmapSet set)
+        private void setExpandedSet(GroupedBeatmapSet set, bool force = false)
         {
+            if (ExpandedBeatmapSet == set && !force)
+                return;
+
             GroupedBeatmapSet? lastExpandedSet = ExpandedBeatmapSet;
 
             // It's important that we update the stored ExpandedBeatmapSet even when
@@ -735,7 +741,9 @@ namespace osu.Game.Screens.Select
             if (!grouping.BeatmapSetsGroupedTogether)
                 return;
 
-            setExpansionStateOfSetItems(lastExpandedSet, false);
+            if (lastExpandedSet != null && lastExpandedSet != ExpandedBeatmapSet)
+                setExpansionStateOfSetItems(lastExpandedSet, false);
+
             setExpansionStateOfSetItems(ExpandedBeatmapSet, true);
         }
 
@@ -1071,6 +1079,8 @@ namespace osu.Game.Screens.Select
                 previouslyVisitedRandomBeatmaps.Add(beatmapBefore.Beatmap);
             }
 
+            IsRandomNavigation = true;
+
             if (grouping.BeatmapSetsGroupedTogether)
                 success = nextRandomSet();
             else
@@ -1142,7 +1152,7 @@ namespace osu.Game.Screens.Select
 
         private bool nextRandomSet()
         {
-            ICollection<GroupedBeatmapSet> visibleGroupedSets = ExpandedGroup != null && grouping.GroupItems.TryGetValue(ExpandedGroup, out var groupItems)
+            IReadOnlyList<GroupedBeatmapSet> visibleGroupedSets = ExpandedGroup != null && grouping.GroupItems.TryGetValue(ExpandedGroup, out var groupItems)
                 // In the case of grouping, users expect random to only operate on the expanded group.
                 // This is going to incur some overhead as we don't have a group-beatmapset mapping currently.
                 //
@@ -1150,7 +1160,10 @@ namespace osu.Game.Screens.Select
                 // using the `SetItems` method until we get a group HIT.
                 ? groupItems.Select(i => i.Model).OfType<GroupedBeatmapSet>().ToArray()
                 // This is the fastest way to retrieve sets for randomisation.
-                : grouping.SetItems.Keys;
+                : grouping.SetList;
+
+            if (visibleGroupedSets.Count == 0)
+                return false;
 
             GroupedBeatmapSet set;
 
@@ -1158,26 +1171,78 @@ namespace osu.Game.Screens.Select
             {
                 case RandomSelectAlgorithm.RandomPermutation:
                 {
-                    ICollection<GroupedBeatmapSet> notYetVisitedSets =
-                        visibleGroupedSets.ExceptBy(previouslyVisitedRandomBeatmaps.Select(b => b.BeatmapSet!), groupedSet => groupedSet.BeatmapSet).ToList();
-
-                    if (!notYetVisitedSets.Any())
+                    if (previouslyVisitedRandomBeatmaps.Count == 0)
                     {
-                        previouslyVisitedRandomBeatmaps.ExceptWith(visibleGroupedSets.SelectMany(setUnderGrouping => setUnderGrouping.BeatmapSet.Beatmaps));
-                        notYetVisitedSets = visibleGroupedSets;
-                        if (CurrentSelection is GroupedBeatmap groupedBeatmap)
-                            notYetVisitedSets = notYetVisitedSets.ExceptBy([groupedBeatmap.Beatmap.BeatmapSet!], groupedSet => groupedSet.BeatmapSet).ToList();
+                        set = visibleGroupedSets[RNG.Next(visibleGroupedSets.Count)];
                     }
+                    else
+                    {
+                        var visitedSets = new HashSet<BeatmapSetInfo>();
+                        foreach (var b in previouslyVisitedRandomBeatmaps)
+                        {
+                            if (b.BeatmapSet != null)
+                                visitedSets.Add(b.BeatmapSet);
+                        }
 
-                    if (notYetVisitedSets.Count == 0)
-                        return false;
+                        GroupedBeatmapSet? candidate = null;
+                        int total = visibleGroupedSets.Count;
 
-                    set = notYetVisitedSets.ElementAt(RNG.Next(notYetVisitedSets.Count));
+                        if (visitedSets.Count < total)
+                        {
+                            for (int probe = 0; probe < 8; probe++)
+                            {
+                                var randomSet = visibleGroupedSets[RNG.Next(total)];
+                                if (!visitedSets.Contains(randomSet.BeatmapSet))
+                                {
+                                    candidate = randomSet;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (candidate != null)
+                        {
+                            set = candidate;
+                        }
+                        else
+                        {
+                            var notYetVisitedSets = new List<GroupedBeatmapSet>();
+                            for (int i = 0; i < total; i++)
+                            {
+                                var s = visibleGroupedSets[i];
+                                if (!visitedSets.Contains(s.BeatmapSet))
+                                    notYetVisitedSets.Add(s);
+                            }
+
+                            if (notYetVisitedSets.Count == 0)
+                            {
+                                previouslyVisitedRandomBeatmaps.ExceptWith(visibleGroupedSets.SelectMany(setUnderGrouping => setUnderGrouping.BeatmapSet.Beatmaps));
+                                if (CurrentSelection is GroupedBeatmap groupedBeatmap && total > 1)
+                                {
+                                    for (int i = 0; i < total; i++)
+                                    {
+                                        var s = visibleGroupedSets[i];
+                                        if (!s.BeatmapSet.Equals(groupedBeatmap.Beatmap.BeatmapSet))
+                                            notYetVisitedSets.Add(s);
+                                    }
+                                }
+                                else
+                                {
+                                    notYetVisitedSets.AddRange(visibleGroupedSets);
+                                }
+                            }
+
+                            if (notYetVisitedSets.Count == 0)
+                                return false;
+
+                            set = notYetVisitedSets[RNG.Next(notYetVisitedSets.Count)];
+                        }
+                    }
                     break;
                 }
 
                 case RandomSelectAlgorithm.Random:
-                    set = visibleGroupedSets.ElementAt(RNG.Next(visibleGroupedSets.Count));
+                    set = visibleGroupedSets[RNG.Next(visibleGroupedSets.Count)];
                     break;
 
                 default:
@@ -1220,6 +1285,7 @@ namespace osu.Game.Screens.Select
                         playSpinSample(visiblePanelCountBetweenItems(previousBeatmapItem, CurrentSelectionItem));
                 }
 
+                IsRandomNavigation = true;
                 RequestSelection((GroupedBeatmap)previousBeatmapItem.Model);
                 return true;
             }

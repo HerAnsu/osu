@@ -78,6 +78,18 @@ namespace osu.Game.Graphics.Carousel
         public bool AbsoluteScrolling => Scroll.AbsoluteScrolling;
 
         /// <summary>
+        /// Whether the carousel is currently scrolling at high velocity or in an animated scroll to a distant target.
+        /// </summary>
+        public bool IsScrollingFast { get; private set; }
+
+        /// <summary>
+        /// Request selection with a random navigation hint, allowing large distance scroll capping.
+        /// </summary>
+        public bool IsRandomNavigation { get; set; }
+
+        private double lastScrollCurrent;
+
+        /// <summary>
         /// The number of times filter operations have been triggered.
         /// </summary>
         public int FilterCount { get; private set; }
@@ -1006,6 +1018,12 @@ namespace osu.Game.Graphics.Carousel
             visibleUpperBound = (float)(Scroll.Current - BleedTop);
             visibleHalfHeight = (DrawHeight + BleedBottom + BleedTop) / 2;
 
+            double scrollDelta = Math.Abs(Scroll.Current - lastScrollCurrent);
+            double velocity = Time.Elapsed > 0 ? (scrollDelta / Time.Elapsed) * 1000 : 0;
+            lastScrollCurrent = Scroll.Current;
+
+            IsScrollingFast = velocity > 300 || Math.Abs(Scroll.Current - Scroll.Target) > 100;
+
             if (!selectionValid.IsValid)
             {
                 refreshAfterSelection();
@@ -1050,7 +1068,7 @@ namespace osu.Game.Graphics.Carousel
 
                 panel.X = GetPanelXOffset(panel);
 
-                c.Selected.Value = currentSelectionItem != null && CheckModelEquality(c.Item, currentSelectionItem);
+                c.Selected.Value = c.Item == currentSelectionItem;
                 c.KeyboardSelected.Value = c.Item == currentKeyboardSelectionItem;
                 c.Expanded.Value = c.Item.IsExpanded;
             }
@@ -1066,7 +1084,25 @@ namespace osu.Game.Graphics.Carousel
             if (scrollToSelection != PendingScrollOperation.None)
             {
                 if (GetScrollTarget() is double scrollTarget)
-                    Scroll.ScrollTo(scrollTarget - visibleHalfHeight + BleedTop, animated: scrollToSelection == PendingScrollOperation.Standard);
+                {
+                    double targetPos = scrollTarget - visibleHalfHeight + BleedTop;
+
+                    if (IsRandomNavigation)
+                    {
+                        IsRandomNavigation = false;
+
+                        double distance = targetPos - Scroll.Current;
+                        const double max_spin_distance = 15 * CarouselItem.DEFAULT_HEIGHT * 1.6f;
+
+                        if (Math.Abs(distance) > max_spin_distance)
+                        {
+                            double startPos = Math.Clamp(targetPos - Math.Sign(distance) * max_spin_distance, 0, Scroll.ScrollableExtent);
+                            Scroll.ScrollTo(startPos, animated: false);
+                        }
+                    }
+
+                    Scroll.ScrollTo(targetPos, animated: scrollToSelection == PendingScrollOperation.Standard);
+                }
 
                 scrollToSelection = PendingScrollOperation.None;
             }

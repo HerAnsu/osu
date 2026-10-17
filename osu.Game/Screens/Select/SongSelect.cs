@@ -335,8 +335,31 @@ namespace osu.Game.Screens.Select
 
         private void requestRecommendedSelection(IEnumerable<GroupedBeatmap> groupedBeatmaps)
         {
-            var recommendedBeatmap = difficultyRecommender?.GetRecommendedBeatmap(groupedBeatmaps.Select(gb => gb.Beatmap)) ?? groupedBeatmaps.First().Beatmap;
-            queueBeatmapSelection(groupedBeatmaps.First(bug => bug.Beatmap.Equals(recommendedBeatmap)));
+            var list = groupedBeatmaps as IReadOnlyList<GroupedBeatmap> ?? groupedBeatmaps.ToList();
+            if (list.Count == 0)
+                return;
+
+            BeatmapInfo? recommendedBeatmap = null;
+            if (difficultyRecommender != null)
+            {
+                var beatmapInfos = new BeatmapInfo[list.Count];
+                for (int i = 0; i < list.Count; i++)
+                    beatmapInfos[i] = list[i].Beatmap;
+                recommendedBeatmap = difficultyRecommender.GetRecommendedBeatmap(beatmapInfos);
+            }
+
+            recommendedBeatmap ??= list[0].Beatmap;
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Beatmap.Equals(recommendedBeatmap))
+                {
+                    queueBeatmapSelection(list[i]);
+                    return;
+                }
+            }
+
+            queueBeatmapSelection(list[0]);
         }
 
         /// <summary>
@@ -589,7 +612,7 @@ namespace osu.Game.Screens.Select
             debounceQueueSelection(groupedBeatmap.Beatmap);
         }
 
-        private bool ensureGlobalBeatmapValid()
+        private bool ensureGlobalBeatmapValid(bool forceRefetch = false)
         {
             if (!this.IsCurrentScreen())
                 return false;
@@ -601,9 +624,24 @@ namespace osu.Game.Screens.Select
             if (IsFiltering)
                 return false;
 
+            var currentBeatmapInfo = Beatmap.Value.BeatmapInfo;
+            bool validSelection;
+
+            // When refetch is not forced, check if current selection is already valid to avoid forcing a database refetch and cache invalidation.
+            if (!forceRefetch)
+            {
+                validSelection = checkBeatmapValidForSelection(currentBeatmapInfo);
+
+                if (validSelection)
+                {
+                    carousel.CurrentBeatmap = currentBeatmapInfo;
+                    return true;
+                }
+            }
+
             // Refetch to be confident that the current selection is still valid. It may have been deleted or hidden.
-            var currentBeatmap = beatmaps.GetWorkingBeatmap(Beatmap.Value.BeatmapInfo, true);
-            bool validSelection = checkBeatmapValidForSelection(currentBeatmap.BeatmapInfo);
+            var currentBeatmap = beatmaps.GetWorkingBeatmap(currentBeatmapInfo, true);
+            validSelection = checkBeatmapValidForSelection(currentBeatmap.BeatmapInfo);
 
             if (validSelection)
             {
@@ -679,7 +717,7 @@ namespace osu.Game.Screens.Select
             this.FadeIn(fade_duration, Easing.OutQuint);
             onArrivingAtScreen();
 
-            ensureGlobalBeatmapValid();
+            ensureGlobalBeatmapValid(true);
 
             detailsArea.Refresh();
 
@@ -790,7 +828,7 @@ namespace osu.Game.Screens.Select
 
             logo.Action = () =>
             {
-                ensureGlobalBeatmapValid();
+                ensureGlobalBeatmapValid(true);
                 SelectAndRun(Beatmap.Value.BeatmapInfo, OnStart);
                 return false;
             };
@@ -904,7 +942,7 @@ namespace osu.Game.Screens.Select
             //
             // `ensureGlobalBeatmapValid` is run post-selection which will resolve any pending incompatibilities (see `Beatmap` bindable callback).
             if (debounceQueuedSelection == null)
-                ensureGlobalBeatmapValid();
+                ensureGlobalBeatmapValid(true);
 
             updateWedgeVisibility();
         }
@@ -1044,7 +1082,7 @@ namespace osu.Game.Screens.Select
                     // one of which is filtering out all visible beatmaps and attempting to start gameplay.
                     // in that case, users still expect a `Select` press to advance to gameplay anyway, using the ambient selected beatmap if there is one,
                     // which matches the behaviour resulting from clicking the osu! cookie in that scenario.
-                    ensureGlobalBeatmapValid();
+                    ensureGlobalBeatmapValid(true);
                     SelectAndRun(Beatmap.Value.BeatmapInfo, OnStart);
                     return true;
 

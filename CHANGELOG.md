@@ -351,3 +351,29 @@
     * Replaced `foreach` in `HandleFilterCompleted()` with an indexed `for` loop.
     * Replaced LINQ queries in `attemptSelectSingleFilteredResult` with an allocation-free indexed loop for `preexistingSelection`.
   * All 133 Carousel tests and all 379 SongSelect tests passed 100% with zero failures. Benchmark results verified 0 B allocations and sub-nanosecond to tens of nanoseconds execution times across all filter criteria benchmarks.
+* **[`SongSelect.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/SongSelect.cs)**, **[`BeatmapCarousel.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapCarousel.cs)**, **[`BeatmapCarouselFilterGrouping.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.cs)**, **[`PanelBeatmapSet.SpreadDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapSet.SpreadDisplay.cs)**, **[`PanelBeatmapStandalone.SpreadDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapStandalone.SpreadDisplay.cs)**, **[`PanelLocalRankDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelLocalRankDisplay.cs)**, **[`BeatmapTitleWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.cs)**, **[`BeatmapTitleWedge.DifficultyDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.DifficultyDisplay.cs)**, **[`BeatmapTitleWedge.DifficultyStatisticsDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.DifficultyStatisticsDisplay.cs)**, **[`BeatmapLeaderboardWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs)** & **[`DifficultyRecommender.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/DifficultyRecommender.cs)**: Song select high-level architecture optimization and stutter elimination:
+  * In `SongSelect.cs`:
+    * Added `forceRefetch = false` parameter to `ensureGlobalBeatmapValid()`, bypassing full database cache invalidation and queries during normal selection updates while preserving `forceRefetch: true` upon filter completion, screen resume, and gameplay entry.
+    * Optimized `requestRecommendedSelection` to eliminate double collection enumerations and LINQ allocations (`.Select(...)`, `.First(...)`).
+  * In `BeatmapTitleWedge.cs`, `DifficultyDisplay.cs` & `DifficultyStatisticsDisplay.cs`:
+    * Removed redundant `ruleset.BindValueChanged(_ => updateDisplay())` listener from the outer wedge.
+    * Changed `onlineLookupResult` listener to call `updateOnlineDisplay()` directly, avoiding clearing and rebuilding the marquee titles, BPM, and length displays upon online metadata lookup resolution.
+    * Implemented marquee text caching in `titleLabel.CreateContent` and `artistLabel.CreateContent` (`DisplayedTitle != titleString` / `DisplayedArtist != artistString`), eliminating destruction and recreation of 4 `OsuSpriteText` drawables on every difficulty switch within the same beatmap set.
+    * Debounced `updateLengthAndBpmStatistics()` by 75ms when beatmaps are not yet loaded, cancelling outdated calculation tasks during fast keyboard navigation or random selection.
+    * Debounced `updateCountStatistics()` in `DifficultyDisplay.cs` by 75ms when beatmap is not loaded, stopping parallel `GetPlayableBeatmap` executions and thousands of hitobject allocations during rapid F2 browsing.
+    * Lazily materialized `tinyStatisticsGrid` drawables only when compact statistics mode is active, avoiding allocating 6 unused `OsuSpriteText` drawables on standard wide layouts.
+  * In `BeatmapLeaderboardWedge.cs`:
+    * Moved `SetScores(Array.Empty<ScoreInfo>())` and `SetState(LeaderboardState.Retrieving)` inside the debounced `refetchOperation` callback, preventing transform cascades and clearing of cards for intermediate maps during rapid scrolling / F2.
+  * In `PanelBeatmapSet.SpreadDisplay.cs` and `PanelBeatmapStandalone.SpreadDisplay.cs`:
+    * Replaced `flow.Clear()` with child reuse in `updateBeatmapSet()`. Existing `Circle` drawables are updated in-place with new colour, size, margin, and alpha, eliminating hundreds of `Circle` allocations per second during carousel scrolling.
+    * Introduced `RulesetIcon` container caching `RulesetId`, avoiding repeated `rulesets.GetRuleset(id)?.CreateIcon()` calls when sets share the same ruleset.
+    * Replaced `preceding.Clear()` and `succeeding.Clear()` with index-based in-place `Circle` reuse in standalone spread displays.
+  * In `PanelLocalRankDisplay.cs`:
+    * Shifted ruleset filtering (`Ruleset.ShortName == $1`) and `DeletePending == false` directly into Realm's native C++ query engine, preventing loading scores of other rulesets into managed memory.
+  * In `BeatmapCarousel.cs` and `BeatmapCarouselFilterGrouping.cs`:
+    * Added precomputed `SetList` array to `BeatmapCarouselFilterGrouping` for $O(1)$ random indexed access without looping over dictionary key collections.
+    * Replaced multi-thousand element `visibleGroupedSets.ExceptBy(...).ToList()` allocation in F2 random selection with fast $O(1)$ random probing and clean unvisited tracking.
+    * Replaced `c.Selected.Value` reflection/type-checking cascade in `Carousel.cs` with direct reference equality `c.Item == currentSelectionItem`.
+  * In `DifficultyRecommender.cs`:
+    * Cached ordered ruleset list in `string[]`, eliminating LINQ allocations (`OrderByDescending`, `Select`, `Where`, `Prepend`) on every beatmap recommendation.
+    * Replaced LINQ `Where(...).MinBy(...)` with a single-pass loop over candidate beatmaps.

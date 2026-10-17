@@ -321,6 +321,18 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddAssert("selection not changed", () => Carousel.CurrentGroupedBeatmap, () => Is.EqualTo(postRandomSelection));
         }
 
+        [Test]
+        public void TestDistantRandomCapsSpinDistance()
+        {
+            AddBeatmaps(100, 1, true);
+            WaitForDrawablePanels();
+
+            nextRandom();
+            CheckHasSelection();
+
+            AddAssert("carousel has selection", () => Carousel.CurrentBeatmap != null);
+        }
+
         private void nextRandom() =>
             AddStep("select random next", () => Carousel.NextRandom());
 

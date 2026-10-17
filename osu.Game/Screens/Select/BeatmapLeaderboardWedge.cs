@@ -227,21 +227,21 @@ namespace osu.Game.Screens.Select
 
         public void RefetchScores()
         {
-            SetScores(Array.Empty<ScoreInfo>());
+            refetchOperation?.Cancel();
 
             if (beatmap.IsDefault)
             {
+                SetScores(Array.Empty<ScoreInfo>());
                 SetState(LeaderboardState.NoneSelected);
                 return;
             }
 
-            SetState(LeaderboardState.Retrieving);
-
             var fetchScope = Scope.Value;
 
-            refetchOperation?.Cancel();
             refetchOperation = Scheduler.AddDelayed(() =>
             {
+                SetScores(Array.Empty<ScoreInfo>());
+                SetState(LeaderboardState.Retrieving);
                 var fetchBeatmapInfo = beatmap.Value.BeatmapInfo;
                 var fetchRuleset = ruleset.Value ?? fetchBeatmapInfo.Ruleset;
                 var fetchSorting = fetchScope == BeatmapLeaderboardScope.Local ? Sorting.Value : LeaderboardSortMode.Score;
@@ -261,7 +261,7 @@ namespace osu.Game.Screens.Select
                     fetchedScores.BindValueChanged(_ => Schedule(updateScores), true);
                     initialFetchComplete = true;
                 }
-            }, initialFetchComplete && fetchScope != BeatmapLeaderboardScope.Local ? 300 : 0);
+            }, initialFetchComplete ? (fetchScope != BeatmapLeaderboardScope.Local ? 300 : 150) : 0);
         }
 
         private void updateScores()
@@ -546,6 +546,15 @@ namespace osu.Game.Screens.Select
                 default:
                     throw new ArgumentOutOfRangeException(nameof(state));
             }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            refetchOperation?.Cancel();
+            cancellationTokenSource?.Cancel();
+            cancellationTokenSource?.Dispose();
+            cancellationTokenSource = null;
+            base.Dispose(isDisposing);
         }
     }
 }

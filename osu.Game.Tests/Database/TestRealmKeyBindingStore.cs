@@ -97,6 +97,34 @@ namespace osu.Game.Tests.Database
             });
         }
 
+        [Test]
+        public void TestRemediateMisalignedEditorBindings()
+        {
+            RunTestWithRealm((realm, _) =>
+            {
+                // Simulate historical enum shift where EditorSeekBackwards was mapped to Space
+                realm.Write(r =>
+                {
+                    r.Add(new RealmKeyBinding(GlobalAction.EditorSeekBackwards, new KeyCombination(InputKey.Space)));
+                    r.Add(new RealmKeyBinding(GlobalAction.EditorSeekForwards, new KeyCombination(InputKey.V)));
+                });
+
+                var container = new GlobalActionContainer(null);
+                var keyBindingStore = new RealmKeyBindingStore(realm, new ReadableKeyCombinationProvider());
+                keyBindingStore.Register(container, Enumerable.Empty<RulesetInfo>());
+
+                realm.Run(r =>
+                {
+                    var seekBackwards = r.All<RealmKeyBinding>().Single(k => k.ActionInt == (int)GlobalAction.EditorSeekBackwards);
+                    Assert.That(seekBackwards.KeyCombination.Keys, Is.EquivalentTo(new[] { InputKey.Left }));
+
+                    var togglePause = r.All<RealmKeyBinding>().Where(k => k.ActionInt == (int)GlobalAction.EditorTogglePause).ToList();
+                    Assert.That(togglePause.Any(k => k.KeyCombination.Keys.Contains(InputKey.Space)), Is.True);
+                });
+            });
+        }
+
+
         private static int queryCount(RealmAccess realm, GlobalAction? match = null)
         {
             return realm.Run(r =>
@@ -120,3 +148,4 @@ namespace osu.Game.Tests.Database
         }
     }
 }
+

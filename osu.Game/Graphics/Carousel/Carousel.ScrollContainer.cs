@@ -41,6 +41,8 @@ namespace osu.Game.Graphics.Carousel
 
             public readonly Container Panels;
 
+            public new double Target => base.Target;
+
             public void SetLayoutHeight(float height) => Panels.Height = height;
 
             protected override ScrollbarContainer CreateScrollbar(Direction direction) => new ScrollBar();
