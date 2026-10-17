@@ -192,19 +192,34 @@ namespace osu.Game.Rulesets.Osu.Objects
             set => lastInCombo.Value = value;
         }
 
+        [ThreadStatic]
+        private static (float ar, float cs, double preempt, double fadeIn, float scale) last_preempt_cache;
+
         protected override void ApplyDefaultsToSelf(ControlPointInfo controlPointInfo, IBeatmapDifficultyInfo difficulty)
         {
             base.ApplyDefaultsToSelf(controlPointInfo, difficulty);
 
-            TimePreempt = IBeatmapDifficultyInfo.DifficultyRangeInt(difficulty.ApproachRate, PREEMPT_RANGE);
+            float ar = difficulty.ApproachRate;
+            float cs = difficulty.CircleSize;
 
-            // Preempt time can go below 450ms. Normally, this is achieved via the DT mod which uniformly speeds up all animations game wide regardless of AR.
-            // This uniform speedup is hard to match 1:1, however we can at least make AR>10 (via mods) feel good by extending the upper linear function above.
-            // Note that this doesn't exactly match the AR>10 visuals as they're classically known, but it feels good.
-            // This adjustment is necessary for AR>10, otherwise TimePreempt can become smaller leading to hitcircles not fully fading in.
-            TimeFadeIn = 400 * Math.Min(1, TimePreempt / PREEMPT_MIN);
+            if (last_preempt_cache.ar == ar && last_preempt_cache.cs == cs && last_preempt_cache.preempt != 0)
+            {
+                TimePreempt = last_preempt_cache.preempt;
+                TimeFadeIn = last_preempt_cache.fadeIn;
+                Scale = last_preempt_cache.scale;
+            }
+            else
+            {
+                double preempt = IBeatmapDifficultyInfo.DifficultyRangeInt(ar, PREEMPT_RANGE);
+                double fadeIn = 400 * Math.Min(1, preempt / PREEMPT_MIN);
+                float scale = LegacyRulesetExtensions.CalculateScaleFromCircleSize(cs, true);
 
-            Scale = LegacyRulesetExtensions.CalculateScaleFromCircleSize(difficulty.CircleSize, true);
+                last_preempt_cache = (ar, cs, preempt, fadeIn, scale);
+
+                TimePreempt = preempt;
+                TimeFadeIn = fadeIn;
+                Scale = scale;
+            }
         }
 
         public void UpdateComboInformation(IHasComboInformation? lastObj)

@@ -98,21 +98,8 @@ namespace osu.Game.Beatmaps.Legacy
             base.GroupItemRemoved(controlPoint);
         }
 
-        public override ControlPointInfo DeepClone()
-        {
-            var controlPointInfo = new LegacyControlPointInfo();
+        protected override ControlPointInfo CreateInstance() => new LegacyControlPointInfo();
 
-            for (int i = 0; i < groups.Count; i++)
-            {
-                var group = groups[i];
-                var newGroup = controlPointInfo.GroupAt(group.Time, true);
-                var points = group.ControlPoints;
-
-                for (int j = 0; j < points.Count; j++)
-                    newGroup.Add(points[j].DeepClone());
-            }
-
-            return controlPointInfo;
-        }
+        public override ControlPointInfo DeepClone() => base.DeepClone();
     }
 }

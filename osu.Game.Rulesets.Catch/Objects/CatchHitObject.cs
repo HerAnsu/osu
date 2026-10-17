@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -146,13 +146,31 @@ namespace osu.Game.Rulesets.Catch.Objects
         /// </summary>
         public int RandomSeed => (int)StartTime;
 
+        [ThreadStatic]
+        private static (float ar, float cs, double preempt, float scale) last_preempt_cache;
+
         protected override void ApplyDefaultsToSelf(ControlPointInfo controlPointInfo, IBeatmapDifficultyInfo difficulty)
         {
             base.ApplyDefaultsToSelf(controlPointInfo, difficulty);
 
-            TimePreempt = IBeatmapDifficultyInfo.DifficultyRangeInt(difficulty.ApproachRate, PREEMPT_RANGE);
+            float ar = difficulty.ApproachRate;
+            float cs = difficulty.CircleSize;
 
-            Scale = LegacyRulesetExtensions.CalculateScaleFromCircleSize(difficulty.CircleSize);
+            if (last_preempt_cache.ar == ar && last_preempt_cache.cs == cs && last_preempt_cache.preempt != 0)
+            {
+                TimePreempt = last_preempt_cache.preempt;
+                Scale = last_preempt_cache.scale;
+            }
+            else
+            {
+                double preempt = IBeatmapDifficultyInfo.DifficultyRangeInt(ar, PREEMPT_RANGE);
+                float scale = LegacyRulesetExtensions.CalculateScaleFromCircleSize(cs);
+
+                last_preempt_cache = (ar, cs, preempt, scale);
+
+                TimePreempt = preempt;
+                Scale = scale;
+            }
         }
 
         public void UpdateComboInformation(IHasComboInformation? lastObj)

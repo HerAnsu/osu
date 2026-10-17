@@ -685,9 +685,11 @@ namespace osu.Game.Beatmaps.ControlPoints
             raiseControlPointsChanged();
         }
 
+        protected virtual ControlPointInfo CreateInstance() => new ControlPointInfo();
+
         public virtual ControlPointInfo DeepClone()
         {
-            var controlPointInfo = (ControlPointInfo)Activator.CreateInstance(GetType())!;
+            var controlPointInfo = CreateInstance();
 
             for (int i = 0; i < groups.Count; i++)
             {

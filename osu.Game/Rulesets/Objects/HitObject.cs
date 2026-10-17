@@ -105,7 +105,8 @@ namespace osu.Game.Rulesets.Objects
         /// <param name="cancellationToken">The cancellation token.</param>
         public void ApplyDefaults(ControlPointInfo controlPointInfo, IBeatmapDifficultyInfo difficulty, CancellationToken cancellationToken = default)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.CanBeCanceled)
+                cancellationToken.ThrowIfCancellationRequested();
 
             ApplyDefaultsToSelf(controlPointInfo, difficulty);
 

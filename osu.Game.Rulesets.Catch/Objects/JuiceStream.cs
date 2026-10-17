@@ -100,6 +100,7 @@ namespace osu.Game.Rulesets.Catch.Objects
             var eventsSpan = CollectionsMarshal.AsSpan(events);
             float effectiveX = EffectiveX;
             var path = Path;
+            float endPosX = path.PositionAt(1).X;
 
             for (int eventIndex = 0; eventIndex < eventsSpan.Length; eventIndex++)
             {
@@ -151,7 +152,7 @@ namespace osu.Game.Rulesets.Catch.Objects
                         {
                             Samples = this.GetNodeSamples(nodeIndex++),
                             StartTime = e.Time,
-                            X = effectiveX + path.PositionAt(e.PathProgress).X,
+                            X = effectiveX + (e.PathProgress == 1 ? endPosX : (e.PathProgress == 0 ? 0 : path.PositionAt(e.PathProgress).X)),
                         });
                         break;
                 }
@@ -160,7 +161,7 @@ namespace osu.Game.Rulesets.Catch.Objects
             events.Clear();
         }
 
-        public float EndX => EffectiveX + this.CurvePositionAt(1).X;
+        public float EndX => EffectiveX + (RepeatCount % 2 == 1 ? 0 : Path.PositionAt(1).X);
 
         [JsonIgnore]
         public double Duration
@@ -178,8 +179,23 @@ namespace osu.Game.Rulesets.Catch.Objects
             get => path;
             set
             {
-                path.ControlPoints.Clear();
-                path.ControlPoints.AddRange(value.ControlPoints.Select(c => new PathControlPoint(c.Position, c.Type)));
+                if (path.ControlPoints.Count > 0)
+                    path.ControlPoints.Clear();
+
+                var points = value.ControlPoints;
+                int count = points.Count;
+                if (count > 0)
+                {
+                    var clonedPoints = new PathControlPoint[count];
+                    for (int i = 0; i < count; i++)
+                    {
+                        var c = points[i];
+                        clonedPoints[i] = new PathControlPoint(c.Position, c.Type);
+                    }
+
+                    path.ControlPoints.AddRange(clonedPoints);
+                }
+
                 path.ExpectedDistance.Value = value.ExpectedDistance.Value;
             }
         }

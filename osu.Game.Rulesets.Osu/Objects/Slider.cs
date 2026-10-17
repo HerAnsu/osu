@@ -51,7 +51,7 @@ namespace osu.Game.Rulesets.Osu.Objects
 
         private readonly Cached<Vector2> endPositionCache = new Cached<Vector2>();
 
-        public override Vector2 EndPosition => endPositionCache.IsValid ? endPositionCache.Value : endPositionCache.Value = Position + this.CurvePositionAt(1);
+        public override Vector2 EndPosition => endPositionCache.IsValid ? endPositionCache.Value : endPositionCache.Value = (repeatCount % 2 == 1) ? Position : Position + Path.PositionAt(1);
 
         public Vector2 StackedPositionAt(double t) => StackedPosition + this.CurvePositionAt(t);
 
@@ -62,7 +62,8 @@ namespace osu.Game.Rulesets.Osu.Objects
             get => path;
             set
             {
-                path.ControlPoints.Clear();
+                if (path.ControlPoints.Count > 0)
+                    path.ControlPoints.Clear();
 
                 var points = value.ControlPoints;
                 int count = points.Count;
@@ -211,14 +212,30 @@ namespace osu.Game.Rulesets.Osu.Objects
 
             EnsureNestedCapacity(events.Count);
 
+            this.PopulateNodeSamples();
+
+            HitSampleInfo hitSample = null;
+            var samples = Samples;
+            for (int i = 0; i < samples.Count; i++)
+            {
+                var s = samples[i];
+                if (s.Name == HitSampleInfo.HIT_NORMAL)
+                {
+                    hitSample = s;
+                    break;
+                }
+            }
+            hitSample ??= samples.Count > 0 ? samples[0] : null;
+            HitSampleInfo tickSample = hitSample?.With("slidertick");
+
             var pos = Position;
             int stack = StackHeight;
             bool classic = ClassicSliderBehaviour;
             double startTime = StartTime;
             double spanDuration = SpanDuration;
             var path = Path;
-            var endPos = EndPosition;
             var curveEndPos = pos + path.PositionAt(1);
+            var endPos = (repeatCount % 2 == 1) ? pos : curveEndPos;
             var span = CollectionsMarshal.AsSpan(events);
 
             for (int i = 0; i < span.Length; i++)
@@ -228,7 +245,7 @@ namespace osu.Game.Rulesets.Osu.Objects
                 switch (e.Type)
                 {
                     case SliderEventType.Tick:
-                        AddNested(new SliderTick
+                        var tick = new SliderTick
                         {
                             SpanIndex = e.SpanIndex,
                             SpanStartTime = e.SpanStartTime,
@@ -236,7 +253,10 @@ namespace osu.Game.Rulesets.Osu.Objects
                             Position = pos + path.PositionAt(e.PathProgress),
                             PathProgress = e.PathProgress,
                             StackHeight = stack,
-                        });
+                        };
+                        if (tickSample != null)
+                            tick.SamplesBindable.Add(tickSample);
+                        AddNested(tick);
                         break;
 
                     case SliderEventType.Head:
@@ -246,6 +266,7 @@ namespace osu.Game.Rulesets.Osu.Objects
                             Position = pos,
                             StackHeight = stack,
                             ClassicSliderBehaviour = classic,
+                            Samples = this.GetNodeSamples(0),
                         });
                         break;
 
@@ -268,6 +289,7 @@ namespace osu.Game.Rulesets.Osu.Objects
                             Position = e.PathProgress == 1 ? curveEndPos : pos,
                             StackHeight = stack,
                             PathProgress = e.PathProgress,
+                            Samples = this.GetNodeSamples(e.SpanIndex + 1),
                         });
                         break;
                 }
@@ -275,7 +297,7 @@ namespace osu.Game.Rulesets.Osu.Objects
 
             events.Clear();
 
-            UpdateNestedSamples();
+            TailSamples = this.GetNodeSamples(repeatCount + 1);
         }
 
         private void updateNestedPositions()
@@ -349,7 +371,8 @@ namespace osu.Game.Rulesets.Osu.Objects
                 switch (nested[i])
                 {
                     case SliderTick tick:
-                        tick.SamplesBindable.Clear();
+                        if (tick.SamplesBindable.Count > 0)
+                            tick.SamplesBindable.Clear();
 
                         if (tickSample != null)
                             tick.SamplesBindable.Add(tickSample);

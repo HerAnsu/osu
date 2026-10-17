@@ -108,7 +108,15 @@ namespace osu.Game.Rulesets
                 if (type == null)
                     return static () => throw new RulesetLoadException(@"Type lookup failure");
 
-                return () => Activator.CreateInstance(type) as Ruleset ?? throw new RulesetLoadException(@"Instantiation failure");
+                try
+                {
+                    return System.Linq.Expressions.Expression.Lambda<Func<Ruleset>>(
+                        System.Linq.Expressions.Expression.New(type)).Compile();
+                }
+                catch
+                {
+                    return () => Activator.CreateInstance(type) as Ruleset ?? throw new RulesetLoadException(@"Instantiation failure");
+                }
             });
 
             return factory();

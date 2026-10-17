@@ -36,7 +36,19 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
             // This is normally enforced by the legacy decoder, but is not enforced by the editor.
             var beatmapObjects = Beatmap.HitObjects;
 
-            if (beatmapObjects is List<HitObject> list)
+            if (beatmapObjects is List<OsuHitObject> osuList)
+            {
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(osuList);
+
+                for (int i = 0; i < span.Length; i++)
+                {
+                    var obj = span[i];
+                    if (obj is not Spinner && (lastObj == null || lastObj is Spinner))
+                        obj.NewCombo = true;
+                    lastObj = obj;
+                }
+            }
+            else if (beatmapObjects is List<HitObject> list)
             {
                 var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
 

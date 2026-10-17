@@ -41,7 +41,7 @@ namespace osu.Game.Beatmaps
             {
                 beatmapInfo = value;
 
-                Difficulty = beatmapInfo.Difficulty.Clone();
+                difficulty = beatmapInfo.Difficulty.Clone();
             }
         }
 
