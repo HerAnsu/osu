@@ -27,5 +27,10 @@ namespace osu.Game.Rulesets
         string InstantiationInfo { get; }
 
         Ruleset CreateInstance();
+
+        /// <summary>
+        /// Creates a new icon representing this ruleset.
+        /// </summary>
+        osu.Framework.Graphics.Drawable CreateIcon() => CreateInstance().CreateIcon();
     }
 }

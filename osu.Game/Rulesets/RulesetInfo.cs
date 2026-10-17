@@ -121,5 +121,28 @@ namespace osu.Game.Rulesets
 
             return factory();
         }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Ruleset> cached_ruleset_instances = new();
+
+        public osu.Framework.Graphics.Drawable CreateIcon()
+        {
+            if (!Available)
+                return new osu.Framework.Graphics.Sprites.SpriteIcon { Icon = osu.Framework.Graphics.Sprites.FontAwesome.Regular.QuestionCircle };
+
+            if (!cached_ruleset_instances.TryGetValue(InstantiationInfo, out var ruleset))
+            {
+                try
+                {
+                    ruleset = CreateInstance();
+                    cached_ruleset_instances.TryAdd(InstantiationInfo, ruleset);
+                }
+                catch
+                {
+                    return new osu.Framework.Graphics.Sprites.SpriteIcon { Icon = osu.Framework.Graphics.Sprites.FontAwesome.Regular.QuestionCircle };
+                }
+            }
+
+            return ruleset.CreateIcon();
+        }
     }
 }

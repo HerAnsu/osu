@@ -147,7 +147,7 @@ namespace osu.Game.Screens.Select
 
                 if (beatmaps.Count > 1)
                 {
-                    beatmaps.Sort((a, b) =>
+                    beatmaps.Sort(static (a, b) =>
                     {
                         int rComp = a.Ruleset.OnlineID.CompareTo(b.Ruleset.OnlineID);
                         return rComp != 0 ? rComp : a.StarRating.CompareTo(b.StarRating);
@@ -158,7 +158,7 @@ namespace osu.Game.Screens.Select
                 while (bIdx < beatmaps.Count)
                 {
                     int rulesetId = beatmaps[bIdx].Ruleset.OnlineID;
-                    var rulesetIcon = rulesets.GetRuleset(rulesetId)?.CreateInstance().CreateIcon() ?? new SpriteIcon { Icon = FontAwesome.Regular.QuestionCircle };
+                    var rulesetIcon = rulesets.GetRuleset(rulesetId)?.CreateIcon() ?? new SpriteIcon { Icon = FontAwesome.Regular.QuestionCircle };
                     flow.Add(rulesetIcon.With(i =>
                     {
                         i.Size = new Vector2(14);

@@ -216,12 +216,12 @@ namespace osu.Game.Screens.Select
 
         private Drawable getRulesetIcon(RulesetInfo rulesetInfo)
         {
-            var rulesetInstance = rulesets.GetRuleset(rulesetInfo.ShortName)?.CreateInstance();
+            var ruleset = rulesets.GetRuleset(rulesetInfo.ShortName);
 
-            if (rulesetInstance is null)
+            if (ruleset is null)
                 return new SpriteIcon { Icon = FontAwesome.Regular.QuestionCircle };
 
-            return rulesetInstance.CreateIcon();
+            return ruleset.CreateIcon();
         }
 
         protected override void FreeAfterUse()

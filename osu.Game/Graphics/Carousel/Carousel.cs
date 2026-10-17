@@ -258,8 +258,23 @@ namespace osu.Game.Graphics.Carousel
         /// </remarks>
         /// <param name="item">The item to find a related drawable representation.</param>
         /// <returns>The drawable representation if it exists.</returns>
-        protected Drawable? GetMaterialisedDrawableForItem(CarouselItem item) =>
-            Scroll.Panels.SingleOrDefault(p => ((ICarouselPanel)p).Item == item);
+        protected Drawable? GetMaterialisedDrawableForItem(CarouselItem item)
+        {
+            Drawable? match = null;
+
+            foreach (var p in Scroll.Panels)
+            {
+                if (((ICarouselPanel)p).Item == item)
+                {
+                    if (match != null)
+                        throw new InvalidOperationException("Sequence contains more than one matching element");
+
+                    match = p;
+                }
+            }
+
+            return match;
+        }
 
         /// <summary>
         /// When a user is traversing the carousel via group selection keys, assert whether the item provided is a valid target.
@@ -676,9 +691,7 @@ namespace osu.Game.Graphics.Carousel
             }
 
             // If we are at the beginning or end and there are not enough items left to scroll through a complete page, then we go to the last or first item.
-            var fallback = direction > 0
-                ? carouselItems.LastOrDefault(x => x.IsVisible)
-                : carouselItems.FirstOrDefault(x => x.IsVisible);
+            var fallback = direction > 0 ? getLastVisibleItem() : getFirstVisibleItem();
 
             if (fallback != null && !CheckModelEquality(fallback.Model, currentKeyboardSelection.Model))
             {
@@ -697,9 +710,7 @@ namespace osu.Game.Graphics.Carousel
             if (carouselItems == null || carouselItems.Count == 0)
                 return;
 
-            var item = direction > 0
-                ? carouselItems.LastOrDefault(x => x.IsVisible)
-                : carouselItems.FirstOrDefault(x => x.IsVisible);
+            var item = direction > 0 ? getLastVisibleItem() : getFirstVisibleItem();
 
             if (item != null && !CheckModelEquality(item.Model, currentKeyboardSelection.Model))
             {
@@ -707,6 +718,34 @@ namespace osu.Game.Graphics.Carousel
                 ScrollToSelection();
                 playTraversalSound();
             }
+        }
+
+        private CarouselItem? getFirstVisibleItem()
+        {
+            if (carouselItems == null) return null;
+
+            for (int i = 0; i < carouselItems.Count; i++)
+            {
+                var item = carouselItems[i];
+                if (item.IsVisible)
+                    return item;
+            }
+
+            return null;
+        }
+
+        private CarouselItem? getLastVisibleItem()
+        {
+            if (carouselItems == null) return null;
+
+            for (int i = carouselItems.Count - 1; i >= 0; i--)
+            {
+                var item = carouselItems[i];
+                if (item.IsVisible)
+                    return item;
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -928,6 +967,9 @@ namespace osu.Game.Graphics.Carousel
 
         private DisplayRange? displayedRange;
 
+        private readonly List<CarouselItem> toDisplayBuffer = new List<CarouselItem>();
+        private readonly List<ICarouselPanel> orderedPanelsBuffer = new List<ICarouselPanel>();
+
         private readonly CarouselItem carouselBoundsItem = new CarouselItem(new object());
 
         /// <summary>
@@ -979,7 +1021,11 @@ namespace osu.Game.Graphics.Carousel
                 updateDisplayedRange(range);
             }
 
-            double selectedYPos = currentSelection.CarouselItem?.CarouselYPosition ?? 0;
+            var currentSelectionItem = currentSelection.CarouselItem;
+            var currentKeyboardSelectionItem = currentKeyboardSelection.CarouselItem;
+            double selectedYPos = currentSelectionItem?.CarouselYPosition ?? 0;
+            float drawHeight = DrawHeight;
+            double elapsed = Time.Elapsed;
 
             foreach (var panel in Scroll.Panels)
             {
@@ -989,16 +1035,16 @@ namespace osu.Game.Graphics.Carousel
                 if (c.Item == null)
                     continue;
 
-                float normalisedDepth = (float)(Math.Abs(selectedYPos - c.Item.CarouselYPosition) / DrawHeight);
+                float normalisedDepth = (float)(Math.Abs(selectedYPos - c.Item.CarouselYPosition) / drawHeight);
                 Scroll.Panels.ChangeChildDepth(panel, c.Item.DepthLayer + normalisedDepth);
 
                 if (c.DrawYPosition != c.Item.CarouselYPosition)
-                    c.DrawYPosition = Interpolation.DampContinuously(c.DrawYPosition, c.Item.CarouselYPosition, 50, Time.Elapsed);
+                    c.DrawYPosition = Interpolation.DampContinuously(c.DrawYPosition, c.Item.CarouselYPosition, 50, elapsed);
 
                 panel.X = GetPanelXOffset(panel);
 
-                c.Selected.Value = currentSelection?.CarouselItem != null && CheckModelEquality(c.Item, currentSelection.CarouselItem);
-                c.KeyboardSelected.Value = c.Item == currentKeyboardSelection?.CarouselItem;
+                c.Selected.Value = currentSelectionItem != null && CheckModelEquality(c.Item, currentSelectionItem);
+                c.KeyboardSelected.Value = c.Item == currentKeyboardSelectionItem;
                 c.Expanded.Value = c.Item.IsExpanded;
             }
 
@@ -1074,11 +1120,18 @@ namespace osu.Game.Graphics.Carousel
         {
             Debug.Assert(carouselItems != null);
 
-            List<CarouselItem> toDisplay = range == DisplayRange.EMPTY
-                ? new List<CarouselItem>()
-                : carouselItems.GetRange(range.First, range.Last - range.First + 1);
+            toDisplayBuffer.Clear();
 
-            toDisplay.RemoveAll(i => !i.IsVisible);
+            if (range != DisplayRange.EMPTY)
+            {
+                int count = range.Last - range.First + 1;
+                for (int i = 0; i < count; i++)
+                {
+                    var item = carouselItems[range.First + i];
+                    if (item.IsVisible)
+                        toDisplayBuffer.Add(item);
+                }
+            }
 
             // Iterate over all panels which are already displayed and figure which need to be displayed / removed.
             foreach (var panel in Scroll.Panels)
@@ -1091,12 +1144,21 @@ namespace osu.Game.Graphics.Carousel
                     continue;
                 }
 
-                var existing = toDisplay.FirstOrDefault(i => CheckModelEquality(i.Model, carouselPanel.Item!.Model));
-
-                if (existing != null)
+                int existingIndex = -1;
+                object? panelModel = carouselPanel.Item.Model;
+                for (int i = 0; i < toDisplayBuffer.Count; i++)
                 {
-                    carouselPanel.Item = existing;
-                    toDisplay.Remove(existing);
+                    if (CheckModelEquality(toDisplayBuffer[i].Model, panelModel))
+                    {
+                        existingIndex = i;
+                        break;
+                    }
+                }
+
+                if (existingIndex >= 0)
+                {
+                    carouselPanel.Item = toDisplayBuffer[existingIndex];
+                    toDisplayBuffer.RemoveAt(existingIndex);
                     continue;
                 }
 
@@ -1105,8 +1167,9 @@ namespace osu.Game.Graphics.Carousel
             }
 
             // Add any new items which need to be displayed and haven't yet.
-            foreach (var item in toDisplay)
+            for (int i = 0; i < toDisplayBuffer.Count; i++)
             {
+                var item = toDisplayBuffer[i];
                 var drawable = GetDrawableForDisplay(item);
 
                 if (drawable is not ICarouselPanel carouselPanel)
@@ -1118,27 +1181,34 @@ namespace osu.Game.Graphics.Carousel
                 Scroll.Add(drawable);
             }
 
-            if (toDisplay.Any())
+            if (toDisplayBuffer.Count > 0)
             {
                 // To make transitions of items appearing in the flow look good, do a pass and make sure newly added items spawn from
                 // just beneath the *current interpolated position* of the previous panel.
-                var orderedPanels = Scroll.Panels
-                                          .Where(p => Scroll.ScreenSpaceDrawQuad.Intersects(p.ScreenSpaceDrawQuad))
-                                          .OfType<ICarouselPanel>()
-                                          .Where(p => p.Item != null)
-                                          .OrderBy(p => p.Item!.CarouselYPosition)
-                                          .ToList();
+                orderedPanelsBuffer.Clear();
+                var scrollQuad = Scroll.ScreenSpaceDrawQuad;
 
-                for (int i = 0; i < orderedPanels.Count; i++)
+                foreach (var panel in Scroll.Panels)
                 {
-                    var panel = orderedPanels[i];
+                    if (panel is ICarouselPanel cp && cp.Item != null && scrollQuad.Intersects(panel.ScreenSpaceDrawQuad))
+                        orderedPanelsBuffer.Add(cp);
+                }
 
-                    if (toDisplay.Contains(panel.Item!))
+                if (orderedPanelsBuffer.Count > 0)
+                {
+                    orderedPanelsBuffer.Sort(static (a, b) => a.Item!.CarouselYPosition.CompareTo(b.Item!.CarouselYPosition));
+
+                    for (int i = 0; i < orderedPanelsBuffer.Count; i++)
                     {
-                        // Don't apply to the last because animating the tail of the list looks bad.
-                        // It's usually off-screen anyway.
-                        if (i > 0 && i < orderedPanels.Count - 1)
-                            panel.DrawYPosition = orderedPanels[i - 1].DrawYPosition;
+                        var panel = orderedPanelsBuffer[i];
+
+                        if (toDisplayBuffer.Contains(panel.Item!))
+                        {
+                            // Don't apply to the last because animating the tail of the list looks bad.
+                            // It's usually off-screen anyway.
+                            if (i > 0 && i < orderedPanelsBuffer.Count - 1)
+                                panel.DrawYPosition = orderedPanelsBuffer[i - 1].DrawYPosition;
+                        }
                     }
                 }
             }
@@ -1184,7 +1254,7 @@ namespace osu.Game.Graphics.Carousel
         /// <param name="Index">The index of the selection as of the last run of <see cref="Carousel{T}.refreshAfterSelection"/>. May be null if selection is not present as an item, or if <see cref="Carousel{T}.refreshAfterSelection"/> has not been run yet.</param>
         protected record Selection(object? Model = null, CarouselItem? CarouselItem = null, double? YPosition = null, int? Index = null);
 
-        private record DisplayRange(int First, int Last)
+        private readonly record struct DisplayRange(int First, int Last)
         {
             public static readonly DisplayRange EMPTY = new DisplayRange(-1, -1);
         }

@@ -199,7 +199,7 @@ namespace osu.Game.Screens.Select
             var beatmapSet = groupedBeatmapSet.BeatmapSet;
 
             // Choice of background image matches BSS implementation (always uses the lowest `beatmap_id` from the set).
-            scheduledBackgroundRetrieval = Scheduler.AddDelayed(s => setBackground.Beatmap = beatmaps.GetWorkingBeatmap(s.Beatmaps.MinBy(b => b.OnlineID)), beatmapSet, 50);
+            scheduledBackgroundRetrieval = Scheduler.AddDelayed(s => setBackground.Beatmap = beatmaps.GetWorkingBeatmap(getLowestOnlineIDBeatmap(s)), beatmapSet, 50);
 
             titleText.Text = new RomanisableString(beatmapSet.Metadata.TitleUnicode, beatmapSet.Metadata.Title);
             artistText.Text = new RomanisableString(beatmapSet.Metadata.ArtistUnicode, beatmapSet.Metadata.Artist);
@@ -217,6 +217,22 @@ namespace osu.Game.Screens.Select
             setBackground.Beatmap = null;
             updateButton.BeatmapSet = null;
             spreadDisplay.BeatmapSet.Value = null;
+        }
+
+        private static BeatmapInfo? getLowestOnlineIDBeatmap(BeatmapSetInfo set)
+        {
+            var list = set.Beatmaps;
+            if (list.Count == 0) return null;
+
+            var min = list[0];
+            for (int i = 1; i < list.Count; i++)
+            {
+                var b = list[i];
+                if (b.OnlineID < min.OnlineID)
+                    min = b;
+            }
+
+            return min;
         }
 
         [Resolved]

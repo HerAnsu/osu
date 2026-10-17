@@ -539,10 +539,19 @@ namespace osu.Game.Screens.Select
                 if (!grouping.ItemMap.ContainsKey(selection))
                 {
                     // If the group no longer exists (or the item no longer exists in the previous group), grab an arbitrary other instance of the beatmap under the first group encountered.
-                    var newSelection = GetCarouselItems()?
-                                       .Select(i => i.Model)
-                                       .OfType<GroupedBeatmap>()
-                                       .FirstOrDefault(gb => CheckModelEquality(gb.Beatmap, selection.Beatmap));
+                    GroupedBeatmap? newSelection = null;
+                    var carouselItems = GetCarouselItems();
+                    if (carouselItems != null)
+                    {
+                        for (int i = 0; i < carouselItems.Count; i++)
+                        {
+                            if (carouselItems[i].Model is GroupedBeatmap gb && CheckModelEquality(gb.Beatmap, selection.Beatmap))
+                            {
+                                newSelection = gb;
+                                break;
+                            }
+                        }
+                    }
 
                     // Only change the selection if we actually got a positive hit.
                     // This is necessary so that selection isn't lost if the panel reappears later due to e.g. unapplying some filter criteria that made it disappear in the first place.
@@ -555,8 +564,11 @@ namespace osu.Game.Screens.Select
             if (ExpandedBeatmapSet != null) setExpandedSet(ExpandedBeatmapSet);
             if (ExpandedGroup != null) setExpandedGroup(ExpandedGroup);
 
-            foreach (var item in Scroll.Panels.OfType<PanelBeatmapSet>().Where(p => p.Item != null))
-                updateVisibleBeatmaps((GroupedBeatmapSet)item.Item!.Model, item);
+            foreach (var panel in Scroll.Panels)
+            {
+                if (panel is PanelBeatmapSet setPanel && setPanel.Item != null)
+                    updateVisibleBeatmaps((GroupedBeatmapSet)setPanel.Item.Model, setPanel);
+            }
         }
 
         private void selectRecommendedDifficultyForBeatmapSet(GroupedBeatmapSet set)
@@ -598,11 +610,19 @@ namespace osu.Game.Screens.Select
                 }
             }
 
-            var beatmaps = items.Select(i => i.Model).OfType<GroupedBeatmap>();
-
             // do not request recommended selection if the user already had selected a difficulty within the single filtered beatmap set,
             // as it could change the difficulty that will be selected
-            var preexistingSelection = beatmaps.FirstOrDefault(b => b.Equals(CurrentSelection as GroupedBeatmap));
+            var currentGrouped = CurrentSelection as GroupedBeatmap;
+            GroupedBeatmap? preexistingSelection = null;
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i].Model is GroupedBeatmap gb && gb.Equals(currentGrouped))
+                {
+                    preexistingSelection = gb;
+                    break;
+                }
+            }
 
             if (preexistingSelection != null)
             {
@@ -614,6 +634,7 @@ namespace osu.Game.Screens.Select
                 return;
             }
 
+            var beatmaps = items.Select(i => i.Model).OfType<GroupedBeatmap>();
             RequestRecommendedSelection(beatmaps);
         }
 

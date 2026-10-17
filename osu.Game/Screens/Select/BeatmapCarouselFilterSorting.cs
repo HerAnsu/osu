@@ -32,7 +32,7 @@ namespace osu.Game.Screens.Select
 
             BeatmapItemsCount = items is IReadOnlyCollection<CarouselItem> coll ? coll.Count : items.Count();
 
-            return items.Order(Comparer<CarouselItem>.Create((a, b) =>
+            var comparer = Comparer<CarouselItem>.Create((a, b) =>
             {
                 var ab = (BeatmapInfo)a.Model;
                 var bb = (BeatmapInfo)b.Model;
@@ -47,7 +47,11 @@ namespace osu.Game.Screens.Select
                 }
 
                 return compare(ab, bb, criteria.Sort, aggregate: false);
-            })).ToList();
+            });
+
+            var list = items as List<CarouselItem> ?? items.ToList();
+            list.Sort(comparer);
+            return list;
         }, cancellationToken).ConfigureAwait(false);
 
         private static int compare(BeatmapInfo a, BeatmapInfo b, SortMode sort, bool aggregate)
