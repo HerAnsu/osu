@@ -205,11 +205,23 @@ namespace osu.Game.Screens.Select
             };
         }
 
+        private string? currentRulesetShortName;
+        private bool currentRulesetHasMultipleVariants;
+
         protected override void LoadComplete()
         {
             base.LoadComplete();
 
-            ruleset.BindValueChanged(_ => updateKeyCount());
+            ruleset.BindValueChanged(r =>
+            {
+                var instance = r.NewValue?.GetCachedInstance();
+                currentRulesetHasMultipleVariants = instance != null && instance.GameplayVariants.Count() > 1;
+                updateKeyCount();
+            });
+
+            var initialInstance = ruleset.Value?.GetCachedInstance();
+            currentRulesetHasMultipleVariants = initialInstance != null && initialInstance.GameplayVariants.Count() > 1;
+
             mods.BindValueChanged(_ => updateKeyCount(), true);
 
             Selected.BindValueChanged(s =>
@@ -231,7 +243,7 @@ namespace osu.Game.Screens.Select
             updateButton.BeatmapSet = beatmapSet;
             statusPill.Status = beatmap.Status;
 
-            difficultyIcon.Icon = beatmap.Ruleset.CreateIcon();
+            updateRulesetIcon(beatmap.Ruleset);
             difficultyIcon.Show();
 
             localRank.Beatmap = beatmap;
@@ -329,25 +341,35 @@ namespace osu.Game.Screens.Select
                 difficultyIcon.Colour = textColour;
         }
 
+        private void updateRulesetIcon(RulesetInfo rulesetInfo)
+        {
+            if (currentRulesetShortName == rulesetInfo.ShortName && difficultyIcon.HasIcon)
+                return;
+
+            difficultyIcon.Icon = rulesetInfo.CreateIcon();
+            currentRulesetShortName = rulesetInfo.ShortName;
+        }
+
         private void updateKeyCount()
         {
             if (Item == null)
                 return;
 
+            if (!currentRulesetHasMultipleVariants)
+            {
+                keyCountText.Alpha = 0;
+                return;
+            }
+
             var rulesetInstance = ruleset.Value.GetCachedInstance();
             if (rulesetInstance == null)
                 return;
 
-            if (rulesetInstance.GameplayVariants.Count() > 1)
-            {
-                int variant = rulesetInstance.GetVariantForBeatmap(beatmap, mods.Value);
-                var variantName = rulesetInstance.GetVariantName(variant);
+            int variant = rulesetInstance.GetVariantForBeatmap(beatmap, mods.Value);
+            var variantName = rulesetInstance.GetVariantName(variant);
 
-                keyCountText.Alpha = 1;
-                keyCountText.Text = LocalisableString.Interpolate($"[{variantName}] ");
-            }
-            else
-                keyCountText.Alpha = 0;
+            keyCountText.Alpha = 1;
+            keyCountText.Text = LocalisableString.Interpolate($"[{variantName}] ");
         }
 
         public override MenuItem[] ContextMenuItems

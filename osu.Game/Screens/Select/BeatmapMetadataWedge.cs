@@ -265,6 +265,7 @@ namespace osu.Game.Screens.Select
                 .MoveToX(0, transition_duration, Easing.OutQuint);
 
             updateSubWedgeVisibility();
+            updateUserTags();
         }
 
         protected override void PopOut()
@@ -400,7 +401,8 @@ namespace osu.Game.Screens.Select
                 }
             }
 
-            updateUserTags();
+            if (State.Value == Visibility.Visible)
+                updateUserTags();
             updateSubWedgeVisibility();
         }
 
@@ -408,6 +410,9 @@ namespace osu.Game.Screens.Select
 
         private void updateUserTags()
         {
+            if (State.Value != Visibility.Visible)
+                return;
+
             userTagsCancellationSource?.Cancel();
             userTagsCancellationSource = new CancellationTokenSource();
 

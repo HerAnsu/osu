@@ -423,20 +423,28 @@ namespace osu.Game.Screens.Select
             });
         }
 
+        private float lastWidescreenBonusWidth = float.MinValue;
+
         protected override void Update()
         {
             base.Update();
 
-            detailsArea.Height = wedgesContainer.ChildSize.Y - titleWedge.LayoutSize.Y - 4;
+            float targetDetailsHeight = wedgesContainer.ChildSize.Y - titleWedge.LayoutSize.Y - 4;
+            if (detailsArea.Height != targetDetailsHeight)
+                detailsArea.Height = targetDetailsHeight;
 
-            float widescreenBonusWidth = Math.Max(0, DrawWidth / DrawHeight - 2f);
+            float widescreenBonusWidth = DrawHeight > 0 ? Math.Max(0, DrawWidth / DrawHeight - 2f) : 0;
 
-            mainGridContainer.ColumnDimensions = new[]
+            if (Math.Abs(widescreenBonusWidth - lastWidescreenBonusWidth) > 0.001f)
             {
-                new Dimension(GridSizeMode.Relative, 0.5f, maxSize: 700 + widescreenBonusWidth * 100),
-                new Dimension(),
-                new Dimension(GridSizeMode.Relative, 0.5f, minSize: 500, maxSize: 700 + widescreenBonusWidth * 300),
-            };
+                lastWidescreenBonusWidth = widescreenBonusWidth;
+                mainGridContainer.ColumnDimensions = new[]
+                {
+                    new Dimension(GridSizeMode.Relative, 0.5f, maxSize: 700 + widescreenBonusWidth * 100),
+                    new Dimension(),
+                    new Dimension(GridSizeMode.Relative, 0.5f, minSize: 500, maxSize: 700 + widescreenBonusWidth * 300),
+                };
+            }
 
             if (this.IsCurrentScreen())
                 updateDebounce();

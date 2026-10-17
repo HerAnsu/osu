@@ -129,19 +129,26 @@ namespace osu.Game.Screens.Select
 
         private void beatmapChanged()
         {
-            Alpha = beatmapSet?.AllBeatmapsUpToDate == false ? 1 : 0;
-            icon.Spin(4000, RotationDirection.Clockwise);
+            bool hasUpdate = beatmapSet?.AllBeatmapsUpToDate == false;
+            Alpha = hasUpdate ? 1 : 0;
+
+            if (hasUpdate)
+                icon.Spin(4000, RotationDirection.Clockwise);
+            else
+                icon.ClearTransforms();
         }
 
         protected override bool OnHover(HoverEvent e)
         {
-            icon.Spin(400, RotationDirection.Clockwise, icon.Rotation);
+            if (Alpha > 0)
+                icon.Spin(400, RotationDirection.Clockwise, icon.Rotation);
             return base.OnHover(e);
         }
 
         protected override void OnHoverLost(HoverLostEvent e)
         {
-            icon.Spin(4000, RotationDirection.Clockwise, icon.Rotation);
+            if (Alpha > 0)
+                icon.Spin(4000, RotationDirection.Clockwise, icon.Rotation);
             base.OnHoverLost(e);
         }
 

@@ -377,3 +377,27 @@
   * In `DifficultyRecommender.cs`:
     * Cached ordered ruleset list in `string[]`, eliminating LINQ allocations (`OrderByDescending`, `Select`, `Where`, `Prepend`) on every beatmap recommendation.
     * Replaced LINQ `Where(...).MinBy(...)` with a single-pass loop over candidate beatmaps.
+* **[`SongSelect.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/SongSelect.cs)**, **[`BeatmapCarousel.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapCarousel.cs)**, **[`BeatmapCarouselFilterGrouping.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapCarouselFilterGrouping.cs)**, **[`PanelUpdateBeatmapButton.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelUpdateBeatmapButton.cs)**, **[`PanelBeatmap.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmap.cs)**, **[`PanelBeatmapStandalone.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapStandalone.cs)**, **[`PanelSetBackground.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelSetBackground.cs)**, **[`Panel.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/Panel.cs)**, **[`BeatmapMetadataWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapMetadataWedge.cs)**, **[`Ruleset.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Rulesets/Ruleset.cs)**, **[`ManiaRuleset.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game.Rulesets.Mania/ManiaRuleset.cs)** & **[`ConstrainedIconContainer.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Graphics/Containers/ConstrainedIconContainer.cs)**: Song select continuous layout churn elimination, background transform throttling, and allocation removal:
+  * In `SongSelect.cs`:
+    * Cached `widescreenBonusWidth` in `SongSelect.Update()`, updating `mainGridContainer.ColumnDimensions` only when the window aspect ratio actually changes. Completely eliminated the allocation of `Dimension[3]` and 3 `Dimension` instances per frame, removing continuous `cellLayout.Invalidate()` calls that previously forced `GridContainer` to recalculate full grid cell matrices on every single frame.
+    * Guarded `detailsArea.Height` assignment with inequality check, stopping redundant layout invalidations.
+  * In `PanelUpdateBeatmapButton.cs`:
+    * Restricted `icon.Spin(4000, RotationDirection.Clockwise)` and hover animations to only trigger when `hasUpdate == true` (`Alpha > 0`), clearing transforms when up-to-date. Stopped continuous infinite transform clock evaluations for every beatmap panel in the carousel pool.
+  * In `PanelBeatmap.cs` and `PanelBeatmapStandalone.cs`:
+    * Reused the existing difficulty icon drawable inside `ConstrainedIconContainer` whenever adjacent beatmaps or recycled panels share the same ruleset, bypassing `ruleset.CreateIcon()` drawable creation and child clearing. Added public `HasIcon` helper to `ConstrainedIconContainer`.
+    * Cached `currentRulesetHasMultipleVariants` upon ruleset change, avoiding re-evaluating `rulesetInstance.GameplayVariants.Count() > 1` on every difficulty panel `PrepareForUse()`.
+  * In `Ruleset.cs` and `ManiaRuleset.cs`:
+    * Cached `default_variants` array in base `Ruleset`, eliminating array allocations on every `GameplayVariants` query.
+    * Precomputed and cached `available_variants` array in `ManiaRuleset`, eliminating iterator state machine allocations on every `GameplayVariants` query.
+  * In `BeatmapCarouselFilterGrouping.cs` and `BeatmapCarousel.cs`:
+    * Precomputed `VisibleBeatmapMap` (`Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>`) and `BeatmapList` on the background filtering task in `BeatmapCarouselFilterGrouping`.
+    * Replaced the on-the-fly LINQ queries (`visibleItems.Where(...).Select(...).ToHashSet()`) in `BeatmapCarousel.updateVisibleBeatmaps()` with an instant $O(1)$ precomputed dictionary lookup, eliminating hundreds of `HashSet<BeatmapInfo>` heap allocations on the update thread while scrolling the carousel.
+    * Replaced LINQ queries (`Select(...).OfType<GroupedBeatmap>()`) in `SelectedBeatmap` setter, `selectRecommendedDifficultyForBeatmapSet`, and `attemptSelectSingleFilteredResult` with direct loops.
+    * Accelerated `nextRandomBeatmap()` (Shift+F2 or ungrouped carousel) using precomputed `BeatmapList` and $O(1)$ random probing, removing multi-thousand element `ExceptBy(...).ToList()` allocations.
+    * In `BeatmapCarousel.PreviousRandom()`, replaced LINQ `Where(...).MaxBy(...)` with a single indexed loop with early exit upon group match.
+  * In `Panel.cs`:
+    * Removed duplicate `updateSelectedState(animated: false)` invocation from `PrepareForUse()`.
+  * In `PanelSetBackground.cs`:
+    * Short-circuited `loadContentIfRequired()` when `timeSinceUnpool < 60` or `sprite != null`, avoiding costly `ScreenSpaceDrawQuad` tree calculations on newly unpooled panels.
+  * In `BeatmapMetadataWedge.cs`:
+    * Guarded `updateUserTags()` to only trigger when `State.Value == Visibility.Visible`, eliminating background Realm asynchronous database queries on every beatmap change when the leaderboard tab or collapsed details mode is active.

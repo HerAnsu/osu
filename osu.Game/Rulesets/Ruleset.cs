@@ -312,10 +312,12 @@ namespace osu.Game.Rulesets
         /// </summary>
         public virtual string PlayingVerb => "Playing";
 
+        private static readonly int[] default_variants = [0];
+
         /// <summary>
         /// A list of available gameplay variant IDs.
         /// </summary>
-        public virtual IEnumerable<int> GameplayVariants => new[] { 0 };
+        public virtual IEnumerable<int> GameplayVariants => default_variants;
 
         /// <summary>
         /// A list of all available variants.

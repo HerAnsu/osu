@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -334,16 +334,11 @@ namespace osu.Game.Rulesets.Mania
 
         public override LocalisableString VariantDescription => ManiaRulesetStrings.VariantDescription;
 
-        public override IEnumerable<int> GameplayVariants
-        {
-            get
-            {
-                for (int i = 1; i <= MAX_STAGE_KEYS; i++)
-                    yield return (int)PlayfieldType.Single + i;
-                for (int i = 2; i <= MAX_STAGE_KEYS * 2; i += 2)
-                    yield return (int)PlayfieldType.Dual + i;
-            }
-        }
+        private static readonly int[] available_variants = Enumerable.Range(1, MAX_STAGE_KEYS).Select(i => (int)PlayfieldType.Single + i)
+                                                                     .Concat(Enumerable.Range(1, MAX_STAGE_KEYS).Select(i => (int)PlayfieldType.Dual + i * 2))
+                                                                     .ToArray();
+
+        public override IEnumerable<int> GameplayVariants => available_variants;
 
         public override IEnumerable<KeyBinding> GetDefaultKeyBindings(int variant = 0)
         {

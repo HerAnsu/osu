@@ -133,8 +133,8 @@ namespace osu.Game.Screens.Select
 
         private void loadContentIfRequired()
         {
-            // A load is already in progress if the cancellation token is non-null.
-            if (loadCancellation != null || working == null)
+            // A load is already in progress if the cancellation token is non-null, or already loaded.
+            if (sprite != null || loadCancellation != null || working == null)
                 return;
 
             if (beatmapCarousel != null)
@@ -144,6 +144,12 @@ namespace osu.Game.Screens.Select
                     timeSinceUnpool = 0;
                     return;
                 }
+
+                timeSinceUnpool += Time.Elapsed;
+
+                // timeUpdatingBeforeLoad is strictly >= 60ms. Skip quad calculations until at least 60ms elapsed.
+                if (timeSinceUnpool < 60)
+                    return;
 
                 Quad containingSsdq = beatmapCarousel.ScreenSpaceDrawQuad;
 
@@ -156,8 +162,6 @@ namespace osu.Game.Screens.Select
                 //   prioritises panels which are closest to the centre of the screen. Basically, we want to load backgrounds "outwards" from the visual
                 //   centre to give the user the best experience possible.
                 float timeUpdatingBeforeLoad = 60 + Math.Abs(containingSsdq.Centre.Y - ScreenSpaceDrawQuad.Centre.Y) / containingSsdq.Height * 60;
-
-                timeSinceUnpool += Time.Elapsed;
 
                 // We only trigger a load after this set has been in an updating state for a set amount of time.
                 if (timeSinceUnpool <= timeUpdatingBeforeLoad)

@@ -293,7 +293,6 @@ namespace osu.Game.Screens.Select
             updateAccentColour();
 
             updateXOffset(animated: false);
-            updateSelectedState(animated: false);
 
             this.FadeIn(DURATION, Easing.OutQuint);
         }
