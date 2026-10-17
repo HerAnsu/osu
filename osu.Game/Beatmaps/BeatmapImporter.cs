@@ -371,8 +371,11 @@ namespace osu.Game.Beatmaps
             // the logic that achieves this is very difficult to make sense of, but appears to be located somewhere around
             // https://github.com/peppy/osu-stable-reference/blob/67795dba3c308e7d0493b296149dcb073ca47ecb/osu!/GameplayElements/Beatmaps/BeatmapManager.cs#L207-L208
             // only testing the `/` path separator character is sufficient as `RealmNamedFileUsage`s are normalised to use the front slash unix path separator convention
-            foreach (var file in beatmapSet.Files.Where(f => !f.Filename.Contains('/') && f.Filename.EndsWith(@".osu", StringComparison.OrdinalIgnoreCase)))
+            foreach (var file in beatmapSet.Files)
             {
+                if (file.Filename.Contains('/') || !file.Filename.EndsWith(@".osu", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 using (var memoryStream = new MemoryStream(Files.Store.Get(file.File.GetStoragePath()))) // we need a memory stream so we can seek
                 {
                     IBeatmap decoded;
@@ -388,9 +391,19 @@ namespace osu.Game.Beatmaps
                         decoded = Decoder.GetDecoder<Beatmap>(lineReader).Decode(lineReader);
                     }
 
-                    string hash = memoryStream.ComputeSHA2Hash();
+                    string hash = !string.IsNullOrEmpty(file.File.Hash) ? file.File.Hash : memoryStream.ComputeSHA2Hash();
 
-                    if (beatmaps.Any(b => b.Hash == hash))
+                    bool isDuplicate = false;
+                    for (int bIdx = 0; bIdx < beatmaps.Count; bIdx++)
+                    {
+                        if (beatmaps[bIdx].Hash == hash)
+                        {
+                            isDuplicate = true;
+                            break;
+                        }
+                    }
+
+                    if (isDuplicate)
                     {
                         LogForModel(beatmapSet, $"Skipping import of {file.Filename} due to duplicate file content.");
                         continue;

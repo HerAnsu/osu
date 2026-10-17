@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Globalization;
@@ -12,6 +12,9 @@ namespace osu.Game.Skinning
             : base(1)
         {
         }
+
+        protected override bool ShouldSkipSection(Section section) =>
+            section is Section.HitObjects or Section.TimingPoints or Section.Difficulty or Section.Editor or Section.Metadata or Section.Events or Section.Variables;
 
         protected override void ParseLine(SkinConfiguration skin, Section section, string line, bool isPrimaryStream)
         {
@@ -53,6 +56,13 @@ namespace osu.Game.Skinning
                     // so no harm in handling the entire section
                     case Section.CatchTheBeat:
                         HandleColours(skin, line, true);
+                        return;
+
+                    case Section.Fonts:
+                    case Section.Mania:
+                        break;
+
+                    default:
                         return;
                 }
 

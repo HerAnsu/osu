@@ -201,7 +201,11 @@ namespace osu.Game.Scoring.Legacy
         {
             Debug.Assert(score.BeatmapInfo != null);
 
-            if (score.MaximumStatistics.Select(kvp => kvp.Value).Sum() > 0)
+            int maxStatsSum = 0;
+            foreach (var kvp in score.MaximumStatistics)
+                maxStatsSum += kvp.Value;
+
+            if (maxStatsSum > 0)
                 return;
 
             var ruleset = score.Ruleset.Detach();
@@ -248,7 +252,13 @@ namespace osu.Game.Scoring.Legacy
             var calculator = rulesetInstance.CreateDifficultyCalculator(workingBeatmap);
             var attributes = calculator.Calculate(score.Mods);
 
-            int maxComboFromStatistics = score.MaximumStatistics.Where(kvp => kvp.Key.AffectsCombo()).Select(kvp => kvp.Value).DefaultIfEmpty(0).Sum();
+            int maxComboFromStatistics = 0;
+            foreach (var kvp in score.MaximumStatistics)
+            {
+                if (kvp.Key.AffectsCombo())
+                    maxComboFromStatistics += kvp.Value;
+            }
+
             if (attributes.MaxCombo > maxComboFromStatistics)
                 score.MaximumStatistics[HitResult.LegacyComboIncrease] = attributes.MaxCombo - maxComboFromStatistics;
 #pragma warning restore CS0618

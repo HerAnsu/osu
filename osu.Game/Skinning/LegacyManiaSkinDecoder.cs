@@ -19,6 +19,8 @@ namespace osu.Game.Skinning
         {
         }
 
+        protected override bool ShouldSkipSection(Section section) => section != Section.Mania;
+
         private readonly List<string> pendingLines = new List<string>();
         private LegacyManiaSkinConfiguration currentConfig;
 

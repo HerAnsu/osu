@@ -262,6 +262,9 @@ namespace osu.Game.Beatmaps.Formats
             beatmap.BeatmapInfo.Ruleset = RulesetStore?.GetRuleset(0) ?? beatmap.BeatmapInfo.Ruleset;
         }
 
+        protected override bool ShouldSkipSection(Section section) =>
+            section is Section.Variables or Section.Fonts or Section.CatchTheBeat or Section.Mania;
+
         protected override void ParseLine(Beatmap beatmap, Section section, string line, bool isPrimaryStream)
         {
             switch (section)

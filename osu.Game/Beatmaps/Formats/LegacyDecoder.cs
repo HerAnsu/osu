@@ -50,6 +50,13 @@ namespace osu.Game.Beatmaps.Formats
                 if (ShouldSkipLine(line))
                     continue;
 
+                if (ShouldSkipSection(section))
+                {
+                    ReadOnlySpan<char> trimmedStart = line.AsSpan().TrimStart();
+                    if (!trimmedStart.StartsWith('['))
+                        continue;
+                }
+
                 if (section != Section.Metadata)
                 {
                     // comments should not be stripped from metadata lines, as the song metadata may contain "//" as valid data.
@@ -67,6 +74,9 @@ namespace osu.Game.Beatmaps.Formats
                     continue;
                 }
 
+                if (ShouldSkipSection(section))
+                    continue;
+
                 try
                 {
                     ParseLine(output, section, line, isPrimaryStream);
@@ -78,6 +88,13 @@ namespace osu.Game.Beatmaps.Formats
                 }
             }
         }
+
+        /// <summary>
+        /// Whether the specified <see cref="Section"/> should have its lines skipped during parsing.
+        /// </summary>
+        /// <param name="section">The current section.</param>
+        /// <returns><c>true</c> if lines in this section should be skipped; otherwise, <c>false</c>.</returns>
+        protected virtual bool ShouldSkipSection(Section section) => false;
 
         protected virtual bool ShouldSkipLine(string line)
         {

@@ -227,7 +227,18 @@ namespace osu.Game.Beatmaps
 
                         beatmap.BeatmapInfo.MD5Hash = streamMD5;
                         beatmap.BeatmapInfo.Hash = streamSHA2;
-                        beatmap.BeatmapInfo.UpdateStatisticsFromBeatmap(beatmap);
+
+                        if (BeatmapInfo.TotalObjectCount > 0 && BeatmapInfo.Length > 0)
+                        {
+                            beatmap.BeatmapInfo.Length = BeatmapInfo.Length;
+                            beatmap.BeatmapInfo.BPM = BeatmapInfo.BPM;
+                            beatmap.BeatmapInfo.EndTimeObjectCount = BeatmapInfo.EndTimeObjectCount;
+                            beatmap.BeatmapInfo.TotalObjectCount = BeatmapInfo.TotalObjectCount;
+                        }
+                        else
+                        {
+                            beatmap.BeatmapInfo.UpdateStatisticsFromBeatmap(beatmap);
+                        }
 
                         return beatmap;
                     }

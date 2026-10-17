@@ -60,6 +60,9 @@ namespace osu.Game.Beatmaps.Formats
             base.ParseStreamInto(stream, isPrimaryStream, storyboard);
         }
 
+        protected override bool ShouldSkipSection(Section section) =>
+            section is not (Section.General or Section.Events or Section.Variables);
+
         protected override void ParseLine(Storyboard storyboard, Section section, string line, bool isPrimaryStream)
         {
             switch (section)

@@ -467,7 +467,19 @@ namespace osu.Game.Screens.Edit
 
         private static string[] extractSectionLines(string[] allLines, LegacyDecoder<Beatmap>.Section section)
         {
-            int start = Array.IndexOf(allLines, $"[{section}]");
+            string header = section switch
+            {
+                LegacyDecoder<Beatmap>.Section.HitObjects => "[HitObjects]",
+                LegacyDecoder<Beatmap>.Section.TimingPoints => "[TimingPoints]",
+                LegacyDecoder<Beatmap>.Section.Events => "[Events]",
+                LegacyDecoder<Beatmap>.Section.Difficulty => "[Difficulty]",
+                LegacyDecoder<Beatmap>.Section.Colours => "[Colours]",
+                LegacyDecoder<Beatmap>.Section.General => "[General]",
+                LegacyDecoder<Beatmap>.Section.Editor => "[Editor]",
+                _ => $"[{section}]"
+            };
+
+            int start = Array.IndexOf(allLines, header);
             if (start == -1)
                 return Array.Empty<string>();
 
@@ -491,8 +503,16 @@ namespace osu.Game.Screens.Edit
             return sectionLines;
         }
 
-        private static string extractBookmarks(string[] lines) =>
-            lines.FirstOrDefault(l => l.StartsWith("Bookmarks:", StringComparison.Ordinal)) ?? string.Empty;
+        private static string extractBookmarks(string[] lines)
+        {
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].StartsWith("Bookmarks:", StringComparison.Ordinal))
+                    return lines[i];
+            }
+
+            return string.Empty;
+        }
 
         private static string[] getLines(string text)
         {
