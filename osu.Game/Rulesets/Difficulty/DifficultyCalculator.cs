@@ -79,12 +79,29 @@ namespace osu.Game.Rulesets.Difficulty
             if (Beatmap.HitObjects.Count == 0)
                 return CreateDifficultyAttributes(Beatmap, playableMods, skills);
 
-            foreach (var hitObject in getDifficultyHitObjects())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
+            var diffObjects = getDifficultyHitObjects();
 
-                for (int i = 0; i < skills.Length; i++)
-                    skills[i].Process(hitObject);
+            if (diffObjects is List<DifficultyHitObject> diffList)
+            {
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(diffList);
+                for (int j = 0; j < span.Length; j++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var hitObject = span[j];
+
+                    for (int i = 0; i < skills.Length; i++)
+                        skills[i].Process(hitObject);
+                }
+            }
+            else
+            {
+                foreach (var hitObject in diffObjects)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    for (int i = 0; i < skills.Length; i++)
+                        skills[i].Process(hitObject);
+                }
             }
 
             return CreateDifficultyAttributes(Beatmap, playableMods, skills);
@@ -181,7 +198,11 @@ namespace osu.Game.Rulesets.Difficulty
         /// <param name="cancellationToken">The cancellation token.</param>
         private void preProcess([NotNull] IEnumerable<Mod> mods, CancellationToken cancellationToken)
         {
-            playableMods = mods.Select(m => m.DeepClone()).ToArray();
+            if (mods is Mod[] { Length: 0 } or ICollection<Mod> { Count: 0 })
+                playableMods = Array.Empty<Mod>();
+            else
+                playableMods = mods.Select(m => m.DeepClone()).ToArray();
+
             Beatmap = WorkingBeatmap.GetPlayableBeatmap(ruleset, playableMods, cancellationToken);
         }
 
@@ -192,6 +213,26 @@ namespace osu.Game.Rulesets.Difficulty
         /// <returns>The sorted <see cref="DifficultyHitObject"/>s.</returns>
         protected virtual IEnumerable<DifficultyHitObject> SortObjects(IEnumerable<DifficultyHitObject> input)
         {
+            if (input is List<DifficultyHitObject> concreteList)
+            {
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(concreteList);
+                bool isSorted = true;
+                for (int i = 1; i < span.Length; i++)
+                {
+                    if (span[i].BaseObject.StartTime < span[i - 1].BaseObject.StartTime)
+                    {
+                        isSorted = false;
+                        break;
+                    }
+                }
+
+                if (isSorted)
+                    return concreteList;
+
+                concreteList.Sort(static (a, b) => a.BaseObject.StartTime.CompareTo(b.BaseObject.StartTime));
+                return concreteList;
+            }
+
             if (input is IReadOnlyList<DifficultyHitObject> list)
             {
                 bool isSorted = true;

@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -19,11 +19,51 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
     public class Flashlight : StrainSkill
     {
         private readonly int totalObjects;
+        private readonly bool hasFlashlight;
+        private readonly bool hasTouchDevice;
+        private readonly bool hasMagnetised;
+        private readonly float magnetisedStrength;
+        private readonly bool hasDeflate;
+        private readonly float deflateInitialScale;
+        private readonly bool hasRelax;
+        private readonly bool hasAutopilot;
 
         public Flashlight(Mod[] mods, int totalObjects)
             : base(mods)
         {
             this.totalObjects = totalObjects;
+
+            for (int i = 0; i < mods.Length; i++)
+            {
+                switch (mods[i])
+                {
+                    case OsuModFlashlight:
+                        hasFlashlight = true;
+                        break;
+
+                    case OsuModTouchDevice:
+                        hasTouchDevice = true;
+                        break;
+
+                    case OsuModMagnetised magnetised:
+                        hasMagnetised = true;
+                        magnetisedStrength = magnetised.AttractionStrength.Value;
+                        break;
+
+                    case OsuModDeflate deflate:
+                        hasDeflate = true;
+                        deflateInitialScale = deflate.StartScale.Value;
+                        break;
+
+                    case OsuModRelax:
+                        hasRelax = true;
+                        break;
+
+                    case OsuModAutopilot:
+                        hasAutopilot = true;
+                        break;
+                }
+            }
         }
 
         private double currentStrain;
@@ -36,7 +76,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         {
             const double skill_multiplier = 0.058;
 
-            if (!Mods.Any(m => m is OsuModFlashlight))
+            if (!hasFlashlight)
                 return 0;
 
             currentStrain *= strainDecay(current.DeltaTime);
@@ -49,25 +89,19 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         {
             double difficulty = FlashlightEvaluator.EvaluateDifficultyOf(current, Mods);
 
-            if (Mods.Any(m => m is OsuModTouchDevice))
+            if (hasTouchDevice)
                 difficulty = DiffUtils.Pow(difficulty, 0.9);
 
-            if (Mods.Any(m => m is OsuModMagnetised))
-            {
-                float magnetisedStrength = Mods.OfType<OsuModMagnetised>().First().AttractionStrength.Value;
+            if (hasMagnetised)
                 difficulty *= 1.0 - magnetisedStrength;
-            }
 
-            if (Mods.Any(m => m is OsuModDeflate))
-            {
-                float deflateInitialScale = Mods.OfType<OsuModDeflate>().First().StartScale.Value;
+            if (hasDeflate)
                 difficulty *= Math.Clamp(DiffUtils.ReverseLerp(deflateInitialScale, 11, 1), 0.1, 1);
-            }
 
-            if (Mods.Any(m => m is OsuModRelax))
+            if (hasRelax)
                 difficulty *= 0.7;
 
-            if (Mods.Any(m => m is OsuModAutopilot))
+            if (hasAutopilot)
                 difficulty *= 0.4;
 
             difficulty *= 0.985 + DiffUtils.Pow(Math.Max(0, ((OsuDifficultyHitObject)current).OverallDifficulty), 2) / 4000;

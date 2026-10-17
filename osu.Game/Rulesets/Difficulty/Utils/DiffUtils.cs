@@ -43,6 +43,7 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="multiplier">Growth rate of the function</param>
         /// <param name="maxValue">Maximum value returnable by the function</param>
         /// <returns>The output of logistic function of <paramref name="x"/></returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Logistic(double x, double midpointOffset, double multiplier, double maxValue = 1) => maxValue / (1 + Math.Exp(multiplier * (midpointOffset - x)));
 
         /// <summary>
@@ -51,6 +52,7 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="maxValue">Maximum value returnable by the function</param>
         /// <param name="exponent">Exponent</param>
         /// <returns>The output of logistic function</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Logistic(double exponent, double maxValue = 1) => maxValue / (1 + Math.Exp(exponent));
 
         /// <summary>
@@ -59,6 +61,7 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="p">The value of <i>p</i> to calculate the norm for.</param>
         /// <param name="values">The coefficients of the vector.</param>
         /// <returns>The <i>p</i>-norm of the vector.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Norm(double p, params ReadOnlySpan<double> values)
         {
             if (values.IsEmpty)
@@ -90,6 +93,7 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="width">The width (spread) of the curve</param>
         /// <param name="multiplier">Multiplier to adjust the curve's height</param>
         /// <returns>The output of the bell curve function of <paramref name="x"/></returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double BellCurve(double x, double mean, double width, double multiplier = 1.0) => multiplier * Math.Exp(Math.E * -(Pow(x - mean, 2) / Pow(width, 2)));
 
         /// <summary>
@@ -124,6 +128,7 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="x">Value to calculate the function for</param>
         /// <param name="start">Value at which function returns 0</param>
         /// <param name="end">Value at which function returns 1</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Smoothstep(double x, double start, double end)
         {
             x = Math.Clamp((x - start) / (end - start), 0.0, 1.0);
@@ -137,6 +142,7 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="x">Value to calculate the function for</param>
         /// <param name="start">Value at which function returns 0</param>
         /// <param name="end">Value at which function returns 1</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Smootherstep(double x, double start, double end)
         {
             x = Math.Clamp((x - start) / (end - start), 0.0, 1.0);
@@ -150,6 +156,7 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="x">Value to calculate the function for</param>
         /// <param name="start">Value at which function returns 0</param>
         /// <param name="end">Value at which function returns 1</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double ReverseLerp(double x, double start, double end)
         {
             return Math.Clamp((x - start) / (end - start), 0.0, 1.0);
@@ -225,8 +232,10 @@ namespace osu.Game.Rulesets.Difficulty.Utils
 
         // In actual debug testing it's very rare for a (double, double) call to end up with a rounded int value in the first place.
         // Making an explicit overload is slightly faster than running the `switch` in such cases.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Pow(double x, double exponent) => Math.Pow(x, exponent);
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double Pow(double x, int exponent) => exponent switch
         {
             0 => 1,

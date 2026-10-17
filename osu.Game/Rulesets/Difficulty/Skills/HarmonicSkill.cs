@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
@@ -56,24 +57,51 @@ namespace osu.Game.Rulesets.Difficulty.Skills
                 return 0;
 
             List<double> difficulties = GetTransformedDifficulties(ObjectDifficulties);
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(difficulties);
 
-            double difficulty = 0;
-            int index = 0;
-
-            // Objects with 0 difficulty are excluded to avoid worst-case time complexity of the following sort (e.g. /b/2351871).
-            // These objects will not contribute to the difficulty.
-            foreach (double obj in difficulties.OrderDescending().Where(v => v > 0))
+            int positiveCount = 0;
+            for (int i = 0; i < span.Length; i++)
             {
-                // Use a harmonic sum that considers each object of the map according to a predefined weight.
-                double weight = (1 + (HarmonicScale / (1 + index))) / (DiffUtils.Pow(index, DecayExponent) + 1 + (HarmonicScale / (1 + index)));
-
-                ObjectWeightSum += weight;
-
-                difficulty += obj * weight;
-                index += 1;
+                if (span[i] > 0)
+                    positiveCount++;
             }
 
-            return difficulty;
+            if (positiveCount == 0)
+                return 0;
+
+            double[] rented = System.Buffers.ArrayPool<double>.Shared.Rent(positiveCount);
+            try
+            {
+                int idx = 0;
+                for (int i = 0; i < span.Length; i++)
+                {
+                    double val = span[i];
+                    if (val > 0)
+                        rented[idx++] = val;
+                }
+
+                Span<double> validSpan = rented.AsSpan(0, positiveCount);
+                validSpan.Sort(static (a, b) => b.CompareTo(a)); // descending
+
+                double difficulty = 0;
+                int index = 0;
+
+                for (int i = 0; i < validSpan.Length; i++)
+                {
+                    double obj = validSpan[i];
+                    double weight = (1 + (HarmonicScale / (1 + index))) / (DiffUtils.Pow(index, DecayExponent) + 1 + (HarmonicScale / (1 + index)));
+
+                    ObjectWeightSum += weight;
+                    difficulty += obj * weight;
+                    index += 1;
+                }
+
+                return difficulty;
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<double>.Shared.Return(rented);
+            }
         }
 
         /// <summary>
@@ -92,7 +120,12 @@ namespace osu.Game.Rulesets.Difficulty.Skills
             if (consistentTopObject == 0)
                 return 0;
 
-            return ObjectDifficulties.Sum(d => DiffUtils.Logistic(d / consistentTopObject, 0.88, 10, 1.1));
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ObjectDifficulties);
+            double sum = 0;
+            for (int i = 0; i < span.Length; i++)
+                sum += DiffUtils.Logistic(span[i] / consistentTopObject, 0.88, 10, 1.1);
+
+            return sum;
         }
 
         public static double DifficultyToPerformance(double difficulty) => 4.0 * DiffUtils.Pow(difficulty, 3);

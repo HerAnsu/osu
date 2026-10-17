@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -45,11 +45,16 @@ namespace osu.Game.Rulesets.Mania.Difficulty
             HitWindows hitWindows = new ManiaHitWindows();
             hitWindows.SetDifficulty(beatmap.Difficulty.OverallDifficulty);
 
+            int maxCombo = 0;
+            var hitObjects = beatmap.HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
+                maxCombo += maxComboForObject(hitObjects[i]);
+
             ManiaDifficultyAttributes attributes = new ManiaDifficultyAttributes
             {
-                StarRating = skills.OfType<Strain>().Single().DifficultyValue() * difficulty_multiplier,
+                StarRating = ((Strain)skills[0]).DifficultyValue() * difficulty_multiplier,
                 Mods = mods,
-                MaxCombo = beatmap.HitObjects.Sum(maxComboForObject),
+                MaxCombo = maxCombo,
             };
 
             return attributes;

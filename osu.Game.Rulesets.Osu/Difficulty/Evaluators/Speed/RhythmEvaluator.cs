@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -32,7 +32,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
             var island = new Island(int.MaxValue);
             var previousIsland = new Island(int.MaxValue);
 
-            var islands = new List<Island>();
+            Span<Island> islands = stackalloc Island[history_objects_max];
+            int islandCount = 0;
 
             double startDifficulty = 0; // store the difficulty of the current start of an island to buff for tighter rhythms
 
@@ -134,8 +135,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
 
                         bool found = false;
 
-                        foreach (var existingIsland in islands)
+                        for (int j = 0; j < islandCount; j++)
                         {
+                            ref var existingIsland = ref islands[j];
                             if (existingIsland.AlmostEquals(island, deltaDifferenceEpsilon))
                             {
                                 // only increase island occurrences if they're going one after another
@@ -151,8 +153,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
                             }
                         }
 
-                        if (!found && island.DeltaCount > 0)
-                            islands.Add(island);
+                        if (!found && island.DeltaCount > 0 && islandCount < islands.Length)
+                            islands[islandCount++] = island;
 
                         // scale down the difficulty if the object is double-tappable
                         effectiveDifficulty *= 1 - prevObj.CalculateDoubleTapFeasibility(currObj) * 0.75;
@@ -219,7 +221,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
         /// <summary>
         /// An island is a group of consecutive objects with the same delta time.
         /// </summary>
-        private class Island
+        private struct Island
         {
             /// <summary>
             /// Delta time of every object in this island
@@ -229,16 +231,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
             /// <summary>
             /// How long the island is
             /// </summary>
-            public int DeltaCount { get; private set; } = 1;
+            public int DeltaCount { get; private set; }
 
             /// <summary>
             /// How many times island already occured
             /// </summary>
-            public int Occurrences { get; set; } = 1;
+            public int Occurrences { get; set; }
 
             public Island(int delta)
             {
                 Delta = Math.Max(delta, OsuDifficultyHitObject.MIN_DELTA_TIME);
+                DeltaCount = 1;
+                Occurrences = 1;
             }
 
             public void AddDelta(int delta)
@@ -249,7 +253,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
                 DeltaCount++;
             }
 
-            public bool IsSimilarPolarity(Island other, double epsilon)
+            public readonly bool IsSimilarPolarity(in Island other, double epsilon)
             {
                 // single delta islands shouldn't be compared
                 if (DeltaCount <= 1 || other.DeltaCount <= 1)
@@ -259,7 +263,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
                        DeltaCount % 2 == other.DeltaCount % 2;
             }
 
-            public bool AlmostEquals(Island other, double epsilon)
+            public readonly bool AlmostEquals(in Island other, double epsilon)
             {
                 return Math.Abs(Delta - other.Delta) < epsilon &&
                        DeltaCount == other.DeltaCount;

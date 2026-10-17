@@ -23,14 +23,20 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Utils
             int amountOfSmallTicks = 0;
             double spinnerScore = 0;
 
-            foreach (var obj in beatmap.HitObjects)
+            var hitObjects = beatmap.HitObjects;
+            for (int i = 0; i < hitObjects.Count; i++)
             {
-                switch (obj)
+                switch (hitObjects[i])
                 {
                     case Slider s:
                         // 1 for head, 1 for tail, plus repeats
                         amountOfBigTicks += 2 + s.RepeatCount;
-                        amountOfSmallTicks += s.NestedHitObjects.Count(nho => nho is SliderTick);
+                        var nested = s.NestedHitObjects;
+                        for (int j = 0; j < nested.Count; j++)
+                        {
+                            if (nested[j] is SliderTick)
+                                amountOfSmallTicks++;
+                        }
                         break;
 
                     case Spinner sp:
@@ -94,7 +100,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Utils
 
             if (objectCount > 0)
             {
-                int breakLength = beatmap.Breaks.Select(b => (int)Math.Round(b.EndTime) - (int)Math.Round(b.StartTime)).Sum();
+                int breakLength = 0;
+                var breaks = beatmap.Breaks;
+                for (int i = 0; i < breaks.Count; i++)
+                {
+                    var b = breaks[i];
+                    breakLength += (int)Math.Round(b.EndTime) - (int)Math.Round(b.StartTime);
+                }
+
                 drainLength = ((int)Math.Round(beatmap.HitObjects[^1].StartTime) - (int)Math.Round(beatmap.HitObjects[0].StartTime) - breakLength) / 1000;
             }
 

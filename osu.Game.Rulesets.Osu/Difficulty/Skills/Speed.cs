@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
@@ -26,9 +26,25 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         protected override double HarmonicScale => 20;
         protected override double DecayExponent => 0.9;
 
+        private readonly bool hasRelax;
+        private readonly bool hasAutopilot;
+
         public Speed(Mod[] mods)
             : base(mods)
         {
+            for (int i = 0; i < mods.Length; i++)
+            {
+                switch (mods[i])
+                {
+                    case OsuModRelax:
+                        hasRelax = true;
+                        break;
+
+                    case OsuModAutopilot:
+                        hasAutopilot = true;
+                        break;
+                }
+            }
         }
 
         private double strainDecay(double ms) => DiffUtils.Pow(0.3, ms / 1000);
@@ -37,7 +53,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         {
             const double skill_multiplier = 1.16;
 
-            if (Mods.Any(m => m is OsuModRelax))
+            if (hasRelax)
                 return 0;
 
             double decay = strainDecay(((OsuDifficultyHitObject)current).AdjustedDeltaTime);
@@ -59,7 +75,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         {
             double difficulty = SpeedEvaluator.EvaluateDifficultyOf(current);
 
-            if (Mods.Any(m => m is OsuModAutopilot))
+            if (hasAutopilot)
                 difficulty *= 0.5;
 
             return difficulty;
@@ -70,12 +86,22 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             if (ObjectDifficulties.Count == 0)
                 return 0;
 
-            double maxStrain = ObjectDifficulties.Max();
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ObjectDifficulties);
+            double maxStrain = 0;
+            for (int i = 0; i < span.Length; i++)
+            {
+                if (span[i] > maxStrain)
+                    maxStrain = span[i];
+            }
 
             if (maxStrain == 0)
                 return 0;
 
-            return ObjectDifficulties.Sum(strain => DiffUtils.Logistic(strain / maxStrain, 0.5, 12.0));
+            double sum = 0;
+            for (int i = 0; i < span.Length; i++)
+                sum += DiffUtils.Logistic(span[i] / maxStrain, 0.5, 12.0);
+
+            return sum;
         }
 
         public double CountTopWeightedSliders(double difficultyValue)
@@ -91,8 +117,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             if (consistentTopObject == 0)
                 return 0;
 
-            // Use a weighted sum of all notes. Constants are arbitrary and give nice values
-            return sliderStrains.Sum(s => DiffUtils.Logistic(s / consistentTopObject, 0.88, 10, 1.1));
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(sliderStrains);
+            double sum = 0;
+            for (int i = 0; i < span.Length; i++)
+                sum += DiffUtils.Logistic(span[i] / consistentTopObject, 0.88, 10, 1.1);
+
+            return sum;
         }
     }
 }

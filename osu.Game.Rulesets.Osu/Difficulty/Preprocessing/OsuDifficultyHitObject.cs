@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -297,9 +297,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
             SliderTick? lastRealTick = null;
 
-            foreach (var hitobject in slider.NestedHitObjects)
+            for (int i = 0; i < nestedObjects.Count; i++)
             {
-                if (hitobject is SliderTick tick)
+                if (nestedObjects[i] is SliderTick tick)
                     lastRealTick = tick;
             }
 

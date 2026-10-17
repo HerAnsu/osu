@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -23,10 +23,39 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
     {
         public readonly bool IncludeSliders;
 
+        private readonly bool hasAutopilot;
+        private readonly bool hasMagnetised;
+        private readonly float magnetisedStrength;
+        private readonly bool hasTouchDevice;
+        private readonly bool hasRelax;
+
         public Aim(Mod[] mods, bool includeSliders)
             : base(mods)
         {
             IncludeSliders = includeSliders;
+
+            for (int i = 0; i < mods.Length; i++)
+            {
+                switch (mods[i])
+                {
+                    case OsuModAutopilot:
+                        hasAutopilot = true;
+                        break;
+
+                    case OsuModMagnetised magnetised:
+                        hasMagnetised = true;
+                        magnetisedStrength = magnetised.AttractionStrength.Value;
+                        break;
+
+                    case OsuModTouchDevice:
+                        hasTouchDevice = true;
+                        break;
+
+                    case OsuModRelax:
+                        hasRelax = true;
+                        break;
+                }
+            }
         }
 
         private double currentStrain;
@@ -40,7 +69,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         protected override double StrainValueAt(DifficultyHitObject current)
         {
-            if (Mods.Any(m => m is OsuModAutopilot))
+            if (hasAutopilot)
                 return 0;
 
             double decay = strainDecay(((OsuDifficultyHitObject)current).AdjustedDeltaTime);
@@ -66,9 +95,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
             double totalDifficulty = calculateTotalValue(snapDifficulty, agilityDifficulty, flowDifficulty);
 
-            if (Mods.Any(m => m is OsuModMagnetised))
+            if (hasMagnetised)
             {
-                float magnetisedStrength = Mods.OfType<OsuModMagnetised>().First().AttractionStrength.Value;
                 totalDifficulty *= 1.0 - magnetisedStrength;
             }
 
@@ -90,14 +118,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             double pSnap = calculateSnapFlowProbability(flowDifficulty / combinedSnapDifficulty);
             double pFlow = 1 - pSnap;
 
-            if (Mods.Any(m => m is OsuModTouchDevice))
+            if (hasTouchDevice)
             {
                 // we don't adjust agility here since agility represents TD difficulty in a decent enough way
                 snapDifficulty = DiffUtils.Pow(snapDifficulty, 0.89);
                 combinedSnapDifficulty = DiffUtils.Norm(combined_snap_norm_exponent, snapDifficulty, agilityDifficulty);
             }
 
-            if (Mods.Any(m => m is OsuModRelax))
+            if (hasRelax)
             {
                 combinedSnapDifficulty *= 0.75;
                 flowDifficulty *= 0.6;
@@ -135,12 +163,22 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             if (sliderStrains.Count == 0)
                 return 0;
 
-            double maxSliderStrain = sliderStrains.Max();
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(sliderStrains);
+            double maxSliderStrain = 0;
+            for (int i = 0; i < span.Length; i++)
+            {
+                if (span[i] > maxSliderStrain)
+                    maxSliderStrain = span[i];
+            }
 
             if (maxSliderStrain == 0)
                 return 0;
 
-            return sliderStrains.Sum(strain => DiffUtils.Logistic(strain / maxSliderStrain, 0.5, 12.0));
+            double sum = 0;
+            for (int i = 0; i < span.Length; i++)
+                sum += DiffUtils.Logistic(span[i] / maxSliderStrain, 0.5, 12.0);
+
+            return sum;
         }
 
         public double CountTopWeightedSliders(double difficultyValue)
@@ -153,8 +191,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             if (consistentTopStrain == 0)
                 return 0;
 
-            // Use a weighted sum of all strains. Constants are arbitrary and give nice values
-            return sliderStrains.Sum(s => DiffUtils.Logistic(s / consistentTopStrain, 0.88, 10, 1.1));
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(sliderStrains);
+            double sum = 0;
+            for (int i = 0; i < span.Length; i++)
+                sum += DiffUtils.Logistic(span[i] / consistentTopStrain, 0.88, 10, 1.1);
+
+            return sum;
         }
 
         public override double DifficultyValue()

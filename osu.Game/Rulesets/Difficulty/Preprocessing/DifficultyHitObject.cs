@@ -14,7 +14,7 @@ namespace osu.Game.Rulesets.Difficulty.Preprocessing
     /// </summary>
     public class DifficultyHitObject
     {
-        private readonly IReadOnlyList<DifficultyHitObject> difficultyHitObjects;
+        private readonly List<DifficultyHitObject> difficultyHitObjects;
 
         /// <summary>
         /// The index of this <see cref="DifficultyHitObject"/> in the list of all <see cref="DifficultyHitObject"/>s.
@@ -74,16 +74,18 @@ namespace osu.Game.Rulesets.Difficulty.Preprocessing
             HitWindowGreat = HitWindow(HitResult.Great);
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public DifficultyHitObject Previous(int skipCount = 0)
         {
             int index = Index - (skipCount + 1);
-            return index >= 0 && index < difficultyHitObjects.Count ? difficultyHitObjects[index] : null;
+            return (uint)index < (uint)difficultyHitObjects.Count ? difficultyHitObjects[index] : null;
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public DifficultyHitObject Next(int skipCount = 0)
         {
             int index = Index + (skipCount + 1);
-            return index >= 0 && index < difficultyHitObjects.Count ? difficultyHitObjects[index] : null;
+            return (uint)index < (uint)difficultyHitObjects.Count ? difficultyHitObjects[index] : null;
         }
 
         /// <summary>
@@ -101,8 +103,10 @@ namespace osu.Game.Rulesets.Difficulty.Preprocessing
             if (BaseObject.HitWindows != HitWindows.Empty)
                 return BaseObject.HitWindows.WindowFor(hitResult);
 
-            foreach (var nestedHitObject in BaseObject.NestedHitObjects)
+            var nestedHitObjects = BaseObject.NestedHitObjects;
+            for (int i = 0; i < nestedHitObjects.Count; i++)
             {
+                var nestedHitObject = nestedHitObjects[i];
                 if (nestedHitObject.HitWindows != HitWindows.Empty)
                     return nestedHitObject.HitWindows.WindowFor(hitResult);
             }

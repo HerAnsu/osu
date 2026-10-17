@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Objects;
@@ -22,7 +23,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing
         /// <summary>
         /// The list of all <see cref="TaikoDifficultyHitObject"/> of the same colour as this <see cref="TaikoDifficultyHitObject"/> in the beatmap.
         /// </summary>
-        private readonly IReadOnlyList<TaikoDifficultyHitObject>? monoDifficultyHitObjects;
+        private readonly List<TaikoDifficultyHitObject>? monoDifficultyHitObjects;
 
         /// <summary>
         /// The index of this <see cref="TaikoDifficultyHitObject"/> in <see cref="monoDifficultyHitObjects"/>.
@@ -32,7 +33,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing
         /// <summary>
         /// The list of all <see cref="TaikoDifficultyHitObject"/> that is either a regular note or finisher in the beatmap
         /// </summary>
-        private readonly IReadOnlyList<TaikoDifficultyHitObject> noteDifficultyHitObjects;
+        private readonly List<TaikoDifficultyHitObject> noteDifficultyHitObjects;
 
         /// <summary>
         /// The index of this <see cref="TaikoDifficultyHitObject"/> in <see cref="noteDifficultyHitObjects"/>.
@@ -125,13 +126,35 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing
             return globalSliderVelocity * (activeEffectControlPoint.ScrollSpeed) * clockRate;
         }
 
-        public TaikoDifficultyHitObject? PreviousMono(int backwardsIndex) => monoDifficultyHitObjects?.ElementAtOrDefault(MonoIndex - (backwardsIndex + 1));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public TaikoDifficultyHitObject? PreviousMono(int backwardsIndex)
+        {
+            if (monoDifficultyHitObjects == null) return null;
+            int index = MonoIndex - (backwardsIndex + 1);
+            return (uint)index < (uint)monoDifficultyHitObjects.Count ? monoDifficultyHitObjects[index] : null;
+        }
 
-        public TaikoDifficultyHitObject? NextMono(int forwardsIndex) => monoDifficultyHitObjects?.ElementAtOrDefault(MonoIndex + (forwardsIndex + 1));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public TaikoDifficultyHitObject? NextMono(int forwardsIndex)
+        {
+            if (monoDifficultyHitObjects == null) return null;
+            int index = MonoIndex + (forwardsIndex + 1);
+            return (uint)index < (uint)monoDifficultyHitObjects.Count ? monoDifficultyHitObjects[index] : null;
+        }
 
-        public TaikoDifficultyHitObject? PreviousNote(int backwardsIndex) => noteDifficultyHitObjects.ElementAtOrDefault(NoteIndex - (backwardsIndex + 1));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public TaikoDifficultyHitObject? PreviousNote(int backwardsIndex)
+        {
+            int index = NoteIndex - (backwardsIndex + 1);
+            return (uint)index < (uint)noteDifficultyHitObjects.Count ? noteDifficultyHitObjects[index] : null;
+        }
 
-        public TaikoDifficultyHitObject? NextNote(int forwardsIndex) => noteDifficultyHitObjects.ElementAtOrDefault(NoteIndex + (forwardsIndex + 1));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public TaikoDifficultyHitObject? NextNote(int forwardsIndex)
+        {
+            int index = NoteIndex + (forwardsIndex + 1);
+            return (uint)index < (uint)noteDifficultyHitObjects.Count ? noteDifficultyHitObjects[index] : null;
+        }
 
         public double Interval => DeltaTime;
     }

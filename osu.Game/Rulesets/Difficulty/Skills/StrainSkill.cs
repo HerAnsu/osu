@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -77,8 +77,12 @@ namespace osu.Game.Rulesets.Difficulty.Skills
             if (consistentTopStrain == 0)
                 return ObjectDifficulties.Count;
 
-            // Use a weighted sum of all strains. Constants are arbitrary and give nice values
-            return ObjectDifficulties.Sum(s => DiffUtils.Logistic(s / consistentTopStrain, 0.88, 10, 1.1));
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ObjectDifficulties);
+            double sum = 0;
+            for (int i = 0; i < span.Length; i++)
+                sum += DiffUtils.Logistic(span[i] / consistentTopStrain, 0.88, 10, 1.1);
+
+            return sum;
         }
 
         /// <summary>
@@ -110,9 +114,17 @@ namespace osu.Game.Rulesets.Difficulty.Skills
         protected abstract double CalculateInitialStrain(double time, DifficultyHitObject current);
 
         /// <summary>
-        /// Returns a live enumerable of the peak strains for each <see cref="SectionLength"/> section of the beatmap,
+        /// Returns a list of the peak strains for each <see cref="SectionLength"/> section of the beatmap,
         /// including the peak of the current section.
         /// </summary>
+        public List<double> GetCurrentStrainPeaksList()
+        {
+            var list = new List<double>(strainPeaks.Count + 1);
+            list.AddRange(strainPeaks);
+            list.Add(currentSectionPeak);
+            return list;
+        }
+
         public IEnumerable<double> GetCurrentStrainPeaks() => strainPeaks.Append(currentSectionPeak);
 
         /// <summary>
@@ -120,22 +132,50 @@ namespace osu.Game.Rulesets.Difficulty.Skills
         /// </summary>
         public override double DifficultyValue()
         {
-            double difficulty = 0;
-            double weight = 1;
-
-            // Sections with 0 strain are excluded to avoid worst-case time complexity of the following sort (e.g. /b/2351871).
-            // These sections will not contribute to the difficulty.
-            var peaks = GetCurrentStrainPeaks().Where(p => p > 0);
-
-            // Difficulty is the weighted sum of the highest strains from every section.
-            // We're sorting from highest to lowest strain.
-            foreach (double strain in peaks.OrderDescending())
+            int count = 0;
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(strainPeaks);
+            for (int i = 0; i < span.Length; i++)
             {
-                difficulty += strain * weight;
-                weight *= DecayWeight;
+                if (span[i] > 0)
+                    count++;
             }
+            if (currentSectionPeak > 0)
+                count++;
 
-            return difficulty;
+            if (count == 0)
+                return 0;
+
+            double[] rented = System.Buffers.ArrayPool<double>.Shared.Rent(count);
+            try
+            {
+                int idx = 0;
+                for (int i = 0; i < span.Length; i++)
+                {
+                    double p = span[i];
+                    if (p > 0)
+                        rented[idx++] = p;
+                }
+                if (currentSectionPeak > 0)
+                    rented[idx++] = currentSectionPeak;
+
+                Span<double> peakSpan = rented.AsSpan(0, count);
+                peakSpan.Sort(static (a, b) => b.CompareTo(a)); // descending
+
+                double difficulty = 0;
+                double weight = 1;
+
+                for (int i = 0; i < peakSpan.Length; i++)
+                {
+                    difficulty += peakSpan[i] * weight;
+                    weight *= DecayWeight;
+                }
+
+                return difficulty;
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<double>.Shared.Return(rented);
+            }
         }
     }
 }

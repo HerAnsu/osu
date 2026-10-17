@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using osu.Game.Beatmaps;
 using osu.Game.Rulesets.Difficulty;
 using osu.Game.Rulesets.Difficulty.Preprocessing;
@@ -169,10 +170,10 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
         private double combinedDifficultyValue(Rhythm rhythm, Reading reading, Colour colour, Stamina stamina, out double consistencyFactor)
         {
             List<double> peaks = combinePeaks(
-                rhythm.GetCurrentStrainPeaks().ToList(),
-                reading.GetCurrentStrainPeaks().ToList(),
-                colour.GetCurrentStrainPeaks().ToList(),
-                stamina.GetCurrentStrainPeaks().ToList()
+                rhythm.GetCurrentStrainPeaksList(),
+                reading.GetCurrentStrainPeaksList(),
+                colour.GetCurrentStrainPeaksList(),
+                stamina.GetCurrentStrainPeaksList()
             );
 
             if (peaks.Count == 0)
@@ -181,12 +182,15 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
                 return 0;
             }
 
+            peaks.Sort(static (a, b) => b.CompareTo(a));
+
             double difficulty = 0;
             double weight = 1;
 
-            foreach (double strain in peaks.OrderDescending())
+            var span = CollectionsMarshal.AsSpan(peaks);
+            for (int i = 0; i < span.Length; i++)
             {
-                difficulty += strain * weight;
+                difficulty += span[i] * weight;
                 weight *= 0.9;
             }
 
@@ -204,11 +208,21 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             }
 
             // The average of the top 5% of strain peaks from hit objects.
-            double topAverageHitObjectStrain = hitObjectStrainPeaks.OrderDescending().Take(1 + hitObjectStrainPeaks.Count / 20).Average();
+            hitObjectStrainPeaks.Sort(static (a, b) => b.CompareTo(a));
+            int topCount = 1 + hitObjectStrainPeaks.Count / 20;
+            var objSpan = CollectionsMarshal.AsSpan(hitObjectStrainPeaks);
+            double topSum = 0;
+            for (int i = 0; i < topCount; i++)
+                topSum += objSpan[i];
+            double topAverageHitObjectStrain = topSum / topCount;
 
             // Calculates a consistency factor as the sum of difficulty from hit objects compared to if every object were as hard as the hardest.
             // The top average strain is used instead of the very hardest to prevent exceptionally hard objects lowering the factor.
-            consistencyFactor = hitObjectStrainPeaks.Sum() / (topAverageHitObjectStrain * hitObjectStrainPeaks.Count);
+            double allSum = 0;
+            for (int i = 0; i < objSpan.Length; i++)
+                allSum += objSpan[i];
+
+            consistencyFactor = allSum / (topAverageHitObjectStrain * hitObjectStrainPeaks.Count);
 
             return difficulty;
         }
@@ -218,7 +232,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
         /// </summary>
         private List<double> combinePeaks(IReadOnlyList<double> rhythmPeaks, IReadOnlyList<double> readingPeaks, IReadOnlyList<double> colourPeaks, IReadOnlyList<double> staminaPeaks)
         {
-            var combinedPeaks = new List<double>();
+            var combinedPeaks = new List<double>(colourPeaks.Count);
 
             for (int i = 0; i < colourPeaks.Count; i++)
             {
