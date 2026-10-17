@@ -124,10 +124,10 @@ namespace osu.Game.Rulesets
 
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Ruleset> cached_ruleset_instances = new();
 
-        public osu.Framework.Graphics.Drawable CreateIcon()
+        public Ruleset? GetCachedInstance()
         {
             if (!Available)
-                return new osu.Framework.Graphics.Sprites.SpriteIcon { Icon = osu.Framework.Graphics.Sprites.FontAwesome.Regular.QuestionCircle };
+                return null;
 
             if (!cached_ruleset_instances.TryGetValue(InstantiationInfo, out var ruleset))
             {
@@ -138,9 +138,18 @@ namespace osu.Game.Rulesets
                 }
                 catch
                 {
-                    return new osu.Framework.Graphics.Sprites.SpriteIcon { Icon = osu.Framework.Graphics.Sprites.FontAwesome.Regular.QuestionCircle };
+                    return null;
                 }
             }
+
+            return ruleset;
+        }
+
+        public osu.Framework.Graphics.Drawable CreateIcon()
+        {
+            var ruleset = GetCachedInstance();
+            if (ruleset == null)
+                return new osu.Framework.Graphics.Sprites.SpriteIcon { Icon = osu.Framework.Graphics.Sprites.FontAwesome.Regular.QuestionCircle };
 
             return ruleset.CreateIcon();
         }

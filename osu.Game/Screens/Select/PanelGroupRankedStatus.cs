@@ -196,7 +196,9 @@ namespace osu.Game.Screens.Select
             base.Update();
 
             // Move the count pill in the opposite direction to keep it pinned to the screen regardless of the X position of TopLevelContent.
-            countPill.X = -TopLevelContent.X;
+            float targetX = -TopLevelContent.X;
+            if (countPill.X != targetX)
+                countPill.X = targetX;
         }
 
         public override MenuItem[] ContextMenuItems

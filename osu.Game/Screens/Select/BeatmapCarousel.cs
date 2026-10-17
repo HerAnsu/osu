@@ -564,8 +564,11 @@ namespace osu.Game.Screens.Select
             if (ExpandedBeatmapSet != null) setExpandedSet(ExpandedBeatmapSet);
             if (ExpandedGroup != null) setExpandedGroup(ExpandedGroup);
 
-            foreach (var panel in Scroll.Panels)
+            var panels = Scroll.Panels;
+            int panelCount = panels.Count;
+            for (int i = 0; i < panelCount; i++)
             {
+                var panel = panels[i];
                 if (panel is PanelBeatmapSet setPanel && setPanel.Item != null)
                     updateVisibleBeatmaps((GroupedBeatmapSet)setPanel.Item.Model, setPanel);
             }

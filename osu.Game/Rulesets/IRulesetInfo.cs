@@ -32,5 +32,10 @@ namespace osu.Game.Rulesets
         /// Creates a new icon representing this ruleset.
         /// </summary>
         osu.Framework.Graphics.Drawable CreateIcon() => CreateInstance().CreateIcon();
+
+        /// <summary>
+        /// Retrieves a cached instance of this ruleset for read-only metadata and variant inspection.
+        /// </summary>
+        Ruleset? GetCachedInstance() => CreateInstance();
     }
 }

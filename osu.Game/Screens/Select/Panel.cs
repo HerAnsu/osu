@@ -395,7 +395,10 @@ namespace osu.Game.Screens.Select
         protected override void Update()
         {
             base.Update();
-            contentPaddingContainer.Padding = contentPaddingContainer.Padding with { Left = iconContainer.DrawWidth };
+
+            float iconWidth = iconContainer.DrawWidth;
+            if (contentPaddingContainer.Padding.Left != iconWidth)
+                contentPaddingContainer.Padding = contentPaddingContainer.Padding with { Left = iconWidth };
         }
 
         public abstract MenuItem[]? ContextMenuItems { get; }

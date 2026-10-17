@@ -97,11 +97,29 @@ namespace osu.Game.Screens.Select
             if (changes?.HasCollectionChanges() == false)
                 return;
 
-            ScoreInfo? topScore = sender
-                                  // doing these post realm filter is most efficient.
-                                  .Where(s => s.UserID == localUser.Value.Id || s.UserID <= 1)
-                                  .Where(s => ruleset.Value.Equals(s.Ruleset))
-                                  .MaxBy(info => (info.TotalScore, -info.Date.UtcDateTime.Ticks));
+            ScoreInfo? topScore = null;
+            long maxTotalScore = -1;
+            long minTicks = long.MaxValue;
+            int localUserId = localUser.Value.Id;
+            var currentRuleset = ruleset.Value;
+
+            foreach (var s in sender)
+            {
+                if ((s.UserID == localUserId || s.UserID <= 1) && currentRuleset.Equals(s.Ruleset))
+                {
+                    long totalScore = s.TotalScore;
+                    long ticks = s.Date.UtcDateTime.Ticks;
+
+                    if (topScore == null
+                        || totalScore > maxTotalScore
+                        || (totalScore == maxTotalScore && ticks < minTicks))
+                    {
+                        topScore = s;
+                        maxTotalScore = totalScore;
+                        minTicks = ticks;
+                    }
+                }
+            }
 
             setRankFromScore(topScore);
         }

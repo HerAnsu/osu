@@ -262,7 +262,9 @@ namespace osu.Game.Screens.Select
 
             // Dirty hack to make sure we don't take up spacing in parent fill flow when not displaying a rank.
             // I can't find a better way to do this.
-            mainFill.Margin = new MarginPadding { Left = 1 / starRatingDisplay.Scale.X * (localRank.HasRank ? 0 : -3) };
+            float targetLeft = 1 / starRatingDisplay.Scale.X * (localRank.HasRank ? 0 : -3);
+            if (mainFill.Margin.Left != targetLeft)
+                mainFill.Margin = new MarginPadding { Left = targetLeft };
 
             var diffColour = starRatingDisplay.DisplayedDifficultyColour;
 
@@ -277,10 +279,9 @@ namespace osu.Game.Screens.Select
                 triangles.Colour = ColourInfo.GradientVertical(diffColour.Opacity(0.25f), diffColour.Opacity(0f));
             }
 
-            if (difficultyIcon.Colour != starRatingDisplay.DisplayedDifficultyTextColour)
-            {
-                difficultyIcon.Colour = starRatingDisplay.DisplayedDifficultyTextColour;
-            }
+            var textColour = starRatingDisplay.DisplayedDifficultyTextColour;
+            if (difficultyIcon.Colour != textColour)
+                difficultyIcon.Colour = textColour;
         }
 
         private void updateKeyCount()
@@ -288,7 +289,9 @@ namespace osu.Game.Screens.Select
             if (Item == null)
                 return;
 
-            var rulesetInstance = ruleset.Value.CreateInstance();
+            var rulesetInstance = ruleset.Value.GetCachedInstance();
+            if (rulesetInstance == null)
+                return;
 
             if (rulesetInstance.GameplayVariants.Count() > 1)
             {

@@ -560,11 +560,17 @@ namespace osu.Game.Screens.Select
             if (currentMode != mode)
                 updateDisplayMode(mode);
 
-            centreContent.Padding = new MarginPadding
+            float leftPadding = rankLabelStandalone.DrawWidth;
+            float rightPadding = rightContent.DrawWidth;
+
+            if (centreContent.Padding.Left != leftPadding || centreContent.Padding.Right != rightPadding)
             {
-                Left = rankLabelStandalone.DrawWidth,
-                Right = rightContent.DrawWidth,
-            };
+                centreContent.Padding = new MarginPadding
+                {
+                    Left = leftPadding,
+                    Right = rightPadding,
+                };
+            }
         }
 
         private void updateDisplayMode(DisplayMode mode)

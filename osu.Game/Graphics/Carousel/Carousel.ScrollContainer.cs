@@ -65,8 +65,10 @@ namespace osu.Game.Graphics.Carousel
             {
                 base.OffsetScrollPosition(offset);
 
-                foreach (var panel in Panels)
-                    ((ICarouselPanel)panel).DrawYPosition += offset;
+                var panels = Panels;
+                int count = panels.Count;
+                for (int i = 0; i < count; i++)
+                    ((ICarouselPanel)panels[i]).DrawYPosition += offset;
             }
 
             public override void Clear(bool disposeChildren)
@@ -97,8 +99,13 @@ namespace osu.Game.Graphics.Carousel
 
                 double scrollableExtent = -Current + ScrollableExtent * ScrollContent.RelativeAnchorPosition.Y;
 
-                foreach (var d in Panels)
+                var panels = Panels;
+                int count = panels.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    var d = panels[i];
                     d.Y = (float)(((ICarouselPanel)d).DrawYPosition + scrollableExtent);
+                }
             }
 
             #region Scrollbar padding

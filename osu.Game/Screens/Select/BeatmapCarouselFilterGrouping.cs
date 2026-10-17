@@ -239,7 +239,7 @@ namespace osu.Game.Screens.Select
 
                 case GroupMode.Variant:
                 {
-                    var rulesetInstance = criteria.Ruleset?.CreateInstance();
+                    var rulesetInstance = criteria.Ruleset?.GetCachedInstance();
 
                     if (rulesetInstance == null || rulesetInstance.GameplayVariants.Count() <= 1)
                         goto case GroupMode.None;

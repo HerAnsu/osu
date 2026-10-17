@@ -261,9 +261,12 @@ namespace osu.Game.Graphics.Carousel
         protected Drawable? GetMaterialisedDrawableForItem(CarouselItem item)
         {
             Drawable? match = null;
+            var panels = Scroll.Panels;
+            int count = panels.Count;
 
-            foreach (var p in Scroll.Panels)
+            for (int i = 0; i < count; i++)
             {
+                var p = panels[i];
                 if (((ICarouselPanel)p).Item == item)
                 {
                     if (match != null)
@@ -1027,8 +1030,12 @@ namespace osu.Game.Graphics.Carousel
             float drawHeight = DrawHeight;
             double elapsed = Time.Elapsed;
 
-            foreach (var panel in Scroll.Panels)
+            var panels = Scroll.Panels;
+            int panelCount = panels.Count;
+
+            for (int i = 0; i < panelCount; i++)
             {
+                var panel = panels[i];
                 var c = (ICarouselPanel)panel;
 
                 // panel in the process of expiring, ignore it.
@@ -1072,8 +1079,8 @@ namespace osu.Game.Graphics.Carousel
 
         protected virtual float GetPanelXOffset(Drawable panel)
         {
-            Vector2 posInScroll = Scroll.ToLocalSpace(panel.ScreenSpaceDrawQuad.Centre);
-            float dist = Math.Abs(1f - (posInScroll.Y + BleedTop) / visibleHalfHeight);
+            float panelCentreY = panel.Y + panel.DrawHeight * 0.5f;
+            float dist = Math.Abs(1f - (panelCentreY + BleedTop) / visibleHalfHeight);
 
             return offsetX(dist, visibleHalfHeight);
         }
@@ -1134,8 +1141,12 @@ namespace osu.Game.Graphics.Carousel
             }
 
             // Iterate over all panels which are already displayed and figure which need to be displayed / removed.
-            foreach (var panel in Scroll.Panels)
+            var panels = Scroll.Panels;
+            int panelCount = panels.Count;
+
+            for (int panelIndex = 0; panelIndex < panelCount; panelIndex++)
             {
+                var panel = panels[panelIndex];
                 var carouselPanel = (ICarouselPanel)panel;
 
                 if (carouselPanel.Item == null)
@@ -1188,8 +1199,9 @@ namespace osu.Game.Graphics.Carousel
                 orderedPanelsBuffer.Clear();
                 var scrollQuad = Scroll.ScreenSpaceDrawQuad;
 
-                foreach (var panel in Scroll.Panels)
+                for (int i = 0; i < panels.Count; i++)
                 {
+                    var panel = panels[i];
                     if (panel is ICarouselPanel cp && cp.Item != null && scrollQuad.Intersects(panel.ScreenSpaceDrawQuad))
                         orderedPanelsBuffer.Add(cp);
                 }

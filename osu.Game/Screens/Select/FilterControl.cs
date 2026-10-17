@@ -315,7 +315,7 @@ namespace osu.Game.Screens.Select
             if (!difficultyRangeSlider.UpperBound.IsDefault)
                 criteria.UserStarDifficulty.Max = difficultyRangeSlider.UpperBound.Value;
 
-            criteria.RulesetCriteria = ruleset.Value.CreateInstance().CreateRulesetFilterCriteria();
+            criteria.RulesetCriteria = (ruleset.Value.GetCachedInstance() ?? ruleset.Value.CreateInstance()).CreateRulesetFilterCriteria();
 
             FilterQueryParser.ApplyQueries(criteria, query);
 
@@ -450,7 +450,7 @@ namespace osu.Game.Screens.Select
 
             private void updateAvailableItems()
             {
-                var rulesetInstance = ruleset.Value.CreateInstance();
+                var rulesetInstance = ruleset.Value.GetCachedInstance() ?? ruleset.Value.CreateInstance();
                 var items = new List<GroupModeDropdownItem>();
 
                 foreach (var item in Enum.GetValues<GroupMode>())

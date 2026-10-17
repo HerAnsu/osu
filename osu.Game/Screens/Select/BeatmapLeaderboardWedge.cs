@@ -463,9 +463,13 @@ namespace osu.Game.Screens.Select
 
             fadeTop += (float)Math.Min(height, Math.Log10(Math.Max(fadeTop, 0) + 1) * height);
 
-            foreach (var c in scoresContainer)
+            var scores = scoresContainer;
+            int count = scores.Count;
+
+            for (int i = 0; i < count; i++)
             {
-                float topY = c.ToSpaceOfOtherDrawable(Vector2.Zero, scoresContainer).Y;
+                var c = scores[i];
+                float topY = c.Y;
                 float bottomY = topY + height;
 
                 bool requireBottomFade = bottomY >= fadeBottom;
