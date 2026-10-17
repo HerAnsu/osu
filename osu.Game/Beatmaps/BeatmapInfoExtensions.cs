@@ -80,6 +80,12 @@ namespace osu.Game.Beatmaps
         /// </summary>
         public static bool AllowGameplayWithRuleset(this IBeatmapInfo beatmap, RulesetInfo ruleset, bool allowConversion)
         {
+            if (ReferenceEquals(beatmap.Ruleset, ruleset))
+                return true;
+
+            if (beatmap.Ruleset.OnlineID >= 0 && ruleset.OnlineID >= 0 && beatmap.Ruleset.OnlineID == ruleset.OnlineID)
+                return true;
+
             if (beatmap.Ruleset.ShortName == ruleset.ShortName)
                 return true;
 

@@ -32,6 +32,18 @@ namespace osu.Game.Screens.Select
 
             BeatmapItemsCount = items is IReadOnlyCollection<CarouselItem> coll ? coll.Count : items.Count();
 
+            Func<BeatmapInfo, double>? aggregateFunc = criteria.Sort switch
+            {
+                SortMode.LastPlayed => static b => (b.LastPlayed ?? DateTimeOffset.MinValue).ToUnixTimeSeconds(),
+                SortMode.BPM => static b => b.BPM,
+                SortMode.Length => static b => b.Length,
+                _ => null
+            };
+
+            Dictionary<BeatmapSetInfo, double>? aggregateCache = groupedSets && aggregateFunc != null
+                ? new Dictionary<BeatmapSetInfo, double>()
+                : null;
+
             var comparer = Comparer<CarouselItem>.Create((a, b) =>
             {
                 var ab = (BeatmapInfo)a.Model;
@@ -39,14 +51,14 @@ namespace osu.Game.Screens.Select
 
                 if (groupedSets)
                 {
-                    if (ab.BeatmapSet!.Equals(bb.BeatmapSet))
+                    if (ReferenceEquals(ab.BeatmapSet, bb.BeatmapSet) || ab.BeatmapSet!.Equals(bb.BeatmapSet))
                         return compareDifficulty(ab, bb, criteria.Sort);
 
                     // If we're grouping by sets, all fallback sorts need to be aggregates for the set.
-                    return compare(ab, bb, criteria.Sort, aggregate: true);
+                    return compare(ab, bb, criteria.Sort, aggregate: true, aggregateCache, aggregateFunc);
                 }
 
-                return compare(ab, bb, criteria.Sort, aggregate: false);
+                return compare(ab, bb, criteria.Sort, aggregate: false, null, null);
             });
 
             var list = items as List<CarouselItem> ?? items.ToList();
@@ -54,7 +66,7 @@ namespace osu.Game.Screens.Select
             return list;
         }, cancellationToken).ConfigureAwait(false);
 
-        private static int compare(BeatmapInfo a, BeatmapInfo b, SortMode sort, bool aggregate)
+        private static int compare(BeatmapInfo a, BeatmapInfo b, SortMode sort, bool aggregate, Dictionary<BeatmapSetInfo, double>? cache, Func<BeatmapInfo, double>? aggregateFunc)
         {
             int comparison;
 
@@ -96,21 +108,21 @@ namespace osu.Game.Screens.Select
 
                 case SortMode.LastPlayed:
                     if (aggregate)
-                        comparison = compareUsingAggregateMax(b, a, static b => (b.LastPlayed ?? DateTimeOffset.MinValue).ToUnixTimeSeconds());
+                        comparison = compareUsingAggregateMax(b, a, aggregateFunc ?? (static b => (b.LastPlayed ?? DateTimeOffset.MinValue).ToUnixTimeSeconds()), cache);
                     else
                         comparison = Nullable.Compare(b.LastPlayed, a.LastPlayed);
                     break;
 
                 case SortMode.BPM:
                     if (aggregate)
-                        comparison = compareUsingAggregateMax(a, b, static b => b.BPM);
+                        comparison = compareUsingAggregateMax(a, b, aggregateFunc ?? (static b => b.BPM), cache);
                     else
                         comparison = a.BPM.CompareTo(b.BPM);
                     break;
 
                 case SortMode.Length:
                     if (aggregate)
-                        comparison = compareUsingAggregateMax(a, b, static b => b.Length);
+                        comparison = compareUsingAggregateMax(a, b, aggregateFunc ?? (static b => b.Length), cache);
                     else
                         comparison = a.Length.CompareTo(b.Length);
                     break;
@@ -137,7 +149,9 @@ namespace osu.Game.Screens.Select
 
         private static int compareDifficulty(BeatmapInfo a, BeatmapInfo b, SortMode sort)
         {
-            int comparison = a.Ruleset.CompareTo(b.Ruleset);
+            int comparison = a.Ruleset.OnlineID >= 0 && b.Ruleset.OnlineID >= 0
+                ? a.Ruleset.OnlineID.CompareTo(b.Ruleset.OnlineID)
+                : a.Ruleset.CompareTo(b.Ruleset);
 
             if (comparison == 0)
                 comparison = a.StarRating.CompareTo(b.StarRating);
@@ -145,16 +159,25 @@ namespace osu.Game.Screens.Select
             return comparison;
         }
 
-        private static int compareUsingAggregateMax(BeatmapInfo a, BeatmapInfo b, Func<BeatmapInfo, double> func)
+        private static int compareUsingAggregateMax(BeatmapInfo a, BeatmapInfo b, Func<BeatmapInfo, double> func, Dictionary<BeatmapSetInfo, double>? cache)
         {
-            bool aHasValue = tryGetAggregateMax(a.BeatmapSet!.Beatmaps, func, out double aMax);
-            bool bHasValue = tryGetAggregateMax(b.BeatmapSet!.Beatmaps, func, out double bMax);
-
-            if (!aHasValue && !bHasValue) return 0;
-            if (!aHasValue) return -1;
-            if (!bHasValue) return 1;
+            double aMax = getAggregateMax(a.BeatmapSet!, func, cache);
+            double bMax = getAggregateMax(b.BeatmapSet!, func, cache);
 
             return aMax.CompareTo(bMax);
+        }
+
+        private static double getAggregateMax(BeatmapSetInfo set, Func<BeatmapInfo, double> func, Dictionary<BeatmapSetInfo, double>? cache)
+        {
+            if (cache != null && cache.TryGetValue(set, out double cached))
+                return cached;
+
+            tryGetAggregateMax(set.Beatmaps, func, out double max);
+
+            if (cache != null)
+                cache[set] = max;
+
+            return max;
         }
 
         private static bool tryGetAggregateMax(IList<BeatmapInfo> beatmaps, Func<BeatmapInfo, double> func, out double max)

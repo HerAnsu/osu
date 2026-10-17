@@ -401,3 +401,51 @@
     * Short-circuited `loadContentIfRequired()` when `timeSinceUnpool < 60` or `sprite != null`, avoiding costly `ScreenSpaceDrawQuad` tree calculations on newly unpooled panels.
   * In `BeatmapMetadataWedge.cs`:
     * Guarded `updateUserTags()` to only trigger when `State.Value == Visibility.Visible`, eliminating background Realm asynchronous database queries on every beatmap change when the leaderboard tab or collapsed details mode is active.
+* **[`Carousel.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Graphics/Carousel/Carousel.cs)**, **[`Carousel.ScrollContainer.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Graphics/Carousel/Carousel.ScrollContainer.cs)**, **[`FooterButtonOptions.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/FooterButtonOptions.cs)**, **[`FooterButtonMods.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/FooterButtonMods.cs)**, **[`StarRatingDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/Drawables/StarRatingDisplay.cs)**, **[`CollectionDropdown.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/CollectionDropdown.cs)**, **[`BeatmapLeaderboardScore.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs)**, **[`BeatmapLeaderboardWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs)**, **[`BeatmapMetadataWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapMetadataWedge.cs)**, **[`BeatmapTitleWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.cs)**, **[`BeatmapTitleWedge.DifficultyDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.DifficultyDisplay.cs)**, **[`BeatmapTitleWedge.DifficultyStatisticsDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.DifficultyStatisticsDisplay.cs)**, **[`BeatmapCarousel.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapCarousel.cs)**, **[`BeatmapCarouselFilterMatching.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapCarouselFilterMatching.cs)**, **[`BeatmapCarouselFilterSorting.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapCarouselFilterSorting.cs)**, **[`BeatmapInfoExtensions.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/BeatmapInfoExtensions.cs)** & **[`SongSelect.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/SongSelect.cs)**: Song select frame drop elimination, synchronous Realm DB query removal, scroll hysteresis, and zero-allocation random navigation:
+  * In `Carousel.cs`:
+    * Added `lastFastScrollTime` with a 75ms hysteresis decay window to `IsScrollingFast`. When scrolling stops or decelerates below 300px/s, `IsScrollingFast` remains `true` for 75ms, dampening frame drops by preventing premature panel star rating recalculations, cover image loading, and Realm database queries during scroll hitching and keyboard repeat deceleration.
+  * In `Carousel.ScrollContainer.cs`:
+    * Replaced LINQ `.OfType<IHasContextMenu>().Any()` on `inputManager.HoveredDrawables` with a zero-allocation `foreach` loop over `SlimReadOnlyListWrapper<Drawable>`, removing enumerator allocations on right-click.
+  * In `FooterButtonOptions.cs`:
+    * Completely eliminated the synchronous Realm database query `realm.Run(r => r.Find<BeatmapInfo>(workingBeatmap.Value.BeatmapInfo.ID)!.ToLive(realm))` executed on the update thread on every beatmap change. Beatmap info is now fetched lazily only when `GetPopover()` is actually opened.
+  * In `FooterButtonMods.cs`:
+    * Added early exit in `updateDisplay()` when `Mods.Value.Count == 0`, skipping multiplier calculations and ruleset operations entirely when no mods are active.
+    * Replaced reflection/instantiation `Ruleset.Value?.CreateInstance()` with `Ruleset.Value?.GetCachedInstance()`.
+  * In `StarRatingDisplay.cs`:
+    * Guarded `starsText.Text` updates behind a 2-decimal truncation check (`lastTruncatedStars`) during star rating animations, preventing string allocations and font texture layout invalidations every frame when the formatted number hasn't changed.
+    * Guarded `background.Colour`, `starIcon.Colour`, and `starsText.Colour` assignments with inequality checks.
+  * In `CollectionDropdown.cs`:
+    * Stopped running synchronous Realm database queries (`collection.PerformRead(c => c.BeatmapMD5Hashes.Contains(...))`) for every single collection item on every beatmap change while the collection dropdown is closed.
+    * Made `DrawableCollectionMenuItem` lazy with `isDirty` flag and `isMenuOpen` callback; queries Realm only when the menu is actually open (`MenuState.Open`), hovered, or clicked.
+  * In `BeatmapLeaderboardScore.cs` and `BeatmapLeaderboardWedge.cs`:
+    * Pre-computed display mode threshold constants (`full_threshold`, `regular_threshold`, `compact_threshold`) and cached `lastDrawWidth` in `BeatmapLeaderboardScore.Update()`, bypassing `getCurrentDisplayMode()` 4-threshold checks per frame when width is static.
+    * Pre-computed friend user IDs into a `HashSet<int>` once before iterating scores in `SetScores()`, replacing $O(N \cdot M)$ LINQ predicate evaluations across friends with $O(1)$ set lookups.
+    * Guarded `RefetchScores()` when `State.Value == Visibility.Hidden` (e.g. Details tab active or details area collapsed). Deferred fetching until `PopIn()`.
+    * Replaced `scores.Any()` with fast count check on `ICollection<ScoreInfo>`.
+    * Explicitly disposed previous `cancellationTokenSource` before creating a new one in `SetScores()`.
+  * In `BeatmapMetadataWedge.cs`:
+    * Guarded `updateDisplay()` when `State.Value == Visibility.Hidden`, deferring display updates until `PopIn()`.
+    * Used `StringSplitOptions.RemoveEmptyEntries` on `metadata.Tags.Split(' ')`.
+    * Disposed `userTagsCancellationSource` on update and disposal.
+  * In `BeatmapTitleWedge.DifficultyStatisticsDisplay.cs`, `DifficultyDisplay.cs` and `BeatmapTitleWedge.cs`:
+    * Replaced LINQ `SequenceEqual` in `updateDifficultyStatistics` with a non-allocating indexed comparison loop over `Count` and `Value.Label.Equals(...)`.
+    * Replaced `statisticsFlow.Max(...)` in `updateStatisticsSizing()` with a simple loop.
+    * Replaced LINQ `.Select(...).ToArray()` in `updateTinyStatistics()` with pre-allocated arrays and indexed population.
+    * Disposed old cancellation tokens in `updateDisplay()`, `updateLengthAndBpmStatistics()`, and `updateOnlineDisplay()`.
+    * Avoided chaining `.ToList()` and `.Select().ToList()` in `updateDifficultyStatistics()`, populating `List<StatisticDifficulty.Data>` directly in a single pass.
+    * Replaced `.SingleOrDefault(b => b.OnlineID == ...)` with an indexed loop over `apiBeatmaps`.
+  * In `BeatmapCarousel.cs`:
+    * Added reusable buffers `visitedSetsBuffer`, `notYetVisitedSetsBuffer`, and `notYetVisitedBeatmapsBuffer` in `BeatmapCarousel`, completely eliminating heap allocations of `HashSet<BeatmapSetInfo>` and `List<...>` on every F2 random map / random set navigation.
+    * Replaced LINQ queries (`groupItems.Where(...).Select(...).ToArray()` and `groupItems.Select(...).OfType<GroupedBeatmapSet>().ToArray()`) in `nextRandomBeatmap()` and `nextRandomSet()` with non-allocating loops.
+    * Replaced `previouslyVisitedRandomBeatmaps.ExceptWith(...)` with a direct loop calling `previouslyVisitedRandomBeatmaps.Remove(bms[j])`.
+  * In `BeatmapInfoExtensions.cs`:
+    * Optimized `AllowGameplayWithRuleset` with reference equality (`ReferenceEquals(beatmap.Ruleset, ruleset)`) and integer `OnlineID` checks before falling back to string comparison `ShortName == ruleset.ShortName`.
+  * In `BeatmapCarouselFilterMatching.cs` and `BeatmapCarouselFilterSorting.cs`:
+    * Throttled `cancellationToken.ThrowIfCancellationRequested()` with `(i & 255) == 0` over indexed `List<CarouselItem>` in `Run()`.
+    * In `CheckCriteriaMatch`: short-circuited `beatmap.BeatmapSet?.Equals(criteria.SelectedBeatmapSet)` before calling `AllowGameplayWithRuleset`, and reordered fast primitive numeric filters ahead of expensive string matching.
+    * Added `Dictionary<BeatmapSetInfo, double>` memoization cache in `Run()` when sorting grouped sets by `LastPlayed`, `BPM`, or `Length`, completely eliminating repeated $O(N \log N)$ traversals over `BeatmapSet.Beatmaps` inside `compareUsingAggregateMax`.
+    * In `compareDifficulty`, compared integer `OnlineID` directly when $\ge 0$.
+  * In `SongSelect.cs`:
+    * Guarded against redundant completed null lookup result updates for unsubmitted beatmaps in `fetchOnlineInfo`.
+    * In `ensureGlobalBeatmapValid`: replaced `.Where(checkBeatmapValidForSelection).ToArray()` and `.Any()` / `.First()` with direct loop.
+    * Disposed `onlineLookupCancellation` prior to nulling it out.

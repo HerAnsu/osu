@@ -165,7 +165,13 @@ namespace osu.Game.Screens.Select
                 if (statisticsFlow.Count == 0)
                     return;
 
-                float statisticWidth = Math.Max(65, statisticsFlow.Max(s => s.LabelWidth));
+                float statisticWidth = 65f;
+                for (int i = 0; i < statisticsFlow.Count; i++)
+                {
+                    float w = statisticsFlow[i].LabelWidth;
+                    if (w > statisticWidth)
+                        statisticWidth = w;
+                }
 
                 foreach (var statistic in statisticsFlow)
                 {
@@ -179,20 +185,37 @@ namespace osu.Game.Screens.Select
 
             private void updateStatistics() => Scheduler.AddOnce(() =>
             {
-                if (statisticsFlow.Select(s => s.Value.Label)
-                                  .SequenceEqual(statistics.Select(s => s.Label)))
+                bool sequenceEqual = statisticsFlow.Count == statistics.Count;
+                if (sequenceEqual)
+                {
+                    for (int i = 0; i < statistics.Count; i++)
+                    {
+                        if (!statisticsFlow[i].Value.Label.Equals(statistics[i].Label))
+                        {
+                            sequenceEqual = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (sequenceEqual)
                 {
                     for (int i = 0; i < statistics.Count; i++)
                         statisticsFlow[i].Value = statistics[i];
                 }
                 else
                 {
-                    statisticsFlow.ChildrenEnumerable = statistics.Select(d => new StatisticDifficulty
+                    var children = new StatisticDifficulty[statistics.Count];
+                    for (int i = 0; i < statistics.Count; i++)
                     {
-                        Alpha = 0,
-                        AccentColour = accentColour,
-                        Value = d
-                    });
+                        children[i] = new StatisticDifficulty
+                        {
+                            Alpha = 0,
+                            AccentColour = accentColour,
+                            Value = statistics[i]
+                        };
+                    }
+                    statisticsFlow.Children = children;
                     updateStatisticsSizing();
                 }
             });
@@ -206,23 +229,33 @@ namespace osu.Game.Screens.Select
                     return;
                 }
 
-                tinyStatisticsGrid.RowDimensions = statistics.Select(_ => new Dimension(GridSizeMode.AutoSize)).ToArray();
-                tinyStatisticsGrid.Content = statistics.Select(s => new[]
+                var rowDimensions = new Dimension[statistics.Count];
+                var content = new Drawable[statistics.Count][];
+
+                for (int i = 0; i < statistics.Count; i++)
                 {
-                    new OsuSpriteText
+                    rowDimensions[i] = new Dimension(GridSizeMode.AutoSize);
+                    var s = statistics[i];
+                    content[i] = new Drawable[]
                     {
-                        Text = s.Label,
-                        Font = OsuFont.Style.Caption2.With(weight: FontWeight.SemiBold),
-                        Colour = colourProvider.Content2,
-                    },
-                    Empty(),
-                    new OsuSpriteText
-                    {
-                        Font = OsuFont.Style.Caption2.With(weight: FontWeight.SemiBold),
-                        Text = s.Content ?? s.Value.ToLocalisableString("0.##"),
-                        Colour = colourProvider.Content1,
-                    },
-                }).ToArray();
+                        new OsuSpriteText
+                        {
+                            Text = s.Label,
+                            Font = OsuFont.Style.Caption2.With(weight: FontWeight.SemiBold),
+                            Colour = colourProvider.Content2,
+                        },
+                        Empty(),
+                        new OsuSpriteText
+                        {
+                            Font = OsuFont.Style.Caption2.With(weight: FontWeight.SemiBold),
+                            Text = s.Content ?? s.Value.ToLocalisableString("0.##"),
+                            Colour = colourProvider.Content1,
+                        },
+                    };
+                }
+
+                tinyStatisticsGrid.RowDimensions = rowDimensions;
+                tinyStatisticsGrid.Content = content;
             }
         }
     }

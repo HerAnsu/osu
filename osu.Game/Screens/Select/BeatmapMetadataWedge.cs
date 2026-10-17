@@ -258,11 +258,19 @@ namespace osu.Game.Screens.Select
         }
 
         private const double transition_duration = 300;
+        private bool needsUpdate;
 
         protected override void PopIn()
         {
             this.FadeIn(transition_duration, Easing.OutQuint)
                 .MoveToX(0, transition_duration, Easing.OutQuint);
+
+            if (needsUpdate)
+            {
+                needsUpdate = false;
+                updateDisplay();
+                return;
+            }
 
             updateSubWedgeVisibility();
             updateUserTags();
@@ -346,6 +354,14 @@ namespace osu.Game.Screens.Select
 
         private void updateDisplay()
         {
+            if (State.Value == Visibility.Hidden)
+            {
+                needsUpdate = true;
+                return;
+            }
+
+            needsUpdate = false;
+
             var metadata = beatmap.Value.Metadata;
             var beatmapSetInfo = beatmap.Value.BeatmapSetInfo;
 
@@ -357,7 +373,7 @@ namespace osu.Game.Screens.Select
                 source.Data = ("-", null);
 
             if (!string.IsNullOrEmpty(metadata.Tags))
-                mapperTags.Tags = (metadata.Tags.Split(' '), t => songSelect?.AddToSearch(t));
+                mapperTags.Tags = (metadata.Tags.Split(' ', StringSplitOptions.RemoveEmptyEntries), t => songSelect?.AddToSearch(t));
             else
                 mapperTags.Tags = (Array.Empty<string>(), _ => { });
 
@@ -414,6 +430,7 @@ namespace osu.Game.Screens.Select
                 return;
 
             userTagsCancellationSource?.Cancel();
+            userTagsCancellationSource?.Dispose();
             userTagsCancellationSource = new CancellationTokenSource();
 
             var token = userTagsCancellationSource.Token;
@@ -447,6 +464,7 @@ namespace osu.Game.Screens.Select
         protected override void Dispose(bool isDisposing)
         {
             userTagsCancellationSource?.Cancel();
+            userTagsCancellationSource?.Dispose();
             userTagsCancellationSource = null;
             base.Dispose(isDisposing);
         }

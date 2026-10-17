@@ -30,19 +30,43 @@ namespace osu.Game.Screens.Select
             int initialCapacity = items is IReadOnlyCollection<CarouselItem> coll ? coll.Count : 32;
             var matched = new List<CarouselItem>(initialCapacity);
 
-            foreach (var item in items)
+            if (items is List<CarouselItem> list)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if ((i & 255) == 0)
+                        cancellationToken.ThrowIfCancellationRequested();
 
-                var beatmap = (BeatmapInfo)item.Model;
+                    var item = list[i];
+                    var beatmap = (BeatmapInfo)item.Model;
 
-                if (beatmap.Hidden)
-                    continue;
+                    if (beatmap.Hidden)
+                        continue;
 
-                if (!CheckCriteriaMatch(beatmap, criteria))
-                    continue;
+                    if (!CheckCriteriaMatch(beatmap, criteria))
+                        continue;
 
-                matched.Add(item);
+                    matched.Add(item);
+                }
+            }
+            else
+            {
+                int i = 0;
+                foreach (var item in items)
+                {
+                    if ((++i & 255) == 0)
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                    var beatmap = (BeatmapInfo)item.Model;
+
+                    if (beatmap.Hidden)
+                        continue;
+
+                    if (!CheckCriteriaMatch(beatmap, criteria))
+                        continue;
+
+                    matched.Add(item);
+                }
             }
 
             BeatmapItemsCount = matched.Count;
@@ -51,30 +75,24 @@ namespace osu.Game.Screens.Select
 
         public static bool CheckCriteriaMatch(BeatmapInfo beatmap, FilterCriteria criteria)
         {
-            bool match = criteria.Ruleset == null || beatmap.AllowGameplayWithRuleset(criteria.Ruleset!, criteria.AllowConvertedBeatmaps);
-
             if (criteria.SelectedBeatmapSet != null)
             {
                 // only check ruleset equality or convertability for selected beatmap
-                return beatmap.BeatmapSet?.Equals(criteria.SelectedBeatmapSet) == true && match;
+                return beatmap.BeatmapSet?.Equals(criteria.SelectedBeatmapSet) == true
+                       && (criteria.Ruleset == null || beatmap.AllowGameplayWithRuleset(criteria.Ruleset, criteria.AllowConvertedBeatmaps));
             }
 
-            if (!match) return false;
+            if (criteria.Ruleset != null && !beatmap.AllowGameplayWithRuleset(criteria.Ruleset, criteria.AllowConvertedBeatmaps))
+                return false;
 
-            if (criteria.SearchTerms.Length > 0)
-            {
-                match = beatmap.Match(criteria.SearchTerms);
+            if (criteria.BeatmapSetId != null && criteria.BeatmapSetId != beatmap.BeatmapSet?.OnlineID)
+                return false;
 
-                // if a match wasn't found via text matching of terms, do a second catch-all check matching against online IDs.
-                // this should be done after text matching so we can prioritise matching numbers in metadata.
-                if (!match && criteria.SearchNumber.HasValue)
-                {
-                    match = (beatmap.OnlineID == criteria.SearchNumber.Value) ||
-                            (beatmap.BeatmapSet?.OnlineID == criteria.SearchNumber.Value);
-                }
+            if (criteria.HasOnlineID == true && beatmap.OnlineID < 0)
+                return false;
 
-                if (!match) return false;
-            }
+            if (criteria.OnlineStatus.HasFilter && !criteria.OnlineStatus.IsInRange(beatmap.Status))
+                return false;
 
             if (criteria.StarDifficulty.HasFilter && !criteria.StarDifficulty.IsInRange(beatmap.StarRating.FloorToDecimalDigits(2)))
                 return false;
@@ -98,7 +116,14 @@ namespace osu.Game.Screens.Select
                 return false;
             if (criteria.BeatDivisor.HasFilter && !criteria.BeatDivisor.IsInRange(beatmap.BeatDivisor))
                 return false;
-            if (criteria.OnlineStatus.HasFilter && !criteria.OnlineStatus.IsInRange(beatmap.Status))
+
+            if (criteria.UserStarDifficulty.HasFilter && !criteria.UserStarDifficulty.IsInRange(beatmap.StarRating))
+                return false;
+
+            if (criteria.CollectionBeatmapMD5Hashes != null && !criteria.CollectionBeatmapMD5Hashes.Contains(beatmap.MD5Hash))
+                return false;
+
+            if (criteria.RulesetCriteria != null && !criteria.RulesetCriteria.Matches(beatmap, criteria))
                 return false;
 
             if (criteria.Creator.HasFilter && !criteria.Creator.Matches(beatmap.Metadata.Author.Username))
@@ -170,20 +195,20 @@ namespace osu.Game.Screens.Select
                 }
             }
 
-            if (criteria.UserStarDifficulty.HasFilter && !criteria.UserStarDifficulty.IsInRange(beatmap.StarRating))
-                return false;
+            if (criteria.SearchTerms.Length > 0)
+            {
+                bool match = beatmap.Match(criteria.SearchTerms);
 
-            if (criteria.CollectionBeatmapMD5Hashes != null && !criteria.CollectionBeatmapMD5Hashes.Contains(beatmap.MD5Hash))
-                return false;
+                // if a match wasn't found via text matching of terms, do a second catch-all check matching against online IDs.
+                // this should be done after text matching so we can prioritise matching numbers in metadata.
+                if (!match && criteria.SearchNumber.HasValue)
+                {
+                    match = (beatmap.OnlineID == criteria.SearchNumber.Value) ||
+                            (beatmap.BeatmapSet?.OnlineID == criteria.SearchNumber.Value);
+                }
 
-            if (criteria.RulesetCriteria != null && !criteria.RulesetCriteria.Matches(beatmap, criteria))
-                return false;
-
-            if (criteria.HasOnlineID == true && beatmap.OnlineID < 0)
-                return false;
-
-            if (criteria.BeatmapSetId != null && criteria.BeatmapSetId != beatmap.BeatmapSet?.OnlineID)
-                return false;
+                if (!match) return false;
+            }
 
             return true;
         }

@@ -205,9 +205,14 @@ namespace osu.Game.Screens.Select
             RefetchScores();
         }
 
+        private bool needsRefetch;
+
         protected override void PopIn()
         {
             this.FadeIn(300, Easing.OutQuint);
+
+            if (needsRefetch)
+                RefetchScores();
         }
 
         protected override void PopOut()
@@ -228,6 +233,14 @@ namespace osu.Game.Screens.Select
         public void RefetchScores()
         {
             refetchOperation?.Cancel();
+
+            if (State.Value == Visibility.Hidden)
+            {
+                needsRefetch = true;
+                return;
+            }
+
+            needsRefetch = false;
 
             if (beatmap.IsDefault)
             {
@@ -285,15 +298,25 @@ namespace osu.Game.Screens.Select
         protected void SetScores(IEnumerable<ScoreInfo> scores, ScoreInfo? userScore = null, int? totalCount = null)
         {
             cancellationTokenSource?.Cancel();
+            cancellationTokenSource?.Dispose();
             cancellationTokenSource = new CancellationTokenSource();
 
             clearScores();
             SetState(LeaderboardState.Success);
 
-            if (!scores.Any())
+            bool hasScores = scores is ICollection<ScoreInfo> col ? col.Count > 0 : scores.Any();
+            if (!hasScores)
             {
                 SetState(LeaderboardState.NoScores);
                 return;
+            }
+
+            HashSet<int>? friendUserIds = null;
+            if (Scope.Value != BeatmapLeaderboardScope.Friend && api.LocalUserState.Friends.Count > 0)
+            {
+                friendUserIds = new HashSet<int>();
+                foreach (var f in api.LocalUserState.Friends)
+                    friendUserIds.Add(f.TargetID);
             }
 
             LoadComponentsAsync(scores.Select((s, i) =>
@@ -302,7 +325,7 @@ namespace osu.Game.Screens.Select
 
                 if (s.OnlineID == userScore?.OnlineID)
                     highlightType = BeatmapLeaderboardScore.HighlightType.Own;
-                else if (api.LocalUserState.Friends.Any(r => r.TargetID == s.UserID) && Scope.Value != BeatmapLeaderboardScope.Friend)
+                else if (friendUserIds != null && friendUserIds.Contains(s.UserID))
                     highlightType = BeatmapLeaderboardScore.HighlightType.Friend;
 
                 return new BeatmapLeaderboardScore(s)

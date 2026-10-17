@@ -225,31 +225,34 @@ namespace osu.Game.Screens.Select
 
                 // add delay to let unranked indicator hide first before resizing the button back to its original width.
                 this.Delay(duration).ResizeWidthTo(BUTTON_WIDTH, duration, easing);
+
+                multiplierText.Text = ModUtils.FormatScoreMultiplier(1);
+                multiplierText.FadeColour(Color4.White, duration, easing);
+                return;
+            }
+
+            if (Mods.Value.Any(m => !m.Ranked))
+            {
+                unrankedBadge.MoveToX(0, duration, easing);
+                unrankedBadge.FadeIn(duration, easing);
+
+                this.ResizeWidthTo(BUTTON_WIDTH + 5 + unrankedBadge.DrawWidth, duration, easing);
             }
             else
             {
-                if (Mods.Value.Any(m => !m.Ranked))
-                {
-                    unrankedBadge.MoveToX(0, duration, easing);
-                    unrankedBadge.FadeIn(duration, easing);
+                unrankedBadge.MoveToX(-unrankedBadge.DrawWidth, duration, easing);
+                unrankedBadge.FadeOut(duration, easing);
 
-                    this.ResizeWidthTo(BUTTON_WIDTH + 5 + unrankedBadge.DrawWidth, duration, easing);
-                }
-                else
-                {
-                    unrankedBadge.MoveToX(-unrankedBadge.DrawWidth, duration, easing);
-                    unrankedBadge.FadeOut(duration, easing);
-
-                    this.ResizeWidthTo(BUTTON_WIDTH, duration, easing);
-                }
-
-                modDisplayBar.MoveToY(-5, duration, Easing.OutQuint);
-                unrankedBadge.MoveToY(-5, duration, easing);
-                modDisplayBar.FadeIn(duration, easing);
-                modDisplay.FadeIn(duration, easing);
+                this.ResizeWidthTo(BUTTON_WIDTH, duration, easing);
             }
 
-            var scoreMultiplierCalculator = Ruleset.Value?.CreateInstance().CreateScoreMultiplierCalculator(new ScoreMultiplierContext(beatmap.Value.BeatmapInfo.Difficulty));
+            modDisplayBar.MoveToY(-5, duration, Easing.OutQuint);
+            unrankedBadge.MoveToY(-5, duration, easing);
+            modDisplayBar.FadeIn(duration, easing);
+            modDisplay.FadeIn(duration, easing);
+
+            var rulesetInstance = Ruleset.Value?.GetCachedInstance();
+            var scoreMultiplierCalculator = rulesetInstance?.CreateScoreMultiplierCalculator(new ScoreMultiplierContext(beatmap.Value.BeatmapInfo.Difficulty));
             double multiplier = scoreMultiplierCalculator?.CalculateFor(Mods.Value) ?? 1;
             multiplierText.Text = ModUtils.FormatScoreMultiplier(multiplier);
 

@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
@@ -167,9 +168,20 @@ namespace osu.Game.Screens.Select
             public ShearedCollectionDropdownMenu()
             {
                 MaxHeight = 200;
+                StateChanged += state =>
+                {
+                    if (state == MenuState.Open)
+                    {
+                        foreach (var drawableItem in ItemsContainer)
+                        {
+                            if (drawableItem is DrawableCollectionMenuItem item)
+                                item.UpdateCollectionStatusIfDirty();
+                        }
+                    }
+                };
             }
 
-            protected override DrawableDropdownMenuItem CreateDrawableDropdownMenuItem(MenuItem item) => new DrawableCollectionMenuItem(item)
+            protected override DrawableDropdownMenuItem CreateDrawableDropdownMenuItem(MenuItem item) => new DrawableCollectionMenuItem(item, () => State == MenuState.Open)
             {
                 BackgroundColourHover = HoverColour,
                 BackgroundColourSelected = SelectionColour
@@ -183,14 +195,17 @@ namespace osu.Game.Screens.Select
             private bool beatmapInCollection;
 
             private readonly Live<BeatmapCollection>? collection;
+            private readonly Func<bool>? isMenuOpen;
+            private bool isDirty = true;
 
             [Resolved]
             private IBindable<WorkingBeatmap> beatmap { get; set; } = null!;
 
-            public DrawableCollectionMenuItem(MenuItem item)
+            public DrawableCollectionMenuItem(MenuItem item, Func<bool>? isMenuOpen = null)
                 : base(item)
             {
                 collection = ((DropdownMenuItem<CollectionFilterMenuItem>)item).Value.Collection;
+                this.isMenuOpen = isMenuOpen;
             }
 
             [BackgroundDependencyLoader]
@@ -215,21 +230,35 @@ namespace osu.Game.Screens.Select
                 {
                     beatmap.BindValueChanged(_ =>
                     {
-                        beatmapInCollection = collection.PerformRead(c => c.BeatmapMD5Hashes.Contains(beatmap.Value.BeatmapInfo.MD5Hash));
+                        isDirty = true;
 
-                        addOrRemoveButton.Enabled.Value = !beatmap.IsDefault;
-                        addOrRemoveButton.Icon = beatmapInCollection ? FontAwesome.Solid.MinusSquare : FontAwesome.Solid.PlusSquare;
-                        addOrRemoveButton.TooltipText = beatmapInCollection ? CollectionsStrings.RemoveSelectedBeatmap : CollectionsStrings.AddSelectedBeatmap;
-
-                        updateButtonVisibility();
+                        if (isMenuOpen?.Invoke() == true || IsPresent)
+                            UpdateCollectionStatusIfDirty();
                     }, true);
                 }
 
                 updateButtonVisibility();
             }
 
+            public void UpdateCollectionStatusIfDirty()
+            {
+                if (!isDirty || collection == null)
+                    return;
+
+                isDirty = false;
+
+                beatmapInCollection = collection.PerformRead(c => c.BeatmapMD5Hashes.Contains(beatmap.Value.BeatmapInfo.MD5Hash));
+
+                addOrRemoveButton.Enabled.Value = !beatmap.IsDefault;
+                addOrRemoveButton.Icon = beatmapInCollection ? FontAwesome.Solid.MinusSquare : FontAwesome.Solid.PlusSquare;
+                addOrRemoveButton.TooltipText = beatmapInCollection ? CollectionsStrings.RemoveSelectedBeatmap : CollectionsStrings.AddSelectedBeatmap;
+
+                updateButtonVisibility();
+            }
+
             protected override bool OnHover(HoverEvent e)
             {
+                UpdateCollectionStatusIfDirty();
                 updateButtonVisibility();
                 return base.OnHover(e);
             }
@@ -262,6 +291,10 @@ namespace osu.Game.Screens.Select
                 {
                     if (!c.BeatmapMD5Hashes.Remove(beatmap.Value.BeatmapInfo.MD5Hash))
                         c.BeatmapMD5Hashes.Add(beatmap.Value.BeatmapInfo.MD5Hash);
+                })).ContinueWith(_ => Schedule(() =>
+                {
+                    isDirty = true;
+                    UpdateCollectionStatusIfDirty();
                 }));
             }
 

@@ -238,6 +238,7 @@ namespace osu.Game.Screens.Select
             private void updateDisplay()
             {
                 cancellationSource?.Cancel();
+                cancellationSource?.Dispose();
                 cancellationSource = new CancellationTokenSource();
 
                 if (beatmap.IsDefault)
@@ -314,8 +315,11 @@ namespace osu.Game.Screens.Select
 
                 Ruleset rulesetInstance = ruleset.Value.GetCachedInstance() ?? ruleset.Value.CreateInstance();
 
-                var displayAttributes = rulesetInstance.GetBeatmapAttributesForDisplay(beatmap.Value.BeatmapInfo, mods.Value).ToList();
-                difficultyStatisticsDisplay.Statistics = displayAttributes.Select(a => new StatisticDifficulty.Data(a)).ToList();
+                var displayAttributes = rulesetInstance.GetBeatmapAttributesForDisplay(beatmap.Value.BeatmapInfo, mods.Value);
+                var statistics = new List<StatisticDifficulty.Data>();
+                foreach (var a in displayAttributes)
+                    statistics.Add(new StatisticDifficulty.Data(a));
+                difficultyStatisticsDisplay.Statistics = statistics;
             });
 
             protected override void Update()

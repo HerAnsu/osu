@@ -1074,6 +1074,9 @@ namespace osu.Game.Screens.Select
 
         private readonly Bindable<RandomSelectAlgorithm> randomAlgorithm = new Bindable<RandomSelectAlgorithm>();
         private readonly HashSet<BeatmapInfo> previouslyVisitedRandomBeatmaps = new HashSet<BeatmapInfo>();
+        private readonly HashSet<BeatmapSetInfo> visitedSetsBuffer = new HashSet<BeatmapSetInfo>();
+        private readonly List<GroupedBeatmapSet> notYetVisitedSetsBuffer = new List<GroupedBeatmapSet>();
+        private readonly List<GroupedBeatmap> notYetVisitedBeatmapsBuffer = new List<GroupedBeatmap>();
         private readonly List<GroupedBeatmap> randomHistory = new List<GroupedBeatmap>();
 
         private Sample? spinSample;
@@ -1127,14 +1130,22 @@ namespace osu.Game.Screens.Select
 
         private bool nextRandomBeatmap()
         {
-            IReadOnlyList<GroupedBeatmap> visibleBeatmaps = ExpandedGroup != null && grouping.GroupItems.TryGetValue(ExpandedGroup, out var groupItems)
-                // In the case of grouping, users expect random to only operate on the expanded group.
-                // This is going to incur some overhead as we don't have a group-beatmapset mapping currently.
-                //
-                // If this becomes an issue, we could either store a mapping, or run the random algorithm many times
-                // using the `SetItems` method until we get a group HIT.
-                ? groupItems.Where(i => i.Model is GroupedBeatmap).Select(i => (GroupedBeatmap)i.Model).ToArray()
-                : grouping.BeatmapList;
+            IReadOnlyList<GroupedBeatmap> visibleBeatmaps;
+
+            if (ExpandedGroup != null && grouping.GroupItems.TryGetValue(ExpandedGroup, out var groupItems))
+            {
+                var groupBeatmaps = new List<GroupedBeatmap>();
+                foreach (var item in groupItems)
+                {
+                    if (item.Model is GroupedBeatmap gb)
+                        groupBeatmaps.Add(gb);
+                }
+                visibleBeatmaps = groupBeatmaps;
+            }
+            else
+            {
+                visibleBeatmaps = grouping.BeatmapList;
+            }
 
             if (visibleBeatmaps.Count == 0)
                 return false;
@@ -1173,15 +1184,15 @@ namespace osu.Game.Screens.Select
                         }
                         else
                         {
-                            var notYetVisitedBeatmaps = new List<GroupedBeatmap>();
+                            notYetVisitedBeatmapsBuffer.Clear();
                             for (int i = 0; i < total; i++)
                             {
                                 var b = visibleBeatmaps[i];
                                 if (!previouslyVisitedRandomBeatmaps.Contains(b.Beatmap))
-                                    notYetVisitedBeatmaps.Add(b);
+                                    notYetVisitedBeatmapsBuffer.Add(b);
                             }
 
-                            if (notYetVisitedBeatmaps.Count == 0)
+                            if (notYetVisitedBeatmapsBuffer.Count == 0)
                             {
                                 for (int i = 0; i < total; i++)
                                     previouslyVisitedRandomBeatmaps.Remove(visibleBeatmaps[i].Beatmap);
@@ -1192,19 +1203,19 @@ namespace osu.Game.Screens.Select
                                     {
                                         var b = visibleBeatmaps[i];
                                         if (!b.Beatmap.Equals(current.Beatmap))
-                                            notYetVisitedBeatmaps.Add(b);
+                                            notYetVisitedBeatmapsBuffer.Add(b);
                                     }
                                 }
                                 else
                                 {
-                                    notYetVisitedBeatmaps.AddRange(visibleBeatmaps);
+                                    notYetVisitedBeatmapsBuffer.AddRange(visibleBeatmaps);
                                 }
                             }
 
-                            if (notYetVisitedBeatmaps.Count == 0)
+                            if (notYetVisitedBeatmapsBuffer.Count == 0)
                                 return false;
 
-                            beatmap = notYetVisitedBeatmaps[RNG.Next(notYetVisitedBeatmaps.Count)];
+                            beatmap = notYetVisitedBeatmapsBuffer[RNG.Next(notYetVisitedBeatmapsBuffer.Count)];
                         }
                     }
 
@@ -1226,15 +1237,22 @@ namespace osu.Game.Screens.Select
 
         private bool nextRandomSet()
         {
-            IReadOnlyList<GroupedBeatmapSet> visibleGroupedSets = ExpandedGroup != null && grouping.GroupItems.TryGetValue(ExpandedGroup, out var groupItems)
-                // In the case of grouping, users expect random to only operate on the expanded group.
-                // This is going to incur some overhead as we don't have a group-beatmapset mapping currently.
-                //
-                // If this becomes an issue, we could either store a mapping, or run the random algorithm many times
-                // using the `SetItems` method until we get a group HIT.
-                ? groupItems.Select(i => i.Model).OfType<GroupedBeatmapSet>().ToArray()
-                // This is the fastest way to retrieve sets for randomisation.
-                : grouping.SetList;
+            IReadOnlyList<GroupedBeatmapSet> visibleGroupedSets;
+
+            if (ExpandedGroup != null && grouping.GroupItems.TryGetValue(ExpandedGroup, out var groupItems))
+            {
+                var groupSets = new List<GroupedBeatmapSet>();
+                foreach (var item in groupItems)
+                {
+                    if (item.Model is GroupedBeatmapSet gs)
+                        groupSets.Add(gs);
+                }
+                visibleGroupedSets = groupSets;
+            }
+            else
+            {
+                visibleGroupedSets = grouping.SetList;
+            }
 
             if (visibleGroupedSets.Count == 0)
                 return false;
@@ -1251,22 +1269,22 @@ namespace osu.Game.Screens.Select
                     }
                     else
                     {
-                        var visitedSets = new HashSet<BeatmapSetInfo>();
+                        visitedSetsBuffer.Clear();
                         foreach (var b in previouslyVisitedRandomBeatmaps)
                         {
                             if (b.BeatmapSet != null)
-                                visitedSets.Add(b.BeatmapSet);
+                                visitedSetsBuffer.Add(b.BeatmapSet);
                         }
 
                         GroupedBeatmapSet? candidate = null;
                         int total = visibleGroupedSets.Count;
 
-                        if (visitedSets.Count < total)
+                        if (visitedSetsBuffer.Count < total)
                         {
                             for (int probe = 0; probe < 8; probe++)
                             {
                                 var randomSet = visibleGroupedSets[RNG.Next(total)];
-                                if (!visitedSets.Contains(randomSet.BeatmapSet))
+                                if (!visitedSetsBuffer.Contains(randomSet.BeatmapSet))
                                 {
                                     candidate = randomSet;
                                     break;
@@ -1280,36 +1298,41 @@ namespace osu.Game.Screens.Select
                         }
                         else
                         {
-                            var notYetVisitedSets = new List<GroupedBeatmapSet>();
+                            notYetVisitedSetsBuffer.Clear();
                             for (int i = 0; i < total; i++)
                             {
                                 var s = visibleGroupedSets[i];
-                                if (!visitedSets.Contains(s.BeatmapSet))
-                                    notYetVisitedSets.Add(s);
+                                if (!visitedSetsBuffer.Contains(s.BeatmapSet))
+                                    notYetVisitedSetsBuffer.Add(s);
                             }
 
-                            if (notYetVisitedSets.Count == 0)
+                            if (notYetVisitedSetsBuffer.Count == 0)
                             {
-                                previouslyVisitedRandomBeatmaps.ExceptWith(visibleGroupedSets.SelectMany(setUnderGrouping => setUnderGrouping.BeatmapSet.Beatmaps));
+                                for (int i = 0; i < total; i++)
+                                {
+                                    var bms = visibleGroupedSets[i].BeatmapSet.Beatmaps;
+                                    for (int j = 0; j < bms.Count; j++)
+                                        previouslyVisitedRandomBeatmaps.Remove(bms[j]);
+                                }
                                 if (CurrentSelection is GroupedBeatmap groupedBeatmap && total > 1)
                                 {
                                     for (int i = 0; i < total; i++)
                                     {
                                         var s = visibleGroupedSets[i];
                                         if (!s.BeatmapSet.Equals(groupedBeatmap.Beatmap.BeatmapSet))
-                                            notYetVisitedSets.Add(s);
+                                            notYetVisitedSetsBuffer.Add(s);
                                     }
                                 }
                                 else
                                 {
-                                    notYetVisitedSets.AddRange(visibleGroupedSets);
+                                    notYetVisitedSetsBuffer.AddRange(visibleGroupedSets);
                                 }
                             }
 
-                            if (notYetVisitedSets.Count == 0)
+                            if (notYetVisitedSetsBuffer.Count == 0)
                                 return false;
 
-                            set = notYetVisitedSets[RNG.Next(notYetVisitedSets.Count)];
+                            set = notYetVisitedSetsBuffer[RNG.Next(notYetVisitedSetsBuffer.Count)];
                         }
                     }
                     break;

@@ -22,6 +22,7 @@ using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Localisation;
+using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Overlays;
 using osu.Game.Resources.Localisation.Web;
 using osu.Game.Rulesets;
@@ -262,6 +263,7 @@ namespace osu.Game.Screens.Select
         {
             lengthBpmScheduledDelegate?.Cancel();
             lengthBpmCancellationSource?.Cancel();
+            lengthBpmCancellationSource?.Dispose();
             lengthBpmCancellationSource = new CancellationTokenSource();
 
             var token = lengthBpmCancellationSource.Token;
@@ -312,6 +314,7 @@ namespace osu.Game.Screens.Select
         private void updateOnlineDisplay()
         {
             onlineDisplayCancellationSource?.Cancel();
+            onlineDisplayCancellationSource?.Dispose();
             onlineDisplayCancellationSource = null;
 
             if (onlineLookupResult.Value?.Status != SongSelect.BeatmapSetLookupStatus.Completed)
@@ -321,7 +324,20 @@ namespace osu.Game.Screens.Select
             }
             else
             {
-                var onlineBeatmap = onlineLookupResult.Value.Result?.Beatmaps.SingleOrDefault(b => b.OnlineID == working.Value.BeatmapInfo.OnlineID);
+                APIBeatmap? onlineBeatmap = null;
+                if (onlineLookupResult.Value.Result?.Beatmaps is { } apiBeatmaps)
+                {
+                    int targetId = working.Value.BeatmapInfo.OnlineID;
+                    for (int i = 0; i < apiBeatmaps.Length; i++)
+                    {
+                        if (apiBeatmaps[i].OnlineID == targetId)
+                        {
+                            onlineBeatmap = apiBeatmaps[i];
+                            break;
+                        }
+                    }
+                }
+
                 playCount.Value = new StatisticPlayCount.Data(onlineBeatmap?.PlayCount ?? -1, onlineBeatmap?.UserPlayCount ?? -1);
                 favouriteButton.SetBeatmapSet(onlineLookupResult.Value.Result);
 

@@ -549,16 +549,26 @@ namespace osu.Game.Screens.Select
                 rankLabelOverlay.FadeOut(transition_duration, Easing.OutQuint);
         }
 
+        private const float full_threshold = username_min_width + statistics_regular_min_width + expanded_right_content_width + rank_label_width;
+        private const float regular_threshold = username_min_width + statistics_regular_min_width + expanded_right_content_width;
+        private const float compact_threshold = username_min_width + statistics_compact_min_width + expanded_right_content_width;
+
         private DisplayMode? currentMode;
+        private float lastDrawWidth = -1;
 
         protected override void Update()
         {
             base.Update();
 
-            DisplayMode mode = getCurrentDisplayMode();
+            float drawWidth = DrawWidth;
+            if (drawWidth != lastDrawWidth)
+            {
+                lastDrawWidth = drawWidth;
+                DisplayMode mode = getCurrentDisplayMode(drawWidth);
 
-            if (currentMode != mode)
-                updateDisplayMode(mode);
+                if (currentMode != mode)
+                    updateDisplayMode(mode);
+            }
 
             float leftPadding = rankLabelStandalone.DrawWidth;
             float rightPadding = rightContent.DrawWidth;
@@ -599,15 +609,15 @@ namespace osu.Game.Screens.Select
             currentMode = mode;
         }
 
-        private DisplayMode getCurrentDisplayMode()
+        private static DisplayMode getCurrentDisplayMode(float drawWidth)
         {
-            if (DrawWidth >= username_min_width + statistics_regular_min_width + expanded_right_content_width + rank_label_width)
+            if (drawWidth >= full_threshold)
                 return DisplayMode.Full;
 
-            if (DrawWidth >= username_min_width + statistics_regular_min_width + expanded_right_content_width)
+            if (drawWidth >= regular_threshold)
                 return DisplayMode.Regular;
 
-            if (DrawWidth >= username_min_width + statistics_compact_min_width + expanded_right_content_width)
+            if (drawWidth >= compact_threshold)
                 return DisplayMode.Compact;
 
             return DisplayMode.Minimal;

@@ -88,6 +88,7 @@ namespace osu.Game.Graphics.Carousel
         public bool IsRandomNavigation { get; set; }
 
         private double lastScrollCurrent;
+        private double lastFastScrollTime = -10000;
 
         /// <summary>
         /// The number of times filter operations have been triggered.
@@ -1022,7 +1023,11 @@ namespace osu.Game.Graphics.Carousel
             double velocity = Time.Elapsed > 0 ? (scrollDelta / Time.Elapsed) * 1000 : 0;
             lastScrollCurrent = Scroll.Current;
 
-            IsScrollingFast = velocity > 300 || Math.Abs(Scroll.Current - Scroll.Target) > 100;
+            bool currentlyFast = velocity > 300 || Math.Abs(Scroll.Current - Scroll.Target) > 100;
+            if (currentlyFast)
+                lastFastScrollTime = Time.Current;
+
+            IsScrollingFast = currentlyFast || (Time.Current - lastFastScrollTime < 75);
 
             if (!selectionValid.IsValid)
             {

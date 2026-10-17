@@ -204,8 +204,15 @@ namespace osu.Game.Graphics.Carousel
                 if (e.Button == MouseButton.Right)
                 {
                     // To avoid conflicts with context menus, disallow absolute scroll if it looks like things will fall over.
-                    if (GetContainingInputManager()!.HoveredDrawables.OfType<IHasContextMenu>().Any())
-                        return false;
+                    var inputManager = GetContainingInputManager();
+                    if (inputManager != null)
+                    {
+                        foreach (var d in inputManager.HoveredDrawables)
+                        {
+                            if (d is IHasContextMenu)
+                                return false;
+                        }
+                    }
 
                     beginAbsoluteScrolling(e);
                 }

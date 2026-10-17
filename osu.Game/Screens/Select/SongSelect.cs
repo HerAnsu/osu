@@ -670,12 +670,19 @@ namespace osu.Game.Screens.Select
             {
                 // In the case a difficulty was hidden or removed, prefer selecting another difficulty from the same set.
                 var activeSet = currentBeatmap.BeatmapSetInfo;
+                var setBeatmaps = activeSet.Beatmaps;
+                var validBeatmaps = new List<BeatmapInfo>(setBeatmaps.Count);
 
-                var validBeatmaps = activeSet.Beatmaps.Where(checkBeatmapValidForSelection).ToArray();
-
-                if (validBeatmaps.Any())
+                for (int i = 0; i < setBeatmaps.Count; i++)
                 {
-                    var beatmap = difficultyRecommender?.GetRecommendedBeatmap(validBeatmaps) ?? validBeatmaps.First();
+                    var b = setBeatmaps[i];
+                    if (checkBeatmapValidForSelection(b))
+                        validBeatmaps.Add(b);
+                }
+
+                if (validBeatmaps.Count > 0)
+                {
+                    var beatmap = difficultyRecommender?.GetRecommendedBeatmap(validBeatmaps) ?? validBeatmaps[0];
                     carousel.CurrentBeatmap = beatmap;
                     debounceQueueSelection(beatmap);
                     return true;
@@ -1169,10 +1176,17 @@ namespace osu.Game.Screens.Select
         {
             var beatmapSetInfo = Beatmap.Value.BeatmapSetInfo;
 
-            if (lastLookupResult.Value?.Result?.OnlineID == beatmapSetInfo.OnlineID && !force)
-                return;
+            if (!force)
+            {
+                if (beatmapSetInfo.OnlineID < 0 && lastLookupResult.Value?.Status == BeatmapSetLookupStatus.Completed && lastLookupResult.Value.Result == null)
+                    return;
+
+                if (beatmapSetInfo.OnlineID >= 0 && lastLookupResult.Value?.Result?.OnlineID == beatmapSetInfo.OnlineID)
+                    return;
+            }
 
             onlineLookupCancellation?.Cancel();
+            onlineLookupCancellation?.Dispose();
             onlineLookupCancellation = null;
 
             if (beatmapSetInfo.OnlineID < 0)

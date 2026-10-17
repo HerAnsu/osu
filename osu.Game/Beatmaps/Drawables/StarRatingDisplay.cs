@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -147,6 +147,8 @@ namespace osu.Game.Beatmaps.Drawables
             };
         }
 
+        private double lastTruncatedStars = double.MinValue;
+
         protected override void LoadComplete()
         {
             base.LoadComplete();
@@ -164,12 +166,23 @@ namespace osu.Game.Beatmaps.Drawables
 
             displayedStars.BindValueChanged(s =>
             {
-                starsText.Text = s.NewValue < 0 ? "-" : s.NewValue.FormatStarRating();
+                double truncated = Math.Floor(s.NewValue * 100);
+                if (truncated != lastTruncatedStars)
+                {
+                    lastTruncatedStars = truncated;
+                    starsText.Text = s.NewValue < 0 ? "-" : s.NewValue.FormatStarRating();
+                }
 
-                background.Colour = colours.ForStarDifficulty(s.NewValue);
+                var bgCol = colours.ForStarDifficulty(s.NewValue);
+                if (background.Colour != bgCol)
+                    background.Colour = bgCol;
 
-                starIcon.Colour = colours.ForStarDifficultyText(s.NewValue);
-                starsText.Colour = colours.ForStarDifficultyText(s.NewValue);
+                var textCol = colours.ForStarDifficultyText(s.NewValue);
+                if (starsText.Colour != textCol)
+                {
+                    starIcon.Colour = textCol;
+                    starsText.Colour = textCol;
+                }
             }, true);
         }
     }
