@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -107,10 +107,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                     var lastBaseObject = (OsuHitObject)osuLastObj.BaseObject;
                     var last2BaseObject = (OsuHitObject)osuLast2Obj.BaseObject;
 
-                    float distance = (last2BaseObject.StackedPosition - lastBaseObject.StackedPosition).Length;
+                    float distSq = (last2BaseObject.StackedPosition - lastBaseObject.StackedPosition).LengthSquared;
 
-                    if (distance < 1)
+                    if (distSq < 1f)
                     {
+                        float distance = MathF.Sqrt(distSq);
                         wideAngleBonus *= 1 - 0.55 * (1 - distance);
                     }
                 }
@@ -123,10 +124,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                 double wiggleBonus = velocityInfluence
                                      * DiffUtils.Smootherstep(currDistance, radius, diameter)
                                      * DiffUtils.Pow(DiffUtils.ReverseLerp(currDistance, diameter * 3, diameter), 1.8)
-                                     * DiffUtils.Smootherstep(currAngle, double.DegreesToRadians(110), double.DegreesToRadians(60))
+                                     * DiffUtils.Smootherstep(currAngle, rad_110, rad_60)
                                      * DiffUtils.Smootherstep(prevDistance, radius, diameter)
                                      * DiffUtils.Pow(DiffUtils.ReverseLerp(prevDistance, diameter * 3, diameter), 1.8)
-                                     * DiffUtils.Smootherstep(lastAngle, double.DegreesToRadians(110), double.DegreesToRadians(60));
+                                     * DiffUtils.Smootherstep(lastAngle, rad_110, rad_60);
 
                 snapDifficulty += wiggleBonus * wiggle_multiplier;
             }
@@ -168,6 +169,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             return snapDifficulty;
         }
 
+        private static readonly double rad_110 = double.DegreesToRadians(110);
+        private static readonly double rad_60 = double.DegreesToRadians(60);
+        private static readonly double rad_11_25 = double.DegreesToRadians(11.25);
+        private static readonly double rad_45 = double.DegreesToRadians(45);
+        private static readonly double rad_40 = double.DegreesToRadians(40);
+        private static readonly double rad_140 = double.DegreesToRadians(140);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static double highBpmBonus(double ms) => 1 / (1 - DiffUtils.Pow(0.03, DiffUtils.Pow(ms / 1000, 0.65)));
 
         private static double vectorAngleRepetition(OsuDifficultyHitObject current, OsuDifficultyHitObject previous)
@@ -197,7 +206,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                     double angleDifference = Math.Abs(current.NormalisedVectorAngle.Value - prevObj.NormalisedVectorAngle.Value);
                     // Refer to this desmos for tuning, constants need to be precise so that values stay within the range of 0 and 1.
                     // https://www.desmos.com/calculator/a8jesv5sv2
-                    constantAngleCount += Math.Cos(8 * Math.Min(double.DegreesToRadians(11.25), angleDifference));
+                    constantAngleCount += Math.Cos(8 * Math.Min(rad_11_25, angleDifference));
                 }
             }
 
@@ -208,15 +217,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             double currAngle = current.Angle.Value;
             double lastAngle = previous.Angle.Value;
 
-            double angleDifferenceAdjusted = Math.Cos(2 * Math.Min(double.DegreesToRadians(45), Math.Abs(currAngle - lastAngle) * stackFactor));
+            double angleDifferenceAdjusted = Math.Cos(2 * Math.Min(rad_45, Math.Abs(currAngle - lastAngle) * stackFactor));
 
             double baseNerf = 1 - maximum_repetition_nerf * CalcAngleAcuteness(lastAngle) * angleDifferenceAdjusted;
 
             return DiffUtils.Pow(baseNerf + (1 - baseNerf) * vectorRepetition * maximum_vector_influence * stackFactor, 2);
         }
 
-        private static double calcAngleWideness(double angle) => DiffUtils.Smoothstep(angle, double.DegreesToRadians(40), double.DegreesToRadians(140));
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static double calcAngleWideness(double angle) => DiffUtils.Smoothstep(angle, rad_40, rad_140);
 
-        public static double CalcAngleAcuteness(double angle) => DiffUtils.Smoothstep(angle, double.DegreesToRadians(140), double.DegreesToRadians(40));
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public static double CalcAngleAcuteness(double angle) => DiffUtils.Smoothstep(angle, rad_140, rad_40);
     }
 }

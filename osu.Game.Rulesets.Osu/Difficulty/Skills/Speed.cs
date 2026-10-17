@@ -54,6 +54,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             }
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private double strainDecay(double ms) => DiffUtils.Pow(0.3, ms / 1000);
 
         protected override double ObjectDifficultyOf(DifficultyHitObject current)

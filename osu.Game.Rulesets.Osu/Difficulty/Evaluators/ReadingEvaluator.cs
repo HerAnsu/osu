@@ -144,8 +144,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
         {
             double pastObjectDifficultyInfluence = 0;
 
-            foreach (var loopObj in retrievePastVisibleObjects(currObj))
+            for (int i = 0; i < currObj.Index; i++)
             {
+                var loopObj = (OsuDifficultyHitObject?)currObj.Previous(i);
+
+                if (loopObj == null ||
+                    currObj.StartTime - loopObj.StartTime > reading_window_size ||
+                    loopObj.StartTime < currObj.StartTime - currObj.Preempt) // Current object not visible at the time object needs to be clicked
+                    break;
+
                 double loopDifficulty = currObj.OpacityAt(loopObj.BaseObject.StartTime, false);
 
                 // When aiming an object small distances mean previous objects may be cheesed, so it doesn't matter whether they were arranged confusingly.
@@ -160,22 +167,6 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             }
 
             return pastObjectDifficultyInfluence;
-        }
-
-        // Returns a list of objects that are visible on screen at the point in time the current object becomes visible.
-        private static IEnumerable<OsuDifficultyHitObject> retrievePastVisibleObjects(OsuDifficultyHitObject current)
-        {
-            for (int i = 0; i < current.Index; i++)
-            {
-                OsuDifficultyHitObject hitObject = (OsuDifficultyHitObject)current.Previous(i);
-
-                if (hitObject == null ||
-                    current.StartTime - hitObject.StartTime > reading_window_size ||
-                    hitObject.StartTime < current.StartTime - current.Preempt) // Current object not visible at the time object needs to be clicked
-                    break;
-
-                yield return hitObject;
-            }
         }
 
         // Returns the density of objects visible at the point in time the current object needs to be clicked capped by the reading window.
@@ -209,6 +200,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
         {
             const double minimum_angle_relevancy_time = 2000; // 2 seconds
             const double maximum_angle_relevancy_time = 200;
+            const double rad_to_deg = 180.0 / Math.PI;
+            const double rad_30 = Math.PI / 6.0; // 30 degrees in radians
 
             double constantAngleCount = 0;
             int index = 0;
@@ -241,8 +234,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
                         double weight = 1.0;
 
                         // Be sure that one of the angles is very sharp, when other is wide
-                        weight *= DiffUtils.ReverseLerp(Math.Min(loopObj.Angle.Value, loopObjPrev0.Angle.Value) * 180 / Math.PI, 20, 5);
-                        weight *= DiffUtils.ReverseLerp(Math.Max(loopObj.Angle.Value, loopObjPrev0.Angle.Value) * 180 / Math.PI, 60, 120);
+                        weight *= DiffUtils.ReverseLerp(Math.Min(loopObj.Angle.Value, loopObjPrev0.Angle.Value) * rad_to_deg, 20, 5);
+                        weight *= DiffUtils.ReverseLerp(Math.Max(loopObj.Angle.Value, loopObjPrev0.Angle.Value) * rad_to_deg, 60, 120);
 
                         // Lerp between max angle difference and rescaled alternating difference, with more harsh scaling compared to normal difference
                         angleDifferenceAlternating = double.Lerp(Math.PI, 0.1 * angleDifferenceAlternating, weight);
@@ -250,7 +243,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
                     double stackFactor = DiffUtils.Smootherstep(loopObj.LazyJumpDistance, 0, OsuDifficultyHitObject.NORMALISED_RADIUS);
 
-                    constantAngleCount += Math.Cos(3 * Math.Min(double.DegreesToRadians(30), Math.Min(angleDifference, angleDifferenceAlternating) * stackFactor)) * longIntervalFactor;
+                    constantAngleCount += Math.Cos(3 * Math.Min(rad_30, Math.Min(angleDifference, angleDifferenceAlternating) * stackFactor)) * longIntervalFactor;
                 }
 
                 currentTimeGap = current.StartTime - loopObj.StartTime;
@@ -265,11 +258,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
         }
 
         // Returns a nerfing factor for when objects are very distant in time, affecting reading less.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static double getTimeNerfFactor(double deltaTime)
         {
             return Math.Clamp(2 - deltaTime / (reading_window_size / 2), 0, 1);
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static double highBpmBonus(double ms) => 1 / (1 - DiffUtils.Pow(0.8, ms / 1000));
     }
 }

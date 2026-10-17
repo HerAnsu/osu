@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -26,6 +26,25 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
         /// </list>
         /// </summary>
         public static double EvaluateDifficultyOf(DifficultyHitObject current, IReadOnlyList<Mod> mods)
+        {
+            bool hasHidden = false;
+            bool hiddenFadesApproachCircles = false;
+
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is OsuModHidden hidden)
+                {
+                    hasHidden = true;
+
+                    if (!hidden.OnlyFadeApproachCircles.Value)
+                        hiddenFadesApproachCircles = true;
+                }
+            }
+
+            return EvaluateDifficultyOf(current, hasHidden, hiddenFadesApproachCircles);
+        }
+
+        public static double EvaluateDifficultyOf(DifficultyHitObject current, bool hasHidden, bool hiddenFadesApproachCircles)
         {
             if (current.BaseObject is Spinner)
                 return 0;
@@ -71,7 +90,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
                     double stackNerf = Math.Min(1.0, (currentObj.LazyJumpDistance / scalingFactor) / 25.0);
 
                     // Bonus based on how visible the object is.
-                    double opacityBonus = 1.0 + max_opacity_bonus * (1.0 - osuCurrent.OpacityAt(currentHitObject.StartTime, mods.OfType<OsuModHidden>().Any(m => !m.OnlyFadeApproachCircles.Value)));
+                    double opacityBonus = 1.0 + max_opacity_bonus * (1.0 - osuCurrent.OpacityAt(currentHitObject.StartTime, hiddenFadesApproachCircles));
 
                     flashlightDifficulty += stackNerf * opacityBonus * scalingFactor * jumpDistance / cumulativeStrainTime;
 
@@ -89,7 +108,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             flashlightDifficulty = DiffUtils.Pow(smallDistNerf * flashlightDifficulty, 2);
 
             // Additional bonus for Hidden due to there being no approach circles.
-            if (mods.OfType<OsuModHidden>().Any())
+            if (hasHidden)
                 flashlightDifficulty *= 1.0 + hidden_bonus;
 
             // Nerf patterns with repeated angles.

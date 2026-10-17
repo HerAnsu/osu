@@ -27,6 +27,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         private readonly float deflateInitialScale;
         private readonly bool hasRelax;
         private readonly bool hasAutopilot;
+        private readonly bool hasHidden;
+        private readonly bool hiddenFadesApproachCircles;
 
         public Flashlight(Mod[] mods, int totalObjects)
             : base(mods)
@@ -62,12 +64,20 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                     case OsuModAutopilot:
                         hasAutopilot = true;
                         break;
+
+                    case OsuModHidden hidden:
+                        hasHidden = true;
+
+                        if (!hidden.OnlyFadeApproachCircles.Value)
+                            hiddenFadesApproachCircles = true;
+                        break;
                 }
             }
         }
 
         private double currentStrain;
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private double strainDecay(double ms) => DiffUtils.Pow(0.15, ms / 1000);
 
         protected override double CalculateInitialStrain(double time, DifficultyHitObject current) => currentStrain * strainDecay(time - current.Previous().StartTime);
@@ -87,7 +97,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         private double calculateAdjustedDifficulty(DifficultyHitObject current)
         {
-            double difficulty = FlashlightEvaluator.EvaluateDifficultyOf(current, Mods);
+            double difficulty = FlashlightEvaluator.EvaluateDifficultyOf(current, hasHidden, hiddenFadesApproachCircles);
 
             if (hasTouchDevice)
                 difficulty = DiffUtils.Pow(difficulty, 0.9);
@@ -111,7 +121,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
 
         public override double DifficultyValue()
         {
-            double sum = GetCurrentStrainPeaks().Sum();
+            var peaks = GetCurrentStrainPeaksList();
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(peaks);
+            double sum = 0;
+
+            for (int i = 0; i < span.Length; i++)
+                sum += span[i];
 
             // Account for shorter maps having a higher ratio of 0 combo/100 combo flashlight radius.
             sum *= 0.7 + 0.1 * Math.Min(1.0, totalObjects / 200.0) +

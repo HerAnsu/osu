@@ -69,6 +69,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                 sliderStrains.EnsureCapacity(expectedHitObjects / 2);
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private double strainDecay(double ms) => DiffUtils.Pow(0.2, ms / 1000);
 
         protected override double CalculateInitialStrain(double time, DifficultyHitObject current) =>
@@ -152,6 +153,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         // Therefore: f(x) + f(1/x) = 1
         // 0 <= f(x) <= 1 (cannot have negative or greater than 100% probability of snapping or flowing)
         // This logistic function is a solution, which fits nicely with the general idea of interpolation and provides a tuneable constant
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static double calculateSnapFlowProbability(double ratio)
         {
             const double k = 7.27;

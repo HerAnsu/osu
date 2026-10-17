@@ -73,10 +73,11 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
 
         protected override IEnumerable<DifficultyHitObject> CreateDifficultyHitObjects(IBeatmap beatmap, Mod[] mods)
         {
-            var difficultyHitObjects = new List<DifficultyHitObject>();
-            var centreObjects = new List<TaikoDifficultyHitObject>();
-            var rimObjects = new List<TaikoDifficultyHitObject>();
-            var noteObjects = new List<TaikoDifficultyHitObject>();
+            int expectedCount = Math.Max(0, beatmap.HitObjects.Count - 2);
+            var difficultyHitObjects = new List<DifficultyHitObject>(expectedCount);
+            var centreObjects = new List<TaikoDifficultyHitObject>(expectedCount / 2);
+            var rimObjects = new List<TaikoDifficultyHitObject>(expectedCount / 2);
+            var noteObjects = new List<TaikoDifficultyHitObject>(expectedCount);
 
             double clockRate = ModUtils.CalculateRateWithMods(mods);
 
@@ -108,19 +109,45 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             if (beatmap.HitObjects.Count == 0)
                 return new TaikoDifficultyAttributes { Mods = mods };
 
-            var rhythm = skills.OfType<Rhythm>().Single();
-            var reading = skills.OfType<Reading>().Single();
-            var colour = skills.OfType<Colour>().Single();
-            var stamina = skills.OfType<Stamina>().Single(s => !s.SingleColourStamina);
-            var singleColourStamina = skills.OfType<Stamina>().Single(s => s.SingleColourStamina);
+            Rhythm? rhythm = null;
+            Reading? reading = null;
+            Colour? colour = null;
+            Stamina? stamina = null;
+            Stamina? singleColourStamina = null;
 
-            double staminaDifficultyValue = stamina.DifficultyValue();
+            for (int i = 0; i < skills.Length; i++)
+            {
+                switch (skills[i])
+                {
+                    case Rhythm r:
+                        rhythm = r;
+                        break;
 
-            double rhythmSkill = rhythm.DifficultyValue() * rhythm_skill_multiplier;
-            double readingSkill = reading.DifficultyValue() * reading_skill_multiplier;
-            double colourSkill = colour.DifficultyValue() * colour_skill_multiplier;
+                    case Reading rd:
+                        reading = rd;
+                        break;
+
+                    case Colour c:
+                        colour = c;
+                        break;
+
+                    case Stamina s when !s.SingleColourStamina:
+                        stamina = s;
+                        break;
+
+                    case Stamina s when s.SingleColourStamina:
+                        singleColourStamina = s;
+                        break;
+                }
+            }
+
+            double staminaDifficultyValue = stamina!.DifficultyValue();
+
+            double rhythmSkill = rhythm!.DifficultyValue() * rhythm_skill_multiplier;
+            double readingSkill = reading!.DifficultyValue() * reading_skill_multiplier;
+            double colourSkill = colour!.DifficultyValue() * colour_skill_multiplier;
             double staminaSkill = staminaDifficultyValue * stamina_skill_multiplier;
-            double monoStaminaSkill = singleColourStamina.DifficultyValue() * stamina_skill_multiplier;
+            double monoStaminaSkill = singleColourStamina!.DifficultyValue() * stamina_skill_multiplier;
             double monoStaminaFactor = staminaSkill == 0 ? 1 : DiffUtils.Pow(monoStaminaSkill / staminaSkill, 5);
 
             double staminaDifficultStrains = stamina.CountTopWeightedStrains(staminaDifficultyValue);

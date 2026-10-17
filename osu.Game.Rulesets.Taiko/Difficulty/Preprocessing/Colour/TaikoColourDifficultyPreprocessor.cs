@@ -22,11 +22,10 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Colour
             List<RepeatingHitPatterns> hitPatterns = encode(hitObjects);
 
             // Assign indexing and encoding data to all relevant objects.
-            foreach (var repeatingHitPattern in hitPatterns)
+            for (int p = 0; p < hitPatterns.Count; ++p)
             {
-                // The outermost loop is kept a ForEach loop since it doesn't need index information, and we want to
-                // keep i and j for AlternatingMonoPattern's and MonoStreak's index respectively, to keep it in line with
-                // documentation.
+                var repeatingHitPattern = hitPatterns[p];
+
                 for (int i = 0; i < repeatingHitPattern.AlternatingMonoPatterns.Count; ++i)
                 {
                     AlternatingMonoPattern monoPattern = repeatingHitPattern.AlternatingMonoPatterns[i];
@@ -39,8 +38,9 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Colour
                         monoStreak.Parent = monoPattern;
                         monoStreak.Index = j;
 
-                        foreach (var hitObject in monoStreak.HitObjects)
+                        for (int k = 0; k < monoStreak.HitObjects.Count; ++k)
                         {
+                            var hitObject = monoStreak.HitObjects[k];
                             hitObject.ColourData.RepeatingHitPattern = repeatingHitPattern;
                             hitObject.ColourData.AlternatingMonoPattern = monoPattern;
                             hitObject.ColourData.MonoStreak = monoStreak;
@@ -67,7 +67,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Colour
         /// </summary>
         private static List<MonoStreak> encodeMonoStreak(List<DifficultyHitObject> data)
         {
-            List<MonoStreak> monoStreaks = new List<MonoStreak>();
+            List<MonoStreak> monoStreaks = new List<MonoStreak>(data.Count / 2);
             MonoStreak? currentMonoStreak = null;
 
             for (int i = 0; i < data.Count; i++)
@@ -96,7 +96,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Colour
         /// </summary>
         private static List<AlternatingMonoPattern> encodeAlternatingMonoPattern(List<MonoStreak> data)
         {
-            List<AlternatingMonoPattern> monoPatterns = new List<AlternatingMonoPattern>();
+            List<AlternatingMonoPattern> monoPatterns = new List<AlternatingMonoPattern>(data.Count / 2);
             AlternatingMonoPattern? currentMonoPattern = null;
 
             for (int i = 0; i < data.Count; i++)
@@ -120,7 +120,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Colour
         /// </summary>
         private static List<RepeatingHitPatterns> encodeRepeatingHitPattern(List<AlternatingMonoPattern> data)
         {
-            List<RepeatingHitPatterns> hitPatterns = new List<RepeatingHitPatterns>();
+            List<RepeatingHitPatterns> hitPatterns = new List<RepeatingHitPatterns>(data.Count);
             RepeatingHitPatterns? currentHitPattern = null;
 
             for (int i = 0; i < data.Count; i++)

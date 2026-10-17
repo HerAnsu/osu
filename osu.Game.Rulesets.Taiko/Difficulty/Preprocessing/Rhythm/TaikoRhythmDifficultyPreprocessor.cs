@@ -14,37 +14,45 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Rhythm
         {
             var rhythmGroups = createSameRhythmGroupedHitObjects(hitObjects);
 
-            foreach (var rhythmGroup in rhythmGroups)
+            for (int r = 0; r < rhythmGroups.Count; r++)
             {
-                foreach (var hitObject in rhythmGroup.HitObjects)
-                    hitObject.RhythmData.SameRhythmGroupedHitObjects = rhythmGroup;
+                var rhythmGroup = rhythmGroups[r];
+                for (int h = 0; h < rhythmGroup.HitObjects.Count; h++)
+                    rhythmGroup.HitObjects[h].RhythmData.SameRhythmGroupedHitObjects = rhythmGroup;
             }
 
             var patternGroups = createSamePatternGroupedHitObjects(rhythmGroups);
 
-            foreach (var patternGroup in patternGroups)
+            for (int p = 0; p < patternGroups.Count; p++)
             {
-                foreach (var hitObject in patternGroup.AllHitObjects)
-                    hitObject.RhythmData.SamePatternsGroupedHitObjects = patternGroup;
+                var patternGroup = patternGroups[p];
+
+                for (int g = 0; g < patternGroup.Groups.Count; g++)
+                {
+                    var group = patternGroup.Groups[g];
+
+                    for (int h = 0; h < group.HitObjects.Count; h++)
+                        group.HitObjects[h].RhythmData.SamePatternsGroupedHitObjects = patternGroup;
+                }
             }
         }
 
         private static List<SameRhythmHitObjectGrouping> createSameRhythmGroupedHitObjects(List<TaikoDifficultyHitObject> hitObjects)
         {
-            var rhythmGroups = new List<SameRhythmHitObjectGrouping>();
+            var rhythmGroups = new List<SameRhythmHitObjectGrouping>(hitObjects.Count / 4 + 1);
 
             foreach (var grouped in IntervalGroupingUtils.GroupByInterval(hitObjects))
-                rhythmGroups.Add(new SameRhythmHitObjectGrouping(rhythmGroups.LastOrDefault(), grouped));
+                rhythmGroups.Add(new SameRhythmHitObjectGrouping(rhythmGroups.Count > 0 ? rhythmGroups[^1] : null, grouped));
 
             return rhythmGroups;
         }
 
         private static List<SamePatternsGroupedHitObjects> createSamePatternGroupedHitObjects(List<SameRhythmHitObjectGrouping> rhythmGroups)
         {
-            var patternGroups = new List<SamePatternsGroupedHitObjects>();
+            var patternGroups = new List<SamePatternsGroupedHitObjects>(rhythmGroups.Count / 2 + 1);
 
             foreach (var grouped in IntervalGroupingUtils.GroupByInterval(rhythmGroups))
-                patternGroups.Add(new SamePatternsGroupedHitObjects(patternGroups.LastOrDefault(), grouped));
+                patternGroups.Add(new SamePatternsGroupedHitObjects(patternGroups.Count > 0 ? patternGroups[^1] : null, grouped));
 
             return patternGroups;
         }

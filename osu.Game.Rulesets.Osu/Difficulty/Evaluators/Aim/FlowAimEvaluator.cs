@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -67,10 +67,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             if (current.Index > 2)
             {
                 double o1 = calculateOverlapFactor(osuCurrObj, osuLastObj);
-                double o2 = calculateOverlapFactor(osuCurrObj, osuLastLastObj);
-                double o3 = calculateOverlapFactor(osuLastObj, osuLastLastObj);
 
-                overlappedNotesWeight = 1 - o1 * o2 * o3;
+                if (o1 > 0)
+                {
+                    double o2 = calculateOverlapFactor(osuCurrObj, osuLastLastObj);
+
+                    if (o2 > 0)
+                    {
+                        double o3 = calculateOverlapFactor(osuLastObj, osuLastLastObj);
+                        overlappedNotesWeight = 1 - o1 * o2 * o3;
+                    }
+                }
             }
 
             if (osuCurrObj.Angle != null)
@@ -114,14 +121,24 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             return flowDifficulty * DiffUtils.Smootherstep(currDistance, 0, OsuDifficultyHitObject.NORMALISED_RADIUS);
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static double calculateOverlapFactor(OsuDifficultyHitObject first, OsuDifficultyHitObject second)
         {
             var firstBase = (OsuHitObject)first.BaseObject;
             var secondBase = (OsuHitObject)second.BaseObject;
             double objectRadius = firstBase.Radius;
 
-            double distance = Vector2.Distance(firstBase.StackedPosition, secondBase.StackedPosition);
-            return Math.Clamp(1 - DiffUtils.Pow(Math.Max(distance - objectRadius, 0) / objectRadius, 2), 0, 1);
+            float distSq = (firstBase.StackedPosition - secondBase.StackedPosition).LengthSquared;
+            double doubleRadius = objectRadius * 2;
+
+            if (distSq >= doubleRadius * doubleRadius)
+                return 0;
+
+            if (distSq <= objectRadius * objectRadius)
+                return 1;
+
+            double distance = Math.Sqrt(distSq);
+            return Math.Clamp(1 - DiffUtils.Pow((distance - objectRadius) / objectRadius, 2), 0, 1);
         }
     }
 }

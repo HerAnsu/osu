@@ -80,8 +80,10 @@ namespace osu.Game.Rulesets.Mania.Difficulty
             List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
             List<DifficultyHitObject>[] perColumnObjects = new List<DifficultyHitObject>[totalColumns];
 
+            int expectedPerColumn = totalColumns > 0 ? (beatmap.HitObjects.Count / totalColumns + 1) : 0;
+
             for (int column = 0; column < totalColumns; column++)
-                perColumnObjects[column] = new List<DifficultyHitObject>();
+                perColumnObjects[column] = new List<DifficultyHitObject>(expectedPerColumn);
 
             for (int i = 1; i < sortedObjects.Length; i++)
             {

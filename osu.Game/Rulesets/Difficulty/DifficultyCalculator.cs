@@ -263,66 +263,97 @@ namespace osu.Game.Rulesets.Difficulty
         /// </summary>
         public Mod[] CreateDifficultyAdjustmentModCombinations()
         {
-            return createDifficultyAdjustmentModCombinations(DifficultyAdjustmentMods, Array.Empty<Mod>()).ToArray();
+            var combinations = new List<Mod>();
+            var currentSet = new List<Mod>();
+            collectDifficultyAdjustmentModCombinations(DifficultyAdjustmentMods, currentSet, combinations);
+            return combinations.ToArray();
 
-            static IEnumerable<Mod> createDifficultyAdjustmentModCombinations(ReadOnlyMemory<Mod> remainingMods, IEnumerable<Mod> currentSet, int currentSetCount = 0)
+            static void collectDifficultyAdjustmentModCombinations(ReadOnlyMemory<Mod> remainingMods, List<Mod> currentSet, List<Mod> results)
             {
                 // Return the current set.
-                switch (currentSetCount)
+                switch (currentSet.Count)
                 {
                     case 0:
                         // Initial-case: Empty current set
-                        yield return new ModNoMod();
-
+                        results.Add(new ModNoMod());
                         break;
 
                     case 1:
-                        yield return currentSet.Single();
-
+                        results.Add(currentSet[0]);
                         break;
 
                     default:
-                        yield return new MultiMod(currentSet.ToArray());
-
+                        results.Add(new MultiMod(currentSet.ToArray()));
                         break;
                 }
 
                 // Apply the rest of the remaining mods recursively.
                 for (int i = 0; i < remainingMods.Length; i++)
                 {
-                    (var nextSet, int nextCount) = flatten(remainingMods.Span[i]);
+                    Mod[] nextSet = flatten(remainingMods.Span[i]);
 
                     // Check if any mods in the next set are incompatible with any of the current set.
-                    if (currentSet.SelectMany(m => m.IncompatibleMods).Any(c => nextSet.Any(c.IsInstanceOfType)))
-                        continue;
+                    bool incompatible = false;
+                    for (int c = 0; c < currentSet.Count; c++)
+                    {
+                        var cur = currentSet[c];
+                        for (int n = 0; n < nextSet.Length; n++)
+                        {
+                            var nxt = nextSet[n];
+                            if (cur.GetType() == nxt.GetType())
+                            {
+                                incompatible = true;
+                                break;
+                            }
 
-                    // Check if any mods in the next set are the same type as the current set. Mods of the exact same type are not incompatible with themselves.
-                    if (currentSet.Any(c => nextSet.Any(n => c.GetType() == n.GetType())))
+                            var incomp = cur.IncompatibleMods;
+                            for (int k = 0; k < incomp.Length; k++)
+                            {
+                                if (incomp[k].IsInstanceOfType(nxt))
+                                {
+                                    incompatible = true;
+                                    break;
+                                }
+                            }
+
+                            if (incompatible)
+                                break;
+                        }
+
+                        if (incompatible)
+                            break;
+                    }
+
+                    if (incompatible)
                         continue;
 
                     // If all's good, attach the next set to the current set and recurse further.
-                    foreach (var combo in createDifficultyAdjustmentModCombinations(remainingMods.Slice(i + 1), currentSet.Concat(nextSet), currentSetCount + nextCount))
-                        yield return combo;
+                    currentSet.AddRange(nextSet);
+                    collectDifficultyAdjustmentModCombinations(remainingMods.Slice(i + 1), currentSet, results);
+                    currentSet.RemoveRange(currentSet.Count - nextSet.Length, nextSet.Length);
                 }
             }
 
-            // Flattens a mod hierarchy (through MultiMod) as an IEnumerable<Mod>
-            static (IEnumerable<Mod> set, int count) flatten(Mod mod)
+            // Flattens a mod hierarchy (through MultiMod) as a Mod[]
+            static Mod[] flatten(Mod mod)
             {
-                if (!(mod is MultiMod multi))
-                    return (mod.Yield(), 1);
+                if (mod is not MultiMod multi)
+                    return new[] { mod };
 
-                IEnumerable<Mod> set = Enumerable.Empty<Mod>();
-                int count = 0;
+                var list = new List<Mod>();
+                flattenRecursive(multi, list);
+                return list.ToArray();
 
-                foreach (var nested in multi.Mods)
+                static void flattenRecursive(MultiMod m, List<Mod> dest)
                 {
-                    (var nestedSet, int nestedCount) = flatten(nested);
-                    set = set.Concat(nestedSet);
-                    count += nestedCount;
+                    for (int i = 0; i < m.Mods.Length; i++)
+                    {
+                        if (m.Mods[i] is MultiMod nested)
+                            flattenRecursive(nested, dest);
+                        else
+                            dest.Add(m.Mods[i]);
+                    }
                 }
-
-                return (set, count);
             }
         }
 

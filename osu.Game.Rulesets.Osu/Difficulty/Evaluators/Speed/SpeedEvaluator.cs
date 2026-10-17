@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -23,7 +23,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
             if (current.BaseObject is Spinner)
                 return 0;
 
-            const double min_speed_bonus = 200; // 200 BPM 1/4th
+            const double min_speed_bonus_ms = 75.0; // 200 BPM 1/4th (DiffUtils.BPMToMilliseconds(200))
             const double speed_balancing_factor = 40;
 
             var osuCurrObj = (OsuDifficultyHitObject)current;
@@ -39,8 +39,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
             double speedBonus = 0.0;
 
             // Add additional scaling bonus for streams/bursts higher than 200bpm
-            if (DiffUtils.MillisecondsToBPM(strainTime) > min_speed_bonus)
-                speedBonus = 0.75 * DiffUtils.Pow((DiffUtils.BPMToMilliseconds(min_speed_bonus) - strainTime) / speed_balancing_factor, 2);
+            if (strainTime < min_speed_bonus_ms)
+                speedBonus = 0.75 * DiffUtils.Pow((min_speed_bonus_ms - strainTime) / speed_balancing_factor, 2);
 
             // Base difficulty with all bonuses
             double speedDifficulty = (1 + speedBonus) * 1000 / strainTime;
@@ -51,6 +51,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
             return speedDifficulty * doubleTapFeasibility;
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static double highBpmBonus(double ms) => 1 / (1 - DiffUtils.Pow(0.3, ms / 1000));
     }
 }
