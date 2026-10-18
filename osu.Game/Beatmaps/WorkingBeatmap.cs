@@ -77,6 +77,9 @@ namespace osu.Game.Beatmaps
         public virtual Texture GetPanelBackground() => GetBackground();
         protected abstract Track GetBeatmapTrack();
 
+        protected virtual Task<Track> GetBeatmapTrackAsync(CancellationToken cancellationToken = default)
+            => Task.Run(GetBeatmapTrack, cancellationToken);
+
         /// <summary>
         /// Creates a new skin instance for this beatmap.
         /// </summary>
@@ -91,7 +94,50 @@ namespace osu.Game.Beatmaps
 
         #region Async load control
 
-        public void BeginAsyncLoad() => loadBeatmapAsync();
+        private Task<Track> trackLoadTask;
+        private readonly object trackFetchLock = new object();
+        private CancellationTokenSource trackLoadCancellationSource;
+
+        public void BeginAsyncLoad()
+        {
+            loadBeatmapAsync();
+            loadTrackAsync();
+        }
+
+        private Task<Track> loadTrackAsync()
+        {
+            lock (trackFetchLock)
+            {
+                if (track != null)
+                    return Task.FromResult(track);
+
+                if (trackLoadTask != null)
+                    return trackLoadTask;
+
+                trackLoadCancellationSource = new CancellationTokenSource();
+                var token = trackLoadCancellationSource.Token;
+
+                return trackLoadTask = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var t = await GetBeatmapTrackAsync(token).ConfigureAwait(false) ?? GetVirtualTrack(1000);
+
+                        if (token.IsCancellationRequested)
+                        {
+                            t?.Dispose();
+                            return null;
+                        }
+
+                        return t;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return null;
+                    }
+                }, token);
+            }
+        }
 
         public void CancelAsyncLoad()
         {
@@ -106,6 +152,27 @@ namespace osu.Game.Beatmaps
                     cachedBeatmap = null;
                 }
             }
+
+            lock (trackFetchLock)
+            {
+                trackLoadCancellationSource?.Cancel();
+                trackLoadCancellationSource = null;
+
+                if (track == null && trackLoadTask?.IsCompleted != true)
+                {
+                    trackLoadTask = null;
+                }
+            }
+        }
+
+        internal void CancelTrackAsyncLoad()
+        {
+            lock (trackFetchLock)
+            {
+                trackLoadCancellationSource?.Cancel();
+                trackLoadCancellationSource = null;
+                trackLoadTask = null;
+            }
         }
 
         #endregion
@@ -116,13 +183,31 @@ namespace osu.Game.Beatmaps
 
         public Track LoadTrack()
         {
-            track = GetBeatmapTrack() ?? GetVirtualTrack(1000);
+            lock (trackFetchLock)
+            {
+                Track loadedTrack = null;
 
-            // the track may have changed, recycle the current waveform.
-            waveform?.Dispose();
-            waveform = null;
+                if (trackLoadTask != null)
+                {
+                    try
+                    {
+                        loadedTrack = trackLoadTask.GetResultSafely();
+                    }
+                    catch
+                    {
+                    }
 
-            return track;
+                    trackLoadTask = null;
+                }
+
+                track = loadedTrack ?? GetBeatmapTrack() ?? GetVirtualTrack(1000);
+
+                // the track may have changed, recycle the current waveform.
+                waveform?.Dispose();
+                waveform = null;
+
+                return track;
+            }
         }
 
         public void PrepareTrackForPreview(bool looping, double? offsetFromPreviewPoint = null)
@@ -155,6 +240,7 @@ namespace osu.Game.Beatmaps
             if (BeatmapInfo?.AudioEquals(target.BeatmapInfo) != true || Track.IsDummyDevice)
                 return false;
 
+            target.CancelTrackAsyncLoad();
             target.track = Track;
             return true;
         }

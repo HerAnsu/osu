@@ -182,20 +182,31 @@ namespace osu.Game.Beatmaps
         public bool AudioEquals(BeatmapInfo? other) => other != null
                                                        && BeatmapSet != null
                                                        && other.BeatmapSet != null
-                                                       && compareFiles(this, other, m => m.AudioFile);
+                                                       && compareAudioFiles(this, other);
 
         public bool BackgroundEquals(BeatmapInfo? other) => other != null
                                                             && BeatmapSet != null
                                                             && other.BeatmapSet != null
-                                                            && compareFiles(this, other, m => m.BackgroundFile);
+                                                            && compareBackgroundFiles(this, other);
 
-        private static bool compareFiles(BeatmapInfo x, BeatmapInfo y, Func<IBeatmapMetadataInfo, string> getFilename)
+        private static bool compareAudioFiles(BeatmapInfo x, BeatmapInfo y)
         {
             Debug.Assert(x.BeatmapSet != null);
             Debug.Assert(y.BeatmapSet != null);
 
-            string? fileHashX = x.BeatmapSet.GetFile(getFilename(x.Metadata))?.File.Hash;
-            string? fileHashY = y.BeatmapSet.GetFile(getFilename(y.Metadata))?.File.Hash;
+            string? fileHashX = x.BeatmapSet.GetFile(x.Metadata.AudioFile)?.File.Hash;
+            string? fileHashY = y.BeatmapSet.GetFile(y.Metadata.AudioFile)?.File.Hash;
+
+            return fileHashX == fileHashY;
+        }
+
+        private static bool compareBackgroundFiles(BeatmapInfo x, BeatmapInfo y)
+        {
+            Debug.Assert(x.BeatmapSet != null);
+            Debug.Assert(y.BeatmapSet != null);
+
+            string? fileHashX = x.BeatmapSet.GetFile(x.Metadata.BackgroundFile)?.File.Hash;
+            string? fileHashY = y.BeatmapSet.GetFile(y.Metadata.BackgroundFile)?.File.Hash;
 
             return fileHashX == fileHashY;
         }

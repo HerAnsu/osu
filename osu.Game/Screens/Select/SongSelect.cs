@@ -454,9 +454,18 @@ namespace osu.Game.Screens.Select
 
         private BeatmapInfo? debounceQueuedSelection;
         private double debounceElapsedTime;
+        private WorkingBeatmap? preloadedBeatmap;
 
         private void debounceQueueSelection(BeatmapInfo beatmap)
         {
+            if (!EqualityComparer<BeatmapInfo>.Default.Equals(debounceQueuedSelection, beatmap))
+            {
+                if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
+                    preloadedBeatmap.CancelAsyncLoad();
+
+                preloadedBeatmap = null;
+            }
+
             debounceQueuedSelection = beatmap;
             debounceElapsedTime = 0;
         }
@@ -478,7 +487,14 @@ namespace osu.Game.Screens.Select
             debounceElapsedTime += elapsed;
 
             if (debounceElapsedTime >= debounceInterval)
+            {
                 performDebounceSelection();
+            }
+            else if (debounceElapsedTime >= 50 && preloadedBeatmap == null)
+            {
+                preloadedBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
+                preloadedBeatmap.BeginAsyncLoad();
+            }
         }
 
         private void performDebounceSelection()
@@ -490,7 +506,7 @@ namespace osu.Game.Screens.Select
                 if (Beatmap.Value.BeatmapInfo.Equals(debounceQueuedSelection))
                     return;
 
-                var workingBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
+                var workingBeatmap = preloadedBeatmap ?? beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
                 if (!checkBeatmapValidForSelection(workingBeatmap.BeatmapInfo))
                     return;
 
@@ -504,6 +520,10 @@ namespace osu.Game.Screens.Select
 
         private void cancelDebounceSelection()
         {
+            if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
+                preloadedBeatmap.CancelAsyncLoad();
+
+            preloadedBeatmap = null;
             debounceQueuedSelection = null;
             debounceElapsedTime = 0;
         }

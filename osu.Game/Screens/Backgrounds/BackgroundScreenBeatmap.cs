@@ -79,6 +79,7 @@ namespace osu.Game.Screens.Backgrounds
         }
 
         private CancellationTokenSource cancellationSource;
+        private WorkingBeatmap loadingBeatmap;
 
         public WorkingBeatmap Beatmap
         {
@@ -95,14 +96,22 @@ namespace osu.Game.Screens.Backgrounds
                     if ((Background as BeatmapBackground)?.Beatmap.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) ?? false)
                         return;
 
+                    if ((loadingBeatmap?.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) ?? false) && cancellationSource?.IsCancellationRequested == false)
+                        return;
+
                     cancellationSource?.Cancel();
-                    LoadComponentAsync(new BeatmapBackground(beatmap), switchBackground, (cancellationSource = new CancellationTokenSource()).Token);
+                    cancellationSource = new CancellationTokenSource();
+                    loadingBeatmap = beatmap;
+
+                    LoadComponentAsync(new BeatmapBackground(beatmap, cancellationToken: cancellationSource.Token), switchBackground, cancellationSource.Token);
                 });
             }
         }
 
         private void switchBackground(BeatmapBackground b)
         {
+            loadingBeatmap = null;
+
             float newDepth = 0;
 
             if (Background != null)

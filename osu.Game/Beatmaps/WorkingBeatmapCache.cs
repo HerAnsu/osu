@@ -7,6 +7,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using JetBrains.Annotations;
 using osu.Framework.Audio;
 using osu.Framework.Audio.Track;
@@ -274,9 +276,24 @@ namespace osu.Game.Beatmaps
                 }
             }
 
-            public override Texture GetPanelBackground() => getBackgroundFromStore(resources.BeatmapPanelTextureStore);
+            private Texture backgroundTexture;
+            private Texture panelBackgroundTexture;
 
-            public override Texture GetBackground() => getBackgroundFromStore(resources.LargeTextureStore);
+            public override Texture GetPanelBackground()
+            {
+                if (panelBackgroundTexture != null && panelBackgroundTexture.Available)
+                    return panelBackgroundTexture;
+
+                return panelBackgroundTexture = getBackgroundFromStore(resources.BeatmapPanelTextureStore);
+            }
+
+            public override Texture GetBackground()
+            {
+                if (backgroundTexture != null && backgroundTexture.Available)
+                    return backgroundTexture;
+
+                return backgroundTexture = getBackgroundFromStore(resources.LargeTextureStore);
+            }
 
             private Texture getBackgroundFromStore(TextureStore store)
             {
@@ -299,6 +316,38 @@ namespace osu.Game.Beatmaps
                 catch (Exception e)
                 {
                     Logger.Error(e, "Background failed to load");
+                    return null;
+                }
+            }
+
+            protected override async Task<Track> GetBeatmapTrackAsync(CancellationToken cancellationToken = default)
+            {
+                if (string.IsNullOrEmpty(Metadata?.AudioFile))
+                    return null;
+
+                if (Metadata.AudioFile == virtual_track_filename)
+                    return null;
+
+                try
+                {
+                    string fileStorePath = BeatmapSetInfo.GetPathForFile(Metadata.AudioFile);
+                    var track = await resources.Tracks.GetAsync(fileStorePath, cancellationToken).ConfigureAwait(false);
+
+                    if (track == null)
+                    {
+                        Logger.Log($"Beatmap failed to load (file {Metadata.AudioFile} not found on disk at expected location {fileStorePath}).", level: LogLevel.Error);
+                        return null;
+                    }
+
+                    return track;
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+                catch (Exception e)
+                {
+                    Logger.Error(e, "Track failed to load");
                     return null;
                 }
             }
