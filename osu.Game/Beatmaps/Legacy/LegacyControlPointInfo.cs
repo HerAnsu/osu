@@ -16,6 +16,8 @@ namespace osu.Game.Beatmaps.Legacy
         [JsonProperty]
         public IReadOnlyList<SampleControlPoint> SamplePoints => samplePoints;
 
+        internal SortedList<SampleControlPoint> SamplePointsList => samplePoints;
+
         private readonly SortedList<SampleControlPoint> samplePoints = new SortedList<SampleControlPoint>(Comparer<SampleControlPoint>.Default);
 
         /// <summary>
@@ -23,13 +25,15 @@ namespace osu.Game.Beatmaps.Legacy
         /// </summary>
         /// <param name="time">The time to find the sound control point at.</param>
         /// <returns>The sound control point.</returns>
-        public SampleControlPoint SamplePointAt(double time) => BinarySearchWithFallback(SamplePoints, time, SamplePoints.Count > 0 ? SamplePoints[0] : SampleControlPoint.DEFAULT);
+        public SampleControlPoint SamplePointAt(double time) => BinarySearchWithFallback(samplePoints, time, samplePoints.Count > 0 ? samplePoints[0] : SampleControlPoint.DEFAULT);
 
         /// <summary>
         /// All difficulty points.
         /// </summary>
         [JsonProperty]
         public IReadOnlyList<DifficultyControlPoint> DifficultyPoints => difficultyPoints;
+
+        internal SortedList<DifficultyControlPoint> DifficultyPointsList => difficultyPoints;
 
         private readonly SortedList<DifficultyControlPoint> difficultyPoints = new SortedList<DifficultyControlPoint>(Comparer<DifficultyControlPoint>.Default);
 
@@ -38,7 +42,7 @@ namespace osu.Game.Beatmaps.Legacy
         /// </summary>
         /// <param name="time">The time to find the difficulty control point at.</param>
         /// <returns>The difficulty control point.</returns>
-        public DifficultyControlPoint DifficultyPointAt(double time) => BinarySearchWithFallback(DifficultyPoints, time, DifficultyControlPoint.DEFAULT);
+        public DifficultyControlPoint DifficultyPointAt(double time) => BinarySearchWithFallback(difficultyPoints, time, DifficultyControlPoint.DEFAULT);
 
         public override void Clear()
         {
@@ -53,7 +57,7 @@ namespace osu.Game.Beatmaps.Legacy
             {
                 case SampleControlPoint:
                     // intentionally don't use SamplePointAt (we always need to consider the first sample point).
-                    var existing = BinarySearch(SamplePoints, time);
+                    var existing = BinarySearch(samplePoints, time);
                     return newPoint.IsRedundant(existing);
 
                 case DifficultyControlPoint:

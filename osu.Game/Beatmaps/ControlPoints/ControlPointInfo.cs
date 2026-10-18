@@ -78,7 +78,7 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// <param name="time">The time to find the effect control point at.</param>
         /// <returns>The effect control point.</returns>
         [NotNull]
-        public EffectControlPoint EffectPointAt(double time) => BinarySearchWithFallback(EffectPoints, time, EffectControlPoint.DEFAULT);
+        public EffectControlPoint EffectPointAt(double time) => BinarySearchWithFallback(effectPoints, time, EffectControlPoint.DEFAULT);
 
         /// <summary>
         /// Finds the timing control point that is active at <paramref name="time"/>.
@@ -86,7 +86,7 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// <param name="time">The time to find the timing control point at.</param>
         /// <returns>The timing control point.</returns>
         [NotNull]
-        public TimingControlPoint TimingPointAt(double time) => BinarySearchWithFallback(TimingPoints, time, TimingPoints.Count > 0 ? TimingPoints[0] : TimingControlPoint.DEFAULT);
+        public TimingControlPoint TimingPointAt(double time) => BinarySearchWithFallback(timingPoints, time, timingPoints.Count > 0 ? timingPoints[0] : TimingControlPoint.DEFAULT);
 
         /// <summary>
         /// Finds the first timing point that is active strictly after <paramref name="time"/>, or null if no such point exists.
@@ -96,9 +96,9 @@ namespace osu.Game.Beatmaps.ControlPoints
         [CanBeNull]
         public TimingControlPoint TimingPointAfter(double time)
         {
-            int index = BinarySearch(TimingPoints, time, EqualitySelection.Rightmost);
+            int index = BinarySearch(timingPoints, time, EqualitySelection.Rightmost);
             index = index < 0 ? ~index : index + 1;
-            return index < TimingPoints.Count ? TimingPoints[index] : null;
+            return (uint)index < (uint)timingPoints.Count ? timingPoints[index] : null;
         }
 
         /// <summary>
@@ -370,7 +370,36 @@ namespace osu.Game.Beatmaps.ControlPoints
             if (list is List<T> concreteList)
                 return BinarySearchWithFallback(CollectionsMarshal.AsSpan(concreteList), time, fallback);
 
+            if (list is SortedList<T> sortedList)
+                return BinarySearchWithFallback(sortedList, time, fallback);
+
             return binarySearchWithFallbackSlow(list, time, fallback);
+        }
+
+        public static T BinarySearchWithFallback<T>(SortedList<T> list, double time, T fallback)
+            where T : class, IControlPoint
+        {
+            ArgumentNullException.ThrowIfNull(list);
+
+            int count = list.Count;
+            if (count == 0)
+                return fallback;
+
+            if (count == 1)
+                return time >= list[0].Time ? list[0] : fallback;
+
+            if (time >= list[^1].Time)
+                return list[^1];
+
+            if (time < list[0].Time)
+                return fallback;
+
+            int index = BinarySearch(list, time, EqualitySelection.Rightmost);
+
+            if (index < 0)
+                index = ~index - 1;
+
+            return (uint)index < (uint)count ? list[index] : fallback;
         }
 
         public static T BinarySearchWithFallback<T>(ReadOnlySpan<T> span, double time, T fallback)
@@ -435,7 +464,36 @@ namespace osu.Game.Beatmaps.ControlPoints
             if (list is List<T> concreteList)
                 return BinarySearch(CollectionsMarshal.AsSpan(concreteList), time);
 
+            if (list is SortedList<T> sortedList)
+                return BinarySearch(sortedList, time);
+
             return binarySearchSlow(list, time);
+        }
+
+        public static T BinarySearch<T>(SortedList<T> list, double time)
+            where T : class, IControlPoint
+        {
+            ArgumentNullException.ThrowIfNull(list);
+
+            int count = list.Count;
+            if (count == 0)
+                return null;
+
+            if (count == 1)
+                return time >= list[0].Time ? list[0] : null;
+
+            if (time >= list[^1].Time)
+                return list[^1];
+
+            if (time < list[0].Time)
+                return null;
+
+            int index = BinarySearch(list, time, EqualitySelection.Rightmost);
+
+            if (index < 0)
+                index = ~index - 1;
+
+            return index >= 0 ? list[index] : null;
         }
 
         public static T BinarySearch<T>(ReadOnlySpan<T> span, double time)
@@ -501,7 +559,73 @@ namespace osu.Game.Beatmaps.ControlPoints
             if (list is List<T> concreteList)
                 return BinarySearch(CollectionsMarshal.AsSpan(concreteList), time, equalitySelection);
 
+            if (list is SortedList<T> sortedList)
+                return BinarySearch(sortedList, time, equalitySelection);
+
             return binarySearchSlow(list, time, equalitySelection);
+        }
+
+        public static int BinarySearch<T>(SortedList<T> list, double time, EqualitySelection equalitySelection)
+            where T : class, IControlPoint
+        {
+            ArgumentNullException.ThrowIfNull(list);
+
+            int n = list.Count;
+
+            if (n == 0)
+                return -1;
+
+            if (time < list[0].Time)
+                return -1;
+
+            if (time > list[^1].Time)
+                return ~n;
+
+            int l = 0;
+            int r = n - 1;
+            bool equalityFound = false;
+
+            while (l <= r)
+            {
+                int pivot = l + ((r - l) >> 1);
+                double itemTime = list[pivot].Time;
+
+                if (itemTime < time)
+                    l = pivot + 1;
+                else if (itemTime > time)
+                    r = pivot - 1;
+                else
+                {
+                    equalityFound = true;
+
+                    switch (equalitySelection)
+                    {
+                        case EqualitySelection.Leftmost:
+                            r = pivot - 1;
+                            break;
+
+                        case EqualitySelection.Rightmost:
+                            l = pivot + 1;
+                            break;
+
+                        default:
+                        case EqualitySelection.FirstFound:
+                            return pivot;
+                    }
+                }
+            }
+
+            if (!equalityFound) return ~l;
+
+            switch (equalitySelection)
+            {
+                case EqualitySelection.Leftmost:
+                    return l;
+
+                default:
+                case EqualitySelection.Rightmost:
+                    return l - 1;
+            }
         }
 
         public static int BinarySearch<T>(ReadOnlySpan<T> span, double time, EqualitySelection equalitySelection)

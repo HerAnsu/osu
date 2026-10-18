@@ -478,4 +478,22 @@
     * In `PopulateMaximumStatistics()`, replaced LINQ aggregation chains (`MaximumStatistics.Select(...).Sum()` and `.Where(...).Select(...).DefaultIfEmpty(0).Sum()`) with direct loops.
   * In `LegacyEditorBeatmapPatcher.cs`:
     * In `extractSectionLines()`, switched dynamic string interpolation `$"[{section}]"` to static string constant lookup, and replaced LINQ in `extractBookmarks` with a direct loop.
+* **[`ControlPointInfo.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/ControlPoints/ControlPointInfo.cs)**, **[`LegacyControlPointInfo.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/Legacy/LegacyControlPointInfo.cs)**, **[`LegacyBeatmapDecoder.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs)**, **[`Parsing.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/Formats/Parsing.cs)** & **[`BeatmapInfo.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/BeatmapInfo.cs)**: Beatmap Decoding Acceleration via Chronological Cursor Tracking, Devirtualized SortedList Lookups & Integer Parsing:
+  * In `ControlPointInfo.cs`:
+    * Added specialized overloads for `SortedList<T>` across `BinarySearchWithFallback`, `BinarySearch(list, time)`, and `BinarySearch(list, time, equalitySelection)`. Previously, all control points (`TimingPoints`, `EffectPoints`, `SamplePoints`, `DifficultyPoints`) stored in `osu.Framework.Lists.SortedList<T>` failed the `list is List<T>` check and fell through to `binarySearchSlow`, executing every indexer access (`list[pivot]`) through `IReadOnlyList<T>` interface virtual dispatch. The new overloads and `if (list is SortedList<T> sortedList)` dispatch enable direct non-virtual indexing and JIT inlining.
+    * In `ControlPointInfo.EffectPointAt`, `TimingPointAt`, and `TimingPointAfter`, passed internal concrete `SortedList<T>` fields (`effectPoints`, `timingPoints`) directly, binding to the `SortedList<T>` overloads at compile time with zero type-testing overhead.
+  * In `LegacyControlPointInfo.cs`:
+    * In `SamplePointAt` and `DifficultyPointAt`, passed internal `SortedList<T>` fields (`samplePoints`, `difficultyPoints`) directly to `BinarySearchWithFallback`.
+    * Exposed `SamplePointsList` and `DifficultyPointsList` for fast zero-overhead cursor traversal.
+  * In `LegacyBeatmapDecoder.cs`:
+    * Introduced zero-allocation stack-only `ref struct LegacyControlPointTracker` for chronological control point lookups across hit objects during beatmap decoding. Previously, `applyDefaults` and `applySamples` executed repeated binary searches (`DifficultyPointAt` and `SamplePointAt`) for thousands of hit objects and every slider repeat node:
+      * For beatmaps with 0 difficulty points (common), immediately returns `DifficultyControlPoint.DEFAULT` ($0$ lookups).
+      * For beatmaps with 1 sample point (vast majority of beatmaps), immediately returns `samplePoints[0]` ($0$ lookups).
+      * For beatmaps with multiple points, tracks forward/rewind cursors with $O(1)$ sequential pointer comparisons across chronologically sorted hit objects, replacing $O(N \log M)$ binary search iterations with amortized $O(1)$ lookups.
+    * In `applySamplePoint`, added fast-path using `CollectionsMarshal.AsSpan(list)` when `samples is List<HitSampleInfo>`, eliminating virtual interface dispatch across hit samples.
+  * In `Parsing.cs`:
+    * In `Parsing.ParseInt(ReadOnlySpan<char> input, int parseLimit)`, added inline non-negative integer parser for inputs up to 9 digits, evaluating numbers directly in CPU registers without `CultureInfo.InvariantCulture` table lookups or `int.Parse` overhead.
+  * In `BeatmapInfo.cs`:
+    * In `BeatmapInfo.File` getter, replaced LINQ `BeatmapSet?.Files.FirstOrDefault(f => f.File.Hash == Hash)` with an indexed loop, removing delegate closure and enumerator allocations on every working beatmap validation check.
+
 

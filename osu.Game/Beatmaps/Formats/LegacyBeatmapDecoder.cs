@@ -6,8 +6,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using osu.Framework.Extensions;
+using osu.Framework.Lists;
 using osu.Framework.Logging;
 using osu.Game.Audio;
 using osu.Game.Beatmaps.ControlPoints;
@@ -135,12 +137,13 @@ namespace osu.Game.Beatmaps.Formats
             postProcessBreaks(this.beatmap);
 
             var legacyControlPoints = this.beatmap.ControlPointInfo as LegacyControlPointInfo;
+            var tracker = new LegacyControlPointTracker(legacyControlPoints);
 
             for (int i = 0; i < hitObjectsSpan.Length; i++)
             {
                 var hitObject = hitObjectsSpan[i];
-                applyDefaults(hitObject, legacyControlPoints);
-                applySamples(hitObject, legacyControlPoints);
+                applyDefaults(hitObject, ref tracker);
+                applySamples(hitObject, ref tracker);
             }
         }
 
@@ -193,11 +196,11 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private void applyDefaults(HitObject hitObject, LegacyControlPointInfo? legacyControlPoints)
+        private void applyDefaults(HitObject hitObject, ref LegacyControlPointTracker tracker)
         {
             if (hitObject is IHasGenerateTicks hasGenerateTicks)
             {
-                DifficultyControlPoint difficultyControlPoint = legacyControlPoints?.DifficultyPointAt(hitObject.StartTime) ?? DifficultyControlPoint.DEFAULT;
+                DifficultyControlPoint difficultyControlPoint = tracker.DifficultyPointAt(hitObject.StartTime);
                 hasGenerateTicks.GenerateTicks = difficultyControlPoint.GenerateTicks;
 
                 if (hitObject is IHasSliderVelocity hasSliderVelocity)
@@ -205,19 +208,18 @@ namespace osu.Game.Beatmaps.Formats
             }
             else if (hitObject is IHasSliderVelocity hasSliderVelocity)
             {
-                DifficultyControlPoint difficultyControlPoint = legacyControlPoints?.DifficultyPointAt(hitObject.StartTime) ?? DifficultyControlPoint.DEFAULT;
+                DifficultyControlPoint difficultyControlPoint = tracker.DifficultyPointAt(hitObject.StartTime);
                 hasSliderVelocity.SliderVelocityMultiplier = difficultyControlPoint.SliderVelocity;
             }
 
             hitObject.ApplyDefaults(beatmap.ControlPointInfo, beatmap.Difficulty);
         }
 
-        private void applySamples(HitObject hitObject, LegacyControlPointInfo? legacyControlPoints)
+        private void applySamples(HitObject hitObject, ref LegacyControlPointTracker tracker)
         {
             if (hitObject is IHasRepeats hasRepeats)
             {
-                SampleControlPoint sampleControlPoint = legacyControlPoints?.SamplePointAt(hitObject.StartTime + CONTROL_POINT_LENIENCY + 1)
-                                                        ?? SampleControlPoint.DEFAULT;
+                SampleControlPoint sampleControlPoint = tracker.SamplePointAt(hitObject.StartTime + CONTROL_POINT_LENIENCY + 1);
                 applySamplePoint(hitObject.Samples, sampleControlPoint);
 
                 int spanCount = hasRepeats.SpanCount();
@@ -226,7 +228,7 @@ namespace osu.Game.Beatmaps.Formats
                 for (int i = 0; i < hasRepeats.NodeSamples.Count; i++)
                 {
                     double time = hitObject.StartTime + i * spanDuration + CONTROL_POINT_LENIENCY;
-                    var nodeSamplePoint = legacyControlPoints?.SamplePointAt(time) ?? SampleControlPoint.DEFAULT;
+                    var nodeSamplePoint = tracker.SamplePointAt(time);
 
                     applySamplePoint(hasRepeats.NodeSamples[i], nodeSamplePoint);
                 }
@@ -234,16 +236,97 @@ namespace osu.Game.Beatmaps.Formats
             else
             {
                 double time = (hitObject is IHasDuration hasDuration ? hasDuration.EndTime : hitObject.StartTime) + CONTROL_POINT_LENIENCY;
-                SampleControlPoint sampleControlPoint = legacyControlPoints?.SamplePointAt(time)
-                                                        ?? SampleControlPoint.DEFAULT;
+                SampleControlPoint sampleControlPoint = tracker.SamplePointAt(time);
                 applySamplePoint(hitObject.Samples, sampleControlPoint);
             }
         }
 
         private static void applySamplePoint(IList<HitSampleInfo> samples, SampleControlPoint sampleControlPoint)
         {
+            if (samples is List<HitSampleInfo> list)
+            {
+                var span = CollectionsMarshal.AsSpan(list);
+                for (int i = 0; i < span.Length; i++)
+                    span[i] = sampleControlPoint.ApplyTo(span[i]);
+                return;
+            }
+
             for (int i = 0; i < samples.Count; i++)
                 samples[i] = sampleControlPoint.ApplyTo(samples[i]);
+        }
+
+        private ref struct LegacyControlPointTracker
+        {
+            private readonly SortedList<SampleControlPoint>? samplePoints;
+            private readonly int sampleCount;
+            private int sampleIndex;
+
+            private readonly SortedList<DifficultyControlPoint>? diffPoints;
+            private readonly int diffCount;
+            private int diffIndex;
+
+            public LegacyControlPointTracker(LegacyControlPointInfo? info)
+            {
+                if (info != null)
+                {
+                    samplePoints = info.SamplePointsList;
+                    sampleCount = samplePoints.Count;
+                    diffPoints = info.DifficultyPointsList;
+                    diffCount = diffPoints.Count;
+                }
+                else
+                {
+                    samplePoints = null;
+                    sampleCount = 0;
+                    diffPoints = null;
+                    diffCount = 0;
+                }
+
+                sampleIndex = 0;
+                diffIndex = 0;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public DifficultyControlPoint DifficultyPointAt(double time)
+            {
+                if (diffCount == 0 || diffPoints == null)
+                    return DifficultyControlPoint.DEFAULT;
+
+                if (time < diffPoints[0].Time)
+                    return DifficultyControlPoint.DEFAULT;
+
+                if (diffCount == 1)
+                    return diffPoints[0];
+
+                while (diffIndex + 1 < diffCount && time >= diffPoints[diffIndex + 1].Time)
+                    diffIndex++;
+
+                while (diffIndex > 0 && time < diffPoints[diffIndex].Time)
+                    diffIndex--;
+
+                return diffPoints[diffIndex];
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public SampleControlPoint SamplePointAt(double time)
+            {
+                if (sampleCount == 0 || samplePoints == null)
+                    return SampleControlPoint.DEFAULT;
+
+                if (sampleCount == 1)
+                    return samplePoints[0];
+
+                if (time < samplePoints[0].Time)
+                    return samplePoints[0];
+
+                while (sampleIndex + 1 < sampleCount && time >= samplePoints[sampleIndex + 1].Time)
+                    sampleIndex++;
+
+                while (sampleIndex > 0 && time < samplePoints[sampleIndex].Time)
+                    sampleIndex--;
+
+                return samplePoints[sampleIndex];
+            }
         }
 
         /// <summary>

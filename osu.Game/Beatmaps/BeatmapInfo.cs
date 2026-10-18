@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -67,7 +67,23 @@ namespace osu.Game.Beatmaps
         public BeatmapSetInfo? BeatmapSet { get; set; }
 
         [Ignored]
-        public RealmNamedFileUsage? File => BeatmapSet?.Files.FirstOrDefault(f => f.File.Hash == Hash);
+        public RealmNamedFileUsage? File
+        {
+            get
+            {
+                var files = BeatmapSet?.Files;
+                if (files == null) return null;
+
+                for (int i = 0; i < files.Count; i++)
+                {
+                    var f = files[i];
+                    if (f.File.Hash == Hash)
+                        return f;
+                }
+
+                return null;
+            }
+        }
 
         [Ignored]
         public BeatmapOnlineStatus Status
