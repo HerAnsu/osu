@@ -185,10 +185,36 @@ namespace osu.Game.Beatmaps
             [NotNull]
             private readonly IBeatmapResourceProvider resources;
 
+            [CanBeNull]
+            private byte[] rawBeatmapBytes;
+
             public BeatmapManagerWorkingBeatmap(BeatmapInfo beatmapInfo, [NotNull] IBeatmapResourceProvider resources)
                 : base(beatmapInfo, resources.AudioManager)
             {
                 this.resources = resources;
+            }
+
+            [CanBeNull]
+            private byte[] getRawBeatmapBytes()
+            {
+                if (rawBeatmapBytes != null)
+                    return rawBeatmapBytes;
+
+                if (BeatmapInfo.Path == null)
+                    return null;
+
+                string fileStorePath = BeatmapSetInfo.GetPathForFile(BeatmapInfo.Path);
+
+                using (var stream = GetStream(fileStorePath))
+                {
+                    if (stream == null)
+                    {
+                        Logger.Log($"Beatmap failed to load (file {BeatmapInfo.Path} not found on disk at expected location {fileStorePath}).", level: LogLevel.Error);
+                        return null;
+                    }
+
+                    return rawBeatmapBytes = stream.ReadAllBytesToArray();
+                }
             }
 
             protected override IBeatmap GetBeatmap()
@@ -198,30 +224,28 @@ namespace osu.Game.Beatmaps
 
                 try
                 {
-                    string fileStorePath = BeatmapSetInfo.GetPathForFile(BeatmapInfo.Path);
+                    byte[] bytes = getRawBeatmapBytes();
 
-                    var stream = GetStream(fileStorePath);
-
-                    if (stream == null)
-                    {
-                        Logger.Log($"Beatmap failed to load (file {BeatmapInfo.Path} not found on disk at expected location {fileStorePath}).", level: LogLevel.Error);
+                    if (bytes == null)
                         return null;
-                    }
 
-                    string streamMD5 = stream.ComputeMD5Hash();
- 
+                    using var memoryStream = new MemoryStream(bytes, false);
+
+                    string streamMD5 = memoryStream.ComputeMD5Hash();
+
                     if (streamMD5 != BeatmapInfo.MD5Hash)
                     {
                         Logger.Log($"Beatmap failed to load (file {BeatmapInfo.Path} does not have the expected hash).", level: LogLevel.Error);
                         return null;
                     }
 
-                    string streamSHA2 = !string.IsNullOrEmpty(BeatmapInfo.Hash) ? BeatmapInfo.Hash : stream.ComputeSHA2Hash();
+                    memoryStream.Seek(0, SeekOrigin.Begin);
 
-                    if (stream.CanSeek)
-                        stream.Seek(0, SeekOrigin.Begin);
+                    string streamSHA2 = !string.IsNullOrEmpty(BeatmapInfo.Hash) ? BeatmapInfo.Hash : memoryStream.ComputeSHA2Hash();
 
-                    using (var reader = new LineBufferedReader(stream))
+                    memoryStream.Seek(0, SeekOrigin.Begin);
+
+                    using (var reader = new LineBufferedReader(memoryStream))
                     {
                         var beatmap = Decoder.GetDecoder<Beatmap>(reader).Decode(reader);
 
@@ -345,15 +369,12 @@ namespace osu.Game.Beatmaps
 
                 try
                 {
-                    string fileStorePath = BeatmapSetInfo.GetPathForFile(BeatmapInfo.Path);
-                    var beatmapFileStream = GetStream(fileStorePath);
+                    byte[] bytes = getRawBeatmapBytes();
 
-                    if (beatmapFileStream == null)
-                    {
-                        Logger.Log($"Beatmap failed to load (file {BeatmapInfo.Path} not found on disk at expected location {fileStorePath})", level: LogLevel.Error);
+                    if (bytes == null)
                         return new Storyboard();
-                    }
 
+                    using (var beatmapFileStream = new MemoryStream(bytes, false))
                     using (var reader = new LineBufferedReader(beatmapFileStream))
                     {
                         var decoder = Decoder.GetDecoder<Storyboard>(reader);
@@ -374,6 +395,7 @@ namespace osu.Game.Beatmaps
                         if (storyboardFileStream != null)
                         {
                             // Stand-alone storyboard was found, so parse in addition to the beatmap's local storyboard.
+                            using (storyboardFileStream)
                             using (var secondaryReader = new LineBufferedReader(storyboardFileStream))
                                 storyboard = decoder.Decode(reader, secondaryReader);
                         }
@@ -396,7 +418,10 @@ namespace osu.Game.Beatmaps
             {
                 try
                 {
-                    return new LegacyBeatmapSkin(BeatmapInfo, resources);
+                    byte[] bytes = getRawBeatmapBytes();
+                    Stream skinStream = bytes != null ? new MemoryStream(bytes, false) : null;
+
+                    return new LegacyBeatmapSkin(BeatmapInfo, resources, skinStream);
                 }
                 catch (Exception e)
                 {

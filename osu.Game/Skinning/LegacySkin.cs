@@ -58,8 +58,9 @@ namespace osu.Game.Skinning
         /// <param name="resources">Access to raw game resources.</param>
         /// <param name="fallbackStore">An optional fallback store which will be used for file lookups that are not serviced by realm user storage.</param>
         /// <param name="configurationFilename">The user-facing filename of the configuration file to be parsed. Can accept an .osu or skin.ini file.</param>
-        protected LegacySkin(SkinInfo skin, IStorageResourceProvider? resources, IResourceStore<byte[]>? fallbackStore, string configurationFilename = @"skin.ini")
-            : base(skin, resources, fallbackStore, configurationFilename)
+        /// <param name="configurationStream">An optional stream containing configuration to parse, bypassing disk reads from storage.</param>
+        protected LegacySkin(SkinInfo skin, IStorageResourceProvider? resources, IResourceStore<byte[]>? fallbackStore, string? configurationFilename = @"skin.ini", Stream? configurationStream = null)
+            : base(skin, resources, fallbackStore, configurationFilename, configurationStream)
         {
         }
 

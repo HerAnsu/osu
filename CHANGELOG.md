@@ -495,5 +495,13 @@
     * In `Parsing.ParseInt(ReadOnlySpan<char> input, int parseLimit)`, added inline non-negative integer parser for inputs up to 9 digits, evaluating numbers directly in CPU registers without `CultureInfo.InvariantCulture` table lookups or `int.Parse` overhead.
   * In `BeatmapInfo.cs`:
     * In `BeatmapInfo.File` getter, replaced LINQ `BeatmapSet?.Files.FirstOrDefault(f => f.File.Hash == Hash)` with an indexed loop, removing delegate closure and enumerator allocations on every working beatmap validation check.
+* **[`WorkingBeatmapCache.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/WorkingBeatmapCache.cs)**, **[`LegacyBeatmapSkin.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Skinning/LegacyBeatmapSkin.cs)**, **[`LegacySkin.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Skinning/LegacySkin.cs)** & **[`Skin.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Skinning/Skin.cs)**: Elimination of Redundant Disk I/O, File Seeks, and Duplicate Streams on Beatmap Switching:
+  * In `WorkingBeatmapCache.cs`:
+    * Added `rawBeatmapBytes` buffer to `BeatmapManagerWorkingBeatmap` to read the `.osu` file from disk exactly once into a single contiguous in-memory buffer (`stream.ReadAllBytesToArray()`).
+    * Replaced repeated synchronous disk file reads in `GetBeatmap()`: previously, calculating `streamMD5 = stream.ComputeMD5Hash()` read the entire file from disk, `streamSHA2 = stream.ComputeSHA2Hash()` (if unpopulated) read it a second time, and `LineBufferedReader(stream)` read it a third time, triggering multiple file read syscalls, buffer invalidations, and seek penalties on every beatmap switch. Now, MD5, SHA2, and `BeatmapDecoder` run entirely in memory from `MemoryStream(bytes, false)` with zero disk seeks.
+    * In `GetStoryboard()`, reused `rawBeatmapBytes` in a `MemoryStream` when parsing the beatmap's local storyboard section, eliminating another redundant file read from disk.
+    * In `GetSkin()`, passed an in-memory stream of `rawBeatmapBytes` directly into `LegacyBeatmapSkin`, eliminating a separate file store lookup and disk stream instantiation.
+  * In `Skin.cs`, `LegacySkin.cs` & `LegacyBeatmapSkin.cs`:
+    * Extended constructors to accept an optional `configurationStream`. When supplied, the skin decodes its configuration (`[Colours]`, `[Fonts]`, etc.) directly from memory without querying Realm file storage or opening a duplicate file handle on disk.
 
 

@@ -78,7 +78,8 @@ namespace osu.Game.Skinning
         /// <param name="resources">Access to game-wide resources.</param>
         /// <param name="fallbackStore">An optional fallback store which will be used for file lookups that are not serviced by realm user storage.</param>
         /// <param name="configurationFilename">An optional filename to read the skin configuration from. If not provided, the configuration will be retrieved from the storage using "skin.ini".</param>
-        protected Skin(SkinInfo skin, IStorageResourceProvider? resources, IResourceStore<byte[]>? fallbackStore = null, string configurationFilename = @"skin.ini")
+        /// <param name="configurationStream">An optional stream containing configuration to parse, bypassing disk reads from storage.</param>
+        protected Skin(SkinInfo skin, IStorageResourceProvider? resources, IResourceStore<byte[]>? fallbackStore = null, string? configurationFilename = @"skin.ini", Stream? configurationStream = null)
         {
             this.resources = resources;
 
@@ -103,13 +104,27 @@ namespace osu.Game.Skinning
             if (fallbackStore != null)
                 store.AddStore(fallbackStore);
 
-            var configurationStream = store.GetStream(configurationFilename);
+            Stream? streamToParse = configurationStream;
+            bool shouldDisposeStream = false;
 
-            if (configurationStream != null)
+            if (streamToParse == null && configurationFilename != null)
             {
-                // stream will be closed after use by LineBufferedReader.
-                ParseConfigurationStream(configurationStream);
-                Debug.Assert(Configuration != null);
+                streamToParse = store.GetStream(configurationFilename);
+                shouldDisposeStream = true;
+            }
+
+            if (streamToParse != null)
+            {
+                try
+                {
+                    ParseConfigurationStream(streamToParse);
+                    Debug.Assert(Configuration != null);
+                }
+                finally
+                {
+                    if (shouldDisposeStream)
+                        streamToParse.Dispose();
+                }
             }
             else
             {
