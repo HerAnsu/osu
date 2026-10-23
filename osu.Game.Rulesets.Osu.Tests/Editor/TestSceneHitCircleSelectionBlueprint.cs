@@ -71,14 +71,30 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
             AddAssert("blueprint positioned over hitobject", () => blueprint.CirclePiece.Position == hitCircle.StackedPosition);
         }
 
-
-
         [Test]
         public void TestHitAnimationRestoredWhenShowHitMarkersOff()
         {
             AddStep("disable hit markers", () => config.SetValue(OsuSetting.EditorShowHitMarkers, false));
             AddStep("seek after start time", () => EditorClock.Seek(hitCircle.StartTime + 100));
             AddUntilStep("drawable state is Hit", () => drawableObject.State.Value == ArmedState.Hit);
+
+            AddStep("re-enable hit markers", () => config.SetValue(OsuSetting.EditorShowHitMarkers, true));
+        }
+
+        [Test]
+        public void TestNotSelectableAfterStartTimeWhenHitMarkersDisabled()
+        {
+            AddStep("deselect blueprint", () => blueprint.Deselect());
+            AddStep("disable hit markers", () => config.SetValue(OsuSetting.EditorShowHitMarkers, false));
+            AddStep("seek after start time", () => EditorClock.Seek(hitCircle.StartTime + 50));
+            AddAssert("blueprint is not selectable", () => !blueprint.IsSelectable);
+
+            AddStep("select blueprint", () => blueprint.Select());
+            AddAssert("selected blueprint is selectable", () => blueprint.IsSelectable);
+
+            AddStep("deselect blueprint", () => blueprint.Deselect());
+            AddStep("seek before start time", () => EditorClock.Seek(hitCircle.StartTime - 50));
+            AddAssert("blueprint is selectable", () => blueprint.IsSelectable);
 
             AddStep("re-enable hit markers", () => config.SetValue(OsuSetting.EditorShowHitMarkers, true));
         }
