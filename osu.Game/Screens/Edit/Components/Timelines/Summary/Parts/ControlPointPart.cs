@@ -110,6 +110,26 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             }, true);
         }
 
+        private void addGroup(ControlPointGroup group)
+        {
+            // as an optimisation, don't add a visualisation if there are already groups with the same types in close proximity.
+            // for newly added control points (ie. lazer editor first where group is added empty) we always skip for simplicity.
+            // that is fine, because cases where this is causing a performance issue are mostly where external tools were used to create an insane number of points.
+            var children = Children;
+            for (int i = children.Count - 1; i >= 0; i--)
+            {
+                var g = children[i];
+                double diff = Math.Abs(g.Group.Time - group.Time);
+                if (diff < 500 && g.IsVisuallyRedundant(group))
+                    return;
+
+                if (group.Time - g.Group.Time >= 500)
+                    break;
+            }
+
+            Add(new GroupVisualisation(group, showScrollSpeed));
+        }
+
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);

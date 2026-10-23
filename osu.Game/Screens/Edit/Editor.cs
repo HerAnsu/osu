@@ -287,7 +287,7 @@ namespace osu.Game.Screens.Edit
 
             // Todo: should probably be done at a DrawableRuleset level to share logic with Player.
             clock = new EditorClock(playableBeatmap, beatDivisor);
-            clock.ChangeSource(loadableBeatmap.Track);
+            clock.ChangeSource(loadableBeatmap.TrackLoaded ? loadableBeatmap.Track : loadableBeatmap.LoadTrack());
 
             dependencies.CacheAs(clock);
             AddInternal(clock);
@@ -528,7 +528,7 @@ namespace osu.Game.Screens.Edit
             MutationTracker.InProgress.UnbindAll();
         }
 
-        private void onTrackChanged(WorkingBeatmap working, TrackChangeDirection direction) => clock.ChangeSource(working.Track);
+        private void onTrackChanged(WorkingBeatmap working, TrackChangeDirection direction) => clock.ChangeSource(working.TrackLoaded ? working.Track : working.LoadTrack());
 
         /// <summary>
         /// Creates an <see cref="EditorState"/> instance representing the current state of the editor.

@@ -418,7 +418,14 @@ namespace osu.Game.Rulesets.Osu.Edit
                     upper = float.PositiveInfinity;
 
                 if (lower > upper)
-                    lower = upper;
+                {
+                    // This condition can occur if no scaling factor exists that will bring p
+                    // inside the axis-aligned rectangle defined by lowerBounds and upperBounds.
+                    // Geometrically, this can be interpreted via a ray which starts at the origin of the coordinate space and passes through p.
+                    // If such ray never enters the aforementioned axis-aligned rectangle, this condition occurs.
+                    // In such a case there is nothing to be done other than prevent scaling altogether.
+                    return (1, 1);
+                }
 
                 return (lower, upper);
             }
