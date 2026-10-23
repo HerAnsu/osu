@@ -225,7 +225,7 @@ namespace osu.Game.Beatmaps.Formats
             foreach (var group in legacyControlPoints.Groups)
             {
                 var groupTimingPoint = group.ControlPoints.OfType<TimingControlPoint>().FirstOrDefault();
-                var controlPointProperties = getLegacyControlPointProperties(group, groupTimingPoint != null);
+                var controlPointProperties = getLegacyControlPointProperties(group);
 
                 // If the group contains a timing control point, it needs to be output separately.
                 if (groupTimingPoint != null)
@@ -272,7 +272,7 @@ namespace osu.Game.Beatmaps.Formats
                 lastControlPointProperties = controlPointProperties;
             }
 
-            LegacyControlPointProperties getLegacyControlPointProperties(ControlPointGroup group, bool updateSampleBank)
+            LegacyControlPointProperties getLegacyControlPointProperties(ControlPointGroup group)
             {
                 var timingPoint = legacyControlPoints.TimingPointAt(group.Time);
                 var difficultyPoint = legacyControlPoints.DifficultyPointAt(group.Time);
@@ -294,7 +294,7 @@ namespace osu.Game.Beatmaps.Formats
                 {
                     SliderVelocity = difficultyPoint.SliderVelocity,
                     TimingSignature = timingPoint.TimeSignature.Numerator,
-                    SampleBank = updateSampleBank ? (int)toLegacySampleBank(tempHitSample.Bank) : lastControlPointProperties.SampleBank,
+                    SampleBank = toLegacySampleBank(samplePoint.SampleBank) is LegacySampleBank bank && bank > 0 ? (int)bank : lastControlPointProperties.SampleBank,
                     // Inherit the previous custom sample bank if the current custom sample bank is not set
                     CustomSampleBank = customSampleBank >= 0 ? customSampleBank : lastControlPointProperties.CustomSampleBank,
                     SampleVolume = tempHitSample.Volume,

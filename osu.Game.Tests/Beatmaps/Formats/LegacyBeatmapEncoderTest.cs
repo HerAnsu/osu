@@ -273,6 +273,32 @@ namespace osu.Game.Tests.Beatmaps.Formats
         }
 
         [Test]
+        public void TestEncodeInheritedSampleControlPoints()
+        {
+            var beatmap = new Beatmap
+            {
+                ControlPointInfo = new LegacyControlPointInfo()
+            };
+            beatmap.ControlPointInfo.Add(0, new TimingControlPoint());
+            beatmap.ControlPointInfo.Add(0, new SampleControlPoint { SampleBank = HitSampleInfo.BANK_NORMAL, SampleVolume = 100 });
+            beatmap.ControlPointInfo.Add(1000, new SampleControlPoint { SampleBank = HitSampleInfo.BANK_SOFT, SampleVolume = 80 });
+            beatmap.ControlPointInfo.Add(2000, new SampleControlPoint { SampleBank = HitSampleInfo.BANK_DRUM, SampleVolume = 60 });
+
+            var encoded = EncodeToLegacy(new BeatmapComponents(beatmap, new TestLegacySkin(beatmaps_resource_store, string.Empty), new Storyboard()));
+
+            using var reader = new StreamReader(new MemoryStream(encoded.ToArray()));
+            string text = reader.ReadToEnd();
+
+            Assert.That(text, Does.Contain("1000,-100,4,2,0,80,0,0"));
+            Assert.That(text, Does.Contain("2000,-100,4,3,0,60,0,0"));
+
+            var decodedAfterEncode = DecodeFromLegacy(encoded, beatmaps_resource_store, string.Empty);
+            var legacyControlPoints = (LegacyControlPointInfo)decodedAfterEncode.Beatmap.ControlPointInfo;
+            Assert.That(legacyControlPoints.SamplePointAt(1500).SampleBank, Is.EqualTo(HitSampleInfo.BANK_SOFT));
+            Assert.That(legacyControlPoints.SamplePointAt(2500).SampleBank, Is.EqualTo(HitSampleInfo.BANK_DRUM));
+        }
+
+        [Test]
         [SetCulture("pl-PL")]
         public void TestSliderVelocityPresetCultureInvariance()
         {
