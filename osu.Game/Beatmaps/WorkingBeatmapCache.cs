@@ -276,24 +276,9 @@ namespace osu.Game.Beatmaps
                 }
             }
 
-            private Texture backgroundTexture;
-            private Texture panelBackgroundTexture;
+            public override Texture GetPanelBackground() => getBackgroundFromStore(resources.BeatmapPanelTextureStore);
 
-            public override Texture GetPanelBackground()
-            {
-                if (panelBackgroundTexture != null && panelBackgroundTexture.Available)
-                    return panelBackgroundTexture;
-
-                return panelBackgroundTexture = getBackgroundFromStore(resources.BeatmapPanelTextureStore);
-            }
-
-            public override Texture GetBackground()
-            {
-                if (backgroundTexture != null && backgroundTexture.Available)
-                    return backgroundTexture;
-
-                return backgroundTexture = getBackgroundFromStore(resources.LargeTextureStore);
-            }
+            public override Texture GetBackground() => getBackgroundFromStore(resources.LargeTextureStore);
 
             private Texture getBackgroundFromStore(TextureStore store)
             {
