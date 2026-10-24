@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
@@ -15,29 +15,49 @@ namespace osu.Game.Screens.Edit.Compose.Components
     /// </summary>
     public sealed partial class HitObjectOrderedSelectionContainer : BlueprintContainer<HitObject>.SelectionBlueprintContainer
     {
-        [Resolved]
-        private EditorBeatmap editorBeatmap { get; set; } = null!;
+        [Resolved(CanBeNull = true)]
+        private EditorBeatmap? editorBeatmap { get; set; }
+
+        private bool isDirty = true;
 
         protected override void LoadComplete()
         {
             base.LoadComplete();
 
-            editorBeatmap.BeatmapReprocessed += SortInternal;
+            if (editorBeatmap.IsNotNull())
+                editorBeatmap.BeatmapReprocessed += onBeatmapReprocessed;
+        }
+
+        private void onBeatmapReprocessed()
+        {
+            isDirty = true;
+            Sort();
         }
 
         public override void Add(SelectionBlueprint<HitObject> drawable)
         {
-            Sort();
+            // Only perform a full sort if objects became unsorted (e.g. beatmap reprocessed or active placement object being moved).
+            // Normal sequential additions into an already-sorted container preserve sorted order via binary search insertion in base.Add.
+            if (isDirty || editorBeatmap?.PlacementObject.Value != null)
+                Sort();
+
             base.Add(drawable);
         }
 
         public override bool Remove(SelectionBlueprint<HitObject> drawable, bool disposeImmediately)
         {
-            Sort();
+            // Removing an element from an already-sorted container leaves the remaining elements sorted.
+            if (isDirty || editorBeatmap?.PlacementObject.Value != null)
+                Sort();
+
             return base.Remove(drawable, disposeImmediately);
         }
 
-        internal void Sort() => SortInternal();
+        internal void Sort()
+        {
+            SortInternal();
+            isDirty = false;
+        }
 
         protected override int Compare(Drawable x, Drawable y)
         {
@@ -70,7 +90,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
             base.Dispose(isDisposing);
 
             if (editorBeatmap.IsNotNull())
-                editorBeatmap.BeatmapReprocessed -= SortInternal;
+                editorBeatmap.BeatmapReprocessed -= onBeatmapReprocessed;
         }
     }
 }
