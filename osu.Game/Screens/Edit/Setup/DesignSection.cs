@@ -31,6 +31,8 @@ namespace osu.Game.Screens.Edit.Setup
 
         public override LocalisableString Title => EditorSetupStrings.DesignHeader;
 
+        private static readonly CountdownType[] valid_countdown_types = [CountdownType.Normal, CountdownType.HalfSpeed, CountdownType.DoubleSpeed];
+
         [BackgroundDependencyLoader]
         private void load()
         {
@@ -54,7 +56,7 @@ namespace osu.Game.Screens.Edit.Setup
                         {
                             Caption = EditorSetupStrings.CountdownSpeed,
                             Current = { Value = Beatmap.Countdown != CountdownType.None ? Beatmap.Countdown : CountdownType.Normal },
-                            Items = Enum.GetValues<CountdownType>().Where(type => type != CountdownType.None)
+                            Items = valid_countdown_types,
                         },
                         CountdownOffset = new FormNumberBox
                         {

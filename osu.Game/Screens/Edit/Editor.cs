@@ -1079,7 +1079,7 @@ namespace osu.Game.Screens.Edit
                 if (!syncBookmarks && !syncPreviewPoint)
                     return;
 
-                int[] sourceBookmarks = editorBeatmap.Bookmarks.ToArray();
+                int[] sourceBookmarks = editorBeatmap.PlayableBeatmap.Bookmarks;
                 int sourcePreviewTime = editorBeatmap.BeatmapInfo.Metadata.PreviewTime;
 
                 foreach (var beatmapInfo in Beatmap.Value.BeatmapSetInfo.Beatmaps)

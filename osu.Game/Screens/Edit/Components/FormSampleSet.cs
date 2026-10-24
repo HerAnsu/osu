@@ -83,31 +83,47 @@ namespace osu.Game.Screens.Edit.Components
                         new GridContainer
                         {
                             AutoSizeAxes = Axes.Both,
-                            RowDimensions = Enumerable.Repeat(new Dimension(GridSizeMode.AutoSize), 4).ToArray(),
-                            ColumnDimensions = Enumerable.Repeat(new Dimension(GridSizeMode.AutoSize), 5).ToArray(),
-                            Content = createTableContent().ToArray(),
+                            RowDimensions = [new Dimension(GridSizeMode.AutoSize), new Dimension(GridSizeMode.AutoSize), new Dimension(GridSizeMode.AutoSize), new Dimension(GridSizeMode.AutoSize)],
+                            ColumnDimensions = [new Dimension(GridSizeMode.AutoSize), new Dimension(GridSizeMode.AutoSize), new Dimension(GridSizeMode.AutoSize), new Dimension(GridSizeMode.AutoSize), new Dimension(GridSizeMode.AutoSize)],
+                            Content = createTableContent(),
                         }
                     },
                 },
             };
         }
 
-        private IEnumerable<Drawable[]> createTableContent()
+        private Drawable[][] createTableContent()
         {
-            string[] columns = HitSampleInfo.ALL_ADDITIONS.Prepend(HitSampleInfo.HIT_NORMAL).ToArray();
+            var content = new Drawable[4][];
+
+            content[0] = new Drawable[5]
+            {
+                Empty(),
+                makeTableHeading(HitSampleInfo.HIT_NORMAL),
+                makeTableHeading(HitSampleInfo.HIT_WHISTLE),
+                makeTableHeading(HitSampleInfo.HIT_FINISH),
+                makeTableHeading(HitSampleInfo.HIT_CLAP)
+            };
+
+            string[] columns = [HitSampleInfo.HIT_NORMAL, HitSampleInfo.HIT_WHISTLE, HitSampleInfo.HIT_FINISH, HitSampleInfo.HIT_CLAP];
             string[] rows = HitSampleInfo.ALL_BANKS;
 
-            yield return columns.Select(makeTableHeading).Prepend(Empty()).ToArray();
-
-            foreach (string row in rows)
+            for (int r = 0; r < rows.Length; r++)
             {
-                List<Drawable> drawables = [makeTableHeading(row)];
+                string row = rows[r];
+                var rowDrawables = new Drawable[5];
+                rowDrawables[0] = makeTableHeading(row);
 
-                foreach (string col in columns)
-                    drawables.Add(buttons[(col, row)] = makeButton());
+                for (int c = 0; c < columns.Length; c++)
+                {
+                    string col = columns[c];
+                    rowDrawables[c + 1] = buttons[(col, row)] = makeButton();
+                }
 
-                yield return drawables.ToArray();
+                content[r + 1] = rowDrawables;
             }
+
+            return content;
         }
 
         private OsuSpriteText makeTableHeading(string text) => new OsuSpriteText
