@@ -68,68 +68,80 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 };
             }
 
-            yield return new OsuMenuItem(EditorStrings.Sample) { Items = getSampleSubmenuItems().ToArray(), };
-            yield return new OsuMenuItem(EditorStrings.Bank) { Items = getBankSubmenuItems().ToArray(), };
+            yield return new OsuMenuItem(EditorStrings.Sample) { Items = getSampleSubmenuItems(), };
+            yield return new OsuMenuItem(EditorStrings.Bank) { Items = getBankSubmenuItems(), };
         }
 
-        private IEnumerable<MenuItem> getSampleSubmenuItems()
+        private MenuItem[] getSampleSubmenuItems()
         {
             var whistle = composer.SelectionSampleStates[HitSampleInfo.HIT_WHISTLE];
-            yield return new TernaryStateToggleMenuItem(whistle.Description)
-            {
-                State = { BindTarget = whistle },
-                Hotkey = new Hotkey(new KeyCombination(InputKey.W))
-            };
-
             var finish = composer.SelectionSampleStates[HitSampleInfo.HIT_FINISH];
-            yield return new TernaryStateToggleMenuItem(finish.Description)
-            {
-                State = { BindTarget = finish },
-                Hotkey = new Hotkey(new KeyCombination(InputKey.E))
-            };
-
             var clap = composer.SelectionSampleStates[HitSampleInfo.HIT_CLAP];
-            yield return new TernaryStateToggleMenuItem(clap.Description)
+
+            return new MenuItem[]
             {
-                State = { BindTarget = clap },
-                Hotkey = new Hotkey(new KeyCombination(InputKey.R))
+                new TernaryStateToggleMenuItem(whistle.Description)
+                {
+                    State = { BindTarget = whistle },
+                    Hotkey = new Hotkey(new KeyCombination(InputKey.W))
+                },
+                new TernaryStateToggleMenuItem(finish.Description)
+                {
+                    State = { BindTarget = finish },
+                    Hotkey = new Hotkey(new KeyCombination(InputKey.E))
+                },
+                new TernaryStateToggleMenuItem(clap.Description)
+                {
+                    State = { BindTarget = clap },
+                    Hotkey = new Hotkey(new KeyCombination(InputKey.R))
+                }
             };
         }
 
-        private IEnumerable<MenuItem> getBankSubmenuItems()
+        private MenuItem[] getBankSubmenuItems()
         {
             var auto = composer.SelectionBankStates[HitObjectComposer.HIT_BANK_AUTO];
-            yield return new TernaryStateToggleMenuItem(auto.Description)
-            {
-                State = { BindTarget = auto },
-                Hotkey = new Hotkey(new KeyCombination(InputKey.Shift, InputKey.Q))
-            };
-
             var normal = composer.SelectionBankStates[HitSampleInfo.BANK_NORMAL];
-            yield return new TernaryStateToggleMenuItem(normal.Description)
-            {
-                State = { BindTarget = normal },
-                Hotkey = new Hotkey(new KeyCombination(InputKey.Shift, InputKey.W))
-            };
-
             var soft = composer.SelectionBankStates[HitSampleInfo.BANK_SOFT];
-            yield return new TernaryStateToggleMenuItem(soft.Description)
-            {
-                State = { BindTarget = soft },
-                Hotkey = new Hotkey(new KeyCombination(InputKey.Shift, InputKey.E))
-            };
-
             var drum = composer.SelectionBankStates[HitSampleInfo.BANK_DRUM];
-            yield return new TernaryStateToggleMenuItem(drum.Description)
-            {
-                State = { BindTarget = drum },
-                Hotkey = new Hotkey(new KeyCombination(InputKey.Shift, InputKey.R))
-            };
 
-            yield return new OsuMenuItem(EditorStrings.AdditionBank)
+            var additionStates = composer.SelectionAdditionBankStates;
+            var additionItems = new MenuItem[additionStates.Count];
+            int idx = 0;
+            foreach (var kvp in additionStates)
             {
-                Items = composer.SelectionAdditionBankStates.Select(kvp =>
-                    new TernaryStateToggleMenuItem(kvp.Value.Description) { State = { BindTarget = kvp.Value } }).ToArray()
+                additionItems[idx++] = new TernaryStateToggleMenuItem(kvp.Value.Description)
+                {
+                    State = { BindTarget = kvp.Value }
+                };
+            }
+
+            return new MenuItem[]
+            {
+                new TernaryStateToggleMenuItem(auto.Description)
+                {
+                    State = { BindTarget = auto },
+                    Hotkey = new Hotkey(new KeyCombination(InputKey.Shift, InputKey.Q))
+                },
+                new TernaryStateToggleMenuItem(normal.Description)
+                {
+                    State = { BindTarget = normal },
+                    Hotkey = new Hotkey(new KeyCombination(InputKey.Shift, InputKey.W))
+                },
+                new TernaryStateToggleMenuItem(soft.Description)
+                {
+                    State = { BindTarget = soft },
+                    Hotkey = new Hotkey(new KeyCombination(InputKey.Shift, InputKey.E))
+                },
+                new TernaryStateToggleMenuItem(drum.Description)
+                {
+                    State = { BindTarget = drum },
+                    Hotkey = new Hotkey(new KeyCombination(InputKey.Shift, InputKey.R))
+                },
+                new OsuMenuItem(EditorStrings.AdditionBank)
+                {
+                    Items = additionItems
+                }
             };
         }
 

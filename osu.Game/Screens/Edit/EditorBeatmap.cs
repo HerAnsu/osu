@@ -504,7 +504,9 @@ namespace osu.Game.Screens.Edit
         /// <param name="hitObjects">The <see cref="HitObject"/>s to remove.</param>
         public void RemoveRange(IEnumerable<HitObject> hitObjects)
         {
-            var objectsToRemove = hitObjects as IReadOnlyList<HitObject> ?? hitObjects.ToArray();
+            var objectsToRemove = ReferenceEquals(hitObjects, SelectedHitObjects)
+                ? SelectedHitObjects.ToArray()
+                : hitObjects as IReadOnlyList<HitObject> ?? hitObjects.ToArray();
             if (objectsToRemove.Count == 0)
                 return;
 

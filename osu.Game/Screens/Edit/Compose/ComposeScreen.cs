@@ -138,7 +138,7 @@ namespace osu.Game.Screens.Edit.Compose
                 return;
 
             Copy();
-            EditorBeatmap.RemoveRange(EditorBeatmap.SelectedHitObjects.ToArray());
+            EditorBeatmap.RemoveRange(EditorBeatmap.SelectedHitObjects);
         }
 
         public override void Copy()

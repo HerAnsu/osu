@@ -444,10 +444,28 @@ namespace osu.Game.Screens.Edit.Compose.Components
                     return true;
             }
 
-            foreach (SelectionBlueprint<T> blueprint in ApplySelectionOrder(alive))
+            // Only hovered unselected blueprints can be selected on mouse down.
+            // Collecting them avoids sorting or reversing all alive blueprints on screen when 0 or 1 are hovered.
+            var hoveredUnselected = new List<SelectionBlueprint<T>>();
+            for (int i = 0; i < alive.Count; i++)
             {
-                if (runForBlueprint(blueprint))
+                var blueprint = alive[i];
+                if (blueprint.IsHovered && !blueprint.IsSelected)
+                    hoveredUnselected.Add(blueprint);
+            }
+
+            if (hoveredUnselected.Count == 1)
+            {
+                if (runForBlueprint(hoveredUnselected[0]))
                     return true;
+            }
+            else if (hoveredUnselected.Count > 1)
+            {
+                foreach (SelectionBlueprint<T> blueprint in ApplySelectionOrder(hoveredUnselected))
+                {
+                    if (runForBlueprint(blueprint))
+                        return true;
+                }
             }
 
             return false;

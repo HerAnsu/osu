@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Linq;
@@ -128,6 +128,30 @@ namespace osu.Game.Tests.Visual.Editing
             });
 
             AddAssert("two timeline blueprints present", () => Editor.ChildrenOfType<TimelineHitObjectBlueprint>().Count() == 2);
+        }
+
+        [Test]
+        public void TestSingleHoveredObjectSelectedAmongManyAlive()
+        {
+            AddStep("add scattered circles", () =>
+            {
+                for (int i = 0; i < 5; i++)
+                    EditorBeatmap.Add(createHitCircle(50, new Vector2(100 + i * 50, 150)));
+            });
+
+            AddStep("click on 3rd circle", () =>
+            {
+                var hitObjectContainer = Editor.ChildrenOfType<HitObjectContainer>().Single();
+                var pos = hitObjectContainer.ToScreenSpace(new Vector2(100 + 2 * 50, 150));
+                InputManager.MoveMouseTo(pos);
+                InputManager.Click(MouseButton.Left);
+            });
+
+            AddAssert("3rd circle selected", () =>
+            {
+                var blueprint = Editor.ChildrenOfType<HitCircleSelectionBlueprint>().SingleOrDefault(b => b.IsSelected);
+                return blueprint != null && ((HitCircle)blueprint.Item).Position.X == 200;
+            });
         }
 
         private HitCircle createHitCircle(double startTime, Vector2 position) => new HitCircle
