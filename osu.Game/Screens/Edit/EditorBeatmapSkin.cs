@@ -87,6 +87,22 @@ namespace osu.Game.Screens.Edit
 
         #endregion
 
+        private static readonly string[] possible_prefixes =
+        [
+            $@"{HitSampleInfo.BANK_NORMAL}-{HitSampleInfo.HIT_NORMAL}",
+            $@"{HitSampleInfo.BANK_SOFT}-{HitSampleInfo.HIT_NORMAL}",
+            $@"{HitSampleInfo.BANK_DRUM}-{HitSampleInfo.HIT_NORMAL}",
+            $@"{HitSampleInfo.BANK_NORMAL}-{HitSampleInfo.HIT_WHISTLE}",
+            $@"{HitSampleInfo.BANK_SOFT}-{HitSampleInfo.HIT_WHISTLE}",
+            $@"{HitSampleInfo.BANK_DRUM}-{HitSampleInfo.HIT_WHISTLE}",
+            $@"{HitSampleInfo.BANK_NORMAL}-{HitSampleInfo.HIT_FINISH}",
+            $@"{HitSampleInfo.BANK_SOFT}-{HitSampleInfo.HIT_FINISH}",
+            $@"{HitSampleInfo.BANK_DRUM}-{HitSampleInfo.HIT_FINISH}",
+            $@"{HitSampleInfo.BANK_NORMAL}-{HitSampleInfo.HIT_CLAP}",
+            $@"{HitSampleInfo.BANK_SOFT}-{HitSampleInfo.HIT_CLAP}",
+            $@"{HitSampleInfo.BANK_DRUM}-{HitSampleInfo.HIT_CLAP}"
+        ];
+
         #region Sample sets
 
         public record SampleSet(int SampleSetIndex, string Name)
@@ -101,7 +117,19 @@ namespace osu.Game.Screens.Edit
             public HashSet<string> Filenames = [];
 
             public string? FindSampleIfExists(string sampleName, string bankName)
-                => Filenames.SingleOrDefault(f => f.StartsWith($@"{bankName}-{sampleName}{(SampleSetIndex > 1 ? SampleSetIndex : null)}", StringComparison.Ordinal));
+            {
+                string prefix = SampleSetIndex > 1
+                    ? $@"{bankName}-{sampleName}{SampleSetIndex}"
+                    : $@"{bankName}-{sampleName}";
+
+                foreach (string f in Filenames)
+                {
+                    if (f.StartsWith(prefix, StringComparison.Ordinal))
+                        return f;
+                }
+
+                return null;
+            }
 
             public virtual bool Equals(SampleSet? other) => SampleSetIndex == other?.SampleSetIndex;
             public override int GetHashCode() => SampleSetIndex;
@@ -109,11 +137,6 @@ namespace osu.Game.Screens.Edit
 
         public IEnumerable<SampleSet> GetAvailableSampleSets()
         {
-            string[] possibleSounds = HitSampleInfo.ALL_ADDITIONS.Prepend(HitSampleInfo.HIT_NORMAL).ToArray();
-            string[] possibleBanks = HitSampleInfo.ALL_BANKS;
-
-            string[] possiblePrefixes = possibleSounds.SelectMany(sound => possibleBanks.Select(bank => $@"{bank}-{sound}")).ToArray();
-
             Dictionary<int, SampleSet> sampleSets = new Dictionary<int, SampleSet>
             {
                 [1] = new SampleSet(1),
@@ -123,7 +146,7 @@ namespace osu.Game.Screens.Edit
             {
                 foreach (string sample in Skin.Samples.GetAvailableResources())
                 {
-                    foreach (string possiblePrefix in possiblePrefixes)
+                    foreach (string possiblePrefix in possible_prefixes)
                     {
                         if (!sample.StartsWith(possiblePrefix, StringComparison.Ordinal))
                             continue;
@@ -148,7 +171,9 @@ namespace osu.Game.Screens.Edit
                 }
             }
 
-            return sampleSets.OrderBy(i => i.Key).Select(i => i.Value);
+            var result = new List<SampleSet>(sampleSets.Values);
+            result.Sort((a, b) => a.SampleSetIndex.CompareTo(b.SampleSetIndex));
+            return result;
         }
 
         #endregion

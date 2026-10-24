@@ -156,5 +156,43 @@ namespace osu.Game.Tests.Editing
             // In-place updates should complete in under 50 ms (typically < 3 ms) without quadratic array copies
             Assert.That(elapsedMs, Is.LessThan(100));
         }
+
+        [Test]
+        public void TestBookmarksSortingAndDeduplication()
+        {
+            var editorBeatmap = createEditorBeatmap();
+
+            editorBeatmap.Bookmarks.AddRange(new[] { 5000, 1000, 3000, 1000, 2000, 5000 });
+
+            var underlying = editorBeatmap.PlayableBeatmap.Bookmarks;
+            Assert.That(underlying, Is.EqualTo(new[] { 1000, 2000, 3000, 5000 }));
+        }
+
+        [Test]
+        public void TestSliderVelocityPresetsSortingAndDeduplication()
+        {
+            var editorBeatmap = createEditorBeatmap();
+
+            editorBeatmap.SliderVelocityPresets.Clear();
+            editorBeatmap.SliderVelocityPresets.AddRange(new[] { 2.0, 1.0, 1.5, 1.0, 0.5, 2.0 });
+
+            var underlying = editorBeatmap.PlayableBeatmap.SliderVelocityPresets;
+            Assert.That(underlying, Is.EqualTo(new[] { 0.5, 1.0, 1.5, 2.0 }));
+        }
+
+        [Test]
+        public void TestBenchmarkBookmarksUpdates()
+        {
+            var editorBeatmap = createEditorBeatmap();
+            const int count = 2000;
+
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < count; i++)
+                editorBeatmap.Bookmarks.Add(i * 100);
+            sw.Stop();
+
+            Assert.That(sw.ElapsedMilliseconds, Is.LessThan(500), $"Adding {count} bookmarks took {sw.ElapsedMilliseconds} ms");
+            Assert.That(editorBeatmap.PlayableBeatmap.Bookmarks.Length, Is.EqualTo(count));
+        }
     }
 }

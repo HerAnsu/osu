@@ -134,13 +134,13 @@ namespace osu.Game.Screens.Edit
                 }
             });
 
-            Bookmarks = new BindableList<int>(playableBeatmap.Bookmarks.OrderBy(x => x).Distinct());
+            Bookmarks = new BindableList<int>(toSortedDistinctArray(playableBeatmap.Bookmarks));
             Bookmarks.BindCollectionChanged((_, _) =>
             {
                 BeginChange();
                 try
                 {
-                    playableBeatmap.Bookmarks = Bookmarks.OrderBy(x => x).Distinct().ToArray();
+                    playableBeatmap.Bookmarks = toSortedDistinctArray(Bookmarks);
                 }
                 finally
                 {
@@ -148,13 +148,13 @@ namespace osu.Game.Screens.Edit
                 }
             });
 
-            SliderVelocityPresets = new BindableList<double>(playableBeatmap.SliderVelocityPresets.OrderBy(x => x).Distinct());
+            SliderVelocityPresets = new BindableList<double>(toSortedDistinctArray(playableBeatmap.SliderVelocityPresets));
             SliderVelocityPresets.BindCollectionChanged((_, _) =>
             {
                 BeginChange();
                 try
                 {
-                    playableBeatmap.SliderVelocityPresets = SliderVelocityPresets.OrderBy(x => x).Distinct().ToArray();
+                    playableBeatmap.SliderVelocityPresets = toSortedDistinctArray(SliderVelocityPresets);
                 }
                 finally
                 {
@@ -846,6 +846,56 @@ namespace osu.Game.Screens.Edit
         }
 
         public int BeatDivisor => Math.Max(1, beatDivisor?.Value ?? 1);
+
+        private static int[] toSortedDistinctArray(IEnumerable<int> input)
+        {
+            if (input == null)
+                return Array.Empty<int>();
+
+            int[] array = input as int[] ?? input.ToArray();
+            if (array.Length <= 1)
+                return array.Length == 0 ? Array.Empty<int>() : (int[])array.Clone();
+
+            var result = (int[])array.Clone();
+            Array.Sort(result);
+            int uniqueCount = 1;
+            for (int i = 1; i < result.Length; i++)
+            {
+                if (result[i] != result[uniqueCount - 1])
+                    result[uniqueCount++] = result[i];
+            }
+
+            if (uniqueCount == result.Length)
+                return result;
+
+            Array.Resize(ref result, uniqueCount);
+            return result;
+        }
+
+        private static double[] toSortedDistinctArray(IEnumerable<double> input)
+        {
+            if (input == null)
+                return Array.Empty<double>();
+
+            double[] array = input as double[] ?? input.ToArray();
+            if (array.Length <= 1)
+                return array.Length == 0 ? Array.Empty<double>() : (double[])array.Clone();
+
+            var result = (double[])array.Clone();
+            Array.Sort(result);
+            int uniqueCount = 1;
+            for (int i = 1; i < result.Length; i++)
+            {
+                if (result[i] != result[uniqueCount - 1])
+                    result[uniqueCount++] = result[i];
+            }
+
+            if (uniqueCount == result.Length)
+                return result;
+
+            Array.Resize(ref result, uniqueCount);
+            return result;
+        }
 
         protected override void Dispose(bool isDisposing)
         {
