@@ -23,7 +23,8 @@ namespace osu.Game.Screens.Edit
         /// <summary>
         /// Kept for the purposes of reducing redundant regeneration of automatic breaks.
         /// </summary>
-        private HashSet<(double, double)> objectDurationCache = new HashSet<(double, double)>();
+        private readonly List<(double startWithPreempt, double endTime)> objectDurationCache = new List<(double, double)>();
+        private readonly List<double> breakEndsCache = new List<double>();
 
         public EditorBeatmapProcessor(EditorBeatmap beatmap, Ruleset ruleset)
         {
@@ -46,31 +47,67 @@ namespace osu.Game.Screens.Edit
 
         private void autoGenerateBreaks()
         {
-            var objectDuration = Beatmap.HitObjects.Select(ho => (ho.StartTime - ((ho as IHasTimePreempt)?.TimePreempt ?? 0), ho.GetEndTime())).ToHashSet();
+            var hitObjects = Beatmap.HitObjects;
+            int count = hitObjects.Count;
 
-            if (objectDuration.SetEquals(objectDurationCache))
+            bool changed = count != objectDurationCache.Count;
+
+            if (!changed)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var ho = hitObjects[i];
+                    double start = ho.StartTime - ((ho as IHasTimePreempt)?.TimePreempt ?? 0);
+                    double end = ho.GetEndTime();
+
+                    if (objectDurationCache[i] != (start, end))
+                    {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!changed)
                 return;
 
-            objectDurationCache = objectDuration;
+            objectDurationCache.Clear();
+            if (objectDurationCache.Capacity < count)
+                objectDurationCache.Capacity = count;
+
+            for (int i = 0; i < count; i++)
+            {
+                var ho = hitObjects[i];
+                double start = ho.StartTime - ((ho as IHasTimePreempt)?.TimePreempt ?? 0);
+                double end = ho.GetEndTime();
+                objectDurationCache.Add((start, end));
+            }
 
             Beatmap.Breaks.RemoveAll(b => b is not ManualBreakPeriod);
 
-            foreach (var manualBreak in Beatmap.Breaks.ToList())
+            if (Beatmap.Breaks.Count > 0)
             {
-                if (manualBreak.EndTime <= Beatmap.HitObjects.FirstOrDefault()?.StartTime
-                    || manualBreak.StartTime >= Beatmap.GetLastObjectTime()
-                    || Beatmap.HitObjects.Any(ho => ho.StartTime <= manualBreak.EndTime && ho.GetEndTime() >= manualBreak.StartTime))
+                double firstStartTime = count > 0 ? hitObjects[0].StartTime : double.PositiveInfinity;
+                double lastEndTime = count > 0 ? Beatmap.GetLastObjectTime() : double.NegativeInfinity;
+
+                for (int i = Beatmap.Breaks.Count - 1; i >= 0; i--)
                 {
-                    Beatmap.Breaks.Remove(manualBreak);
+                    var manualBreak = Beatmap.Breaks[i];
+                    if (manualBreak.EndTime <= firstStartTime
+                        || manualBreak.StartTime >= lastEndTime
+                        || anyHitObjectIntersects(hitObjects, manualBreak))
+                    {
+                        Beatmap.Breaks.RemoveAt(i);
+                    }
                 }
             }
 
             double currentMaxEndTime = double.MinValue;
 
-            for (int i = 1; i < Beatmap.HitObjects.Count; ++i)
+            for (int i = 1; i < count; ++i)
             {
-                var previousObject = Beatmap.HitObjects[i - 1];
-                var nextObject = Beatmap.HitObjects[i];
+                var previousObject = hitObjects[i - 1];
+                var nextObject = hitObjects[i];
 
                 // Keep track of the maximum end time encountered thus far.
                 // This handles cases like osu!mania's hold notes, which could have concurrent other objects after their start time.
@@ -99,32 +136,67 @@ namespace osu.Game.Screens.Edit
 
                 var breakPeriod = new BreakPeriod(breakStartTime, breakEndTime);
 
-                if (Beatmap.Breaks.Any(b => b.Intersects(breakPeriod)))
+                if (hasIntersectingBreak(Beatmap.Breaks, breakPeriod))
                     continue;
 
                 Beatmap.Breaks.Add(breakPeriod);
             }
         }
 
+        private static bool anyHitObjectIntersects(IReadOnlyList<HitObject> hitObjects, BreakPeriod breakPeriod)
+        {
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                var ho = hitObjects[i];
+                if (ho.StartTime > breakPeriod.EndTime)
+                    break;
+
+                if (ho.GetEndTime() >= breakPeriod.StartTime)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool hasIntersectingBreak(IList<BreakPeriod> breaks, BreakPeriod breakPeriod)
+        {
+            for (int i = 0; i < breaks.Count; i++)
+            {
+                if (breaks[i].Intersects(breakPeriod))
+                    return true;
+            }
+
+            return false;
+        }
+
         private void ensureNewComboAfterBreaks()
         {
-            var breakEnds = Beatmap.Breaks.Select(b => b.EndTime).OrderBy(t => t).ToList();
-
-            if (breakEnds.Count == 0)
+            var breaks = Beatmap.Breaks;
+            if (breaks.Count == 0)
                 return;
+
+            breakEndsCache.Clear();
+            for (int i = 0; i < breaks.Count; i++)
+                breakEndsCache.Add(breaks[i].EndTime);
+
+            breakEndsCache.Sort();
 
             int currentBreak = 0;
 
             IHasComboInformation? lastObj = null;
             bool comboInformationUpdateRequired = false;
 
-            foreach (var hitObject in Beatmap.HitObjects)
+            var hitObjects = Beatmap.HitObjects;
+            int count = hitObjects.Count;
+
+            for (int i = 0; i < count; i++)
             {
+                var hitObject = hitObjects[i];
                 if (hitObject is not IHasComboInformation hasCombo)
                     continue;
 
                 bool hadBreak = false;
-                while (currentBreak < breakEnds.Count && hitObject.StartTime >= breakEnds[currentBreak])
+                while (currentBreak < breakEndsCache.Count && hitObject.StartTime >= breakEndsCache[currentBreak])
                 {
                     hadBreak = true;
                     currentBreak += 1;

@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
@@ -126,7 +127,14 @@ namespace osu.Game.Screens.Edit.Compose.Components
             }
             else if (state == TernaryState.True)
             {
-                hitObject.Samples = hitObject.Samples.Select(s => s.Name == HitSampleInfo.HIT_NORMAL ? s.With(newBank: bankName, newEditorAutoBank: false) : s).ToList();
+                var currentSamples = hitObject.Samples;
+                var newSamples = new List<HitSampleInfo>(currentSamples.Count);
+                for (int i = 0; i < currentSamples.Count; i++)
+                {
+                    var s = currentSamples[i];
+                    newSamples.Add(s.Name == HitSampleInfo.HIT_NORMAL ? s.With(newBank: bankName, newEditorAutoBank: false) : s);
+                }
+                hitObject.Samples = newSamples;
 
                 if (PerformBeatmapUpdates)
                     editorBeatmap.Update(hitObject);
@@ -143,7 +151,14 @@ namespace osu.Game.Screens.Edit.Compose.Components
             }
             else if (state == TernaryState.True)
             {
-                hitObject.Samples = hitObject.Samples.Select(s => s.Name != HitSampleInfo.HIT_NORMAL ? s.With(newBank: bankName, newEditorAutoBank: false) : s).ToList();
+                var currentSamples = hitObject.Samples;
+                var newSamples = new List<HitSampleInfo>(currentSamples.Count);
+                for (int i = 0; i < currentSamples.Count; i++)
+                {
+                    var s = currentSamples[i];
+                    newSamples.Add(s.Name != HitSampleInfo.HIT_NORMAL ? s.With(newBank: bankName, newEditorAutoBank: false) : s);
+                }
+                hitObject.Samples = newSamples;
 
                 if (PerformBeatmapUpdates)
                     editorBeatmap.Update(hitObject);
@@ -188,40 +203,96 @@ namespace osu.Game.Screens.Edit.Compose.Components
         public void CopyStateFromPreviousObject()
         {
             var lastHitObject = getPreviousHitObject();
-            var lastHitNormal = lastHitObject?.Samples?.FirstOrDefault(o => o.Name == HitSampleInfo.HIT_NORMAL);
+            HitSampleInfo? lastHitNormal = null;
+
+            if (lastHitObject?.Samples != null)
+            {
+                var lastSamples = lastHitObject.Samples;
+                for (int i = 0; i < lastSamples.Count; i++)
+                {
+                    if (lastSamples[i].Name == HitSampleInfo.HIT_NORMAL)
+                    {
+                        lastHitNormal = lastSamples[i];
+                        break;
+                    }
+                }
+            }
 
             foreach (var hitObject in hitObjects)
             {
                 if (hitObject is IHasComboInformation comboInformation)
                     comboInformation.UpdateComboInformation(lastHitObject as IHasComboInformation);
 
+                var currentSamples = hitObject.Samples;
+                string normalBank = HitSampleInfo.BANK_SOFT;
+
                 if (automaticBankAssignment && lastHitNormal != null)
-                    // Inherit the bank from the previous hit object
-                    hitObject.Samples = hitObject.Samples.Select(s => s.Name == HitSampleInfo.HIT_NORMAL ? s.With(newBank: lastHitNormal.Bank, newEditorAutoBank: true) : s).ToList();
+                {
+                    normalBank = lastHitNormal.Bank;
+                }
                 else
-                    // There is no previous object to derive from, so ensure that `EditorAutoBank` flag is definitively turned off for the normal samples
-                    hitObject.Samples = hitObject.Samples.Select(s => s.Name == HitSampleInfo.HIT_NORMAL ? s.With(newEditorAutoBank: false) : s).ToList();
-
-                if (lastHitNormal != null)
                 {
-                    // Inherit the volume and sample set info from the previous hit object
-                    hitObject.Samples = hitObject.Samples.Select(s => s.With(
-                        newVolume: lastHitNormal.Volume,
-                        newSuffix: lastHitNormal.Suffix,
-                        newUseBeatmapSamples: lastHitNormal.UseBeatmapSamples)).ToList();
+                    for (int i = 0; i < currentSamples.Count; i++)
+                    {
+                        if (currentSamples[i].Name == HitSampleInfo.HIT_NORMAL)
+                        {
+                            normalBank = currentSamples[i].Bank;
+                            break;
+                        }
+                    }
                 }
 
-                if (automaticAdditionBankAssignment)
+                var updatedSamples = new List<HitSampleInfo>(currentSamples.Count);
+
+                for (int i = 0; i < currentSamples.Count; i++)
                 {
-                    string bank = hitObject.Samples.FirstOrDefault(s => s.Name == HitSampleInfo.HIT_NORMAL)?.Bank ?? HitSampleInfo.BANK_SOFT;
-                    hitObject.Samples = hitObject.Samples.Select(s => s.Name != HitSampleInfo.HIT_NORMAL ? s.With(newBank: bank, newEditorAutoBank: true) : s).ToList();
+                    var s = currentSamples[i];
+
+                    string newBank = s.Bank;
+                    bool newAutoBank = s.EditorAutoBank;
+
+                    if (s.Name == HitSampleInfo.HIT_NORMAL)
+                    {
+                        if (automaticBankAssignment && lastHitNormal != null)
+                        {
+                            newBank = lastHitNormal.Bank;
+                            newAutoBank = true;
+                        }
+                        else
+                        {
+                            newAutoBank = false;
+                        }
+                    }
+                    else if (automaticAdditionBankAssignment)
+                    {
+                        newBank = normalBank;
+                        newAutoBank = true;
+                    }
+
+                    int newVolume = lastHitNormal?.Volume ?? s.Volume;
+                    string? newSuffix = lastHitNormal != null ? lastHitNormal.Suffix : s.Suffix;
+                    bool newUseBeatmapSamples = lastHitNormal != null ? lastHitNormal.UseBeatmapSamples : s.UseBeatmapSamples;
+
+                    updatedSamples.Add(s.With(
+                        newBank: newBank,
+                        newVolume: newVolume,
+                        newEditorAutoBank: newAutoBank,
+                        newSuffix: newSuffix,
+                        newUseBeatmapSamples: newUseBeatmapSamples));
                 }
+
+                hitObject.Samples = updatedSamples;
 
                 if (hitObject is IHasRepeats hasRepeats)
                 {
                     // Make sure all the node samples are identical to the hit object's samples
                     for (int i = 0; i < hasRepeats.NodeSamples.Count; i++)
-                        hasRepeats.NodeSamples[i] = hitObject.Samples.Select(o => o.With()).ToList();
+                    {
+                        var node = new List<HitSampleInfo>(updatedSamples.Count);
+                        for (int j = 0; j < updatedSamples.Count; j++)
+                            node.Add(updatedSamples[j].With());
+                        hasRepeats.NodeSamples[i] = node;
+                    }
                 }
 
                 if (PerformBeatmapUpdates)

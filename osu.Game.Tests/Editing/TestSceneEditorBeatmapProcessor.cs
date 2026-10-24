@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System.Diagnostics;
 using NUnit.Framework;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
@@ -618,6 +619,57 @@ namespace osu.Game.Tests.Editing
                 Assert.That(((HitCircle)beatmap.HitObjects[0]).ComboIndex, Is.EqualTo(1));
                 Assert.That(((HitCircle)beatmap.HitObjects[1]).ComboIndex, Is.EqualTo(2));
             });
+        }
+
+        [Test]
+        public void TestPostProcessPerformanceBenchmark()
+        {
+            var controlPoints = new ControlPointInfo();
+            controlPoints.Add(0, new TimingControlPoint { BeatLength = 500 });
+            var beatmap = new EditorBeatmap(new Beatmap
+            {
+                ControlPointInfo = controlPoints,
+                BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo },
+            });
+
+            for (int i = 0; i < 3000; i++)
+                beatmap.Add(new HitCircle { StartTime = i * 200 });
+
+            var beatmapProcessor = new EditorBeatmapProcessor(beatmap, new OsuRuleset());
+            beatmapProcessor.PreProcess();
+            beatmapProcessor.PostProcess();
+
+            var sw = Stopwatch.StartNew();
+            for (int iter = 0; iter < 100; iter++)
+            {
+                beatmapProcessor.PostProcess();
+            }
+            sw.Stop();
+
+            TestContext.Out.WriteLine($"[Benchmark] 100 PostProcess calls over 3,000 objects took {sw.ElapsedMilliseconds} ms");
+            Assert.That(sw.ElapsedMilliseconds, Is.LessThan(200));
+        }
+
+        [Test]
+        public void TestEditorBeatmapClearPerformanceBenchmark()
+        {
+            var beatmap = new EditorBeatmap(new Beatmap
+            {
+                BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo },
+            });
+
+            for (int i = 0; i < 5000; i++)
+                beatmap.Add(new HitCircle { StartTime = i * 100 });
+
+            Assert.That(beatmap.HitObjects, Has.Count.EqualTo(5000));
+
+            var sw = Stopwatch.StartNew();
+            beatmap.Clear();
+            sw.Stop();
+
+            TestContext.Out.WriteLine($"[Benchmark] Clear() of 5,000 objects took {sw.ElapsedMilliseconds} ms");
+            Assert.That(beatmap.HitObjects, Has.Count.EqualTo(0));
+            Assert.That(sw.ElapsedMilliseconds, Is.LessThan(100));
         }
     }
 }

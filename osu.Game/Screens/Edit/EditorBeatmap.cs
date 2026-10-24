@@ -504,12 +504,15 @@ namespace osu.Game.Screens.Edit
         /// <param name="hitObjects">The <see cref="HitObject"/>s to remove.</param>
         public void RemoveRange(IEnumerable<HitObject> hitObjects)
         {
-            var objectsToRemove = hitObjects.ToArray();
+            var objectsToRemove = hitObjects as IReadOnlyList<HitObject> ?? hitObjects.ToArray();
+            if (objectsToRemove.Count == 0)
+                return;
+
             BeginChange();
             try
             {
-                foreach (var h in objectsToRemove)
-                    Remove(h);
+                for (int i = 0; i < objectsToRemove.Count; i++)
+                    Remove(objectsToRemove[i]);
             }
             finally
             {
@@ -613,7 +616,22 @@ namespace osu.Game.Screens.Edit
         /// <summary>
         /// Clears all <see cref="HitObjects"/> from this <see cref="EditorBeatmap"/>.
         /// </summary>
-        public void Clear() => RemoveRange(HitObjects.ToArray());
+        public void Clear()
+        {
+            if (mutableHitObjects.Count == 0)
+                return;
+
+            BeginChange();
+            try
+            {
+                for (int i = mutableHitObjects.Count - 1; i >= 0; i--)
+                    RemoveAt(i);
+            }
+            finally
+            {
+                EndChange();
+            }
+        }
 
         private void processHitObject(HitObject hitObject) => hitObject.ApplyDefaults(ControlPointInfo, PlayableBeatmap.Difficulty);
 
