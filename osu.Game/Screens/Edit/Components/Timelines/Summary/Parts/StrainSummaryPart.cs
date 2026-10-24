@@ -19,6 +19,7 @@ using osu.Game.Extensions;
 using osu.Game.Graphics;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Overlays;
+using osuTK.Graphics;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Objects;
 
@@ -70,12 +71,27 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
         private void updateGraphColour()
         {
             var starRating = EditorBeatmap?.BeatmapInfo?.StarRating ?? 0;
-            var accentColour = starRating > 0 ? colours.ForStarDifficulty(starRating) : colours.Orange1;
+            var baseColour = starRating > 0 ? colours.ForStarDifficulty(starRating) : colours.Orange1;
 
-            graph.Colour = ColourInfo.GradientVertical(
-                accentColour.Opacity(0.55f),
-                accentColour.Opacity(0.04f)
+            // Ensure color has radiant perceptual luminance so dark indigo/violet star ratings pop on dark background
+            float maxChannel = Math.Max(baseColour.R, Math.Max(baseColour.G, baseColour.B));
+            float boost = maxChannel < 0.75f ? 0.88f / Math.Max(0.15f, maxChannel) : 1.0f;
+
+            Color4 vibrantColour = new Color4(
+                Math.Clamp(baseColour.R * boost, 0f, 1f),
+                Math.Clamp(baseColour.G * boost, 0f, 1f),
+                Math.Clamp(baseColour.B * boost, 0f, 1f),
+                1f
             );
+
+            // Glowing vertical gradient: bright luminous body fading into background
+            graph.Colour = ColourInfo.GradientVertical(
+                vibrantColour.Opacity(0.50f),
+                vibrantColour.Opacity(0.03f)
+            );
+
+            // Highlighted razor-sharp neon cap along the waveform crest
+            graph.CapColour = vibrantColour.Opacity(0.95f);
         }
 
         protected override void LoadBeatmap(EditorBeatmap beatmap)
@@ -173,9 +189,36 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                 for (int i = 0; i < peaks.Length; i++)
                 {
                     float val = (float)peaks[i];
-                    displayValues[i] = val;
                     if (val > maxStrain)
                         maxStrain = val;
+                }
+
+                if (maxStrain > 0)
+                {
+                    // 1. Gaussian envelope smoothing filter (radius = 4, sigma = 1.8) to eliminate noisy micro-teeth
+                    // while faithfully preserving the macro rhythmic contours of bursts, drops, and density peaks.
+                    float[] smoothed = new float[peaks.Length];
+                    for (int i = 0; i < peaks.Length; i++)
+                    {
+                        float sum = 0;
+                        float weightSum = 0;
+                        for (int k = -4; k <= 4; k++)
+                        {
+                            int idx = Math.Clamp(i + k, 0, peaks.Length - 1);
+                            float weight = MathF.Exp(-0.5f * (k * k) / (1.8f * 1.8f));
+                            sum += (float)peaks[idx] * weight;
+                            weightSum += weight;
+                        }
+                        smoothed[i] = sum / weightSum;
+                    }
+
+                    // 2. Power-law perceptual scaling (x^0.75) to gracefully balance the extreme dynamic range of osu! strains,
+                    // allowing musical verses and buildups to remain distinct while enabling intense drops to soar across the timeline.
+                    for (int i = 0; i < peaks.Length; i++)
+                    {
+                        float norm = smoothed[i] / maxStrain;
+                        displayValues[i] = norm > 0 ? MathF.Pow(norm, 0.75f) * maxStrain : 0;
+                    }
                 }
 
                 Scheduler.Add(() =>
@@ -184,7 +227,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
                     updateGraphColour();
                     currentStrainValues = displayValues;
-                    graph.MaxValue = Math.Max(1.0f, maxStrain * 1.15f);
+                    graph.MaxValue = Math.Max(1.0f, maxStrain * 1.06f);
                     graph.Values = displayValues;
                 });
             }
@@ -200,13 +243,13 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
         protected override bool OnHover(HoverEvent e)
         {
-            graph.FadeTo(0.85f, 200, Easing.OutQuint);
+            graph.FadeTo(1.0f, 200, Easing.OutQuint);
             return base.OnHover(e);
         }
 
         protected override void OnHoverLost(HoverLostEvent e)
         {
-            graph.FadeTo(0.5f, 200, Easing.OutQuint);
+            graph.FadeTo(0.6f, 200, Easing.OutQuint);
             base.OnHoverLost(e);
         }
 

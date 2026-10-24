@@ -40,6 +40,26 @@ namespace osu.Game.Graphics.UserInterface
             }
         }
 
+        private osu.Framework.Graphics.Colour.ColourInfo? capColour;
+
+        /// <summary>
+        /// An optional colour drawn as a highlighted cap along the edge of each bar.
+        /// </summary>
+        public osu.Framework.Graphics.Colour.ColourInfo? CapColour
+        {
+            get => capColour;
+            set
+            {
+                if (!capColour.HasValue && !value.HasValue)
+                    return;
+                if (capColour.HasValue && value.HasValue && capColour.Value.Equals(value.Value))
+                    return;
+
+                capColour = value;
+                Invalidate(Invalidation.DrawNode);
+            }
+        }
+
         private readonly BarsInfo bars = new BarsInfo();
 
         /// <summary>
@@ -117,6 +137,7 @@ namespace osu.Game.Graphics.UserInterface
             private Vector2 drawSize;
             private BarDirection direction;
             private float barBreadth;
+            private osu.Framework.Graphics.Colour.ColourInfo? capColour;
 
             private readonly List<float> lengths = new List<float>();
 
@@ -129,6 +150,7 @@ namespace osu.Game.Graphics.UserInterface
                 drawSize = Source.DrawSize;
                 direction = Source.direction;
                 barBreadth = Source.bars.Breadth;
+                capColour = Source.capColour;
 
                 lengths.Clear();
                 lengths.AddRange(Source.bars.InstantaneousLengths);
@@ -172,6 +194,19 @@ namespace osu.Game.Graphics.UserInterface
                                         Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y + barHeight), matrix)
                                     ),
                                     colour);
+
+                                if (capColour.HasValue && barHeight > 2.0f)
+                                {
+                                    renderer.DrawQuad(
+                                        texture,
+                                        new Quad(
+                                            Vector2Extensions.Transform(topLeft, matrix),
+                                            Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y), matrix),
+                                            Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + 2.0f), matrix),
+                                            Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y + 2.0f), matrix)
+                                        ),
+                                        capColour.Value);
+                                }
                             }
                         }
                         break;
