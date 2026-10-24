@@ -131,6 +131,59 @@ namespace osu.Game.Tests.Beatmaps.Formats
             }
         }
 
+        [Test]
+        public void TestEncodeManiaHoldNoteWithCombo()
+        {
+            var beatmap = new Beatmap
+            {
+                BeatmapInfo =
+                {
+                    Ruleset = new ManiaRuleset().RulesetInfo
+                },
+                HitObjects =
+                {
+                    new TestComboHoldNote
+                    {
+                        StartTime = 1000,
+                        Duration = 500,
+                        NewCombo = true,
+                        ComboOffset = 2
+                    }
+                }
+            };
+
+            var encoded = EncodeToLegacy(new BeatmapComponents(beatmap, new TestLegacySkin(beatmaps_resource_store, string.Empty), new Storyboard()));
+
+            using (var reader = new StreamReader(new MemoryStream(encoded.ToArray())))
+            {
+                string text = reader.ReadToEnd();
+                // Even with combo flags set, hold notes must write endTime with ':' separator
+                Assert.That(text, Does.Contain(",1500:0:0:0:100:"));
+            }
+        }
+
+        [Test]
+        public void TestEncodeNullBookmarks()
+        {
+            var beatmap = new Beatmap
+            {
+                Bookmarks = null!
+            };
+
+            Assert.DoesNotThrow(() =>
+            {
+                using var ms = new MemoryStream();
+                using var writer = new StreamWriter(ms);
+                new LegacyBeatmapEncoder(beatmap, null, null).Encode(writer);
+            });
+        }
+
+        private class TestComboHoldNote : osu.Game.Rulesets.Mania.Objects.HoldNote, IHasCombo
+        {
+            public bool NewCombo { get; set; }
+            public int ComboOffset { get; set; }
+        }
+
         [TestCaseSource(nameof(allBeatmaps))]
         public void TestEncodeDecodeStabilityDoubleConvert(string name)
         {

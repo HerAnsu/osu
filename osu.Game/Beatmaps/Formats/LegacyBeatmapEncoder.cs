@@ -55,7 +55,7 @@ namespace osu.Game.Beatmaps.Formats
 
         public void Encode(TextWriter writer)
         {
-            writer.WriteLine($"osu file format v{FIRST_LAZER_VERSION}");
+            writer.WriteLine("osu file format v" + FIRST_LAZER_VERSION);
 
             writer.WriteLine();
             handleGeneral(writer);
@@ -105,7 +105,12 @@ namespace osu.Game.Beatmaps.Formats
             writer.WriteLine();
 
             writer.Write("SampleSet: ");
-            switch (toLegacySampleBank(((beatmap.ControlPointInfo as LegacyControlPointInfo)?.SamplePoints.FirstOrDefault() ?? SampleControlPoint.DEFAULT).SampleBank))
+            var legacyControlPointInfo = beatmap.ControlPointInfo as LegacyControlPointInfo;
+            SampleControlPoint initialSamplePoint = legacyControlPointInfo != null && legacyControlPointInfo.SamplePoints.Count > 0
+                ? legacyControlPointInfo.SamplePoints[0]
+                : SampleControlPoint.DEFAULT;
+
+            switch (toLegacySampleBank(initialSamplePoint.SampleBank))
             {
                 case LegacySampleBank.Normal:
                     writer.WriteLine("Normal");
@@ -160,7 +165,7 @@ namespace osu.Game.Beatmaps.Formats
         {
             writer.WriteLine("[Editor]");
 
-            if (beatmap.Bookmarks.Length > 0)
+            if (beatmap.Bookmarks != null && beatmap.Bookmarks.Length > 0)
             {
                 writer.Write("Bookmarks: ");
                 for (int i = 0; i < beatmap.Bookmarks.Length; i++)
@@ -335,12 +340,20 @@ namespace osu.Game.Beatmaps.Formats
         private void handleControlPoints(TextWriter writer)
         {
             var legacyControlPoints = new LegacyControlPointInfo();
-            foreach (var point in beatmap.ControlPointInfo.AllControlPoints)
-                legacyControlPoints.Add(sanitizeTime(point.Time), point.DeepClone());
+            var controlPointGroups = beatmap.ControlPointInfo.Groups;
+            for (int i = 0; i < controlPointGroups.Count; i++)
+            {
+                var cps = controlPointGroups[i].ControlPoints;
+                for (int j = 0; j < cps.Count; j++)
+                {
+                    var point = cps[j];
+                    legacyControlPoints.Add(sanitizeTime(point.Time), point.DeepClone());
+                }
+            }
 
             writer.WriteLine("[TimingPoints]");
 
-            SampleControlPoint? lastRelevantSamplePoint = null;
+            LegacyBeatmapDecoder.LegacySampleControlPoint? lastRelevantSamplePoint = null;
             DifficultyControlPoint? lastRelevantDifficultyPoint = null;
 
             // In osu!taiko and osu!mania, a scroll speed is stored as "slider velocity" in legacy formats.
@@ -459,37 +472,26 @@ namespace osu.Game.Beatmaps.Formats
 
             void outputControlPointAt(LegacyControlPointProperties controlPoint, bool isTimingPoint)
             {
-                Span<char> span = stackalloc char[64];
-                int pos = 0;
-                controlPoint.TimingSignature.TryFormat(span[pos..], out int written, provider: CultureInfo.InvariantCulture);
-                pos += written;
-                span[pos++] = ',';
-                controlPoint.SampleBank.TryFormat(span[pos..], out written, provider: CultureInfo.InvariantCulture);
-                pos += written;
-                span[pos++] = ',';
-                controlPoint.CustomSampleBank.TryFormat(span[pos..], out written, provider: CultureInfo.InvariantCulture);
-                pos += written;
-                span[pos++] = ',';
-                controlPoint.SampleVolume.TryFormat(span[pos..], out written, provider: CultureInfo.InvariantCulture);
-                pos += written;
-                span[pos++] = ',';
-                span[pos++] = isTimingPoint ? '1' : '0';
-                span[pos++] = ',';
-                ((int)controlPoint.EffectFlags).TryFormat(span[pos..], out written, provider: CultureInfo.InvariantCulture);
-                pos += written;
-                writer.WriteLine(span[..pos]);
+                writeInt(writer, controlPoint.TimingSignature, ',');
+                writeInt(writer, controlPoint.SampleBank, ',');
+                writeInt(writer, controlPoint.CustomSampleBank, ',');
+                writeInt(writer, controlPoint.SampleVolume, ',');
+                writer.Write(isTimingPoint ? "1," : "0,");
+                writeInt(writer, (int)controlPoint.EffectFlags);
+                writer.WriteLine();
             }
 
-            void collectDifficultyControlPoints(IEnumerable<HitObject> hitObjects, List<DifficultyPointCandidate> list)
+            void collectDifficultyControlPoints(IReadOnlyList<HitObject> hitObjects, List<DifficultyPointCandidate> list)
             {
-                foreach (var hitObject in hitObjects)
+                for (int i = 0; i < hitObjects.Count; i++)
                 {
+                    var hitObject = hitObjects[i];
                     if (hitObject is IHasSliderVelocity hasSliderVelocity)
-                        list.Add(new DifficultyPointCandidate(sanitizeTime(hitObject.StartTime), hasSliderVelocity.SliderVelocityMultiplier));
+                        list.Add(new DifficultyPointCandidate(sanitizeTime(hitObject.StartTime), hasSliderVelocity.SliderVelocityMultiplier, list.Count));
                 }
             }
 
-            void extractDifficultyControlPoints(IEnumerable<HitObject> hitObjects)
+            void extractDifficultyControlPoints(IReadOnlyList<HitObject> hitObjects)
             {
                 if (scrollSpeedEncodedAsSliderVelocity)
                     return;
@@ -497,8 +499,15 @@ namespace osu.Game.Beatmaps.Formats
                 var difficultyPoints = new List<DifficultyPointCandidate>();
                 collectDifficultyControlPoints(hitObjects, difficultyPoints);
 
-                foreach (var candidate in difficultyPoints.OrderBy(dp => dp.Time))
+                difficultyPoints.Sort(static (a, b) =>
                 {
+                    int cmp = a.Time.CompareTo(b.Time);
+                    return cmp != 0 ? cmp : a.Index.CompareTo(b.Index);
+                });
+
+                for (int i = 0; i < difficultyPoints.Count; i++)
+                {
+                    var candidate = difficultyPoints[i];
                     if (lastRelevantDifficultyPoint != null
                         && lastRelevantDifficultyPoint.GenerateTicks
                         && lastRelevantDifficultyPoint.SliderVelocity == candidate.SliderVelocity)
@@ -512,10 +521,11 @@ namespace osu.Game.Beatmaps.Formats
                 }
             }
 
-            void collectSampleControlPoints(IEnumerable<HitObject> hitObjects, List<SamplePointCandidate> targetList)
+            void collectSampleControlPoints(IReadOnlyList<HitObject> hitObjects, List<SamplePointCandidate> targetList)
             {
-                foreach (var hitObject in hitObjects)
+                for (int idx = 0; idx < hitObjects.Count; idx++)
                 {
+                    var hitObject = hitObjects[idx];
                     if (hitObject is IHasRepeats hasNodeSamples)
                     {
                         double spanDuration = hasNodeSamples.Duration / hasNodeSamples.SpanCount();
@@ -525,15 +535,15 @@ namespace osu.Game.Beatmaps.Formats
                             double nodeTime = sanitizeTime(hitObject.StartTime + i * spanDuration);
 
                             if (hasNodeSamples.NodeSamples[i].Count > 0)
-                                targetList.Add(createSamplePointCandidateFor(nodeTime, hasNodeSamples.NodeSamples[i]));
+                                targetList.Add(createSamplePointCandidateFor(nodeTime, hasNodeSamples.NodeSamples[i], targetList.Count));
 
                             if (spanDuration > LegacyBeatmapDecoder.CONTROL_POINT_LENIENCY + 1 && hitObject.Samples.Count > 0 && i < hasNodeSamples.NodeSamples.Count - 1)
-                                targetList.Add(createSamplePointCandidateFor(nodeTime + LegacyBeatmapDecoder.CONTROL_POINT_LENIENCY + 1, hitObject.Samples));
+                                targetList.Add(createSamplePointCandidateFor(nodeTime + LegacyBeatmapDecoder.CONTROL_POINT_LENIENCY + 1, hitObject.Samples, targetList.Count));
                         }
                     }
                     else if (hitObject.Samples.Count > 0)
                     {
-                        targetList.Add(createSamplePointCandidateFor(sanitizeTime(hitObject.GetEndTime()), hitObject.Samples));
+                        targetList.Add(createSamplePointCandidateFor(sanitizeTime(hitObject.GetEndTime()), hitObject.Samples, targetList.Count));
                     }
 
                     if (hitObject.NestedHitObjects.Count > 0)
@@ -541,7 +551,7 @@ namespace osu.Game.Beatmaps.Formats
                 }
             }
 
-            SamplePointCandidate createSamplePointCandidateFor(double time, IList<HitSampleInfo> samples)
+            SamplePointCandidate createSamplePointCandidateFor(double time, IList<HitSampleInfo> samples, int index)
             {
                 int volume = int.MinValue;
                 string? normalBank = null;
@@ -567,8 +577,8 @@ namespace osu.Game.Beatmaps.Formats
                             break;
 
                         default:
-                            if (int.TryParse(s.Suffix, out int index))
-                                sCustomIndex = index;
+                            if (int.TryParse(s.Suffix, out int customIdx))
+                                sCustomIndex = customIdx;
                             else
                                 sCustomIndex = s.UseBeatmapSamples ? 1 : -1;
                             break;
@@ -580,20 +590,27 @@ namespace osu.Game.Beatmaps.Formats
 
                 string bank = normalBank ?? firstBank ?? string.Empty;
 
-                return new SamplePointCandidate(time, volume, bank, customIndex);
+                return new SamplePointCandidate(time, volume, bank, customIndex, index);
             }
 
-            void extractSampleControlPoints(IEnumerable<HitObject> hitObjects)
+            void extractSampleControlPoints(IReadOnlyList<HitObject> hitObjects)
             {
                 var samplePoints = new List<SamplePointCandidate>();
                 collectSampleControlPoints(hitObjects, samplePoints);
 
-                foreach (var candidate in samplePoints.OrderBy(sp => sp.Time))
+                samplePoints.Sort(static (a, b) =>
                 {
+                    int cmp = a.Time.CompareTo(b.Time);
+                    return cmp != 0 ? cmp : a.Index.CompareTo(b.Index);
+                });
+
+                for (int i = 0; i < samplePoints.Count; i++)
+                {
+                    var candidate = samplePoints[i];
                     if (lastRelevantSamplePoint != null
                         && lastRelevantSamplePoint.SampleVolume == candidate.Volume
                         && string.Equals(lastRelevantSamplePoint.SampleBank, candidate.Bank, StringComparison.Ordinal)
-                        && (lastRelevantSamplePoint is not LegacyBeatmapDecoder.LegacySampleControlPoint legacyLast || legacyLast.CustomSampleBank == candidate.CustomSampleBank))
+                        && lastRelevantSamplePoint.CustomSampleBank == candidate.CustomSampleBank)
                     {
                         continue;
                     }
@@ -655,11 +672,12 @@ namespace osu.Game.Beatmaps.Formats
         {
             writer.WriteLine("[HitObjects]");
 
-            if (beatmap.HitObjects.Count == 0)
+            var hitObjects = beatmap.HitObjects;
+            if (hitObjects == null || hitObjects.Count == 0)
                 return;
 
-            for (int i = 0; i < beatmap.HitObjects.Count; i++)
-                handleHitObject(writer, beatmap.HitObjects[i]);
+            for (int i = 0; i < hitObjects.Count; i++)
+                handleHitObject(writer, hitObjects[i]);
         }
 
         private void handleHitObject(TextWriter writer, HitObject hitObject)
@@ -747,7 +765,7 @@ namespace osu.Game.Beatmaps.Formats
                 // Backwards compatibility with stable is handled by `LegacyBeatmapExporter` and `BezierConverter.ConvertToModernBezier()`.
                 if (point.Type != null)
                 {
-                    switch (point.Type?.Type)
+                    switch (point.Type.Value.Type)
                     {
                         case SplineType.BSpline:
                             if (point.Type.Value.Degree > 0)
@@ -818,7 +836,7 @@ namespace osu.Game.Beatmaps.Formats
             var endTimeData = (IHasDuration)hitObject;
             var type = getObjectType(hitObject);
 
-            char suffix = type == LegacyHitObjectType.Hold ? ':' : ',';
+            char suffix = (type & LegacyHitObjectType.Hold) != 0 ? ':' : ',';
             writeDouble(writer, sanitizeTime(endTimeData.EndTime), suffix);
         }
 
@@ -873,13 +891,6 @@ namespace osu.Game.Beatmaps.Formats
                 writeInt(writer, volume, ':');
                 writer.Write(sampleFilename);
             }
-        }
-
-        private string getSampleBank(IList<HitSampleInfo> samples, bool banksOnly = false)
-        {
-            using var sw = new StringWriter();
-            writeSampleBank(sw, samples, banksOnly);
-            return sw.ToString();
         }
 
         private static LegacyHitSoundType toLegacyHitSoundType(IList<HitSampleInfo> samples)
@@ -940,7 +951,7 @@ namespace osu.Game.Beatmaps.Formats
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void writeInt(TextWriter writer, int value)
         {
-            Span<char> span = stackalloc char[16];
+            Span<char> span = stackalloc char[32];
             if (value.TryFormat(span, out int charsWritten, provider: CultureInfo.InvariantCulture))
                 writer.Write(span[..charsWritten]);
             else
@@ -950,8 +961,8 @@ namespace osu.Game.Beatmaps.Formats
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void writeInt(TextWriter writer, int value, char delimiter)
         {
-            Span<char> span = stackalloc char[16];
-            if (value.TryFormat(span, out int charsWritten, provider: CultureInfo.InvariantCulture))
+            Span<char> span = stackalloc char[32];
+            if (value.TryFormat(span[..^1], out int charsWritten, provider: CultureInfo.InvariantCulture))
             {
                 span[charsWritten] = delimiter;
                 writer.Write(span[..(charsWritten + 1)]);
@@ -966,7 +977,7 @@ namespace osu.Game.Beatmaps.Formats
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void writeFloat(TextWriter writer, float value)
         {
-            Span<char> span = stackalloc char[32];
+            Span<char> span = stackalloc char[64];
             if (value.TryFormat(span, out int charsWritten, provider: CultureInfo.InvariantCulture))
                 writer.Write(span[..charsWritten]);
             else
@@ -976,8 +987,8 @@ namespace osu.Game.Beatmaps.Formats
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void writeFloat(TextWriter writer, float value, char delimiter)
         {
-            Span<char> span = stackalloc char[32];
-            if (value.TryFormat(span, out int charsWritten, provider: CultureInfo.InvariantCulture))
+            Span<char> span = stackalloc char[64];
+            if (value.TryFormat(span[..^1], out int charsWritten, provider: CultureInfo.InvariantCulture))
             {
                 span[charsWritten] = delimiter;
                 writer.Write(span[..(charsWritten + 1)]);
@@ -992,7 +1003,7 @@ namespace osu.Game.Beatmaps.Formats
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void writeDouble(TextWriter writer, double value)
         {
-            Span<char> span = stackalloc char[32];
+            Span<char> span = stackalloc char[64];
             if (value.TryFormat(span, out int charsWritten, provider: CultureInfo.InvariantCulture))
                 writer.Write(span[..charsWritten]);
             else
@@ -1002,8 +1013,8 @@ namespace osu.Game.Beatmaps.Formats
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void writeDouble(TextWriter writer, double value, char delimiter)
         {
-            Span<char> span = stackalloc char[32];
-            if (value.TryFormat(span, out int charsWritten, provider: CultureInfo.InvariantCulture))
+            Span<char> span = stackalloc char[64];
+            if (value.TryFormat(span[..^1], out int charsWritten, provider: CultureInfo.InvariantCulture))
             {
                 span[charsWritten] = delimiter;
                 writer.Write(span[..(charsWritten + 1)]);
@@ -1015,9 +1026,9 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private readonly record struct DifficultyPointCandidate(double Time, double SliderVelocity);
+        private readonly record struct DifficultyPointCandidate(double Time, double SliderVelocity, int Index);
 
-        private readonly record struct SamplePointCandidate(double Time, int Volume, string Bank, int CustomSampleBank);
+        private readonly record struct SamplePointCandidate(double Time, int Volume, string Bank, int CustomSampleBank, int Index);
 
         private struct LegacyControlPointProperties
         {
