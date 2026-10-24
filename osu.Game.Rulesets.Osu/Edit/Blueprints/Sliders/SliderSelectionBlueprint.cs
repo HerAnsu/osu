@@ -570,8 +570,10 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             Vector2 first = controlPoints[0].Position;
             if (float.IsFinite(first.X) && float.IsFinite(first.Y) && !Precision.AlmostEquals(first, Vector2.Zero))
             {
-                foreach (var c in controlPoints)
-                    c.Position -= first;
+                int cpCount = controlPoints.Count;
+                for (int i = 0; i < cpCount; i++)
+                    controlPoints[i].Position -= first;
+
                 HitObject.Position += first;
             }
 

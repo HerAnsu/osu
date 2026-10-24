@@ -124,11 +124,18 @@ namespace osu.Game.Screens.Edit.Components
         private static readonly IconUsage play_icon = FontAwesome.Regular.PlayCircle;
         private static readonly IconUsage pause_icon = FontAwesome.Regular.PauseCircle;
 
+        private bool? wasRunning;
+
         protected override void Update()
         {
             base.Update();
 
-            playButton.Icon = editorClock.IsRunning ? pause_icon : play_icon;
+            bool isRunning = editorClock.IsRunning;
+            if (isRunning != wasRunning)
+            {
+                playButton.Icon = isRunning ? pause_icon : play_icon;
+                wasRunning = isRunning;
+            }
         }
 
         private partial class PlaybackSpeedControl : FillFlowContainer, IHasTooltip

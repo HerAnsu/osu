@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -292,7 +293,18 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                         return false;
 
                     placeNewControlPoint();
-                    var last = HitObject.Path.ControlPoints.LastOrDefault(p => p != cursor);
+
+                    PathControlPoint? last = null;
+                    var points = HitObject.Path.ControlPoints;
+                    for (int i = points.Count - 1; i >= 0; i--)
+                    {
+                        if (points[i] != cursor)
+                        {
+                            last = points[i];
+                            break;
+                        }
+                    }
+
                     if (last != null)
                         beginNewSegment(last);
                     return true;
@@ -549,10 +561,10 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             if (segment.Count < 3 || freehandToolboxGroup?.CircleThreshold.Value == 0) return null;
 
             // Assume the segment creates a reasonable circular arc and then check if it reasonable
-            var points = PathApproximator.BSplineToPiecewiseLinear(segment.ToArray(), bSplineBuilder.Degree);
+            var points = PathApproximator.BSplineToPiecewiseLinear(CollectionsMarshal.AsSpan(segment), bSplineBuilder.Degree);
             if (points.Count < 3) return null;
 
-            var circleArcControlPoints = new[] { points[0], points[points.Count / 2], points[^1] };
+            Span<Vector2> circleArcControlPoints = stackalloc Vector2[3] { points[0], points[points.Count / 2], points[^1] };
             var circleArc = new CircularArcProperties(circleArcControlPoints);
 
             if (!circleArc.IsValid) return null;
@@ -624,7 +636,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             if (!double.IsFinite(loss)) return null;
 
             float threshold = freehandToolboxGroup?.CircleThreshold.Value ?? (circleThreshold.Value > 0 ? circleThreshold.Value : 0.0015f);
-            return loss > threshold || totalWinding > MathHelper.TwoPi ? null : circleArcControlPoints;
+            return loss > threshold || totalWinding > MathHelper.TwoPi ? null : new[] { circleArcControlPoints[0], circleArcControlPoints[1], circleArcControlPoints[2] };
         }
 
         protected override void Dispose(bool isDisposing)

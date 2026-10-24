@@ -486,7 +486,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 if (beatmap.BeatmapSkin == null)
                     return Empty().With(d => d.Alpha = 0);
 
-                var sampleSets = beatmap.BeatmapSkin.GetAvailableSampleSets().ToList();
+                var sampleSets = beatmap.BeatmapSkin.GetAvailableSampleSets();
 
                 if (sampleSets.Count == 0)
                     return Empty().With(d => d.Alpha = 0);
@@ -654,7 +654,23 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 {
                     EditorBeatmapSkin.SampleSet? matchingSet = null;
                     if (activeSets.Count == 1)
-                        matchingSet = sampleSetDropdown.Items.FirstOrDefault(i => i.SampleSetIndex == activeSets.Single());
+                    {
+                        int targetSet = -1;
+                        foreach (int s in activeSets)
+                        {
+                            targetSet = s;
+                            break;
+                        }
+
+                        foreach (var item in sampleSetDropdown.Items)
+                        {
+                            if (item.SampleSetIndex == targetSet)
+                            {
+                                matchingSet = item;
+                                break;
+                            }
+                        }
+                    }
 
                     sampleSetDropdown.Current.Value = matchingSet ?? new EditorBeatmapSkin.SampleSet(-1, multiple_values);
                 }
@@ -731,7 +747,15 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 updateAllRelevantSamples((_, relevantSamples) =>
                 {
-                    string normalBank = relevantSamples.FirstOrDefault(s => s.Name == HitSampleInfo.HIT_NORMAL)?.Bank ?? HitSampleInfo.BANK_SOFT;
+                    string normalBank = HitSampleInfo.BANK_SOFT;
+                    for (int i = 0; i < relevantSamples.Count; i++)
+                    {
+                        if (relevantSamples[i].Name == HitSampleInfo.HIT_NORMAL)
+                        {
+                            normalBank = relevantSamples[i].Bank ?? HitSampleInfo.BANK_SOFT;
+                            break;
+                        }
+                    }
 
                     for (int i = 0; i < relevantSamples.Count; i++)
                     {

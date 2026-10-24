@@ -46,9 +46,16 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// </remarks>
         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => editorScreen?.MainContent.ReceivePositionalInputAt(screenSpacePos) ?? base.ReceivePositionalInputAt(screenSpacePos);
 
-        protected override IEnumerable<SelectionBlueprint<HitObject>> ApplySelectionOrder(IEnumerable<SelectionBlueprint<HitObject>> blueprints) =>
-            base.ApplySelectionOrder(blueprints)
-                .OrderBy(b => Math.Min(Math.Abs(EditorClock.CurrentTime - b.Item.GetEndTime()), Math.Abs(EditorClock.CurrentTime - b.Item.StartTime)));
+        protected override IEnumerable<SelectionBlueprint<HitObject>> ApplySelectionOrder(IEnumerable<SelectionBlueprint<HitObject>> blueprints)
+        {
+            if (blueprints is IReadOnlyCollection<SelectionBlueprint<HitObject>> { Count: <= 1 })
+                return blueprints;
+
+            double currentTime = EditorClock.CurrentTime;
+
+            return base.ApplySelectionOrder(blueprints)
+                       .OrderBy(b => Math.Min(Math.Abs(currentTime - b.Item.GetEndTime()), Math.Abs(currentTime - b.Item.StartTime)));
+        }
 
         protected ComposeBlueprintContainer(HitObjectComposer composer)
             : base(composer)

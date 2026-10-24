@@ -135,7 +135,7 @@ namespace osu.Game.Screens.Edit
             public override int GetHashCode() => SampleSetIndex;
         }
 
-        public IEnumerable<SampleSet> GetAvailableSampleSets()
+        public List<SampleSet> GetAvailableSampleSets()
         {
             Dictionary<int, SampleSet> sampleSets = new Dictionary<int, SampleSet>
             {

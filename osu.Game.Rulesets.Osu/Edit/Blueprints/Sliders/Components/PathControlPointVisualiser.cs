@@ -103,8 +103,10 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
         {
             pointsInCurrentSegment.Clear();
 
-            foreach (var controlPoint in controlPoints)
+            int count = controlPoints.Count;
+            for (int i = 0; i < count; i++)
             {
+                var controlPoint = controlPoints[i];
                 if (controlPoint.Type != null)
                 {
                     pointsInCurrentSegment.Add(controlPoint);
