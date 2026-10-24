@@ -73,7 +73,7 @@ namespace osu.Game.Benchmarks
                 tempContainer.Add(d);
             }
 
-            int count = tempContainer.AliveObjects.Count();
+            int count = tempContainer.AliveObjects.Count;
 
             for (int i = 0; i < 50; i++)
                 tempContainer.Remove(list[i]);
@@ -87,7 +87,7 @@ namespace osu.Game.Benchmarks
             for (int i = 0; i < activeObjects.Count; i++)
                 activeObjects[i].HitObject.StartTime += (i % 2 == 0 ? 50 : -50);
 
-            return container.AliveObjects.Count();
+            return container.AliveObjects.Count;
         }
 
         [Test]
