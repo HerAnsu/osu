@@ -28,12 +28,14 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
     /// </summary>
     public partial class StrainSummaryPart : TimelinePart, IHasTooltip
     {
-        private const int display_granularity = 160;
+        private const int display_granularity = 320;
 
         private readonly BarGraph graph;
 
         [Resolved]
         private EditorClock editorClock { get; set; } = null!;
+
+        private OsuColour colours = null!;
 
         private float[]? currentStrainValues;
         private double trackDuration = 60000;
@@ -52,16 +54,26 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             {
                 RelativeSizeAxes = Axes.Both,
                 Direction = BarDirection.BottomToTop,
+                Blending = BlendingParameters.Additive,
                 Alpha = 0.5f,
             });
         }
 
         [BackgroundDependencyLoader]
-        private void load(OsuColour colours, OverlayColourProvider colourProvider)
+        private void load(OsuColour colours)
         {
+            this.colours = colours;
+            updateGraphColour();
+        }
+
+        private void updateGraphColour()
+        {
+            var starRating = EditorBeatmap?.BeatmapInfo?.StarRating ?? 0;
+            var accentColour = starRating > 0 ? colours.ForStarDifficulty(starRating) : colours.Orange1;
+
             graph.Colour = ColourInfo.GradientVertical(
-                colours.Orange1.Opacity(0.85f),
-                colourProvider.Colour2.Opacity(0.35f)
+                accentColour.Opacity(0.55f),
+                accentColour.Opacity(0.04f)
             );
         }
 
@@ -136,9 +148,6 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                 var workingBeatmap = new FlatWorkingBeatmap(playable);
                 var calculator = ruleset.CreateDifficultyCalculator(workingBeatmap);
 
-                double[] peaks = calculator.CalculateStrainPeaks(token);
-                token.ThrowIfCancellationRequested();
-
                 double length = editorClock.TrackLength;
                 if (!double.IsFinite(length) || length <= 0)
                     length = playable.GetLastObjectTime();
@@ -147,37 +156,27 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
                 trackDuration = length;
 
-                float[] displayValues = new float[display_granularity];
+                double[] peaks = calculator.CalculateStrainPeaks(length, display_granularity, token);
+                token.ThrowIfCancellationRequested();
 
-                if (peaks.Length > 0)
+                float[] displayValues = new float[peaks.Length];
+                float maxStrain = 0;
+
+                for (int i = 0; i < peaks.Length; i++)
                 {
-                    double windowMs = length / display_granularity;
-
-                    for (int i = 0; i < display_granularity; i++)
-                    {
-                        double startTime = i * windowMs;
-                        double endTime = (i + 1) * windowMs;
-
-                        int startPeak = Math.Clamp((int)(startTime / 400.0), 0, peaks.Length - 1);
-                        int endPeak = Math.Clamp((int)(endTime / 400.0), 0, peaks.Length - 1);
-
-                        double maxStrain = 0;
-
-                        for (int p = startPeak; p <= endPeak; p++)
-                        {
-                            if (peaks[p] > maxStrain)
-                                maxStrain = peaks[p];
-                        }
-
-                        displayValues[i] = (float)maxStrain;
-                    }
+                    float val = (float)peaks[i];
+                    displayValues[i] = val;
+                    if (val > maxStrain)
+                        maxStrain = val;
                 }
 
                 Scheduler.Add(() =>
                 {
                     if (token.IsCancellationRequested) return;
 
+                    updateGraphColour();
                     currentStrainValues = displayValues;
+                    graph.MaxValue = Math.Max(1.0f, maxStrain * 1.15f);
                     graph.Values = displayValues;
                 });
             }

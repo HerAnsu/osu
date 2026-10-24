@@ -112,11 +112,26 @@ namespace osu.Game.Rulesets.Difficulty
         }
 
         /// <summary>
-        /// Calculates strain peaks across the beatmap for visualisation purposes.
+        /// Determines whether a skill should contribute to the strain waveform visualisation.
+        /// </summary>
+        protected virtual bool ShouldIncludeSkillForStrainWaveform(Skill skill) => true;
+
+        /// <summary>
+        /// Calculates chronological strain peaks across the beatmap duration for visualisation purposes.
         /// </summary>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>An array of strain peak values recorded across 400ms intervals of the beatmap.</returns>
-        public double[] CalculateStrainPeaks(CancellationToken cancellationToken = default)
+        /// <returns>An array of strain peak values recorded across the beatmap.</returns>
+        public double[] CalculateStrainPeaks(CancellationToken cancellationToken)
+            => CalculateStrainPeaks(0, 300, cancellationToken);
+
+        /// <summary>
+        /// Calculates chronological strain peaks across the beatmap duration for visualisation purposes.
+        /// </summary>
+        /// <param name="duration">The total track duration in milliseconds to sample across. If non-positive, beatmap playable duration is used.</param>
+        /// <param name="granularity">The number of discrete samples across the timeline.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>An array of chronological strain peak values binned across the beatmap.</returns>
+        public double[] CalculateStrainPeaks(double duration = 0, int granularity = 300, CancellationToken cancellationToken = default)
         {
             using var timedCancellationSource = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
@@ -127,89 +142,90 @@ namespace osu.Game.Rulesets.Difficulty
             // ReSharper disable once PossiblyMistakenUseOfCancellationToken
             preProcess(Array.Empty<Mod>(), cancellationToken);
 
-            var skills = CreateSkills(Beatmap, playableMods);
-
             if (Beatmap.HitObjects.Count == 0)
                 return Array.Empty<double>();
 
+            var skills = CreateSkills(Beatmap, playableMods);
             var diffObjects = getDifficultyHitObjects();
+            var diffList = diffObjects as List<DifficultyHitObject> ?? diffObjects.ToList();
 
-            int expectedCount = diffObjects is ICollection<DifficultyHitObject> col ? col.Count : Beatmap.HitObjects.Count;
+            if (diffList.Count == 0)
+                return Array.Empty<double>();
+
             for (int i = 0; i < skills.Length; i++)
-                skills[i].EnsureCapacity(expectedCount);
+                skills[i].EnsureCapacity(diffList.Count);
 
-            if (diffObjects is List<DifficultyHitObject> diffList)
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(diffList);
+            for (int j = 0; j < span.Length; j++)
             {
-                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(diffList);
-                for (int j = 0; j < span.Length; j++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var hitObject = span[j];
+                cancellationToken.ThrowIfCancellationRequested();
+                var hitObject = span[j];
 
-                    for (int i = 0; i < skills.Length; i++)
-                        skills[i].Process(hitObject);
-                }
-            }
-            else
-            {
-                foreach (var hitObject in diffObjects)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-
-                    for (int i = 0; i < skills.Length; i++)
-                        skills[i].Process(hitObject);
-                }
+                for (int i = 0; i < skills.Length; i++)
+                    skills[i].Process(hitObject);
             }
 
-            List<double> combinedPeaks = null;
+            if (duration <= 0)
+                duration = Beatmap.HitObjects.Last().GetEndTime();
 
-            for (int s = 0; s < skills.Length; s++)
+            if (duration <= 0)
+                duration = 60000;
+
+            if (granularity <= 0)
+                granularity = 300;
+
+            double[] result = new double[granularity];
+            double windowMs = duration / granularity;
+            double decayPerBin = Math.Pow(0.3, windowMs / 1000.0);
+
+            int hitIndex = 0;
+            double currentStrain = 0;
+
+            for (int b = 0; b < granularity; b++)
             {
-                var skill = skills[s];
+                cancellationToken.ThrowIfCancellationRequested();
 
-                if (skill is StrainSkill strainSkill)
+                double binEnd = (b + 1) * windowMs;
+                double maxStrainInBin = 0;
+                bool hasObjectsInBin = false;
+
+                while (hitIndex < span.Length && span[hitIndex].StartTime < binEnd)
                 {
-                    var peaks = strainSkill.GetCurrentStrainPeaksList();
-                    if (combinedPeaks == null)
-                    {
-                        combinedPeaks = new List<double>(peaks);
-                    }
-                    else
-                    {
-                        int limit = Math.Min(combinedPeaks.Count, peaks.Count);
-                        for (int i = 0; i < limit; i++)
-                            combinedPeaks[i] += peaks[i];
+                    double hitStrain = 0;
 
-                        for (int i = limit; i < peaks.Count; i++)
-                            combinedPeaks.Add(peaks[i]);
+                    for (int s = 0; s < skills.Length; s++)
+                    {
+                        var skill = skills[s];
+                        if (!ShouldIncludeSkillForStrainWaveform(skill))
+                            continue;
+
+                        var diffs = skill.GetObjectDifficulties();
+                        if (hitIndex < diffs.Count)
+                            hitStrain += diffs[hitIndex];
                     }
+
+                    hasObjectsInBin = true;
+                    if (hitStrain > maxStrainInBin)
+                        maxStrainInBin = hitStrain;
+
+                    hitIndex++;
                 }
-                else if (skill is VariableLengthStrainSkill varStrainSkill)
+
+                if (hasObjectsInBin)
                 {
-                    int idx = 0;
-
-                    if (combinedPeaks == null)
-                    {
-                        combinedPeaks = new List<double>();
-                        foreach (var peak in varStrainSkill.GetCurrentStrainPeaks())
-                            combinedPeaks.Add(peak.Value);
-                    }
-                    else
-                    {
-                        foreach (var peak in varStrainSkill.GetCurrentStrainPeaks())
-                        {
-                            if (idx < combinedPeaks.Count)
-                                combinedPeaks[idx] += peak.Value;
-                            else
-                                combinedPeaks.Add(peak.Value);
-
-                            idx++;
-                        }
-                    }
+                    currentStrain = maxStrainInBin;
                 }
+                else
+                {
+                    currentStrain *= decayPerBin;
+                    if (currentStrain < 0.001)
+                        currentStrain = 0;
+                }
+
+                result[b] = currentStrain;
             }
 
-            return combinedPeaks?.ToArray() ?? Array.Empty<double>();
+            return result;
         }
 
         /// <summary>

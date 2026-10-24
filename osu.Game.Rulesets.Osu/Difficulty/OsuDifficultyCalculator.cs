@@ -28,6 +28,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         {
         }
 
+        protected override bool ShouldIncludeSkillForStrainWaveform(Skill skill)
+        {
+            if (skill is Aim aim && !aim.IncludeSliders)
+                return false;
+
+            return base.ShouldIncludeSkillForStrainWaveform(skill);
+        }
+
         protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beatmap, Mod[] mods, Skill[] skills)
         {
             if (beatmap.HitObjects.Count == 0)
