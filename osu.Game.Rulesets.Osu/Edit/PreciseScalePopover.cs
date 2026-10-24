@@ -163,9 +163,12 @@ namespace osu.Game.Rulesets.Osu.Edit
                 updateAxes();
             });
 
-            selectionCentreButton.Selected.Disabled = !(scaleHandler.CanScaleX.Value || scaleHandler.CanScaleY.Value);
-            playfieldCentreButton.Selected.Disabled = scaleHandler.IsScalingSlider.Value && !selectionCentreButton.Selected.Disabled;
-            gridCentreButton.Selected.Disabled = playfieldCentreButton.Selected.Disabled;
+            scaleHandler.CanScaleX.BindValueChanged(_ => updateOriginButtonsDisabled());
+            scaleHandler.CanScaleY.BindValueChanged(_ => updateOriginButtonsDisabled());
+            scaleHandler.IsScalingSlider.BindValueChanged(_ => updateOriginButtonsDisabled());
+            updateOriginButtonsDisabled();
+
+            selectedItems.CollectionChanged += (_, _) => onSelectionChanged();
 
             bool didSelect = false;
 
@@ -230,6 +233,39 @@ namespace osu.Game.Rulesets.Osu.Edit
                 var newScale = new Vector2(scale.NewValue.Scale, scale.NewValue.Scale);
                 scaleHandler.Update(newScale, getOriginPosition(scale.NewValue), getAdjustAxis(scale.NewValue), getRotation(scale.NewValue));
             });
+        }
+
+        private void updateOriginButtonsDisabled()
+        {
+            selectionCentreButton.Selected.Disabled = !(scaleHandler.CanScaleX.Value || scaleHandler.CanScaleY.Value);
+            playfieldCentreButton.Selected.Disabled = scaleHandler.IsScalingSlider.Value && !selectionCentreButton.Selected.Disabled;
+            gridCentreButton.Selected.Disabled = playfieldCentreButton.Selected.Disabled;
+
+            if (scaleOrigin.Items.Any(b => b.Selected.Value && b.Selected.Disabled))
+                scaleOrigin.Items.FirstOrDefault(b => !b.Selected.Disabled)?.Select();
+        }
+
+        private void onSelectionChanged()
+        {
+            if (operationActive)
+            {
+                scaleHandler.Commit();
+                operationActive = false;
+            }
+
+            if (State.Value != Visibility.Visible)
+                return;
+
+            if (!selectedItems.OfType<OsuHitObject>().Any(ho => ho is not Spinner))
+                return;
+
+            updateOriginButtonsDisabled();
+
+            scaleHandler.Begin();
+            operationActive = true;
+            updateMinMaxScale();
+            scaleInputBindable.Value = 1f;
+            updateAxisCheckBoxesEnabled();
         }
 
         private void updateAxes()
@@ -347,7 +383,7 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             base.PopIn();
 
-            if (!operationActive)
+            if (!operationActive && selectedItems.OfType<OsuHitObject>().Any(ho => ho is not Spinner))
             {
                 scaleHandler.Begin();
                 operationActive = true;

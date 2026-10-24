@@ -13,7 +13,10 @@ using osu.Framework.Input.Events;
 using osu.Game.Configuration;
 using osu.Game.Graphics.UserInterfaceV2;
 using osu.Game.Input.Bindings;
+using osu.Game.Rulesets.Objects;
+using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.UI;
+using osu.Game.Screens.Edit;
 using osu.Game.Screens.Edit.Components.RadioButtons;
 using osu.Game.Screens.Edit.Compose.Components;
 using osuTK;
@@ -37,6 +40,8 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         private Bindable<EditorOrigin> configRotationOrigin = null!;
 
+        private readonly BindableList<HitObject> selectedItems = new BindableList<HitObject>();
+
         public PreciseRotationPopover(SelectionRotationHandler rotationHandler, OsuGridToolboxGroup gridToolbox)
         {
             this.rotationHandler = rotationHandler;
@@ -46,8 +51,9 @@ namespace osu.Game.Rulesets.Osu.Edit
         }
 
         [BackgroundDependencyLoader]
-        private void load(OsuConfigManager config)
+        private void load(EditorBeatmap editorBeatmap, OsuConfigManager config)
         {
+            selectedItems.BindTo(editorBeatmap.SelectedHitObjects);
             configRotationOrigin = config.GetBindable<EditorOrigin>(OsuSetting.EditorRotationOrigin);
 
             Child = new FillFlowContainer
@@ -89,6 +95,9 @@ namespace osu.Game.Rulesets.Osu.Edit
             selectionCentreButton.Selected.DisabledChanged += isDisabled =>
             {
                 selectionCentreButton.TooltipText = isDisabled ? "Select more than one object to perform selection-based rotation." : string.Empty;
+
+                if (isDisabled && selectionCentreButton.Selected.Value)
+                    rotationOrigin.Items.FirstOrDefault(b => !b.Selected.Disabled)?.Select();
             };
         }
 
@@ -98,6 +107,8 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             ScheduleAfterChildren(() => angleInput.TakeFocus());
             angleInput.Current.BindValueChanged(angle => rotationInfo.Value = rotationInfo.Value with { Degrees = angle.NewValue });
+
+            selectedItems.CollectionChanged += (_, _) => onSelectionChanged();
 
             rotationHandler.CanRotateAroundSelectionOrigin.BindValueChanged(e =>
             {
@@ -168,6 +179,29 @@ namespace osu.Game.Rulesets.Osu.Edit
             });
         }
 
+        private void onSelectionChanged()
+        {
+            if (operationActive)
+            {
+                rotationHandler.Commit();
+                operationActive = false;
+            }
+
+            if (State.Value != Visibility.Visible)
+                return;
+
+            if (!selectedItems.OfType<OsuHitObject>().Any(ho => ho is not Spinner))
+                return;
+
+            if (rotationOrigin.Items.Any(b => b.Selected.Value && b.Selected.Disabled))
+                rotationOrigin.Items.FirstOrDefault(b => !b.Selected.Disabled)?.Select();
+
+            angleInput.Current.Value = 0;
+
+            rotationHandler.Begin();
+            operationActive = true;
+        }
+
         private Vector2? getOriginPosition(PreciseRotationInfo rotation) =>
             rotation.Origin switch
             {
@@ -183,7 +217,7 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             base.PopIn();
 
-            if (!operationActive)
+            if (!operationActive && selectedItems.OfType<OsuHitObject>().Any(ho => ho is not Spinner))
             {
                 rotationHandler.Begin();
                 operationActive = true;
@@ -220,6 +254,7 @@ namespace osu.Game.Rulesets.Osu.Edit
                 operationActive = false;
             }
 
+            selectedItems.UnbindAll();
             configRotationOrigin.UnbindAll();
             rotationInfo.UnbindAll();
 

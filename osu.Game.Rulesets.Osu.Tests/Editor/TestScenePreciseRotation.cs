@@ -124,5 +124,65 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
 
             PreciseRotationPopover? getPopover() => this.ChildrenOfType<PreciseRotationPopover>().SingleOrDefault();
         }
+
+        [Test]
+        public void TestRotateCopiedObjectsWithPopoverOpen()
+        {
+            HitCircle a1 = null!;
+            HitCircle a2 = null!;
+            HitCircle b1 = null!;
+            HitCircle b2 = null!;
+
+            AddStep("setup initial objects", () =>
+            {
+                EditorBeatmap.Clear();
+                a1 = new HitCircle { Position = new Vector2(100), StartTime = 0 };
+                a2 = new HitCircle { Position = new Vector2(200), StartTime = 1000 };
+                EditorBeatmap.AddRange(new[] { a1, a2 });
+            });
+
+            AddStep("select group A", () =>
+            {
+                EditorBeatmap.SelectedHitObjects.Clear();
+                EditorBeatmap.SelectedHitObjects.AddRange(new[] { a1, a2 });
+            });
+
+            AddStep("press rotate hotkey", () =>
+            {
+                InputManager.PressKey(Key.ControlLeft);
+                InputManager.Key(Key.R);
+                InputManager.ReleaseKey(Key.ControlLeft);
+            });
+            AddUntilStep("popover present", getPopover, () => Is.Not.Null);
+
+            AddStep("rotate group A by 180deg", () => getPopover().ChildrenOfType<TextBox>().Single().Current.Value = "180");
+            AddAssert("group A rotated around playfield centre", () =>
+                a1.Position == OsuPlayfield.BASE_SIZE - new Vector2(100) &&
+                a2.Position == OsuPlayfield.BASE_SIZE - new Vector2(200));
+
+            AddStep("add and select group B (simulating paste)", () =>
+            {
+                b1 = new HitCircle { Position = new Vector2(50), StartTime = 2000 };
+                b2 = new HitCircle { Position = new Vector2(150), StartTime = 3000 };
+                EditorBeatmap.AddRange(new[] { b1, b2 });
+
+                EditorBeatmap.SelectedHitObjects.Clear();
+                EditorBeatmap.SelectedHitObjects.AddRange(new[] { b1, b2 });
+            });
+
+            AddUntilStep("popover still present", getPopover, () => Is.Not.Null);
+
+            AddStep("rotate group B by 180deg", () => getPopover().ChildrenOfType<TextBox>().Single().Current.Value = "180");
+
+            AddAssert("group A remains at its 180deg rotated position", () =>
+                a1.Position == OsuPlayfield.BASE_SIZE - new Vector2(100) &&
+                a2.Position == OsuPlayfield.BASE_SIZE - new Vector2(200));
+
+            AddAssert("group B rotated around playfield centre", () =>
+                b1.Position == OsuPlayfield.BASE_SIZE - new Vector2(50) &&
+                b2.Position == OsuPlayfield.BASE_SIZE - new Vector2(150));
+
+            PreciseRotationPopover? getPopover() => this.ChildrenOfType<PreciseRotationPopover>().SingleOrDefault();
+        }
     }
 }

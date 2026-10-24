@@ -32,6 +32,8 @@ namespace osu.Game.Rulesets.Osu.Edit
         [Resolved]
         private EditorBeatmap editorBeatmap { get; set; } = null!;
 
+        private readonly BindableList<HitObject> selectedItems = new BindableList<HitObject>();
+
         private readonly Dictionary<HitObject, Vector2> initialPositions = new Dictionary<HitObject, Vector2>();
         private RectangleF initialSurroundingQuad;
 
@@ -49,6 +51,8 @@ namespace osu.Game.Rulesets.Osu.Edit
         [BackgroundDependencyLoader]
         private void load()
         {
+            selectedItems.BindTo(editorBeatmap.SelectedHitObjects);
+
             Child = new FillFlowContainer
             {
                 Width = 220,
@@ -88,30 +92,37 @@ namespace osu.Game.Rulesets.Osu.Edit
             base.LoadComplete();
 
             ScheduleAfterChildren(() => xInput.TakeFocus());
+
+            selectedItems.CollectionChanged += (_, _) => onSelectionChanged();
+
+            relativeCheckbox.Current.BindValueChanged(_ => relativeChanged());
+            xBindable.BindValueChanged(_ => applyPosition());
+            yBindable.BindValueChanged(_ => applyPosition());
         }
 
         private bool transactionActive;
 
-        protected override void PopIn()
+        private void onSelectionChanged()
         {
-            base.PopIn();
+            if (transactionActive)
+            {
+                editorBeatmap.EndChange();
+                transactionActive = false;
+                Scheduler.AddOnce(OsuBeatmapProcessor.ApplyStacking, editorBeatmap);
+            }
+
+            if (State.Value != Visibility.Visible)
+                return;
 
             initialPositions.Clear();
-            initialPositions.AddRange(editorBeatmap.SelectedHitObjects.Where(ho => ho is not Spinner).Select(ho => new KeyValuePair<HitObject, Vector2>(ho, ((IHasPosition)ho).Position)));
+            initialPositions.AddRange(selectedItems.Where(ho => ho is not Spinner).Select(ho => new KeyValuePair<HitObject, Vector2>(ho, ((IHasPosition)ho).Position)));
 
             if (initialPositions.Count == 0)
-            {
-                this.HidePopover();
                 return;
-            }
-
-            if (!transactionActive)
-            {
-                editorBeatmap.BeginChange();
-                transactionActive = true;
-            }
 
             initialSurroundingQuad = GeometryUtils.GetSurroundingQuad(initialPositions.Keys.Cast<IHasPosition>()).AABBFloat;
+
+            relativeCheckbox.Current.Disabled = false;
 
             if (initialPositions.Count > 1)
             {
@@ -119,9 +130,20 @@ namespace osu.Game.Rulesets.Osu.Edit
                 relativeCheckbox.Current.Disabled = true;
             }
 
-            relativeCheckbox.Current.BindValueChanged(_ => relativeChanged(), true);
-            xBindable.BindValueChanged(_ => applyPosition());
-            yBindable.BindValueChanged(_ => applyPosition());
+            xBindable.Value = 0;
+            yBindable.Value = 0;
+
+            relativeChanged();
+
+            editorBeatmap.BeginChange();
+            transactionActive = true;
+        }
+
+        protected override void PopIn()
+        {
+            base.PopIn();
+
+            onSelectionChanged();
         }
 
         protected override void PopOut()
@@ -239,6 +261,8 @@ namespace osu.Game.Rulesets.Osu.Edit
                 editorBeatmap.EndChange();
                 transactionActive = false;
             }
+
+            selectedItems.UnbindAll();
 
             base.Dispose(isDisposing);
         }
