@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -206,7 +207,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             }, true);
 
             if (!didSelect)
-                scaleOrigin.Items.FirstOrDefault(b => !b.Selected.Disabled)?.Select();
+                selectFirstEnabledOrigin();
 
             gridCentreButton.Selected.BindValueChanged(b =>
             {
@@ -241,8 +242,43 @@ namespace osu.Game.Rulesets.Osu.Edit
             playfieldCentreButton.Selected.Disabled = scaleHandler.IsScalingSlider.Value && !selectionCentreButton.Selected.Disabled;
             gridCentreButton.Selected.Disabled = playfieldCentreButton.Selected.Disabled;
 
-            if (scaleOrigin.Items.Any(b => b.Selected.Value && b.Selected.Disabled))
-                scaleOrigin.Items.FirstOrDefault(b => !b.Selected.Disabled)?.Select();
+            bool currentDisabled = false;
+            for (int i = 0; i < scaleOrigin.Items.Count; i++)
+            {
+                var b = scaleOrigin.Items[i];
+                if (b.Selected.Value && b.Selected.Disabled)
+                {
+                    currentDisabled = true;
+                    break;
+                }
+            }
+
+            if (currentDisabled)
+                selectFirstEnabledOrigin();
+        }
+
+        private void selectFirstEnabledOrigin()
+        {
+            for (int i = 0; i < scaleOrigin.Items.Count; i++)
+            {
+                var b = scaleOrigin.Items[i];
+                if (!b.Selected.Disabled)
+                {
+                    b.Select();
+                    break;
+                }
+            }
+        }
+
+        private static bool hasScalableObjects(IReadOnlyList<HitObject> items)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i] is OsuHitObject and not Spinner)
+                    return true;
+            }
+
+            return false;
         }
 
         private void onSelectionChanged()
@@ -256,7 +292,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (State.Value != Visibility.Visible)
                 return;
 
-            if (!selectedItems.OfType<OsuHitObject>().Any(ho => ho is not Spinner))
+            if (!hasScalableObjects(selectedItems))
                 return;
 
             updateOriginButtonsDisabled();
@@ -383,7 +419,7 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             base.PopIn();
 
-            if (!operationActive && selectedItems.OfType<OsuHitObject>().Any(ho => ho is not Spinner))
+            if (!operationActive && hasScalableObjects(selectedItems))
             {
                 scaleHandler.Begin();
                 operationActive = true;

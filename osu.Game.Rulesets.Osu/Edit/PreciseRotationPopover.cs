@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -97,7 +98,7 @@ namespace osu.Game.Rulesets.Osu.Edit
                 selectionCentreButton.TooltipText = isDisabled ? "Select more than one object to perform selection-based rotation." : string.Empty;
 
                 if (isDisabled && selectionCentreButton.Selected.Value)
-                    rotationOrigin.Items.FirstOrDefault(b => !b.Selected.Disabled)?.Select();
+                    selectFirstEnabledOrigin();
             };
         }
 
@@ -151,7 +152,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             }, true);
 
             if (!didSelect)
-                rotationOrigin.Items.FirstOrDefault(b => !b.Selected.Disabled)?.Select();
+                selectFirstEnabledOrigin();
 
             gridCentreButton.Selected.BindValueChanged(b =>
             {
@@ -179,6 +180,30 @@ namespace osu.Game.Rulesets.Osu.Edit
             });
         }
 
+        private void selectFirstEnabledOrigin()
+        {
+            for (int i = 0; i < rotationOrigin.Items.Count; i++)
+            {
+                var b = rotationOrigin.Items[i];
+                if (!b.Selected.Disabled)
+                {
+                    b.Select();
+                    break;
+                }
+            }
+        }
+
+        private static bool hasRotatableObjects(IReadOnlyList<HitObject> items)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i] is OsuHitObject and not Spinner)
+                    return true;
+            }
+
+            return false;
+        }
+
         private void onSelectionChanged()
         {
             if (operationActive)
@@ -190,11 +215,22 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (State.Value != Visibility.Visible)
                 return;
 
-            if (!selectedItems.OfType<OsuHitObject>().Any(ho => ho is not Spinner))
+            if (!hasRotatableObjects(selectedItems))
                 return;
 
-            if (rotationOrigin.Items.Any(b => b.Selected.Value && b.Selected.Disabled))
-                rotationOrigin.Items.FirstOrDefault(b => !b.Selected.Disabled)?.Select();
+            bool currentDisabled = false;
+            for (int i = 0; i < rotationOrigin.Items.Count; i++)
+            {
+                var b = rotationOrigin.Items[i];
+                if (b.Selected.Value && b.Selected.Disabled)
+                {
+                    currentDisabled = true;
+                    break;
+                }
+            }
+
+            if (currentDisabled)
+                selectFirstEnabledOrigin();
 
             angleInput.Current.Value = 0;
 
@@ -217,7 +253,7 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             base.PopIn();
 
-            if (!operationActive && selectedItems.OfType<OsuHitObject>().Any(ho => ho is not Spinner))
+            if (!operationActive && hasRotatableObjects(selectedItems))
             {
                 rotationHandler.Begin();
                 operationActive = true;

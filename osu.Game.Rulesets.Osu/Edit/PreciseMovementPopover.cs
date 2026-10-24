@@ -115,12 +115,17 @@ namespace osu.Game.Rulesets.Osu.Edit
                 return;
 
             initialPositions.Clear();
-            initialPositions.AddRange(selectedItems.Where(ho => ho is not Spinner).Select(ho => new KeyValuePair<HitObject, Vector2>(ho, ((IHasPosition)ho).Position)));
+            for (int i = 0; i < selectedItems.Count; i++)
+            {
+                var ho = selectedItems[i];
+                if (ho is not Spinner && ho is IHasPosition pos)
+                    initialPositions[ho] = pos.Position;
+            }
 
             if (initialPositions.Count == 0)
                 return;
 
-            initialSurroundingQuad = GeometryUtils.GetSurroundingQuad(initialPositions.Keys.Cast<IHasPosition>()).AABBFloat;
+            initialSurroundingQuad = GeometryUtils.GetSurroundingQuad(initialPositions.Values).AABBFloat;
 
             relativeCheckbox.Current.Disabled = false;
 
@@ -184,7 +189,13 @@ namespace osu.Game.Rulesets.Osu.Edit
 
                 if (initialPositions.Count == 1)
                 {
-                    var initialPosition = initialPositions.Single().Value;
+                    Vector2 initialPosition = default;
+                    foreach (var (_, pos) in initialPositions)
+                    {
+                        initialPosition = pos;
+                        break;
+                    }
+
                     xBindable.Value = previousX - initialPosition.X;
                     yBindable.Value = previousY - initialPosition.Y;
                 }
@@ -192,7 +203,12 @@ namespace osu.Game.Rulesets.Osu.Edit
             else
             {
                 Debug.Assert(initialPositions.Count == 1);
-                var initialPosition = initialPositions.Single().Value;
+                Vector2 initialPosition = default;
+                foreach (var (_, pos) in initialPositions)
+                {
+                    initialPosition = pos;
+                    break;
+                }
 
                 var quadRelativeToPosition = new RectangleF(initialSurroundingQuad.Location - initialPosition, initialSurroundingQuad.Size);
 
