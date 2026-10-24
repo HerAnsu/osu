@@ -56,8 +56,9 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
             {
                 RelativeSizeAxes = Axes.Both,
                 Direction = BarDirection.BottomToTop,
+                Continuous = true,
                 Blending = BlendingParameters.Additive,
-                Alpha = 0.5f,
+                Alpha = 0.7f,
             });
         }
 
@@ -86,8 +87,8 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
             // Glowing vertical gradient: bright luminous body fading into background
             graph.Colour = ColourInfo.GradientVertical(
-                vibrantColour.Opacity(0.50f),
-                vibrantColour.Opacity(0.03f)
+                vibrantColour.Opacity(0.55f),
+                vibrantColour.Opacity(0.04f)
             );
 
             // Highlighted razor-sharp neon cap along the waveform crest
@@ -195,30 +196,68 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
                 if (maxStrain > 0)
                 {
-                    // 1. Gaussian envelope smoothing filter (radius = 4, sigma = 1.8) to eliminate noisy micro-teeth
-                    // while faithfully preserving the macro rhythmic contours of bursts, drops, and density peaks.
+                    // 1. Moving peak hold over ~350ms (typical duration of 1 beat)
+                    // This bridges the gaps between individual 1/2 and 1/4 notes in active play,
+                    // eliminating note-level sawtooth oscillation while preserving musical section boundaries.
+                    double binDuration = length / peaks.Length;
+                    int holdRadius = Math.Clamp((int)Math.Round(175.0 / binDuration), 1, 16);
+
+                    float[] heldPeaks = new float[peaks.Length];
+                    for (int i = 0; i < peaks.Length; i++)
+                    {
+                        float max = 0;
+                        int start = Math.Max(0, i - holdRadius);
+                        int end = Math.Min(peaks.Length - 1, i + holdRadius);
+                        for (int j = start; j <= end; j++)
+                        {
+                            float p = (float)peaks[j];
+                            if (p > max)
+                                max = p;
+                        }
+                        heldPeaks[i] = max;
+                    }
+
+                    // 2. Wide Gaussian smoothing filter (sigma ~ 1000ms)
+                    // Converts the envelope into an ultra-smooth, continuous flowing wave.
+                    float sigmaBins = Math.Clamp((float)(1000.0 / binDuration), 3f, 40f);
+                    int filterRadius = Math.Clamp((int)Math.Ceiling(2.5f * sigmaBins), 6, 80);
+
                     float[] smoothed = new float[peaks.Length];
+                    float maxSmoothed = 0;
+
                     for (int i = 0; i < peaks.Length; i++)
                     {
                         float sum = 0;
                         float weightSum = 0;
-                        for (int k = -4; k <= 4; k++)
+
+                        int start = Math.Max(0, i - filterRadius);
+                        int end = Math.Min(peaks.Length - 1, i + filterRadius);
+
+                        for (int j = start; j <= end; j++)
                         {
-                            int idx = Math.Clamp(i + k, 0, peaks.Length - 1);
-                            float weight = MathF.Exp(-0.5f * (k * k) / (1.8f * 1.8f));
-                            sum += (float)peaks[idx] * weight;
+                            float diff = j - i;
+                            float weight = MathF.Exp(-0.5f * (diff * diff) / (sigmaBins * sigmaBins));
+                            sum += heldPeaks[j] * weight;
                             weightSum += weight;
                         }
-                        smoothed[i] = sum / weightSum;
+
+                        float val = weightSum > 0 ? sum / weightSum : 0;
+                        smoothed[i] = val;
+                        if (val > maxSmoothed)
+                            maxSmoothed = val;
                     }
 
-                    // 2. Power-law perceptual scaling (x^0.75) to gracefully balance the extreme dynamic range of osu! strains,
+                    // 3. Power-law perceptual scaling (x^0.75) to gracefully balance the extreme dynamic range of osu! strains,
                     // allowing musical verses and buildups to remain distinct while enabling intense drops to soar across the timeline.
-                    for (int i = 0; i < peaks.Length; i++)
+                    if (maxSmoothed > 0)
                     {
-                        float norm = smoothed[i] / maxStrain;
-                        displayValues[i] = norm > 0 ? MathF.Pow(norm, 0.75f) * maxStrain : 0;
+                        for (int i = 0; i < peaks.Length; i++)
+                        {
+                            float norm = smoothed[i] / maxSmoothed;
+                            displayValues[i] = norm > 0 ? MathF.Pow(norm, 0.75f) * maxSmoothed : 0;
+                        }
                     }
+                    maxStrain = maxSmoothed;
                 }
 
                 Scheduler.Add(() =>
@@ -227,7 +266,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
                     updateGraphColour();
                     currentStrainValues = displayValues;
-                    graph.MaxValue = Math.Max(1.0f, maxStrain * 1.06f);
+                    graph.MaxValue = Math.Max(1.0f, maxStrain * 1.05f);
                     graph.Values = displayValues;
                 });
             }
@@ -249,7 +288,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
         protected override void OnHoverLost(HoverLostEvent e)
         {
-            graph.FadeTo(0.6f, 200, Easing.OutQuint);
+            graph.FadeTo(0.7f, 200, Easing.OutQuint);
             base.OnHoverLost(e);
         }
 

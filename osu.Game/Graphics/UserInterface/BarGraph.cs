@@ -60,6 +60,24 @@ namespace osu.Game.Graphics.UserInterface
             }
         }
 
+        private bool continuous;
+
+        /// <summary>
+        /// Whether the graph is rendered as a continuous smoothed filled area rather than discrete stepped bars.
+        /// </summary>
+        public bool Continuous
+        {
+            get => continuous;
+            set
+            {
+                if (continuous == value)
+                    return;
+
+                continuous = value;
+                Invalidate(Invalidation.DrawNode);
+            }
+        }
+
         private readonly BarsInfo bars = new BarsInfo();
 
         /// <summary>
@@ -138,6 +156,7 @@ namespace osu.Game.Graphics.UserInterface
             private BarDirection direction;
             private float barBreadth;
             private osu.Framework.Graphics.Colour.ColourInfo? capColour;
+            private bool continuous;
 
             private readonly List<float> lengths = new List<float>();
 
@@ -151,6 +170,7 @@ namespace osu.Game.Graphics.UserInterface
                 direction = Source.direction;
                 barBreadth = Source.bars.Breadth;
                 capColour = Source.capColour;
+                continuous = Source.continuous;
 
                 lengths.Clear();
                 lengths.AddRange(Source.bars.InstantaneousLengths);
@@ -176,36 +196,91 @@ namespace osu.Game.Graphics.UserInterface
                         float actualWidth = drawSize.X * barBreadth;
                         if (actualWidth != 0)
                         {
-                            float renderWidth = Math.Max(actualWidth, 1.0f);
-                            for (int i = 0; i < lengthsSpan.Length; i++)
+                            if (continuous && lengthsSpan.Length >= 2)
                             {
-                                float length = lengthsSpan[i];
-                                if (length == 0) continue;
-
-                                float barHeight = Math.Max(drawSize.Y * length, 1.5f);
-                                Vector2 topLeft = new Vector2(i * actualWidth, drawSize.Y - barHeight);
-
-                                renderer.DrawQuad(
-                                    texture,
-                                    new Quad(
-                                        Vector2Extensions.Transform(topLeft, matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y), matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y + barHeight), matrix)
-                                    ),
-                                    colour);
-
-                                if (capColour.HasValue && barHeight > 2.0f)
+                                float stepX = drawSize.X / (lengthsSpan.Length - 1);
+                                for (int i = 0; i < lengthsSpan.Length - 1; i++)
                                 {
+                                    float l0 = lengthsSpan[i];
+                                    float l1 = lengthsSpan[i + 1];
+
+                                    if (l0 <= 0.0001f && l1 <= 0.0001f)
+                                        continue;
+
+                                    float x0 = i * stepX;
+                                    float x1 = (i + 1) * stepX;
+
+                                    float h0 = Math.Clamp(drawSize.Y * l0, 0f, drawSize.Y);
+                                    float h1 = Math.Clamp(drawSize.Y * l1, 0f, drawSize.Y);
+
+                                    float y0 = drawSize.Y - h0;
+                                    float y1 = drawSize.Y - h1;
+
+                                    Vector2 pTL = new Vector2(x0, y0);
+                                    Vector2 pTR = new Vector2(x1, y1);
+                                    Vector2 pBL = new Vector2(x0, drawSize.Y);
+                                    Vector2 pBR = new Vector2(x1, drawSize.Y);
+
+                                    renderer.DrawQuad(
+                                        texture,
+                                        new Quad(
+                                            Vector2Extensions.Transform(pTL, matrix),
+                                            Vector2Extensions.Transform(pTR, matrix),
+                                            Vector2Extensions.Transform(pBL, matrix),
+                                            Vector2Extensions.Transform(pBR, matrix)
+                                        ),
+                                        colour);
+
+                                    if (capColour.HasValue && (h0 > 0.5f || h1 > 0.5f))
+                                    {
+                                        Vector2 capBL = new Vector2(x0, Math.Min(drawSize.Y, y0 + 1.5f));
+                                        Vector2 capBR = new Vector2(x1, Math.Min(drawSize.Y, y1 + 1.5f));
+
+                                        renderer.DrawQuad(
+                                            texture,
+                                            new Quad(
+                                                Vector2Extensions.Transform(pTL, matrix),
+                                                Vector2Extensions.Transform(pTR, matrix),
+                                                Vector2Extensions.Transform(capBL, matrix),
+                                                Vector2Extensions.Transform(capBR, matrix)
+                                            ),
+                                            capColour.Value);
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                float renderWidth = Math.Max(actualWidth, 1.0f);
+                                for (int i = 0; i < lengthsSpan.Length; i++)
+                                {
+                                    float length = lengthsSpan[i];
+                                    if (length == 0) continue;
+
+                                    float barHeight = Math.Max(drawSize.Y * length, 1.5f);
+                                    Vector2 topLeft = new Vector2(i * actualWidth, drawSize.Y - barHeight);
+
                                     renderer.DrawQuad(
                                         texture,
                                         new Quad(
                                             Vector2Extensions.Transform(topLeft, matrix),
                                             Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y), matrix),
-                                            Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + 2.0f), matrix),
-                                            Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y + 2.0f), matrix)
+                                            Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
+                                            Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y + barHeight), matrix)
                                         ),
-                                        capColour.Value);
+                                        colour);
+
+                                    if (capColour.HasValue && barHeight > 2.0f)
+                                    {
+                                        renderer.DrawQuad(
+                                            texture,
+                                            new Quad(
+                                                Vector2Extensions.Transform(topLeft, matrix),
+                                                Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y), matrix),
+                                                Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + 2.0f), matrix),
+                                                Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y + 2.0f), matrix)
+                                            ),
+                                            capColour.Value);
+                                    }
                                 }
                             }
                         }
