@@ -44,7 +44,19 @@ namespace osu.Game.Rulesets.Objects
         // playfield to remain in memory.
         public event Action<HitObject> DefaultsApplied;
 
-        public readonly Bindable<double> StartTimeBindable = new BindableDouble();
+        public Bindable<double> StartTimeBindable = new BindableDouble();
+
+        /// <summary>
+        /// Creates a clean shallow clone of this hit object without any bound UI event subscribers.
+        /// </summary>
+        public virtual HitObject CloneWithoutEvents()
+        {
+            var clone = (HitObject)MemberwiseClone();
+            clone.DefaultsApplied = null!;
+            clone.StartTimeBindable = new BindableDouble(StartTime);
+            clone.nestedHitObjects = new List<HitObject>();
+            return clone;
+        }
 
         /// <summary>
         /// The time at which the HitObject starts.
@@ -92,7 +104,7 @@ namespace osu.Game.Rulesets.Objects
         [JsonIgnore]
         public HitWindows HitWindows { get; set; }
 
-        private readonly List<HitObject> nestedHitObjects = new List<HitObject>();
+        private List<HitObject> nestedHitObjects = new List<HitObject>();
 
         [JsonIgnore]
         public SlimReadOnlyListWrapper<HitObject> NestedHitObjects => nestedHitObjects.AsSlimReadOnly();

@@ -34,6 +34,15 @@ namespace osu.Game.Beatmaps.Formats
         /// Creates a new <see cref="LegacyBeatmapEncoder"/>.
         /// </summary>
         /// <param name="beatmap">The beatmap to encode.</param>
+        public LegacyBeatmapEncoder(IBeatmap beatmap)
+            : this(beatmap, null, null)
+        {
+        }
+
+        /// <summary>
+        /// Creates a new <see cref="LegacyBeatmapEncoder"/>.
+        /// </summary>
+        /// <param name="beatmap">The beatmap to encode.</param>
         /// <param name="skin">The beatmap's skin, used for encoding combo colours.</param>
         /// <param name="storyboard">
         /// The combined storyboard, loaded from both the <c>.osu</c> and the <c>.osz</c>.

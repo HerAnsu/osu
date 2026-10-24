@@ -19,6 +19,7 @@ using osu.Game.Extensions;
 using osu.Game.Graphics;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Overlays;
+using osu.Game.Rulesets;
 using osu.Game.Rulesets.Objects;
 
 namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
@@ -118,43 +119,50 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
             scheduledCalculation = Scheduler.AddDelayed(() =>
             {
+                if (EditorBeatmap == null || EditorBeatmap.HitObjects.Count == 0)
+                {
+                    currentStrainValues = Array.Empty<float>();
+                    graph.Values = Array.Empty<float>();
+                    return;
+                }
+
                 calculationCts = new CancellationTokenSource();
                 var token = calculationCts.Token;
 
-                Task.Run(() => computeStrain(token), token);
-            }, 250);
-        }
-
-        private void computeStrain(CancellationToken token)
-        {
-            if (EditorBeatmap == null || EditorBeatmap.HitObjects.Count == 0)
-            {
-                Scheduler.Add(() =>
+                // Create an isolated snapshot of the beatmap on the Update thread
+                // so that background thread difficulty calculation does not trigger UI mutation events.
+                var cleanBeatmap = new Beatmap<HitObject>
                 {
-                    if (token.IsCancellationRequested) return;
+                    BeatmapInfo = EditorBeatmap.BeatmapInfo.Clone(),
+                    ControlPointInfo = EditorBeatmap.ControlPointInfo.DeepClone(),
+                    Difficulty = EditorBeatmap.Difficulty.Clone(),
+                };
 
-                    currentStrainValues = Array.Empty<float>();
-                    graph.Values = Array.Empty<float>();
-                });
-                return;
-            }
-
-            try
-            {
-                token.ThrowIfCancellationRequested();
-
-                var playable = EditorBeatmap.PlayableBeatmap;
-                var ruleset = EditorBeatmap.BeatmapInfo.Ruleset.CreateInstance();
-                var workingBeatmap = new FlatWorkingBeatmap(playable);
-                var calculator = ruleset.CreateDifficultyCalculator(workingBeatmap);
+                for (int i = 0; i < EditorBeatmap.HitObjects.Count; i++)
+                    cleanBeatmap.HitObjects.Add(EditorBeatmap.HitObjects[i].CloneWithoutEvents());
 
                 double length = editorClock.TrackLength;
                 if (!double.IsFinite(length) || length <= 0)
-                    length = playable.GetLastObjectTime();
+                    length = EditorBeatmap.PlayableBeatmap.GetLastObjectTime();
                 if (length <= 0)
                     length = 60000;
 
                 trackDuration = length;
+
+                var ruleset = EditorBeatmap.BeatmapInfo.Ruleset.CreateInstance();
+
+                Task.Run(() => computeStrain(cleanBeatmap, ruleset, length, token), token);
+            }, 250);
+        }
+
+        private void computeStrain(IBeatmap cleanBeatmap, Ruleset ruleset, double length, CancellationToken token)
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+
+                var workingBeatmap = new FlatWorkingBeatmap(cleanBeatmap);
+                var calculator = ruleset.CreateDifficultyCalculator(workingBeatmap);
 
                 double[] peaks = calculator.CalculateStrainPeaks(length, display_granularity, token);
                 token.ThrowIfCancellationRequested();
