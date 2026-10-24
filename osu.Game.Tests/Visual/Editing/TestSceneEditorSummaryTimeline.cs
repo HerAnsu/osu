@@ -4,14 +4,14 @@
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
-using osu.Framework.Testing;
-using osu.Game.Screens.Edit.Components.Timelines.Summary.Parts;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
+using osu.Framework.Testing;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Screens.Edit;
 using osu.Game.Screens.Edit.Components.Timelines.Summary;
+using osu.Game.Screens.Edit.Components.Timelines.Summary.Parts;
 using osuTK;
 
 namespace osu.Game.Tests.Visual.Editing
@@ -51,6 +51,35 @@ namespace osu.Game.Tests.Visual.Editing
                     Origin = Anchor.Centre,
                     Size = new Vector2(500, 50)
                 });
+            });
+        }
+
+        [Test]
+        public void TestDenseControlPointsDeletePreservesProximityFilter()
+        {
+            AddStep("add dense control points", () =>
+            {
+                for (int i = 0; i < 200; i++)
+                    editorBeatmap.ControlPointInfo.Add(150000 + i * 5, new TimingControlPoint { BeatLength = 500 });
+            });
+
+            AddAssert("control point visual count remains small", () =>
+            {
+                var controlPointPart = this.ChildrenOfType<ControlPointPart>().Single();
+                return controlPointPart.Children.Count < 20;
+            });
+
+            AddStep("delete a non-displayed control point", () =>
+            {
+                var controlPointPart = this.ChildrenOfType<ControlPointPart>().Single();
+                var nonDisplayedGroup = editorBeatmap.ControlPointInfo.Groups.First(g => controlPointPart.Children.All(c => !ReferenceEquals(c.Group, g)));
+                editorBeatmap.ControlPointInfo.RemoveGroup(nonDisplayedGroup);
+            });
+
+            AddAssert("control point visual count still remains small", () =>
+            {
+                var controlPointPart = this.ChildrenOfType<ControlPointPart>().Single();
+                return controlPointPart.Children.Count < 20;
             });
         }
     }

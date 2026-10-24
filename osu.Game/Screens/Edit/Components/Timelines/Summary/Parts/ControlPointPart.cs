@@ -40,32 +40,8 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
 
                         for (int idx = 0; idx < args.NewItems.Count; idx++)
                         {
-                            if (args.NewItems[idx] is not ControlPointGroup group)
-                                continue;
-
-                            // as an optimisation, don't add a visualisation if there are already groups with the same types in close proximity.
-                            // for newly added control points (ie. lazer editor first where group is added empty) we always skip for simplicity.
-                            // that is fine, because cases where this is causing a performance issue are mostly where external tools were used to create an insane number of points.
-                            bool redundant = false;
-                            var children = Children;
-                            for (int i = children.Count - 1; i >= 0; i--)
-                            {
-                                var g = children[i];
-                                double diff = Math.Abs(g.Group.Time - group.Time);
-                                if (diff < 500 && g.IsVisuallyRedundant(group))
-                                {
-                                    redundant = true;
-                                    break;
-                                }
-
-                                if (group.Time - g.Group.Time >= 500)
-                                    break;
-                            }
-
-                            if (redundant)
-                                continue;
-
-                            Add(new GroupVisualisation(group, showScrollSpeed));
+                            if (args.NewItems[idx] is ControlPointGroup group)
+                                addGroup(group);
                         }
 
                         break;
@@ -101,7 +77,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
                                 // which would allow this to be handled better.
                                 Clear();
                                 for (int i = 0; i < controlPointGroups.Count; i++)
-                                    Add(new GroupVisualisation(controlPointGroups[i], showScrollSpeed));
+                                    addGroup(controlPointGroups[i]);
                             }
                         }
 
