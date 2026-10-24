@@ -228,8 +228,8 @@ namespace osu.Game.Beatmaps.ControlPoints
             if (group == null)
                 return;
 
-            foreach (var item in group.ControlPoints.ToArray())
-                group.Remove(item);
+            for (int i = group.ControlPoints.Count - 1; i >= 0; i--)
+                group.Remove(group.ControlPoints[i]);
 
             group.ItemAdded -= GroupItemAdded;
             group.ItemChanged -= raiseControlPointsChanged;

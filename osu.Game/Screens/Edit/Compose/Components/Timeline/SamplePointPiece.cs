@@ -424,7 +424,17 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 // if the piece belongs to a currently selected object, assume that the user wants to change all selected objects.
                 // if the piece belongs to an unselected object, operate on that object alone, independently of the selection.
-                relevantObjects = (beatmap.SelectedHitObjects.Contains(hitObject) ? beatmap.SelectedHitObjects : hitObject.Yield()).ToArray();
+                if (beatmap.SelectedHitObjects.Contains(hitObject))
+                {
+                    relevantObjects = new HitObject[beatmap.SelectedHitObjects.Count];
+                    for (int i = 0; i < beatmap.SelectedHitObjects.Count; i++)
+                        relevantObjects[i] = beatmap.SelectedHitObjects[i];
+                }
+                else
+                {
+                    relevantObjects = new[] { hitObject };
+                }
+
                 allRelevantSamples = GetRelevantSamples(relevantObjects).ToArray();
 
                 // even if there are multiple objects selected, we can still display sample volume or bank if they all have the same value.
@@ -485,12 +495,16 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 if (sampleSets.Count < 20)
                 {
+                    var ternaryButtons = new SampleSetTernaryButton[sampleSets.Count];
+                    for (int i = 0; i < sampleSets.Count; i++)
+                        ternaryButtons[i] = new SampleSetTernaryButton(sampleSets[i]) { Description = sampleSets[i].Name };
+
                     sampleSetsFlow = new FillFlowContainer<SampleSetTernaryButton>
                     {
                         RelativeSizeAxes = Axes.X,
                         AutoSizeAxes = Axes.Y,
                         Spacing = new Vector2(5),
-                        ChildrenEnumerable = sampleSets.Select(set => new SampleSetTernaryButton(set) { Description = set.Name }),
+                        Children = ternaryButtons,
                     };
 
                     foreach (var ternary in sampleSetsFlow)
@@ -655,7 +669,11 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 if (first.samples == null || first.samples.Count == 0)
                     return;
 
-                demoSample.Samples = first.samples.Cast<ISampleInfo>().ToArray();
+                var samples = new ISampleInfo[first.samples.Count];
+                for (int i = 0; i < samples.Length; i++)
+                    samples[i] = first.samples[i];
+
+                demoSample.Samples = samples;
                 demoSample.Play();
             });
 

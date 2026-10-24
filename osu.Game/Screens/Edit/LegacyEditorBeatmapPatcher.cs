@@ -72,13 +72,13 @@ namespace osu.Game.Screens.Edit
             string[] newEditor = extractSectionLines(newArr, LegacyDecoder<Beatmap>.Section.Editor);
 
             bool hitObjectsChanged = removedIndices.Count > 0 || addedIndices.Count > 0;
-            bool timingPointsChanged = !oldTimingPoints.SequenceEqual(newTimingPoints);
-            bool eventsChanged = !oldEvents.SequenceEqual(newEvents);
+            bool timingPointsChanged = !arraysEqual(oldTimingPoints, newTimingPoints);
+            bool eventsChanged = !arraysEqual(oldEvents, newEvents);
             bool bookmarksChanged = !string.Equals(oldBookmarks, newBookmarks, StringComparison.Ordinal);
-            bool difficultyChanged = !oldDifficulty.SequenceEqual(newDifficulty);
-            bool coloursChanged = !oldColours.SequenceEqual(newColours);
-            bool generalChanged = !oldGeneral.SequenceEqual(newGeneral);
-            bool editorChanged = !oldEditor.SequenceEqual(newEditor);
+            bool difficultyChanged = !arraysEqual(oldDifficulty, newDifficulty);
+            bool coloursChanged = !arraysEqual(oldColours, newColours);
+            bool generalChanged = !arraysEqual(oldGeneral, newGeneral);
+            bool editorChanged = !arraysEqual(oldEditor, newEditor);
 
             if (!hitObjectsChanged && !timingPointsChanged && !eventsChanged && !bookmarksChanged
                 && !difficultyChanged && !coloursChanged && !generalChanged && !editorChanged)
@@ -130,8 +130,10 @@ namespace osu.Game.Screens.Edit
             ControlPointInfo newControlPoints = EditorBeatmap.ConvertControlPoints(getNewBeatmap().ControlPointInfo);
 
             // Remove all groups from the current beatmap which don't have a corresponding equal group in the new beatmap.
-            foreach (var oldGroup in editorBeatmap.ControlPointInfo.Groups.ToArray())
+            var currentGroups = editorBeatmap.ControlPointInfo.Groups;
+            for (int i = currentGroups.Count - 1; i >= 0; i--)
             {
+                var oldGroup = currentGroups[i];
                 var newGroup = newControlPoints.GroupAt(oldGroup.Time);
 
                 if (!oldGroup.Equals(newGroup))
@@ -153,39 +155,60 @@ namespace osu.Game.Screens.Edit
 
         private void processBreaks(Func<IBeatmap> getNewBeatmap)
         {
-            var newBreaks = getNewBeatmap().Breaks.ToArray();
+            var newBreaks = getNewBeatmap().Breaks;
 
-            foreach (var oldBreak in editorBeatmap.Breaks.ToArray())
+            for (int i = editorBeatmap.Breaks.Count - 1; i >= 0; i--)
             {
-                if (newBreaks.Any(b => b.Equals(oldBreak)))
-                    continue;
+                var oldBreak = editorBeatmap.Breaks[i];
+                bool found = false;
 
-                editorBeatmap.Breaks.Remove(oldBreak);
+                for (int j = 0; j < newBreaks.Count; j++)
+                {
+                    if (newBreaks[j].Equals(oldBreak))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found)
+                    editorBeatmap.Breaks.RemoveAt(i);
             }
 
-            foreach (var newBreak in newBreaks)
+            for (int i = 0; i < newBreaks.Count; i++)
             {
-                if (editorBeatmap.Breaks.Any(b => b.Equals(newBreak)))
-                    continue;
+                var newBreak = newBreaks[i];
+                bool found = false;
 
-                editorBeatmap.Breaks.Add(newBreak);
+                for (int j = 0; j < editorBeatmap.Breaks.Count; j++)
+                {
+                    if (editorBeatmap.Breaks[j].Equals(newBreak))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found)
+                    editorBeatmap.Breaks.Add(newBreak);
             }
         }
 
         private void processBookmarks(Func<IBeatmap> getNewBeatmap)
         {
-            var newBookmarks = getNewBeatmap().Bookmarks.ToHashSet();
+            var newBookmarksList = getNewBeatmap().Bookmarks;
+            var newBookmarks = new HashSet<int>(newBookmarksList);
 
-            foreach (int oldBookmark in editorBeatmap.Bookmarks.ToArray())
+            for (int i = editorBeatmap.Bookmarks.Count - 1; i >= 0; i--)
             {
-                if (newBookmarks.Contains(oldBookmark))
-                    continue;
-
-                editorBeatmap.Bookmarks.Remove(oldBookmark);
+                int oldBookmark = editorBeatmap.Bookmarks[i];
+                if (!newBookmarks.Contains(oldBookmark))
+                    editorBeatmap.Bookmarks.RemoveAt(i);
             }
 
-            foreach (int newBookmark in newBookmarks)
+            for (int i = 0; i < newBookmarksList.Length; i++)
             {
+                int newBookmark = newBookmarksList[i];
                 if (editorBeatmap.Bookmarks.Contains(newBookmark))
                     continue;
 
@@ -238,7 +261,7 @@ namespace osu.Game.Screens.Edit
                     newColours.Add(skinConfig.CustomComboColours[(i + 1) % skinConfig.CustomComboColours.Count]);
             }
 
-            if (!editorBeatmap.BeatmapSkin.ComboColours.SequenceEqual(newColours))
+            if (!coloursEqual(editorBeatmap.BeatmapSkin.ComboColours, newColours))
             {
                 editorBeatmap.BeatmapSkin.ComboColours.Clear();
                 editorBeatmap.BeatmapSkin.ComboColours.AddRange(newColours);
@@ -286,7 +309,7 @@ namespace osu.Game.Screens.Edit
             editorBeatmap.GridRotation = newBeatmap.GridRotation;
             editorBeatmap.TimelineZoom = newBeatmap.TimelineZoom;
 
-            if (!editorBeatmap.SliderVelocityPresets.SequenceEqual(newBeatmap.SliderVelocityPresets))
+            if (!doublesEqual(editorBeatmap.SliderVelocityPresets, newBeatmap.SliderVelocityPresets))
             {
                 editorBeatmap.SliderVelocityPresets.Clear();
                 editorBeatmap.SliderVelocityPresets.AddRange(newBeatmap.SliderVelocityPresets);
@@ -322,8 +345,11 @@ namespace osu.Game.Screens.Edit
 
             Debug.Assert(oldObjects.Count == newObjects.Count);
 
-            foreach (var (oldObject, newObject) in oldObjects.Zip(newObjects))
+            for (int i = 0; i < oldObjects.Count; i++)
             {
+                var oldObject = oldObjects[i];
+                var newObject = newObjects[i];
+
                 // if `oldObject` and `newObject` are the same, it means that `oldObject` was inserted into `editorBeatmap` by `processHitObjects()`.
                 // in that case, there is nothing to do (and some of the subsequent changes may even prove destructive).
                 if (ReferenceEquals(oldObject, newObject))
@@ -393,6 +419,51 @@ namespace osu.Game.Screens.Edit
             for (int i = 0; i < first.Count; i++)
             {
                 if (!samplesEqual(first[i], second[i]))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool arraysEqual(string[] first, string[] second)
+        {
+            if (ReferenceEquals(first, second))
+                return true;
+
+            if (first.Length != second.Length)
+                return false;
+
+            for (int i = 0; i < first.Length; i++)
+            {
+                if (!string.Equals(first[i], second[i], StringComparison.Ordinal))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool coloursEqual(IReadOnlyList<Colour4> first, IReadOnlyList<Colour4> second)
+        {
+            if (first.Count != second.Count)
+                return false;
+
+            for (int i = 0; i < first.Count; i++)
+            {
+                if (first[i] != second[i])
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool doublesEqual(IReadOnlyList<double> first, IReadOnlyList<double> second)
+        {
+            if (first.Count != second.Count)
+                return false;
+
+            for (int i = 0; i < first.Count; i++)
+            {
+                if (first[i] != second[i])
                     return false;
             }
 

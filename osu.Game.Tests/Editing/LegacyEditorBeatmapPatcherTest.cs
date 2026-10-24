@@ -4,6 +4,7 @@
 #nullable disable
 
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using NUnit.Framework;
@@ -536,6 +537,76 @@ namespace osu.Game.Tests.Editing
             Assert.That(editorBeatmap.BeatmapSkin.Skin.Configuration.CustomComboColours, Has.Count.EqualTo(2));
             Assert.That(editorBeatmap.BeatmapSkin.Skin.Configuration.CustomComboColours[0], Is.EqualTo(new Color4(0, 0, 255, 255)));
             Assert.That(editorBeatmap.BeatmapSkin.Skin.Configuration.CustomComboColours[1], Is.EqualTo(new Color4(255, 255, 0, 255)));
+        }
+
+        [Test]
+        public void TestBreakRemovalAndAddition()
+        {
+            current.Breaks.Add(new BreakPeriod(1000, 2000));
+            current.Breaks.Add(new BreakPeriod(3000, 4000));
+            current.Breaks.Add(new BreakPeriod(5000, 6000));
+
+            var patch = new OsuBeatmap();
+            patch.Breaks.Add(new BreakPeriod(3000, 4000));
+            patch.Breaks.Add(new BreakPeriod(7000, 8000));
+
+            runTest(patch);
+
+            Assert.That(current.Breaks, Has.Count.EqualTo(2));
+            Assert.That(current.Breaks[0].StartTime, Is.EqualTo(3000));
+            Assert.That(current.Breaks[0].EndTime, Is.EqualTo(4000));
+            Assert.That(current.Breaks[1].StartTime, Is.EqualTo(7000));
+            Assert.That(current.Breaks[1].EndTime, Is.EqualTo(8000));
+        }
+
+        [Test]
+        public void TestBookmarksRemovalAndAddition()
+        {
+            current.Bookmarks.AddRange(new[] { 1000, 2000, 3000, 4000 });
+
+            var patch = new OsuBeatmap();
+            patch.Bookmarks = new[] { 2000, 4000, 5000 };
+
+            runTest(patch);
+
+            Assert.That(current.Bookmarks, Has.Count.EqualTo(3));
+            Assert.That(current.Bookmarks, Is.EqualTo(new[] { 2000, 4000, 5000 }));
+        }
+
+        [Test]
+        public void TestLargeBeatmapPatchBenchmark()
+        {
+            var largeBeatmap = new OsuBeatmap
+            {
+                BeatmapInfo = { Ruleset = new OsuRuleset().RulesetInfo }
+            };
+
+            for (int i = 0; i < 2000; i++)
+            {
+                largeBeatmap.HitObjects.Add(new HitCircle
+                {
+                    StartTime = i * 200,
+                    Position = new Vector2(i % 512, (i * 37) % 384)
+                });
+            }
+
+            var editorLarge = new EditorBeatmap(largeBeatmap);
+            var localPatcher = new LegacyEditorBeatmapPatcher(editorLarge);
+
+            byte[] currentBytes = encode(editorLarge);
+
+            // Create a patch where one hitobject has velocity/sample change
+            var patchedBeatmap = decode(currentBytes);
+            patchedBeatmap.Difficulty.ApproachRate = 9.5f;
+
+            byte[] patchBytes = encode(patchedBeatmap);
+
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < 5; i++)
+                localPatcher.Patch(currentBytes, patchBytes);
+            sw.Stop();
+
+            Assert.That(sw.ElapsedMilliseconds, Is.LessThan(2000), $"5 patch passes took {sw.ElapsedMilliseconds} ms");
         }
 
         private void runTest(IBeatmap patch)

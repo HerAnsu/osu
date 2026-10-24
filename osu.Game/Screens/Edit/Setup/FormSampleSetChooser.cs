@@ -65,28 +65,58 @@ namespace osu.Game.Screens.Edit.Setup
             return base.GenerateItemText(item);
         }
 
-        public Popover GetPopover() => new NewSampleSetPopover(
-            Items.Any(i => i?.SampleSetIndex > 0) ? Items.Max(i => i!.SampleSetIndex) : 0,
-            idx =>
+        public Popover GetPopover()
+        {
+            int maxIndex = 0;
+            foreach (var item in Items)
             {
-                if (idx == null)
-                {
-                    Current.Value = Items.FirstOrDefault(i => i?.SampleSetIndex > 0);
-                    return;
-                }
+                if (item?.SampleSetIndex > maxIndex)
+                    maxIndex = item.SampleSetIndex;
+            }
 
-                if (Items.SingleOrDefault(i => i?.SampleSetIndex == idx) is EditorBeatmapSkin.SampleSet existing)
+            return new NewSampleSetPopover(
+                maxIndex,
+                idx =>
                 {
-                    Current.Value = existing;
-                    return;
-                }
+                    if (idx == null)
+                    {
+                        EditorBeatmapSkin.SampleSet? firstPositive = null;
+                        foreach (var item in Items)
+                        {
+                            if (item?.SampleSetIndex > 0)
+                            {
+                                firstPositive = item;
+                                break;
+                            }
+                        }
 
-                var sampleSet = new EditorBeatmapSkin.SampleSet(idx.Value, $@"Custom #{idx}");
-                var newItems = Items.ToList();
-                newItems.Insert(newItems.Count - 1, sampleSet);
-                Items = newItems;
-                Current.Value = sampleSet;
-            });
+                        Current.Value = firstPositive;
+                        return;
+                    }
+
+                    EditorBeatmapSkin.SampleSet? existing = null;
+                    foreach (var item in Items)
+                    {
+                        if (item?.SampleSetIndex == idx)
+                        {
+                            existing = item;
+                            break;
+                        }
+                    }
+
+                    if (existing != null)
+                    {
+                        Current.Value = existing;
+                        return;
+                    }
+
+                    var sampleSet = new EditorBeatmapSkin.SampleSet(idx.Value, $@"Custom #{idx}");
+                    var newItems = Items.ToList();
+                    newItems.Insert(newItems.Count - 1, sampleSet);
+                    Items = newItems;
+                    Current.Value = sampleSet;
+                });
+        }
 
         protected override void Dispose(bool isDisposing)
         {
