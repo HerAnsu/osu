@@ -36,7 +36,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             Aim aim = null!;
             Aim aimWithoutSliders = null!;
             Speed speed = null!;
-            Flashlight flashlight = null;
+            Flashlight? flashlight = null;
             Reading reading = null!;
 
             for (int i = 0; i < skills.Length; i++)
