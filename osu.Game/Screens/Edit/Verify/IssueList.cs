@@ -112,7 +112,9 @@ namespace osu.Game.Screens.Edit.Verify
             Refresh();
         }
 
-        public void Refresh()
+        public void Refresh() => Scheduler.AddOnce(refreshIssues);
+
+        private void refreshIssues()
         {
             context = BeatmapVerifierContext.Create(
                 beatmap,

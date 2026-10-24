@@ -3,6 +3,7 @@
 
 #nullable disable
 
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Bindables;
 using osu.Game.Graphics;
@@ -61,8 +62,8 @@ namespace osu.Game.Screens.Edit
             var presets = ValidDivisors.Value.Presets;
             if (presets != null && presets.Count > 0)
             {
-                MinValue = presets.Min();
-                MaxValue = presets.Max();
+                MinValue = presets[0];
+                MaxValue = presets[^1];
             }
             else
             {
@@ -73,8 +74,27 @@ namespace osu.Game.Screens.Edit
 
         private void ensureValidDivisor()
         {
-            if (ValidDivisors.Value.Presets == null || !ValidDivisors.Value.Presets.Contains(Value))
+            var presets = ValidDivisors.Value.Presets;
+            if (presets == null || presets.Count == 0)
+            {
                 Value = 1;
+                return;
+            }
+
+            if (presets is IList<int> list)
+            {
+                if (!list.Contains(Value))
+                    Value = 1;
+                return;
+            }
+
+            for (int i = 0; i < presets.Count; i++)
+            {
+                if (presets[i] == Value)
+                    return;
+            }
+
+            Value = 1;
         }
 
         public void SelectNext()
@@ -83,8 +103,25 @@ namespace osu.Game.Screens.Edit
             if (presets == null || presets.Count == 0)
                 return;
 
-            if (presets.Cast<int?>().SkipWhile(preset => preset != Value).ElementAtOrDefault(1) is int newValue)
-                Value = newValue;
+            int index = -1;
+            if (presets is IList<int> list)
+            {
+                index = list.IndexOf(Value);
+            }
+            else
+            {
+                for (int i = 0; i < presets.Count; i++)
+                {
+                    if (presets[i] == Value)
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+            }
+
+            if (index >= 0 && index + 1 < presets.Count)
+                Value = presets[index + 1];
         }
 
         public void SelectPrevious()
@@ -93,8 +130,25 @@ namespace osu.Game.Screens.Edit
             if (presets == null || presets.Count == 0)
                 return;
 
-            if (presets.Cast<int?>().TakeWhile(preset => preset != Value).LastOrDefault() is int newValue)
-                Value = newValue;
+            int index = -1;
+            if (presets is IList<int> list)
+            {
+                index = list.IndexOf(Value);
+            }
+            else
+            {
+                for (int i = 0; i < presets.Count; i++)
+                {
+                    if (presets[i] == Value)
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+            }
+
+            if (index > 0)
+                Value = presets[index - 1];
         }
 
         protected override int DefaultPrecision => 1;
@@ -199,17 +253,40 @@ namespace osu.Game.Screens.Edit
         /// <param name="beatDivisor">The beat divisor.</param>
         /// <param name="validDivisors">The list of valid divisors which can be chosen from. Assumes ordered from low to high. Defaults to <see cref="PREDEFINED_DIVISORS"/> if omitted.</param>
         /// <returns>The applicable divisor.</returns>
-        public static int GetDivisorForBeatIndex(int index, int beatDivisor, int[] validDivisors = null)
+        public static int GetDivisorForBeatIndex(int index, int beatDivisor, IReadOnlyList<int> validDivisors = null)
         {
             if (beatDivisor <= 0)
                 return 0;
 
-            validDivisors ??= PREDEFINED_DIVISORS;
-
             int beat = (index % beatDivisor + beatDivisor) % beatDivisor;
 
-            foreach (int divisor in validDivisors)
+            if (validDivisors == null)
             {
+                for (int i = 0; i < PREDEFINED_DIVISORS.Length; i++)
+                {
+                    int divisor = PREDEFINED_DIVISORS[i];
+                    if ((beat * divisor) % beatDivisor == 0)
+                        return divisor;
+                }
+
+                return 0;
+            }
+
+            if (validDivisors is int[] array)
+            {
+                for (int i = 0; i < array.Length; i++)
+                {
+                    int divisor = array[i];
+                    if ((beat * divisor) % beatDivisor == 0)
+                        return divisor;
+                }
+
+                return 0;
+            }
+
+            for (int i = 0; i < validDivisors.Count; i++)
+            {
+                int divisor = validDivisors[i];
                 if ((beat * divisor) % beatDivisor == 0)
                     return divisor;
             }

@@ -443,7 +443,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
                 for (int tickIndex = 0; tickIndex <= largestDivisor; tickIndex++)
                 {
-                    int divisor = BindableBeatDivisor.GetDivisorForBeatIndex(tickIndex, largestDivisor, presets as int[] ?? presets.ToArray());
+                    int divisor = BindableBeatDivisor.GetDivisorForBeatIndex(tickIndex, largestDivisor, presets);
                     bool isSolidTick = divisor * (largestDivisor - tickIndex) == largestDivisor;
 
                     AddInternal(new Tick(divisor, isSolidTick)
@@ -465,9 +465,12 @@ namespace osu.Game.Screens.Edit.Compose.Components
             {
                 marker.MoveToX(getMappedPosition(divisor.NewValue), 100, Easing.OutQuint);
 
-                foreach (Tick tick in InternalChildren.OfType<Tick>().Where(t => !t.AlwaysDisplayed))
+                for (int i = 0; i < InternalChildren.Count; i++)
                 {
-                    tick.FadeTo(tick.Divisor > 0 && divisor.NewValue % tick.Divisor == 0 ? 0.2f : 0f, 100, Easing.OutQuint);
+                    if (InternalChildren[i] is Tick tick && !tick.AlwaysDisplayed)
+                    {
+                        tick.FadeTo(tick.Divisor > 0 && divisor.NewValue % tick.Divisor == 0 ? 0.2f : 0f, 100, Easing.OutQuint);
+                    }
                 }
             }
 
