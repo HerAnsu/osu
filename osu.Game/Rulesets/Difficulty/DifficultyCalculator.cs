@@ -112,6 +112,107 @@ namespace osu.Game.Rulesets.Difficulty
         }
 
         /// <summary>
+        /// Calculates strain peaks across the beatmap for visualisation purposes.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>An array of strain peak values recorded across 400ms intervals of the beatmap.</returns>
+        public double[] CalculateStrainPeaks(CancellationToken cancellationToken = default)
+        {
+            using var timedCancellationSource = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+            if (!cancellationToken.CanBeCanceled)
+                cancellationToken = timedCancellationSource.Token;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            // ReSharper disable once PossiblyMistakenUseOfCancellationToken
+            preProcess(Array.Empty<Mod>(), cancellationToken);
+
+            var skills = CreateSkills(Beatmap, playableMods);
+
+            if (Beatmap.HitObjects.Count == 0)
+                return Array.Empty<double>();
+
+            var diffObjects = getDifficultyHitObjects();
+
+            int expectedCount = diffObjects is ICollection<DifficultyHitObject> col ? col.Count : Beatmap.HitObjects.Count;
+            for (int i = 0; i < skills.Length; i++)
+                skills[i].EnsureCapacity(expectedCount);
+
+            if (diffObjects is List<DifficultyHitObject> diffList)
+            {
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(diffList);
+                for (int j = 0; j < span.Length; j++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var hitObject = span[j];
+
+                    for (int i = 0; i < skills.Length; i++)
+                        skills[i].Process(hitObject);
+                }
+            }
+            else
+            {
+                foreach (var hitObject in diffObjects)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    for (int i = 0; i < skills.Length; i++)
+                        skills[i].Process(hitObject);
+                }
+            }
+
+            List<double> combinedPeaks = null;
+
+            for (int s = 0; s < skills.Length; s++)
+            {
+                var skill = skills[s];
+
+                if (skill is StrainSkill strainSkill)
+                {
+                    var peaks = strainSkill.GetCurrentStrainPeaksList();
+                    if (combinedPeaks == null)
+                    {
+                        combinedPeaks = new List<double>(peaks);
+                    }
+                    else
+                    {
+                        int limit = Math.Min(combinedPeaks.Count, peaks.Count);
+                        for (int i = 0; i < limit; i++)
+                            combinedPeaks[i] += peaks[i];
+
+                        for (int i = limit; i < peaks.Count; i++)
+                            combinedPeaks.Add(peaks[i]);
+                    }
+                }
+                else if (skill is VariableLengthStrainSkill varStrainSkill)
+                {
+                    int idx = 0;
+
+                    if (combinedPeaks == null)
+                    {
+                        combinedPeaks = new List<double>();
+                        foreach (var peak in varStrainSkill.GetCurrentStrainPeaks())
+                            combinedPeaks.Add(peak.Value);
+                    }
+                    else
+                    {
+                        foreach (var peak in varStrainSkill.GetCurrentStrainPeaks())
+                        {
+                            if (idx < combinedPeaks.Count)
+                                combinedPeaks[idx] += peak.Value;
+                            else
+                                combinedPeaks.Add(peak.Value);
+
+                            idx++;
+                        }
+                    }
+                }
+            }
+
+            return combinedPeaks?.ToArray() ?? Array.Empty<double>();
+        }
+
+        /// <summary>
         /// Calculates the difficulty of the beatmap with no mods applied and returns a set of <see cref="TimedDifficultyAttributes"/> representing the difficulty at every relevant time value in the beatmap.
         /// </summary>
         /// <param name="cancellationToken">The cancellation token.</param>

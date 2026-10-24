@@ -8,7 +8,9 @@ using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Testing;
 using osu.Game.Beatmaps.ControlPoints;
+using osu.Game.Graphics.UserInterface;
 using osu.Game.Rulesets.Osu;
+using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Screens.Edit;
 using osu.Game.Screens.Edit.Components.Timelines.Summary;
 using osu.Game.Screens.Edit.Components.Timelines.Summary.Parts;
@@ -36,12 +38,12 @@ namespace osu.Game.Tests.Visual.Editing
             editorBeatmap = new EditorBeatmap(beatmap);
         }
 
-        protected override void LoadComplete()
+        [SetUpSteps]
+        public void SetUpSteps()
         {
-            base.LoadComplete();
-
             AddStep("create timeline", () =>
             {
+                Clear();
                 // required for track
                 Beatmap.Value = CreateWorkingBeatmap(editorBeatmap.PlayableBeatmap);
 
@@ -80,6 +82,30 @@ namespace osu.Game.Tests.Visual.Editing
             {
                 var controlPointPart = this.ChildrenOfType<ControlPointPart>().Single();
                 return controlPointPart.Children.Count < 20;
+            });
+        }
+
+        [Test]
+        public void TestStrainSummaryPartPresenceAndUpdates()
+        {
+            AddAssert("strain summary part exists", () => this.ChildrenOfType<StrainSummaryPart>().Any());
+
+            AddStep("add hit objects", () =>
+            {
+                for (int i = 0; i < 50; i++)
+                {
+                    editorBeatmap.Add(new HitCircle
+                    {
+                        StartTime = 1000 + i * 500,
+                        Position = new Vector2(i * 10 % 512, i * 8 % 384)
+                    });
+                }
+            });
+
+            AddUntilStep("strain graph has values", () =>
+            {
+                var part = this.ChildrenOfType<StrainSummaryPart>().Single();
+                return part.StrainValues?.Any(v => v > 0) == true;
             });
         }
     }
