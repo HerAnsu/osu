@@ -364,8 +364,17 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             SelectionBlueprints.Remove(blueprintToRemove, true);
 
-            if (movementBlueprints?.Any(m => m.blueprint == blueprintToRemove) == true)
-                finishSelectionMovement();
+            if (movementBlueprints != null)
+            {
+                for (int i = 0; i < movementBlueprints.Length; i++)
+                {
+                    if (movementBlueprints[i].blueprint == blueprintToRemove)
+                    {
+                        finishSelectionMovement();
+                        break;
+                    }
+                }
+            }
 
             OnBlueprintRemoved(blueprintToRemove.Item);
         }

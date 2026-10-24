@@ -150,20 +150,19 @@ namespace osu.Game.Rulesets.Edit
                             {
                                 // Completely empty selections should be allowed in the case that none of the selected objects have any addition samples.
                                 // This is also required to stop a bindable feedback loop when a HitObject has zero addition samples (and LINQ `All` below becomes true).
-                                if (EditorBeatmap.SelectedHitObjects.SelectMany(enumerateAllSamples).All(h => h.All(o => o.Name == HitSampleInfo.HIT_NORMAL)))
+                                if (!hasAnyAdditionSamples(EditorBeatmap.SelectedHitObjects))
                                     break;
 
                                 // Never remove a sample bank.
                                 // These are basically radio buttons, not toggles.
                                 if (bankName == HIT_BANK_AUTO)
                                 {
-                                    if (EditorBeatmap.SelectedHitObjects.SelectMany(enumerateAllSamples).All(h => h.Where(o => o.Name != HitSampleInfo.HIT_NORMAL).All(s => s.EditorAutoBank)))
+                                    if (allAdditionsAutoBank(EditorBeatmap.SelectedHitObjects))
                                         bindable.Value = TernaryState.True;
                                 }
                                 else
                                 {
-                                    if (EditorBeatmap.SelectedHitObjects.SelectMany(enumerateAllSamples)
-                                                     .All(h => h.Where(o => o.Name != HitSampleInfo.HIT_NORMAL).All(s => s.Bank == bankName && !s.EditorAutoBank)))
+                                    if (allAdditionsMatchBank(EditorBeatmap.SelectedHitObjects, bankName))
                                         bindable.Value = TernaryState.True;
                                 }
                             }
@@ -172,7 +171,7 @@ namespace osu.Game.Rulesets.Edit
 
                         case TernaryState.True:
                             // If any of the selected objects have any addition samples, we should apply the addition bank.
-                            if (EditorBeatmap.SelectedHitObjects.SelectMany(enumerateAllSamples).Any(h => h.Any(o => o.Name != HitSampleInfo.HIT_NORMAL)))
+                            if (hasAnyAdditionSamples(EditorBeatmap.SelectedHitObjects))
                                 SetSampleAdditionBank(bankName);
 
                             // There are either no selected items, or none of the selected items have addition sounds.
@@ -403,15 +402,105 @@ namespace osu.Game.Rulesets.Edit
             }
         }
 
-        private IEnumerable<IList<HitSampleInfo>> enumerateAllSamples(HitObject hitObject)
+        private static bool hasAnyAdditionSamples(IReadOnlyList<HitObject> hitObjects)
         {
-            yield return hitObject.Samples;
-
-            if (hitObject is IHasRepeats withRepeats)
+            for (int i = 0; i < hitObjects.Count; i++)
             {
-                foreach (var node in withRepeats.NodeSamples)
-                    yield return node;
+                var ho = hitObjects[i];
+                if (hasAdditionSample(ho.Samples))
+                    return true;
+
+                if (ho is IHasRepeats withRepeats)
+                {
+                    var nodeSamples = withRepeats.NodeSamples;
+                    for (int j = 0; j < nodeSamples.Count; j++)
+                    {
+                        if (hasAdditionSample(nodeSamples[j]))
+                            return true;
+                    }
+                }
             }
+
+            return false;
+        }
+
+        private static bool hasAdditionSample(IList<HitSampleInfo> samples)
+        {
+            for (int i = 0; i < samples.Count; i++)
+            {
+                if (samples[i].Name != HitSampleInfo.HIT_NORMAL)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool allAdditionsAutoBank(IReadOnlyList<HitObject> hitObjects)
+        {
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                var ho = hitObjects[i];
+                if (!sampleListAllAutoBank(ho.Samples))
+                    return false;
+
+                if (ho is IHasRepeats withRepeats)
+                {
+                    var nodeSamples = withRepeats.NodeSamples;
+                    for (int j = 0; j < nodeSamples.Count; j++)
+                    {
+                        if (!sampleListAllAutoBank(nodeSamples[j]))
+                            return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static bool sampleListAllAutoBank(IList<HitSampleInfo> samples)
+        {
+            for (int i = 0; i < samples.Count; i++)
+            {
+                var sample = samples[i];
+                if (sample.Name != HitSampleInfo.HIT_NORMAL && !sample.EditorAutoBank)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool allAdditionsMatchBank(IReadOnlyList<HitObject> hitObjects, string bankName)
+        {
+            for (int i = 0; i < hitObjects.Count; i++)
+            {
+                var ho = hitObjects[i];
+                if (!sampleListAllMatchBank(ho.Samples, bankName))
+                    return false;
+
+                if (ho is IHasRepeats withRepeats)
+                {
+                    var nodeSamples = withRepeats.NodeSamples;
+                    for (int j = 0; j < nodeSamples.Count; j++)
+                    {
+                        if (!sampleListAllMatchBank(nodeSamples[j], bankName))
+                            return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static bool sampleListAllMatchBank(IList<HitSampleInfo> samples, string bankName)
+        {
+            for (int i = 0; i < samples.Count; i++)
+            {
+                var sample = samples[i];
+                if (sample.Name != HitSampleInfo.HIT_NORMAL && (sample.Bank != bankName || sample.EditorAutoBank))
+                    return false;
+            }
+
+            return true;
         }
 
         #endregion

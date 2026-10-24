@@ -648,7 +648,10 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             private void playDemoSample() => Scheduler.AddOnce(() =>
             {
-                var first = allRelevantSamples.FirstOrDefault();
+                if (allRelevantSamples.Length == 0)
+                    return;
+
+                var first = allRelevantSamples[0];
                 if (first.samples == null || first.samples.Count == 0)
                     return;
 
@@ -666,8 +669,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                 beatmap.BeginChange();
                 try
                 {
-                    foreach (var (relevantHitObject, relevantSamples) in GetRelevantSamples(relevantObjects))
+                    for (int i = 0; i < allRelevantSamples.Length; i++)
                     {
+                        var (relevantHitObject, relevantSamples) = allRelevantSamples[i];
                         updateAction(relevantHitObject, relevantSamples);
                         beatmap.Update(relevantHitObject);
                     }
@@ -792,9 +796,38 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             private void updateTernaryStates()
             {
+                if (allRelevantSamples.Length == 0)
+                {
+                    foreach (var (_, bindable) in selectionSampleStates)
+                        bindable.Value = TernaryState.False;
+                    return;
+                }
+
                 foreach ((string sampleName, var bindable) in selectionSampleStates)
                 {
-                    bindable.Value = GetRelevantSamples(relevantObjects).GetTernaryState(h => h.samples.Any(s => s.Name == sampleName));
+                    bool any = false;
+                    bool all = true;
+
+                    for (int i = 0; i < allRelevantSamples.Length; i++)
+                    {
+                        var samples = allRelevantSamples[i].samples;
+                        bool hasSample = false;
+                        for (int j = 0; j < samples.Count; j++)
+                        {
+                            if (samples[j].Name == sampleName)
+                            {
+                                hasSample = true;
+                                break;
+                            }
+                        }
+
+                        if (hasSample)
+                            any = true;
+                        else
+                            all = false;
+                    }
+
+                    bindable.Value = any ? (all ? TernaryState.True : TernaryState.Indeterminate) : TernaryState.False;
                 }
             }
 
@@ -825,17 +858,28 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 updateAllRelevantSamples((h, relevantSamples) =>
                 {
-                    // Make sure there isn't already an existing sample
-                    if (relevantSamples.Any(s => s.Name == sampleName))
-                        return;
+                    HitSampleInfo? existingAddition = null;
+                    HitSampleInfo? existingNormal = null;
+
+                    for (int i = 0; i < relevantSamples.Count; i++)
+                    {
+                        var s = relevantSamples[i];
+                        if (s.Name == sampleName)
+                            return; // Make sure there isn't already an existing sample
+
+                        if (existingAddition == null && s.Name != HitSampleInfo.HIT_NORMAL)
+                            existingAddition = s;
+
+                        if (existingNormal == null && s.Name == HitSampleInfo.HIT_NORMAL)
+                            existingNormal = s;
+                    }
 
                     // First try inheriting the sample info from existing addition samples, then normal sample with auto-bank, then fallback
-                    var existingAddition = relevantSamples.FirstOrDefault(s => s.Name != HitSampleInfo.HIT_NORMAL);
                     if (existingAddition != null)
                     {
                         relevantSamples.Add(existingAddition.With(sampleName));
                     }
-                    else if (relevantSamples.FirstOrDefault(s => s.Name == HitSampleInfo.HIT_NORMAL) is HitSampleInfo existingNormal)
+                    else if (existingNormal != null)
                     {
                         relevantSamples.Add(existingNormal.With(newName: sampleName, newEditorAutoBank: true));
                     }
