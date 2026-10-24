@@ -15,6 +15,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Effects;
 using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Shapes;
+using osu.Framework.Input;
 using osu.Framework.Input.Events;
 using osu.Framework.Threading;
 using osu.Framework.Utils;
@@ -66,6 +67,8 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         private readonly OsuSpriteText comboIndexText;
         private readonly SamplePointPiece samplePointPiece;
         private readonly DifficultyPointPiece? difficultyPointPiece;
+        private readonly DragArea? dragArea;
+        private int lastRepeatCount = -1;
 
         [Resolved]
         private ISkinSource skin { get; set; } = null!;
@@ -133,7 +136,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             if (item is IHasDuration)
             {
-                colouredComponents.Add(new DragArea(item)
+                colouredComponents.Add(dragArea = new DragArea(item)
                 {
                     OnDragHandled = e => OnDragHandled?.Invoke(e)
                 });
@@ -231,9 +234,11 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             double rawDuration = Item.GetEndTime() - Item.StartTime;
             float duration = double.IsFinite(rawDuration) && rawDuration > 0 ? (float)rawDuration : 0f;
 
-            if (Width != duration)
+            int currentRepeatCount = (Item as IHasRepeats)?.RepeatCount ?? 0;
+            if (Width != duration || (Item is IHasRepeats && lastRepeatCount != currentRepeatCount))
             {
                 Width = duration;
+                lastRepeatCount = currentRepeatCount;
 
                 // kind of haphazard but yeah, no bindables.
                 if (Item is IHasRepeats repeats)
@@ -288,6 +293,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         protected override bool ComputeIsMaskedAway(RectangleF maskingBounds)
         {
+            if (dragArea?.IsDragging == true)
+                return false;
+
             // Since children are exceeding the component size, we need to use a custom quad to compute whether it should be masked away.
 
             // If the component isn't considered masked away by itself, there's no need to apply custom logic.
@@ -349,9 +357,11 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             [Resolved]
             private IEditorChangeHandler? changeHandler { get; set; }
 
-            private ScheduledDelegate? dragOperation;
+            private InputManager? inputManager;
 
             private bool isDragging;
+
+            public bool IsDragging => isDragging;
 
             public Action<DragEvent?>? OnDragHandled;
 
@@ -370,6 +380,8 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             protected override void LoadComplete()
             {
                 base.LoadComplete();
+
+                inputManager = GetContainingInputManager();
 
                 updateState();
                 FinishTransforms();
@@ -421,118 +433,53 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             {
                 changeHandler?.BeginChange();
                 isDragging = true;
+                objsToAdjust.Clear();
 
                 var selectionItems = beatmap.SelectedHitObjects;
 
-                if (!selectionItems.Contains(hitObject))
-                    return true;
-
-                for (int i = 0; i < selectionItems.Count; i++)
+                if (selectionItems.Contains(hitObject))
                 {
-                    var item = selectionItems[i];
-                    if (item == hitObject || item is not IHasDuration durationItem) continue;
-
-                    if (Precision.AlmostEquals(durationItem.Duration, (hitObject as IHasDuration)!.Duration, 1) &&
-                        Precision.AlmostEquals(item.StartTime, hitObject!.StartTime, 1))
+                    for (int i = 0; i < selectionItems.Count; i++)
                     {
-                        objsToAdjust.Add(item);
+                        var item = selectionItems[i];
+                        if (item == hitObject || item is not IHasDuration durationItem) continue;
+
+                        if (Precision.AlmostEquals(durationItem.Duration, (hitObject as IHasDuration)!.Duration, 1) &&
+                            Precision.AlmostEquals(item.StartTime, hitObject!.StartTime, 1))
+                        {
+                            objsToAdjust.Add(item);
+                        }
                     }
                 }
 
+                updateDrag(e.ScreenSpaceMousePosition, e.CurrentState.Keyboard.ShiftPressed);
                 return true;
+            }
+
+            protected override void Update()
+            {
+                base.Update();
+
+                if (isDragging && inputManager != null)
+                    updateDrag(inputManager.CurrentState.Mouse.Position, inputManager.CurrentState.Keyboard.ShiftPressed);
             }
 
             protected override void OnDrag(DragEvent e)
             {
                 base.OnDrag(e);
 
-                // schedule is temporary to ensure we don't process multiple times on a single update frame. we need to find a better method of doing this.
-                // without it, a hitobject's endtime may not always be in a valid state (ie. sliders, which needs to recompute their path).
-                dragOperation?.Cancel();
-                dragOperation = Scheduler.Add(() =>
-                {
-                    OnDragHandled?.Invoke(e);
+                OnDragHandled?.Invoke(e);
 
-                    if (timeline.FindSnappedPositionAndTime(e.ScreenSpaceMousePosition).Time is double time)
-                    {
-                        switch (hitObject)
-                        {
-                            case IHasRepeats repeatHitObject:
-                                double proposedDuration = time - hitObject.StartTime;
-
-                                if (proposedDuration <= 0 || !double.IsFinite(proposedDuration))
-                                    return;
-
-                                if (e.CurrentState.Keyboard.ShiftPressed && hitObject is IHasSliderVelocity hasSliderVelocity)
-                                {
-                                    double newVelocity = hasSliderVelocity.SliderVelocityMultiplier * (repeatHitObject.Duration / proposedDuration);
-
-                                    if (!double.IsFinite(newVelocity) || newVelocity <= 0 || Precision.AlmostEquals(newVelocity, hasSliderVelocity.SliderVelocityMultiplier))
-                                        return;
-
-                                    hasSliderVelocity.SliderVelocityMultiplier = newVelocity;
-                                    beatmap.Update(hitObject);
-                                }
-                                else
-                                {
-                                    // find the number of repeats which can fit in the requested time.
-                                    double lengthOfOneRepeat = repeatHitObject.Duration / (repeatHitObject.RepeatCount + 1);
-                                    if (lengthOfOneRepeat <= 0 || !double.IsFinite(lengthOfOneRepeat) || Precision.AlmostEquals(lengthOfOneRepeat, 0, 1))
-                                        return;
-
-                                    double repeats = proposedDuration / lengthOfOneRepeat;
-                                    if (!double.IsFinite(repeats))
-                                        return;
-
-                                    int proposedCount = Math.Clamp((int)Math.Round(repeats) - 1, 0, 9000);
-
-                                    if (proposedCount == repeatHitObject.RepeatCount)
-                                        return;
-
-                                    repeatHitObject.RepeatCount = proposedCount;
-                                    beatmap.Update(hitObject);
-                                }
-
-                                break;
-
-                            case IHasDuration endTimeHitObject:
-                                if (!double.IsFinite(time))
-                                    return;
-
-                                double snappedTime = Math.Max(hitObject.StartTime + beatSnapProvider.GetBeatLengthAtTime(hitObject.StartTime), beatSnapProvider.SnapTime(time));
-
-                                if (!double.IsFinite(snappedTime) || endTimeHitObject.EndTime == snappedTime)
-                                    return;
-
-                                if (!objsToAdjust.Contains(hitObject))
-                                    objsToAdjust.Add(hitObject);
-
-                                for (int i = 0; i < objsToAdjust.Count; i++)
-                                {
-                                    var obj = objsToAdjust[i];
-                                    double newDuration = snappedTime - obj.StartTime;
-                                    if (newDuration > 0 && double.IsFinite(newDuration))
-                                    {
-                                        (obj as IHasDuration)!.Duration = newDuration;
-                                        beatmap.Update(obj);
-                                    }
-                                }
-
-                                break;
-                        }
-                    }
-                });
+                updateDrag(e.ScreenSpaceMousePosition, e.CurrentState.Keyboard.ShiftPressed);
             }
 
             protected override void OnDragEnd(DragEndEvent e)
             {
                 base.OnDragEnd(e);
 
-                dragOperation?.Cancel();
-                dragOperation = null;
-
                 if (isDragging)
                 {
+                    updateDrag(e.ScreenSpaceMousePosition, e.CurrentState.Keyboard.ShiftPressed);
                     changeHandler?.EndChange();
                     isDragging = false;
                 }
@@ -545,9 +492,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             {
                 base.Dispose(isDisposing);
 
-                dragOperation?.Cancel();
-                dragOperation = null;
-
                 if (isDragging)
                 {
                     changeHandler?.EndChange();
@@ -556,6 +500,78 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 OnDragHandled = null;
                 objsToAdjust.Clear();
+            }
+
+            private void updateDrag(Vector2 screenSpacePosition, bool shiftPressed)
+            {
+                if (timeline.FindSnappedPositionAndTime(screenSpacePosition).Time is double time)
+                {
+                    switch (hitObject)
+                    {
+                        case IHasRepeats repeatHitObject:
+                            double proposedDuration = time - hitObject.StartTime;
+
+                            if (proposedDuration <= 0 || !double.IsFinite(proposedDuration))
+                                return;
+
+                            if (shiftPressed && hitObject is IHasSliderVelocity hasSliderVelocity)
+                            {
+                                double newVelocity = hasSliderVelocity.SliderVelocityMultiplier * (repeatHitObject.Duration / proposedDuration);
+
+                                if (!double.IsFinite(newVelocity) || newVelocity <= 0 || Precision.AlmostEquals(newVelocity, hasSliderVelocity.SliderVelocityMultiplier))
+                                    return;
+
+                                hasSliderVelocity.SliderVelocityMultiplier = newVelocity;
+                                beatmap.Update(hitObject);
+                            }
+                            else
+                            {
+                                // find the number of repeats which can fit in the requested time.
+                                double lengthOfOneRepeat = repeatHitObject.Duration / (repeatHitObject.RepeatCount + 1);
+                                if (lengthOfOneRepeat <= 0 || !double.IsFinite(lengthOfOneRepeat) || Precision.AlmostEquals(lengthOfOneRepeat, 0, 1))
+                                    return;
+
+                                double repeats = proposedDuration / lengthOfOneRepeat;
+                                if (!double.IsFinite(repeats))
+                                    return;
+
+                                int proposedCount = Math.Clamp((int)Math.Round(repeats, MidpointRounding.AwayFromZero) - 1, 0, 9000);
+
+                                if (proposedCount == repeatHitObject.RepeatCount)
+                                    return;
+
+                                repeatHitObject.RepeatCount = proposedCount;
+                                beatmap.Update(hitObject);
+                            }
+
+                            break;
+
+                        case IHasDuration endTimeHitObject:
+                            if (!double.IsFinite(time))
+                                return;
+
+                            double snappedTime = Math.Max(hitObject.StartTime + beatSnapProvider.GetBeatLengthAtTime(hitObject.StartTime), beatSnapProvider.SnapTime(time));
+
+                            if (!double.IsFinite(snappedTime) || endTimeHitObject.EndTime == snappedTime)
+                                return;
+
+                            if (!objsToAdjust.Contains(hitObject))
+                                objsToAdjust.Add(hitObject);
+
+                            for (int i = 0; i < objsToAdjust.Count; i++)
+                            {
+                                var obj = objsToAdjust[i];
+                                double newDuration = snappedTime - obj.StartTime;
+                                if (newDuration > 0 && double.IsFinite(newDuration))
+                                {
+                                    (obj as IHasDuration)!.Duration = newDuration;
+                                    beatmap.Update(obj);
+                                }
+                            }
+
+                            break;
+                    }
+                }
             }
         }
 

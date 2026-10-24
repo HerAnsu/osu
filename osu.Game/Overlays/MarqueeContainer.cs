@@ -61,8 +61,8 @@ namespace osu.Game.Overlays
 
         private const float pixels_per_second = 50;
 
-        private Drawable mainContent = null!;
-        private Drawable fillerContent = null!;
+        private Drawable? mainContent;
+        private Drawable? fillerContent;
         private FillFlowContainer flow = null!;
 
         private readonly Cached scrollCached = new Cached();
@@ -114,6 +114,9 @@ namespace osu.Game.Overlays
             base.UpdateAfterChildren();
 
             if (scrollCached.IsValid && drawSizeLayout.IsValid)
+                return;
+
+            if (mainContent == null || fillerContent == null)
                 return;
 
             float overflowWidth = mainContent.DrawWidth - DrawWidth;
