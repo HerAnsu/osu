@@ -509,20 +509,29 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
                 // The depth of blueprints is constantly changing (see above where selected blueprints are brought to the front).
                 // For this logic, we want a stable sort order so we can correctly cycle, thus using the blueprintMap instead.
-                IEnumerable<SelectionBlueprint<T>> cyclingSelectionBlueprints = ApplySelectionOrder(blueprintMap.Values);
+                // Filter only hovered blueprints first to avoid sorting the entire beatmap's blueprints twice.
+                var hoveredBlueprints = new List<SelectionBlueprint<T>>();
 
-                // If there's already a selection, let's start from the blueprint after the selection.
-                cyclingSelectionBlueprints = cyclingSelectionBlueprints.SkipWhile(b => !b.IsSelected).Skip(1);
-
-                // Add the blueprints from before the selection to the end of the enumerable to allow for cyclic selection.
-                cyclingSelectionBlueprints = cyclingSelectionBlueprints.Concat(ApplySelectionOrder(blueprintMap.Values).TakeWhile(b => !b.IsSelected));
-
-                foreach (SelectionBlueprint<T> blueprint in cyclingSelectionBlueprints)
+                foreach (var b in blueprintMap.Values)
                 {
-                    if (!blueprint.IsHovered) continue;
+                    if (b.IsHovered)
+                        hoveredBlueprints.Add(b);
+                }
 
-                    // We are performing a mouse up, but selection handlers perform selection on mouse down, so we need to call that instead.
-                    return clickSelectionHandled = SelectionHandler.MouseDownSelectionRequested(blueprint, e);
+                if (hoveredBlueprints.Count > 1)
+                {
+                    var ordered = ApplySelectionOrder(hoveredBlueprints).ToList();
+                    int selectedIndex = ordered.FindIndex(b => b.IsSelected);
+                    int startIndex = selectedIndex >= 0 ? selectedIndex + 1 : 0;
+
+                    for (int i = 0; i < ordered.Count; i++)
+                    {
+                        int targetIndex = (startIndex + i) % ordered.Count;
+                        var blueprint = ordered[targetIndex];
+
+                        if (blueprint != null && !blueprint.IsSelected)
+                            return clickSelectionHandled = SelectionHandler.MouseDownSelectionRequested(blueprint, e);
+                    }
                 }
             }
 

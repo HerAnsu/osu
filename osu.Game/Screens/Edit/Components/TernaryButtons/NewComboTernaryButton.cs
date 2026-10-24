@@ -239,14 +239,15 @@ namespace osu.Game.Screens.Edit.Components.TernaryButtons
                 };
 
                 int selectedColourIndex = comboIndexFor(hasComboInformation, comboColours);
+                var previousHasCombo = getPreviousHitObjectWithCombo(editorBeatmap, hitObject);
+                bool canReuse = previousHasCombo == null || canReuseLastComboColour(editorBeatmap, hitObject);
+                int previousComboIndex = previousHasCombo != null ? comboIndexFor(previousHasCombo, comboColours) : -1;
 
                 for (int i = 0; i < comboColours.Count; i++)
                 {
                     int index = i;
 
-                    if (getPreviousHitObjectWithCombo(editorBeatmap, hitObject) is IHasComboInformation previousHasCombo
-                        && index == comboIndexFor(previousHasCombo, comboColours)
-                        && !canReuseLastComboColour(editorBeatmap, hitObject))
+                    if (!canReuse && index == previousComboIndex)
                     {
                         continue;
                     }
@@ -302,19 +303,71 @@ namespace osu.Game.Screens.Edit.Components.TernaryButtons
             }
 
             private static IHasComboInformation? getPreviousHitObjectWithCombo(EditorBeatmap editorBeatmap, HitObject hitObject)
-                => editorBeatmap.HitObjects.TakeWhile(ho => ho != hitObject).LastOrDefault() as IHasComboInformation;
+            {
+                int idx = -1;
+                if (editorBeatmap.HitObjects is IList<HitObject> list)
+                {
+                    idx = list.IndexOf(hitObject);
+                }
+                else
+                {
+                    for (int i = 0; i < editorBeatmap.HitObjects.Count; i++)
+                    {
+                        if (editorBeatmap.HitObjects[i] == hitObject)
+                        {
+                            idx = i;
+                            break;
+                        }
+                    }
+                }
+
+                if (idx <= 0)
+                    return null;
+
+                for (int i = idx - 1; i >= 0; i--)
+                {
+                    if (editorBeatmap.HitObjects[i] is IHasComboInformation comboInfo)
+                        return comboInfo;
+                }
+
+                return null;
+            }
 
             private static bool canReuseLastComboColour(EditorBeatmap editorBeatmap, HitObject hitObject)
             {
-                double? closestBreakEnd = editorBeatmap.Breaks.Select(b => b.EndTime)
-                                                       .Where(t => t <= hitObject.StartTime)
-                                                       .OrderBy(t => t)
-                                                       .LastOrDefault();
+                double? closestBreakEnd = null;
+
+                for (int i = 0; i < editorBeatmap.Breaks.Count; i++)
+                {
+                    double endTime = editorBeatmap.Breaks[i].EndTime;
+                    if (endTime <= hitObject.StartTime && (closestBreakEnd == null || endTime > closestBreakEnd))
+                        closestBreakEnd = endTime;
+                }
 
                 if (closestBreakEnd == null)
                     return false;
 
-                return editorBeatmap.HitObjects.FirstOrDefault(ho => ho.StartTime >= closestBreakEnd) == hitObject;
+                int count = editorBeatmap.HitObjects.Count;
+                int low = 0;
+                int high = count - 1;
+                int firstIndex = -1;
+
+                while (low <= high)
+                {
+                    int mid = low + ((high - low) >> 1);
+
+                    if (editorBeatmap.HitObjects[mid].StartTime >= closestBreakEnd.Value)
+                    {
+                        firstIndex = mid;
+                        high = mid - 1;
+                    }
+                    else
+                    {
+                        low = mid + 1;
+                    }
+                }
+
+                return firstIndex >= 0 && editorBeatmap.HitObjects[firstIndex] == hitObject;
             }
         }
 

@@ -34,7 +34,8 @@ namespace osu.Game.Screens.Edit
         [Resolved]
         private IDialogOverlay? dialogOverlay { get; set; }
 
-        private readonly BindableList<int> bookmarks = new BindableList<int>();
+        internal readonly BindableList<int> Bookmarks = new BindableList<int>();
+        private BindableList<int> bookmarks => Bookmarks;
 
         private readonly EditorMenuItem removeBookmarkMenuItem;
         private readonly EditorMenuItem seekToPreviousBookmarkMenuItem;
@@ -80,7 +81,7 @@ namespace osu.Game.Screens.Edit
             base.Update();
 
             bool hasAnyBookmark = bookmarks.Count > 0;
-            bool hasBookmarkCloseEnoughForDeletion = bookmarks.Any(b => Math.Abs(b - clock.CurrentTimeAccurate) < 2000);
+            bool hasBookmarkCloseEnoughForDeletion = hasAnyBookmark && HasBookmarkCloseEnough(clock.CurrentTimeAccurate);
 
             removeBookmarkMenuItem.Action.Disabled = !hasBookmarkCloseEnoughForDeletion;
             seekToPreviousBookmarkMenuItem.Action.Disabled = !hasAnyBookmark;
@@ -104,7 +105,7 @@ namespace osu.Game.Screens.Edit
             if (removeBookmarkMenuItem.Action.Disabled || bookmarks.Count == 0 || !double.IsFinite(clock.CurrentTimeAccurate))
                 return;
 
-            int closestBookmark = bookmarks.MinBy(b => Math.Abs(b - clock.CurrentTimeAccurate));
+            int closestBookmark = FindClosestBookmark(clock.CurrentTimeAccurate);
             bookmarks.Remove(closestBookmark);
         }
 
@@ -118,11 +119,103 @@ namespace osu.Game.Screens.Edit
             double seekLenience = clock.IsRunning ? 1000 * ((IAdjustableClock)clock).Rate : 0;
 
             int? targetBookmark = direction < 1
-                ? bookmarks.Where(b => b < clock.CurrentTimeAccurate - seekLenience).Cast<int?>().Max()
-                : bookmarks.Where(b => b > clock.CurrentTimeAccurate).Cast<int?>().Min();
+                ? FindPreviousBookmark(clock.CurrentTimeAccurate - seekLenience)
+                : FindNextBookmark(clock.CurrentTimeAccurate);
 
             if (targetBookmark != null)
                 clock.SeekSmoothlyTo(targetBookmark.Value);
+        }
+
+
+        internal bool HasBookmarkCloseEnough(double currentTime, double threshold = 2000)
+        {
+            if (bookmarks.Count == 0 || !double.IsFinite(currentTime))
+                return false;
+
+            int target = (int)Math.Round(currentTime);
+            int idx = bookmarks.BinarySearch(target);
+
+            if (idx >= 0)
+                return true;
+
+            idx = ~idx;
+
+            if (idx < bookmarks.Count && Math.Abs(bookmarks[idx] - currentTime) < threshold)
+                return true;
+
+            if (idx > 0 && Math.Abs(bookmarks[idx - 1] - currentTime) < threshold)
+                return true;
+
+            return false;
+        }
+
+        internal int FindClosestBookmark(double currentTime)
+        {
+            int target = (int)Math.Round(currentTime);
+            int idx = bookmarks.BinarySearch(target);
+
+            if (idx >= 0)
+                return bookmarks[idx];
+
+            idx = ~idx;
+
+            if (idx == 0)
+                return bookmarks[0];
+
+            if (idx >= bookmarks.Count)
+                return bookmarks[bookmarks.Count - 1];
+
+            int prev = bookmarks[idx - 1];
+            int next = bookmarks[idx];
+            return Math.Abs(prev - currentTime) <= Math.Abs(next - currentTime) ? prev : next;
+        }
+
+        internal int? FindPreviousBookmark(double threshold)
+        {
+            int low = 0;
+            int high = bookmarks.Count - 1;
+            int found = -1;
+
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+
+                if (bookmarks[mid] < threshold)
+                {
+                    found = mid;
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
+
+            return found >= 0 ? bookmarks[found] : null;
+        }
+
+        internal int? FindNextBookmark(double threshold)
+        {
+            int low = 0;
+            int high = bookmarks.Count - 1;
+            int found = -1;
+
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+
+                if (bookmarks[mid] > threshold)
+                {
+                    found = mid;
+                    high = mid - 1;
+                }
+                else
+                {
+                    low = mid + 1;
+                }
+            }
+
+            return found >= 0 ? bookmarks[found] : null;
         }
 
         public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
