@@ -151,25 +151,25 @@ namespace osu.Game.Graphics.UserInterface
                 {
                     case BarDirection.BottomToTop:
                     {
-                        float barWidth = drawSize.X * barBreadth;
-                        if (barWidth != 0)
+                        float actualWidth = drawSize.X * barBreadth;
+                        if (actualWidth != 0)
                         {
-                            barWidth = Math.Max(barWidth, 1.5f);
+                            float renderWidth = Math.Max(actualWidth, 1.0f);
                             for (int i = 0; i < lengthsSpan.Length; i++)
                             {
                                 float length = lengthsSpan[i];
                                 if (length == 0) continue;
 
                                 float barHeight = Math.Max(drawSize.Y * length, 1.5f);
-                                Vector2 topLeft = new Vector2(i * barWidth, drawSize.Y - barHeight);
+                                Vector2 topLeft = new Vector2(i * actualWidth, drawSize.Y - barHeight);
 
                                 renderer.DrawQuad(
                                     texture,
                                     new Quad(
                                         Vector2Extensions.Transform(topLeft, matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y), matrix),
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y), matrix),
                                         Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y + barHeight), matrix)
+                                        Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y + barHeight), matrix)
                                     ),
                                     colour);
                             }

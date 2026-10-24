@@ -28,7 +28,7 @@ namespace osu.Game.Screens.Edit.Components.Timelines.Summary.Parts
     /// </summary>
     public partial class StrainSummaryPart : TimelinePart, IHasTooltip
     {
-        private const int display_granularity = 320;
+        private const int display_granularity = 2048;
 
         private readonly BarGraph graph;
 
