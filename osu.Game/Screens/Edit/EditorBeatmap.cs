@@ -11,6 +11,7 @@ using JetBrains.Annotations;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Lists;
+using osu.Framework.Utils;
 using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Beatmaps.Formats;
@@ -87,10 +88,10 @@ namespace osu.Game.Screens.Edit
 
         public readonly Storyboard Storyboard;
 
-        [Resolved]
+        [Resolved(CanBeNull = true)]
         private BindableBeatDivisor beatDivisor { get; set; }
 
-        [Resolved]
+        [Resolved(CanBeNull = true)]
         private EditorClock editorClock { get; set; }
 
         public BindableInt PreviewTime { get; }
@@ -473,6 +474,8 @@ namespace osu.Game.Screens.Edit
         /// </summary>
         public void UpdateAllHitObjects()
         {
+            batchPendingUpdates.EnsureCapacity(batchPendingUpdates.Count + HitObjects.Count);
+
             foreach (var h in HitObjects)
                 batchPendingUpdates.Add(h);
 
@@ -559,7 +562,7 @@ namespace osu.Game.Screens.Edit
             if (batchPendingUpdates.Count > 0 || batchPendingInserts.Count > 0 || batchPendingDeletes.Count > 0)
                 UpdateState();
 
-            hasTiming.Value = double.IsFinite(editorClock.CurrentTime) && ControlPointInfo.TimingPoints.Count > 0;
+            hasTiming.Value = editorClock != null && double.IsFinite(editorClock.CurrentTime) && ControlPointInfo.TimingPoints.Count > 0;
         }
 
         protected override void UpdateState()
@@ -620,16 +623,98 @@ namespace osu.Game.Screens.Edit
                 existing.UnbindAll();
 
             startTimeBindables[hitObject] = hitObject.StartTimeBindable.GetBoundCopy();
-            startTimeBindables[hitObject].ValueChanged += _ =>
+            startTimeBindables[hitObject].ValueChanged += e => onHitObjectStartTimeChanged(hitObject, e.OldValue);
+        }
+
+        private void onHitObjectStartTimeChanged(HitObject hitObject, double oldStartTime)
+        {
+            var hitObjects = PlayableBeatmap.HitObjects;
+            int count = hitObjects.Count;
+
+            if (count <= 1)
             {
-                // For now we'll remove and re-add the hitobject. This is not optimal and can be improved if required.
-                mutableHitObjects.Remove(hitObject);
-
-                int insertionIndex = findInsertionIndex(PlayableBeatmap.HitObjects, hitObject.StartTime);
-                mutableHitObjects.Insert(insertionIndex + 1, hitObject);
-
                 Update(hitObject);
-            };
+                return;
+            }
+
+            int currentIndex = findCurrentHitObjectIndex(hitObjects, hitObject, oldStartTime);
+
+            if (currentIndex != -1)
+            {
+                double newStartTime = hitObject.StartTime;
+                bool orderPreserved = (currentIndex == 0 || hitObjects[currentIndex - 1].StartTime <= newStartTime)
+                                   && (currentIndex == count - 1 || newStartTime <= hitObjects[currentIndex + 1].StartTime);
+
+                if (orderPreserved)
+                {
+                    Update(hitObject);
+                    return;
+                }
+
+                mutableHitObjects.RemoveAt(currentIndex);
+            }
+            else
+            {
+                int fallbackIndex = mutableHitObjects.IndexOf(hitObject);
+                if (fallbackIndex != -1)
+                    mutableHitObjects.RemoveAt(fallbackIndex);
+            }
+
+            int insertionIndex = findInsertionIndex(PlayableBeatmap.HitObjects, hitObject.StartTime);
+            mutableHitObjects.Insert(insertionIndex + 1, hitObject);
+
+            Update(hitObject);
+        }
+
+        private int findCurrentHitObjectIndex(IReadOnlyList<HitObject> list, HitObject hitObject, double oldStartTime)
+        {
+            int count = list.Count;
+            if (count == 0)
+                return -1;
+
+            if (!double.IsFinite(oldStartTime))
+                return mutableHitObjects.IndexOf(hitObject);
+
+            int low = 0;
+            int high = count - 1;
+            int candidateIndex = -1;
+
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+                double midTime = list[mid].StartTime;
+
+                if (Precision.AlmostEquals(midTime, oldStartTime, 1e-4))
+                {
+                    candidateIndex = mid;
+                    break;
+                }
+
+                if (midTime < oldStartTime)
+                    low = mid + 1;
+                else
+                    high = mid - 1;
+            }
+
+            if (candidateIndex != -1)
+            {
+                if (ReferenceEquals(list[candidateIndex], hitObject))
+                    return candidateIndex;
+
+                for (int i = candidateIndex - 1; i >= 0 && Math.Abs(list[i].StartTime - oldStartTime) <= 1.0; i--)
+                {
+                    if (ReferenceEquals(list[i], hitObject))
+                        return i;
+                }
+
+                for (int i = candidateIndex + 1; i < count && Math.Abs(list[i].StartTime - oldStartTime) <= 1.0; i++)
+                {
+                    if (ReferenceEquals(list[i], hitObject))
+                        return i;
+                }
+            }
+
+            return mutableHitObjects.IndexOf(hitObject);
         }
 
         private int findInsertionIndex(IReadOnlyList<HitObject> list, double startTime)

@@ -182,25 +182,28 @@ namespace osu.Game.Screens.Edit.Verify
             {
                 base.LoadComplete();
 
-                selectedIssue.BindValueChanged(_ => updateState());
+                selectedIssue.BindValueChanged(_ => updateBackgroundState());
                 Current.BindValueChanged(_ => updateState(), true);
                 FinishTransforms(true);
             }
 
             protected override bool OnHover(HoverEvent e)
             {
-                updateState();
+                updateBackgroundState();
                 return true;
             }
 
             protected override void OnHoverLost(HoverLostEvent e)
             {
-                updateState();
+                updateBackgroundState();
                 base.OnHoverLost(e);
             }
 
             protected override bool OnClick(ClickEvent e)
             {
+                if (current.Value == null)
+                    return false;
+
                 selectedIssue.Value = current.Value;
 
                 if (current.Value.Time != null)
@@ -220,13 +223,21 @@ namespace osu.Game.Screens.Edit.Verify
 
             private void updateState()
             {
+                if (Current.Value == null)
+                    return;
+
                 issueTypeText.Text = Current.Value.Template.Type.ToString();
                 issueTypeText.Colour = Current.Value.Template.Colour;
                 issueTimestampText.Text = Current.Value.GetEditorTimestamp();
                 issueDetailText.Text = Current.Value.ToString();
                 issueCategoryText.Text = Current.Value.Check.Metadata.Category.ToString();
 
-                bool isSelected = selectedIssue.Value == current.Value;
+                updateBackgroundState();
+            }
+
+            private void updateBackgroundState()
+            {
+                bool isSelected = current.Value != null && selectedIssue.Value == current.Value;
 
                 if (IsHovered || isSelected)
                     background.FadeIn(100, Easing.OutQuint);
