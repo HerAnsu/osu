@@ -70,7 +70,19 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             base.LoadComplete();
 
-            selectedHitObjects.BindCollectionChanged((_, _) => canMove.Value = selectedHitObjects.Any(ho => ho is not Spinner), true);
+            selectedHitObjects.BindCollectionChanged((_, _) =>
+            {
+                bool anyMoveable = false;
+                for (int i = 0; i < selectedHitObjects.Count; i++)
+                {
+                    if (selectedHitObjects[i] is not Spinner)
+                    {
+                        anyMoveable = true;
+                        break;
+                    }
+                }
+                canMove.Value = anyMoveable;
+            }, true);
 
             canRotate.AddSource(RotationHandler.CanRotateAroundPlayfieldOrigin);
             canRotate.AddSource(RotationHandler.CanRotateAroundSelectionOrigin);

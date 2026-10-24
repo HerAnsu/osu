@@ -206,7 +206,9 @@ namespace osu.Game.Rulesets.Osu.Edit
         {
             base.LoadComplete();
 
-            gridTypeButtons.Items.ElementAt((int)editorBeatmap.GridType).Select();
+            int gridTypeIndex = (int)editorBeatmap.GridType;
+            if (gridTypeIndex >= 0 && gridTypeIndex < gridTypeButtons.Items.Count)
+                gridTypeButtons.Items[gridTypeIndex].Select();
 
             StartPositionX.BindValueChanged(x =>
             {
@@ -257,7 +259,9 @@ namespace osu.Game.Rulesets.Osu.Edit
             {
                 GridLinesRotation.Disabled = v.NewValue == PositionSnapGridType.Circle;
 
-                gridTypeButtons.Items.ElementAt((int)v.NewValue).Select();
+                int typeIndex = (int)v.NewValue;
+                if (typeIndex >= 0 && typeIndex < gridTypeButtons.Items.Count)
+                    gridTypeButtons.Items[typeIndex].Select();
 
                 switch (v.NewValue)
                 {
