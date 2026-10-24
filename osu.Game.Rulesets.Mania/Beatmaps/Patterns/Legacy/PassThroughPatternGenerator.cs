@@ -37,15 +37,17 @@ namespace osu.Game.Rulesets.Mania.Beatmaps.Patterns.Legacy
                 // (see second and fourth notes of https://osu.ppy.sh/beatmapsets/73883#mania/216407)
                 bool playSlidingSamples = (HitObject is IHasLegacyHitObjectType hasType && hasType.LegacyType == LegacyHitObjectType.Slider) || HitObject is IHasPath;
 
-                pattern.Add(new HoldNote
+                var holdNote = new HoldNote
                 {
                     StartTime = HitObject.StartTime,
                     Duration = endTimeData.Duration,
                     Column = column,
                     Samples = HitObject.Samples,
                     PlaySlidingSamples = playSlidingSamples,
-                    NodeSamples = (HitObject as IHasRepeats)?.NodeSamples ?? HoldNote.CreateDefaultNodeSamples(HitObject)
-                });
+                };
+
+                holdNote.NodeSamples = (HitObject as IHasRepeats)?.NodeSamples ?? HoldNote.CreateDefaultNodeSamples(holdNote);
+                pattern.Add(holdNote);
             }
             else
             {

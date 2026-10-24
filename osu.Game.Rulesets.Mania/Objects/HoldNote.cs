@@ -63,7 +63,38 @@ namespace osu.Game.Rulesets.Mania.Objects
             }
         }
 
-        public IList<IList<HitSampleInfo>> NodeSamples { get; set; }
+        private IList<IList<HitSampleInfo>> nodeSamples;
+
+        public IList<IList<HitSampleInfo>> NodeSamples
+        {
+            get => nodeSamples;
+            set
+            {
+                nodeSamples = value;
+
+                if (Head != null)
+                    Head.Samples = GetNodeSamples(0);
+                if (Tail != null && nodeSamples?.Count > 1)
+                    Tail.Samples = GetNodeSamples(nodeSamples.Count - 1);
+            }
+        }
+
+        public HoldNote()
+        {
+            SamplesBindable.BindCollectionChanged((_, _) =>
+            {
+                if (nodeSamples?.Count > 0 && !ReferenceEquals(nodeSamples[0], SamplesBindable))
+                {
+                    if (nodeSamples.IsReadOnly)
+                        nodeSamples = new List<IList<HitSampleInfo>>(nodeSamples);
+
+                    nodeSamples[0] = new List<HitSampleInfo>(SamplesBindable);
+                }
+
+                if (Head != null)
+                    Head.Samples = GetNodeSamples(0);
+            });
+        }
 
         /// <summary>
         /// The head note of the hold.
