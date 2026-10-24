@@ -69,6 +69,68 @@ namespace osu.Game.Tests.Beatmaps.Formats
             CompareBeatmaps(decoded, decodedAfterEncode);
         }
 
+        [Test]
+        public void TestEncodeEmptyBeatmap()
+        {
+            var beatmap = new Beatmap();
+            var encoded = EncodeToLegacy(new BeatmapComponents(beatmap, new TestLegacySkin(beatmaps_resource_store, string.Empty), new Storyboard()));
+            Assert.That(encoded.Length, Is.GreaterThan(0));
+
+            var decoded = DecodeFromLegacy(encoded, beatmaps_resource_store, string.Empty);
+            Assert.That(decoded.Beatmap.HitObjects, Is.Empty);
+            Assert.That(decoded.Beatmap.ControlPointInfo.AllControlPoints, Is.Empty);
+        }
+
+        [Test]
+        public void TestEncodeBookmarks()
+        {
+            var beatmap = new Beatmap
+            {
+                Bookmarks = new[] { 1000, 2500, 5000 }
+            };
+
+            var encoded = EncodeToLegacy(new BeatmapComponents(beatmap, new TestLegacySkin(beatmaps_resource_store, string.Empty), new Storyboard()));
+
+            using (var reader = new StreamReader(new MemoryStream(encoded.ToArray())))
+            {
+                string text = reader.ReadToEnd();
+                Assert.That(text, Does.Contain("Bookmarks: 1000,2500,5000"));
+            }
+
+            encoded.Position = 0;
+            var decoded = DecodeFromLegacy(encoded, beatmaps_resource_store, string.Empty);
+            Assert.That(decoded.Beatmap.Bookmarks, Is.EqualTo(new[] { 1000, 2500, 5000 }));
+        }
+
+        [Test]
+        public void TestEncodeManiaHoldNote()
+        {
+            var beatmap = new Beatmap
+            {
+                BeatmapInfo =
+                {
+                    Ruleset = new ManiaRuleset().RulesetInfo
+                },
+                HitObjects =
+                {
+                    new osu.Game.Rulesets.Mania.Objects.HoldNote
+                    {
+                        StartTime = 1000,
+                        Duration = 500
+                    }
+                }
+            };
+
+            var encoded = EncodeToLegacy(new BeatmapComponents(beatmap, new TestLegacySkin(beatmaps_resource_store, string.Empty), new Storyboard()));
+
+            using (var reader = new StreamReader(new MemoryStream(encoded.ToArray())))
+            {
+                string text = reader.ReadToEnd();
+                // A mania hold note has endTime formatted as: x,y,time,type,hitSound,endTime:sampleBank...
+                Assert.That(text, Does.Contain(",1500:0:0:0:100:"));
+            }
+        }
+
         [TestCaseSource(nameof(allBeatmaps))]
         public void TestEncodeDecodeStabilityDoubleConvert(string name)
         {

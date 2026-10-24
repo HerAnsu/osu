@@ -129,6 +129,13 @@ namespace osu.Game.Benchmarks
                 bookmarksBeatmap.Bookmarks.AddRange(testBookmarkBatches[b]);
         }
 
+        [Benchmark]
+        public void BenchmarkLegacyBeatmapEncode()
+        {
+            using var sw = new StreamWriter(Stream.Null);
+            new LegacyBeatmapEncoder(patcherBeatmap.PlayableBeatmap, null, null).Encode(sw);
+        }
+
         [Test]
         public void RunDirectMetrics()
         {
@@ -138,6 +145,7 @@ namespace osu.Game.Benchmarks
             BenchmarkTimeDistanceEqualityCheck();
             BenchmarkLegacyEditorBeatmapPatch();
             BenchmarkBookmarksDeduplication();
+            BenchmarkLegacyBeatmapEncode();
 
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -177,6 +185,17 @@ namespace osu.Game.Benchmarks
             sw.Stop();
             memAllocated = GC.GetAllocatedBytesForCurrentThread() - memBefore;
             Console.WriteLine($"[3] BookmarksDeduplication (20 batches x 100 items x 10 passes):");
+            Console.WriteLine($"    Time: {sw.Elapsed.TotalMilliseconds:F3} ms");
+            Console.WriteLine($"    Memory Allocated: {memAllocated:N0} bytes ({memAllocated / 1024.0:F2} KB)");
+
+            // 4. LegacyBeatmapEncoder.Encode
+            memBefore = GC.GetAllocatedBytesForCurrentThread();
+            sw.Restart();
+            for (int i = 0; i < 10; i++)
+                BenchmarkLegacyBeatmapEncode();
+            sw.Stop();
+            memAllocated = GC.GetAllocatedBytesForCurrentThread() - memBefore;
+            Console.WriteLine($"[4] LegacyBeatmapEncode (1000 objects x 10 passes):");
             Console.WriteLine($"    Time: {sw.Elapsed.TotalMilliseconds:F3} ms");
             Console.WriteLine($"    Memory Allocated: {memAllocated:N0} bytes ({memAllocated / 1024.0:F2} KB)");
             Console.WriteLine("=========================================================");

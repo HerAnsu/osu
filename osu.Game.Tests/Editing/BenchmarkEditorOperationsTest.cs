@@ -170,6 +170,13 @@ namespace osu.Game.Tests.Editing
             }
         }
 
+        private void runEncode()
+        {
+            using var ms = new MemoryStream();
+            using var sw = new StreamWriter(ms);
+            new LegacyBeatmapEncoder(patcherBeatmap.PlayableBeatmap, null, null).Encode(sw);
+        }
+
         [Test]
         public void BenchmarkSuite()
         {
@@ -178,6 +185,7 @@ namespace osu.Game.Tests.Editing
             runPatch();
             runBookmarksAndPresets();
             runProcessorEdits();
+            runEncode();
 
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -227,6 +235,17 @@ namespace osu.Game.Tests.Editing
             sw.Stop();
             memAllocated = GC.GetAllocatedBytesForCurrentThread() - memBefore;
             TestContext.Progress.WriteLine($"[4] EditorBeatmapProcessor PostProcess (1,000 objects x 50 edit mutations):");
+            TestContext.Progress.WriteLine($"    Time: {sw.Elapsed.TotalMilliseconds:F3} ms");
+            TestContext.Progress.WriteLine($"    Memory: {memAllocated:N0} bytes ({memAllocated / 1024.0:F2} KB)");
+
+            // 5. LegacyBeatmapEncoder Encode
+            memBefore = GC.GetAllocatedBytesForCurrentThread();
+            sw.Restart();
+            for (int i = 0; i < 10; i++)
+                runEncode();
+            sw.Stop();
+            memAllocated = GC.GetAllocatedBytesForCurrentThread() - memBefore;
+            TestContext.Progress.WriteLine($"[5] LegacyBeatmapEncoder Encode (1,000 objects x 10 passes):");
             TestContext.Progress.WriteLine($"    Time: {sw.Elapsed.TotalMilliseconds:F3} ms");
             TestContext.Progress.WriteLine($"    Memory: {memAllocated:N0} bytes ({memAllocated / 1024.0:F2} KB)");
 
