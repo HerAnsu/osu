@@ -341,6 +341,15 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             null,
         ];
 
+        // ReSharper disable once StaticMemberInGenericType
+        private static readonly PathType?[] non_null_path_types =
+        [
+            PathType.LINEAR,
+            PathType.BEZIER,
+            PathType.PERFECT_CURVE,
+            PathType.BSpline(4),
+        ];
+
         protected override bool OnKeyDown(KeyDownEvent e)
         {
             if (e.Repeat)
@@ -350,17 +359,25 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             {
                 case Key.Tab:
                 {
-                    var selectedPieces = Pieces.Where(p => p.IsSelected.Value).ToArray();
-                    if (selectedPieces.Length != 1)
+                    PathControlPointPiece<T> selectedPiece = null;
+
+                    foreach (var p in Pieces)
+                    {
+                        if (p.IsSelected.Value)
+                        {
+                            if (selectedPiece != null)
+                                return false;
+
+                            selectedPiece = p;
+                        }
+                    }
+
+                    if (selectedPiece == null)
                         return false;
 
-                    PathControlPointPiece<T> selectedPiece = selectedPieces.Single();
                     PathControlPoint selectedPoint = selectedPiece.ControlPoint;
 
-                    PathType?[] validTypes = path_types;
-
-                    if (selectedPoint == controlPoints[0])
-                        validTypes = validTypes.Where(t => t != null).ToArray();
+                    PathType?[] validTypes = selectedPoint == controlPoints[0] ? non_null_path_types : path_types;
 
                     int currentTypeIndex = Array.IndexOf(validTypes, selectedPoint.Type);
 
@@ -711,12 +728,22 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                     return null;
 
                 var splittablePieces = new List<PathControlPointPiece<T>>(count);
+                bool hasHeadSelected = false;
+                bool hasCatmullSelected = false;
+
                 for (int i = 0; i < count; i++)
                 {
                     var p = selectedPieces[i];
                     if (isSplittable(p))
                         splittablePieces.Add(p);
+
+                    if (controlPoints.Count > 0 && p.ControlPoint == controlPoints[0])
+                        hasHeadSelected = true;
+
+                    if (p.ControlPoint.Type?.Type == SplineType.Catmull)
+                        hasCatmullSelected = true;
                 }
+
                 int splittableCount = splittablePieces.Count;
 
                 curveTypeItems = new List<MenuItem>();
@@ -728,7 +755,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                     // special inherit case
                     if (type == null)
                     {
-                        if (controlPoints.Count > 0 && selectedPieces.Any(p => p.ControlPoint == controlPoints[0]))
+                        if (hasHeadSelected)
                             continue;
 
                         curveTypeItems.Add(new OsuMenuItemSpacer());
@@ -737,7 +764,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
                     curveTypeItems.Add(createMenuItemForPathType(type, InputKey.Number1 + i));
                 }
 
-                if (selectedPieces.Any(piece => piece.ControlPoint.Type?.Type == SplineType.Catmull))
+                if (hasCatmullSelected)
                 {
                     curveTypeItems.Add(new OsuMenuItemSpacer());
                     curveTypeItems.Add(createMenuItemForPathType(PathType.CATMULL));

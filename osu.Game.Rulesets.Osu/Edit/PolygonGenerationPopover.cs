@@ -241,7 +241,11 @@ namespace osu.Game.Rulesets.Osu.Edit
             editorBeatmap.AddRange(newlyAdded);
 
             placementStateManager?.RemoveAndDisposeImmediately();
-            Content.Add(placementStateManager = new PlacementStateManager(insertedCircles.Cast<HitObject>().ToArray())
+            var circles = new HitObject[insertedCircles.Count];
+            for (int i = 0; i < insertedCircles.Count; i++)
+                circles[i] = insertedCircles[i];
+
+            Content.Add(placementStateManager = new PlacementStateManager(circles)
             {
                 PerformBeatmapUpdates = true,
             });

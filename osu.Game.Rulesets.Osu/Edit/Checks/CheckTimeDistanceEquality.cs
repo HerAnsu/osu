@@ -123,9 +123,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Checks
             }
         }
 
-        private double getExpectedDistance(IEnumerable<ObservedTimeDistance> prevObservedTimeDistances, ObservedTimeDistance observedTimeDistance)
+        private double getExpectedDistance(IReadOnlyList<ObservedTimeDistance> prevObservedTimeDistances, ObservedTimeDistance observedTimeDistance)
         {
-            int observations = prevObservedTimeDistances.Count();
+            int observations = prevObservedTimeDistances.Count;
 
             int count = 0;
             double sum = 0;
@@ -133,7 +133,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Checks
             // Looping this in reverse allows us to break before going through all elements, as we're only interested in the most recent ones.
             for (int i = observations - 1; i >= 0; --i)
             {
-                var prevObservedTimeDistance = prevObservedTimeDistances.ElementAt(i);
+                var prevObservedTimeDistance = prevObservedTimeDistances[i];
 
                 // Only consider observations within the last few seconds - this allows the map to build spacing up/down over time, but prevents it from being too sudden.
                 if (observedTimeDistance.ObservationTime - prevObservedTimeDistance.ObservationTime > observation_lifetime)

@@ -465,10 +465,33 @@ namespace osu.Game.Rulesets.Osu.Edit
             public OriginalHitObjectState(OsuHitObject hitObject)
             {
                 Position = hitObject.Position;
-                PathControlPointPositions = (hitObject as IHasPath)?.Path.ControlPoints.Select(p => p.Position).ToArray();
-                PathControlPointTypes = (hitObject as IHasPath)?.Path.ControlPoints.Select(p => p.Type).ToArray();
-                ExpectedDistance = (hitObject as IHasPath)?.Path.ExpectedDistance.Value;
-                CalculatedDistance = (hitObject as IHasPath)?.Path.CalculatedDistance ?? 0;
+
+                if (hitObject is IHasPath hasPath)
+                {
+                    var controlPoints = hasPath.Path.ControlPoints;
+                    int count = controlPoints.Count;
+                    var positions = new Vector2[count];
+                    var types = new PathType?[count];
+
+                    for (int i = 0; i < count; i++)
+                    {
+                        var cp = controlPoints[i];
+                        positions[i] = cp.Position;
+                        types[i] = cp.Type;
+                    }
+
+                    PathControlPointPositions = positions;
+                    PathControlPointTypes = types;
+                    ExpectedDistance = hasPath.Path.ExpectedDistance.Value;
+                    CalculatedDistance = hasPath.Path.CalculatedDistance;
+                }
+                else
+                {
+                    PathControlPointPositions = null;
+                    PathControlPointTypes = null;
+                    ExpectedDistance = null;
+                    CalculatedDistance = 0;
+                }
             }
         }
 

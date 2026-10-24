@@ -297,6 +297,29 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor.Checks
             return mockSlider;
         }
 
+        [Test]
+        public void TestBenchmarkLargeBeatmapVerification()
+        {
+            var hitObjects = new List<HitObject>(3000);
+            for (int i = 0; i < 3000; i++)
+            {
+                hitObjects.Add(new HitCircle
+                {
+                    StartTime = i * 250,
+                    Position = new Vector2((i * 50) % 512, 100)
+                });
+            }
+
+            var beatmap = new Beatmap<HitObject> { HitObjects = hitObjects };
+            var context = new BeatmapVerifierContext(beatmap, new TestWorkingBeatmap(beatmap), DifficultyRating.Easy);
+
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            var issues = check.Run(context).ToList();
+            stopwatch.Stop();
+
+            Assert.That(stopwatch.ElapsedMilliseconds, Is.LessThan(200));
+        }
+
         private void assertOk(IBeatmap beatmap, DifficultyRating difficultyRating = DifficultyRating.Easy)
         {
             var context = new BeatmapVerifierContext(beatmap, new TestWorkingBeatmap(beatmap), difficultyRating);

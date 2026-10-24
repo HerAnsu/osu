@@ -630,18 +630,31 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                         continue;
 
                     // Extract the split portion and remove from the original slider.
-                    var splitControlPoints = controlPoints.Take(index + 1).ToList();
+                    var splitControlPoints = new List<PathControlPoint>(index + 1);
+                    for (int i = 0; i <= index; i++)
+                        splitControlPoints.Add(controlPoints[i]);
+
                     controlPoints.RemoveRange(0, index);
+
+                    var originPosition = splitControlPoints[0].Position;
+                    int splitCount = splitControlPoints.Count;
+                    var pathControlPoints = new PathControlPoint[splitCount];
+
+                    for (int i = 0; i < splitCount; i++)
+                    {
+                        var o = splitControlPoints[i];
+                        pathControlPoints[i] = new PathControlPoint(o.Position - originPosition, i == splitCount - 1 ? null : o.Type);
+                    }
 
                     var newSlider = new Slider
                     {
                         StartTime = HitObject.StartTime,
-                        Position = HitObject.Position + splitControlPoints[0].Position,
+                        Position = HitObject.Position + originPosition,
                         NewCombo = HitObject.NewCombo,
                         Samples = HitObject.Samples.Select(s => s.With()).ToList(),
                         RepeatCount = HitObject.RepeatCount,
                         NodeSamples = HitObject.NodeSamples.Select(n => (IList<HitSampleInfo>)n.Select(s => s.With()).ToList()).ToList(),
-                        Path = new SliderPath(splitControlPoints.Select(o => new PathControlPoint(o.Position - splitControlPoints[0].Position, o == splitControlPoints[^1] ? null : o.Type)).ToArray())
+                        Path = new SliderPath(pathControlPoints)
                     };
 
                     // Increase the start time of the slider before adding the new slider so the new slider is immediately inserted at the correct index and internal state remains valid.
