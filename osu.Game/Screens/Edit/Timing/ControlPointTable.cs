@@ -125,11 +125,20 @@ namespace osu.Game.Screens.Edit.Timing
             scrollToMostRelevantRow(force: false);
         }
 
+        private double lastAccurateTime = double.NaN;
+        private ControlPointGroup? lastSelectedGroup;
+
         private void scrollToMostRelevantRow(bool force)
         {
             double accurateTime = editorClock.CurrentTimeAccurate;
             if (!double.IsFinite(accurateTime))
                 return;
+
+            if (!force && !editorClock.IsRunning && accurateTime == lastAccurateTime && ReferenceEquals(selectedGroup.Value, lastSelectedGroup))
+                return;
+
+            lastAccurateTime = accurateTime;
+            lastSelectedGroup = selectedGroup.Value;
 
             activeTimingPoint.Value = beatmap.ControlPointInfo.TimingPointAt(accurateTime);
             activeEffectPoint.Value = beatmap.ControlPointInfo.EffectPointAt(accurateTime);
@@ -169,9 +178,11 @@ namespace osu.Game.Screens.Edit.Timing
                 // child items valid coordinates from the start, so ballpark something similar
                 // using estimated row height.
                 Drawable? row = null;
-                foreach (var item in Items.FlowingChildren)
+                var children = Items.Children;
+                for (int i = 0; i < children.Count; i++)
                 {
-                    if (item.Row != null && item.Row.Equals(group))
+                    var item = children[i];
+                    if (item.IsPresent && item.Row != null && item.Row.Equals(group))
                     {
                         row = item;
                         break;

@@ -322,7 +322,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (!float.IsFinite(delta.X) || !float.IsFinite(delta.Y))
                 return false;
 
-            var firstBlueprint = SelectedBlueprints.FirstOrDefault();
+            var firstBlueprint = SelectedBlueprints.Count > 0 ? SelectedBlueprints[0] : null;
 
             if (firstBlueprint == null || cachedMovableObjects.Length == 0)
                 return false;
@@ -335,6 +335,17 @@ namespace osu.Game.Rulesets.Osu.Edit
 
             moveObjects(cachedMovableObjects, delta);
             return true;
+        }
+
+        private static void reverseNodeSamples(IList<IList<HitSampleInfo>> samples)
+        {
+            int i = 0, j = samples.Count - 1;
+            while (i < j)
+            {
+                (samples[i], samples[j]) = (samples[j], samples[i]);
+                i++;
+                j--;
+            }
         }
 
         public override bool HandleReverse()
@@ -390,12 +401,12 @@ namespace osu.Game.Rulesets.Osu.Edit
                         slider.Position += offset;
 
                         if (slider.NodeSamples.Count > 1)
-                            slider.NodeSamples = slider.NodeSamples.Reverse().ToList();
+                            reverseNodeSamples(slider.NodeSamples);
                     }
                 }
 
                 // re-order objects by start time again after reversing, and restore new combo flag and combo offset positioning
-                hitObjects = hitObjects.OrderBy(obj => obj.StartTime).ToList();
+                hitObjects.Sort(static (a, b) => a.StartTime.CompareTo(b.StartTime));
 
                 for (int i = 0; i < hitObjects.Count; ++i)
                 {
@@ -403,7 +414,7 @@ namespace osu.Game.Rulesets.Osu.Edit
                     hitObjects[i].ComboOffset = comboStateOrder[i].ComboOffset;
                 }
 
-                moveSelectionInBounds(hitObjects.ToArray());
+                moveSelectionInBounds(hitObjects);
 
                 foreach (var h in hitObjects)
                     EditorBeatmap.Update(h);
@@ -516,9 +527,10 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         public override SelectionScaleHandler CreateScaleHandler() => new OsuSelectionScaleHandler();
 
-        private void moveSelectionInBounds(OsuHitObject[] hitObjects)
+        private void moveSelectionInBounds(IList<OsuHitObject> hitObjects)
         {
-            if (hitObjects.Length == 0)
+            int count = hitObjects.Count;
+            if (count == 0)
                 return;
 
             Quad quad = GeometryUtils.GetSurroundingQuad(hitObjects, true);
@@ -541,7 +553,7 @@ namespace osu.Game.Rulesets.Osu.Edit
             if (!float.IsFinite(delta.X) || !float.IsFinite(delta.Y) || Precision.AlmostEquals(delta, Vector2.Zero))
                 return;
 
-            for (int i = 0; i < hitObjects.Length; i++)
+            for (int i = 0; i < count; i++)
                 hitObjects[i].Position += delta;
         }
 
@@ -582,7 +594,8 @@ namespace osu.Game.Rulesets.Osu.Edit
                         list.Add((OsuHitObject)SelectedItems[i]);
                 }
 
-                return list.OrderBy(h => h.StartTime).ToArray();
+                list.Sort(static (a, b) => a.StartTime.CompareTo(b.StartTime));
+                return list.ToArray();
             }
         }
 

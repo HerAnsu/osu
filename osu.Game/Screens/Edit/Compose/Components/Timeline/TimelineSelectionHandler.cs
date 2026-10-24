@@ -6,7 +6,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using JetBrains.Annotations;
 using osu.Framework.Input.Events;
 using osu.Game.Input.Bindings;
@@ -57,21 +56,24 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
         private void nudgeSelection(int amount)
         {
             var selected = EditorBeatmap.SelectedHitObjects;
+            int count = selected.Count;
 
-            if (selected.Count == 0)
+            if (count == 0)
                 return;
 
             int divisor = Math.Max(1, EditorBeatmap.BeatDivisor);
 
             // Prevent nudging into negative time
-            if (amount < 0 && selected.Any(h =>
+            if (amount < 0)
             {
-                var tp = EditorBeatmap.ControlPointInfo.TimingPointAt(h.StartTime);
-                double adj = tp.BeatLength / divisor * amount;
-                return h.StartTime + adj < 0;
-            }))
-            {
-                return;
+                for (int i = 0; i < count; i++)
+                {
+                    var h = selected[i];
+                    var tp = EditorBeatmap.ControlPointInfo.TimingPointAt(h.StartTime);
+                    double adj = tp.BeatLength / divisor * amount;
+                    if (h.StartTime + adj < 0)
+                        return;
+                }
             }
 
             EditorBeatmap.PerformOnSelection(h =>
@@ -100,7 +102,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
         internal override bool MouseDownSelectionRequested(SelectionBlueprint<HitObject> blueprint, MouseButtonEvent e)
         {
-            if (pivot != null && !EditorBeatmap.HitObjects.Contains(pivot))
+            if (pivot != null && EditorBeatmap.FindIndex(pivot) < 0)
                 pivot = null;
 
             if (e.ShiftPressed && e.Button == MouseButton.Left && pivot != null)
@@ -111,7 +113,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             bool result = base.MouseDownSelectionRequested(blueprint, e);
             // ensure that the object wasn't removed by the base implementation before making it the new pivot.
-            if (EditorBeatmap.HitObjects.Contains(blueprint.Item))
+            if (EditorBeatmap.FindIndex(blueprint.Item) >= 0)
                 pivot = blueprint.Item;
             return result;
         }
@@ -139,7 +141,40 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             double rangeEnd = Math.Max(clickedObject.GetEndTime(), pivot.GetEndTime());
             double maxStartTime = Math.Max(clickedObject.StartTime, pivot.StartTime);
 
-            var newSelection = new HashSet<HitObject>(EditorBeatmap.HitObjects.Where(obj => isInRange(obj, rangeStart, rangeEnd)));
+            var allObjects = EditorBeatmap.HitObjects;
+            int total = allObjects.Count;
+            var newSelection = new HashSet<HitObject>();
+
+            if (total > 0)
+            {
+                int low = 0;
+                int high = total - 1;
+                int startIndex = 0;
+
+                while (low <= high)
+                {
+                    int mid = low + ((high - low) >> 1);
+                    if (allObjects[mid].StartTime >= rangeStart)
+                    {
+                        startIndex = mid;
+                        high = mid - 1;
+                    }
+                    else
+                    {
+                        low = mid + 1;
+                    }
+                }
+
+                for (int i = startIndex; i < total; i++)
+                {
+                    var obj = allObjects[i];
+                    if (obj.StartTime > maxStartTime && obj.StartTime > rangeEnd)
+                        break;
+
+                    if (obj.StartTime >= rangeStart && (obj.StartTime <= maxStartTime || obj.GetEndTime() <= rangeEnd))
+                        newSelection.Add(obj);
+                }
+            }
 
             if (cumulative)
             {
@@ -149,9 +184,6 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
             EditorBeatmap.SelectedHitObjects.Clear();
             EditorBeatmap.SelectedHitObjects.AddRange(newSelection);
-
-            bool isInRange(HitObject hitObject, double start, double end)
-                => hitObject.StartTime >= start && (hitObject.StartTime <= maxStartTime || hitObject.GetEndTime() <= end);
         }
 
         protected override void Dispose(bool isDisposing)

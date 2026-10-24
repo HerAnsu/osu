@@ -168,14 +168,27 @@ namespace osu.Game.Screens.Edit.Timing
                 if (double.IsFinite(clockTime))
                 {
                     var groups = Beatmap.ControlPointInfo.Groups;
-                    for (int i = 0; i < groups.Count; i++)
+                    int count = groups.Count;
+                    int low = 0;
+                    int high = count - 1;
+                    int index = -1;
+
+                    while (low <= high)
                     {
-                        if (groups[i].Time >= clockTime)
+                        int mid = low + ((high - low) >> 1);
+                        if (groups[mid].Time >= clockTime)
                         {
-                            nextGroup = groups[i];
-                            break;
+                            index = mid;
+                            high = mid - 1;
+                        }
+                        else
+                        {
+                            low = mid + 1;
                         }
                     }
+
+                    if (index >= 0)
+                        nextGroup = groups[index];
                 }
 
                 selectedGroup.Value = nextGroup;
@@ -232,7 +245,52 @@ namespace osu.Game.Screens.Edit.Timing
         {
             // Best effort. We have no tracking of control points through undo/redo changes.
             // If we don't deselect, things like offset changes could spawn groups to be added from previous states (see https://github.com/ppy/osu/issues/31098).
-            if (selectedGroup.Value != null && !Beatmap.ControlPointInfo.Groups.Contains(selectedGroup.Value))
+            var selected = selectedGroup.Value;
+            if (selected == null)
+                return;
+
+            var groups = Beatmap.ControlPointInfo.Groups;
+            int count = groups.Count;
+            int low = 0;
+            int high = count - 1;
+            bool found = false;
+
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+                var cur = groups[mid];
+
+                if (ReferenceEquals(cur, selected))
+                {
+                    found = true;
+                    break;
+                }
+
+                if (cur.Time < selected.Time)
+                    low = mid + 1;
+                else if (cur.Time > selected.Time)
+                    high = mid - 1;
+                else
+                {
+                    int left = mid - 1;
+                    while (left >= 0 && groups[left].Time == selected.Time)
+                    {
+                        if (ReferenceEquals(groups[left], selected)) { found = true; break; }
+                        left--;
+                    }
+                    if (found) break;
+
+                    int right = mid + 1;
+                    while (right < count && groups[right].Time == selected.Time)
+                    {
+                        if (ReferenceEquals(groups[right], selected)) { found = true; break; }
+                        right++;
+                    }
+                    break;
+                }
+            }
+
+            if (!found)
                 selectedGroup.Value = null;
         }
 
