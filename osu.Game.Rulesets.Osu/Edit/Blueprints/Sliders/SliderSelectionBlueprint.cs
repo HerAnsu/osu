@@ -613,10 +613,13 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             {
                 editorBeatmap.SelectedHitObjects.Clear();
 
-                var orderedSplitPoints = controlPointsToSplitAt
-                    .Where(p => p != controlPoints[0] && p != controlPoints[^1] && p.Type != null)
-                    .OrderBy(p => controlPoints.IndexOf(p))
-                    .ToList();
+                var orderedSplitPoints = new List<PathControlPoint>();
+                for (int i = 1; i < controlPoints.Count - 1; i++)
+                {
+                    var p = controlPoints[i];
+                    if (p.Type != null && controlPointsToSplitAt.Contains(p))
+                        orderedSplitPoints.Add(p);
+                }
 
                 foreach (var splitPoint in orderedSplitPoints)
                 {

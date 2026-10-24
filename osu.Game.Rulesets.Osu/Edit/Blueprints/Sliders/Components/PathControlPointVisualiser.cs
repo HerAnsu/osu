@@ -461,8 +461,11 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             {
                 double originalDistance = hitObject.Path.Distance;
 
-                foreach (var p in Pieces.Where(p => p.IsSelected.Value))
+                for (int i = 0; i < Pieces.Count; i++)
                 {
+                    var p = Pieces[i];
+                    if (!p.IsSelected.Value)
+                        continue;
                     List<PathControlPoint> pointsInSegment = hitObject.Path.PointsInSegment(p.ControlPoint);
                     int indexInSegment = pointsInSegment.IndexOf(p.ControlPoint);
 
@@ -782,12 +785,27 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders.Components
             if (curveTypeItems == null)
                 return;
 
-            foreach (var item in curveTypeItems.OfType<CurveTypeMenuItem>())
+            int totalSelected = 0;
+            for (int i = 0; i < Pieces.Count; i++)
             {
-                int totalCount = Pieces.Count(p => p.IsSelected.Value);
-                int countOfState = Pieces.Where(p => p.IsSelected.Value).Count(p => p.ControlPoint.Type == item.PathType);
+                if (Pieces[i].IsSelected.Value)
+                    totalSelected++;
+            }
 
-                if (countOfState == totalCount)
+            for (int i = 0; i < curveTypeItems.Count; i++)
+            {
+                if (curveTypeItems[i] is not CurveTypeMenuItem item)
+                    continue;
+
+                int countOfState = 0;
+                for (int j = 0; j < Pieces.Count; j++)
+                {
+                    var p = Pieces[j];
+                    if (p.IsSelected.Value && p.ControlPoint.Type == item.PathType)
+                        countOfState++;
+                }
+
+                if (countOfState == totalSelected && totalSelected > 0)
                     item.State.Value = TernaryState.True;
                 else if (countOfState > 0)
                     item.State.Value = TernaryState.Indeterminate;

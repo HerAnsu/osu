@@ -754,14 +754,14 @@ namespace osu.Game.Screens.Edit
                     return true;
 
                 case GlobalAction.EditorSeekToPreviousHitObject:
-                    if (editorBeatmap.SelectedHitObjects.Any())
+                    if (editorBeatmap.SelectedHitObjects.Count > 0)
                         return false;
 
                     seekHitObject(-1);
                     return true;
 
                 case GlobalAction.EditorSeekToNextHitObject:
-                    if (editorBeatmap.SelectedHitObjects.Any())
+                    if (editorBeatmap.SelectedHitObjects.Count > 0)
                         return false;
 
                     seekHitObject(1);
@@ -858,7 +858,7 @@ namespace osu.Game.Screens.Edit
                 case GlobalAction.EditorSeekToEnd:
                     if (e.Repeat)
                         return false;
-                    if (!editorBeatmap.HitObjects.Any())
+                    if (editorBeatmap.HitObjects.Count == 0)
                     {
                         clock.Seek(clock.TrackLength);
                         return true;
@@ -1616,7 +1616,7 @@ namespace osu.Game.Screens.Edit
                 return;
             }
 
-            if (!editorBeatmap.HitObjects.Any())
+            if (editorBeatmap.HitObjects.Count == 0)
             {
                 notifications?.Post(new SimpleNotification
                 {
