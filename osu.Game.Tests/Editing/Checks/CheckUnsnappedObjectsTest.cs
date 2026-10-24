@@ -79,6 +79,37 @@ namespace osu.Game.Tests.Editing.Checks
         }
 
         [Test]
+        public void TestSliderSnappedWithRepeatsSubMillisecondAccumulation()
+        {
+            // A slider with 4 repeats (5 spans) where each span has a sub-millisecond SV drift (0.4 ms).
+            // Span duration = 100.4 ms.
+            // Repeat 0: 200.4 (unsnap 0.4 ms)
+            // Repeat 1: 300.8 (unsnap 0.8 ms)
+            // Repeat 2: 401.2 (unsnap 1.2 ms - would falsely trigger small unsnap)
+            // Repeat 3: 501.6 (unsnap 1.6 ms - would falsely trigger small unsnap)
+            // End: 602.0 (unsnap 2.0 ms - would falsely trigger large unsnap)
+            // Because the underlying span is snapped, this accumulated drift must not be reported (#36165).
+            assertOk(new List<HitObject>
+            {
+                getSliderMock(startTime: 100, endTime: 602.0d, repeats: 4).Object
+            });
+        }
+
+        [Test]
+        public void TestSliderUnsnappedWithRepeats()
+        {
+            // A slider with 4 repeats where each span is genuinely unsnapped by 2 ms (span duration = 102 ms).
+            // Total duration = 510 ms, EndTime = 610 ms.
+            var issues = check.Run(getContext(new List<HitObject>
+            {
+                getSliderMock(startTime: 100, endTime: 610.0d, repeats: 4).Object
+            })).ToList();
+
+            Assert.That(issues, Has.Count.GreaterThan(0));
+            Assert.That(issues.Any(issue => issue.Template is CheckUnsnappedObjects.IssueTemplateLargeUnsnap));
+        }
+
+        [Test]
         public void TestSliderUnsnapped1Ms()
         {
             assert1Ms(new List<HitObject>
@@ -119,7 +150,9 @@ namespace osu.Game.Tests.Editing.Checks
             var mockSlider = new Mock<Slider>();
             mockSlider.SetupGet(s => s.StartTime).Returns(startTime);
             mockSlider.As<IHasRepeats>().Setup(r => r.RepeatCount).Returns(repeats);
+            mockSlider.As<IHasRepeats>().Setup(r => r.Duration).Returns(endTime - startTime);
             mockSlider.As<IHasDuration>().Setup(d => d.EndTime).Returns(endTime);
+            mockSlider.As<IHasDuration>().Setup(d => d.Duration).Returns(endTime - startTime);
 
             return mockSlider;
         }

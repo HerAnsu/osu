@@ -27,18 +27,44 @@ namespace osu.Game.Rulesets.Edit.Checks
 
             foreach (var hitobject in context.CurrentDifficulty.Playable.HitObjects)
             {
-                double startUnsnap = hitobject.StartTime - controlPointInfo.GetClosestSnappedTime(hitobject.StartTime);
+                double startSnappedTime = controlPointInfo.GetClosestSnappedTime(hitobject.StartTime);
+                double startUnsnap = hitobject.StartTime - startSnappedTime;
                 string startPostfix = hitobject is IHasDuration ? "start" : "";
                 foreach (var issue in getUnsnapIssues(hitobject, startUnsnap, hitobject.StartTime, startPostfix))
                     yield return issue;
 
+                // When sliders have repeats, fractional SV / length rounding errors on a single span (< 1 ms)
+                // accumulate across repeats (e.g. 5 spans * 0.4 ms = 2.0 ms), which would falsely trigger
+                // unsnap warnings for properly snapped sliders (see #36165).
+                double? singleSpanError = null;
+
                 if (hitobject is IHasRepeats hasRepeats)
                 {
+                    double spanDuration = hasRepeats.Duration / (hasRepeats.RepeatCount + 1);
+                    double firstSpanEndTime = hitobject.StartTime + spanDuration;
+                    double firstSpanSnappedTime = controlPointInfo.GetClosestSnappedTime(firstSpanEndTime);
+                    double nominalSpanDuration = firstSpanSnappedTime - startSnappedTime;
+
+                    if (nominalSpanDuration > 0)
+                    {
+                        double error = spanDuration - nominalSpanDuration;
+                        if (Math.Abs(error) < 1.0)
+                            singleSpanError = error;
+                    }
+
                     for (int repeatIndex = 0; repeatIndex < hasRepeats.RepeatCount; ++repeatIndex)
                     {
-                        double spanDuration = hasRepeats.Duration / (hasRepeats.RepeatCount + 1);
                         double repeatTime = hitobject.StartTime + spanDuration * (repeatIndex + 1);
                         double repeatUnsnap = repeatTime - controlPointInfo.GetClosestSnappedTime(repeatTime);
+
+                        int spanIndex = repeatIndex + 1;
+                        if (singleSpanError != null && Math.Abs(startUnsnap) < 1.0)
+                        {
+                            double expectedAccumulatedUnsnap = startUnsnap + spanIndex * singleSpanError.Value;
+                            if (Math.Abs(repeatUnsnap - expectedAccumulatedUnsnap) < 1.0)
+                                continue;
+                        }
+
                         foreach (var issue in getUnsnapIssues(hitobject, repeatUnsnap, repeatTime, "repeat"))
                             yield return issue;
                     }
@@ -47,8 +73,17 @@ namespace osu.Game.Rulesets.Edit.Checks
                 if (hitobject is IHasDuration hasDuration)
                 {
                     double endUnsnap = hasDuration.EndTime - controlPointInfo.GetClosestSnappedTime(hasDuration.EndTime);
-                    foreach (var issue in getUnsnapIssues(hitobject, endUnsnap, hasDuration.EndTime, "end"))
-                        yield return issue;
+
+                    bool isAccumulatedSVDrift = hitobject is IHasRepeats repeats
+                        && singleSpanError != null
+                        && Math.Abs(startUnsnap) < 1.0
+                        && Math.Abs(endUnsnap - (startUnsnap + (repeats.RepeatCount + 1) * singleSpanError.Value)) < 1.0;
+
+                    if (!isAccumulatedSVDrift)
+                    {
+                        foreach (var issue in getUnsnapIssues(hitobject, endUnsnap, hasDuration.EndTime, "end"))
+                            yield return issue;
+                    }
                 }
             }
         }
