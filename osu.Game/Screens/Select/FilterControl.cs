@@ -48,6 +48,8 @@ namespace osu.Game.Screens.Select
         private ShearedDropdown<SortMode> sortDropdown = null!;
         private ShearedDropdown<GroupModeDropdownItem> groupDropdown = null!;
         private readonly Bindable<string> configCollectionFilter = new Bindable<string>();
+        private Guid? cachedCollectionId;
+        private ImmutableHashSet<string>? cachedCollectionHashes;
 
         /// <summary>
         /// An optional method which can force certain criteria adjustments.
@@ -263,11 +265,22 @@ namespace osu.Game.Screens.Select
             showConvertedBeatmapsButton.Active.BindValueChanged(_ => updateCriteria());
             sortDropdown.Current.BindValueChanged(_ => updateCriteria());
             groupDropdown.Current.BindValueChanged(_ => updateCriteria());
-            configCollectionFilter.BindValueChanged(_ => updateCriteria());
+            configCollectionFilter.BindValueChanged(_ =>
+            {
+                cachedCollectionId = null;
+                cachedCollectionHashes = null;
+                updateCriteria();
+            });
             collectionsSubscription = realm.RegisterForNotifications(r => r.All<BeatmapCollection>(), (_, changeSet) =>
             {
-                if (changeSet != null && groupDropdown.Current.Value.Value == GroupMode.Collections)
-                    updateCriteria();
+                if (changeSet != null)
+                {
+                    cachedCollectionId = null;
+                    cachedCollectionHashes = null;
+
+                    if (groupDropdown.Current.Value.Value == GroupMode.Collections)
+                        updateCriteria();
+                }
             });
 
             localUser.BindValueChanged(_ => updateCriteria());
@@ -294,7 +307,23 @@ namespace osu.Game.Screens.Select
             IEnumerable<string>? collectionBeatmapMD5Hashes = null;
 
             if (Guid.TryParse(configCollectionFilter.Value, out var collectionId))
-                collectionBeatmapMD5Hashes = realm.Run(r => r.Find<BeatmapCollection>(collectionId)?.BeatmapMD5Hashes.ToImmutableHashSet());
+            {
+                if (cachedCollectionId == collectionId && cachedCollectionHashes != null)
+                {
+                    collectionBeatmapMD5Hashes = cachedCollectionHashes;
+                }
+                else
+                {
+                    cachedCollectionId = collectionId;
+                    cachedCollectionHashes = realm.Run(r => r.Find<BeatmapCollection>(collectionId)?.BeatmapMD5Hashes.ToImmutableHashSet());
+                    collectionBeatmapMD5Hashes = cachedCollectionHashes;
+                }
+            }
+            else
+            {
+                cachedCollectionId = null;
+                cachedCollectionHashes = null;
+            }
 
             var criteria = new FilterCriteria
             {

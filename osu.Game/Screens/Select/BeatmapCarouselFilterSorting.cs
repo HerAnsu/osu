@@ -44,7 +44,7 @@ namespace osu.Game.Screens.Select
                 ? new Dictionary<BeatmapSetInfo, double>()
                 : null;
 
-            var comparer = Comparer<CarouselItem>.Create((a, b) =>
+            Comparison<CarouselItem> comparison = (a, b) =>
             {
                 var ab = (BeatmapInfo)a.Model;
                 var bb = (BeatmapInfo)b.Model;
@@ -59,10 +59,10 @@ namespace osu.Game.Screens.Select
                 }
 
                 return compare(ab, bb, criteria.Sort, aggregate: false, null, null);
-            });
+            };
 
             var list = items as List<CarouselItem> ?? items.ToList();
-            list.Sort(comparer);
+            list.Sort(comparison);
             return list;
         }, cancellationToken).ConfigureAwait(false);
 

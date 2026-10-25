@@ -131,6 +131,7 @@ namespace osu.Game.Screens.Select
             }
 
             private bool displayedTinyStatistics;
+            private bool tinyStatisticsPopulated;
 
             private void updateLayout()
             {
@@ -224,10 +225,16 @@ namespace osu.Game.Screens.Select
             {
                 if (!displayedTinyStatistics || statistics.Count == 0)
                 {
-                    tinyStatisticsGrid.RowDimensions = Array.Empty<Dimension>();
-                    tinyStatisticsGrid.Content = Array.Empty<Drawable[]>();
+                    if (tinyStatisticsPopulated)
+                    {
+                        tinyStatisticsGrid.RowDimensions = Array.Empty<Dimension>();
+                        tinyStatisticsGrid.Content = Array.Empty<Drawable[]>();
+                        tinyStatisticsPopulated = false;
+                    }
                     return;
                 }
+
+                tinyStatisticsPopulated = true;
 
                 var rowDimensions = new Dimension[statistics.Count];
                 var content = new Drawable[statistics.Count][];

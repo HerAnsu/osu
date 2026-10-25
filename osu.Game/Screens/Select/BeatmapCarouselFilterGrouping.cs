@@ -438,12 +438,18 @@ namespace osu.Game.Screens.Select
             return date_over_5_months;
         }
 
+        private static readonly Dictionary<int, GroupDefinition> ranked_year_groups = new Dictionary<int, GroupDefinition>();
+
         private static GroupDefinition defineGroupByRankedDate(DateTimeOffset? date)
         {
             if (date == null)
                 return unranked_date_group;
 
-            return new GroupDefinition(-date.Value.Year, $"{date.Value.Year}");
+            int year = date.Value.Year;
+            if (!ranked_year_groups.TryGetValue(year, out var group))
+                ranked_year_groups[year] = group = new GroupDefinition(-year, $"{year}");
+
+            return group;
         }
 
         private static GroupDefinition defineGroupByStatus(BeatmapOnlineStatus status)

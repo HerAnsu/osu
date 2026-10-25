@@ -18,6 +18,7 @@ using osu.Game.Graphics.Containers;
 using osu.Game.Localisation;
 using osu.Game.Online;
 using osu.Game.Online.API;
+using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Online.Chat;
 using osu.Game.Resources.Localisation.Web;
 using osuTK;
@@ -284,13 +285,27 @@ namespace osu.Game.Screens.Select
             updateSubWedgeVisibility();
         }
 
+        private static APIBeatmap? getOnlineBeatmap(APIBeatmapSet? onlineBeatmapSet, int targetOnlineId)
+        {
+            if (onlineBeatmapSet?.Beatmaps is not { Length: > 0 } beatmaps)
+                return null;
+
+            for (int i = 0; i < beatmaps.Length; i++)
+            {
+                if (beatmaps[i].OnlineID == targetOnlineId)
+                    return beatmaps[i];
+            }
+
+            return null;
+        }
+
         private void updateSubWedgeVisibility()
         {
             // We could consider hiding individual wedges based on zero data in the future.
             // Needs some experimentation on what looks good.
 
             var beatmapInfo = beatmap.Value.BeatmapInfo;
-            var currentOnlineBeatmap = onlineLookupResult.Value?.Result?.Beatmaps.SingleOrDefault(b => b.OnlineID == beatmapInfo.OnlineID);
+            var currentOnlineBeatmap = getOnlineBeatmap(onlineLookupResult.Value?.Result, beatmapInfo.OnlineID);
 
             if (State.Value == Visibility.Visible && currentOnlineBeatmap != null)
             {
@@ -403,7 +418,7 @@ namespace osu.Game.Screens.Select
                 var beatmapInfo = beatmap.Value.BeatmapInfo;
 
                 var onlineBeatmapSet = onlineLookupResult.Value.Result;
-                var onlineBeatmap = onlineBeatmapSet.Beatmaps.SingleOrDefault(b => b.OnlineID == beatmapInfo.OnlineID);
+                var onlineBeatmap = getOnlineBeatmap(onlineBeatmapSet, beatmapInfo.OnlineID);
 
                 genre.Data = (onlineBeatmapSet.Genre.Name, () => songSelect?.AddToSearch(onlineBeatmapSet.Genre.Name));
                 language.Data = (onlineBeatmapSet.Language.Name, () => songSelect?.AddToSearch(onlineBeatmapSet.Language.Name));

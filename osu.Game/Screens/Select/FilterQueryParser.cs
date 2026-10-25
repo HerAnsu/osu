@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -20,18 +20,49 @@ namespace osu.Game.Screens.Select
             @"\b(?<key>\w+)(?<op>(!?(:|=)|(>|<)(:|=)?))(?<value>("".*?""[!]?)|(\S*))",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        private static readonly Regex length_hms_regex = new Regex(@"^((?<hours>\d+):)?(?<minutes>\d+):(?<seconds>\d+)$", RegexOptions.Compiled);
+        private static readonly Regex length_letter_regex = new Regex(@"^((?<hours>\d+(\.\d+)?)h)?((?<minutes>\d+(\.\d+)?)m)?((?<seconds>\d+(\.\d+)?)s)?$", RegexOptions.Compiled);
+        private static readonly Regex length_seconds_regex = new Regex(@"^(?<seconds>\d+(\.\d+)?)$", RegexOptions.Compiled);
+        private static readonly Regex date_ago_full_regex = new Regex(@"^((?<years>\d+)y)?((?<months>\d+)M)?((?<days>\d+(\.\d+)?)d)?((?<hours>\d+(\.\d+)?)h)?((?<minutes>\d+(\.\d+)?)m)?((?<seconds>\d+(\.\d+)?)s)?$", RegexOptions.Compiled);
+        private static readonly Regex date_ago_days_regex = new Regex(@"^(?<days>\d+(\.\d+)?)$", RegexOptions.Compiled);
+        private static readonly Regex ranked_date_regex = new Regex(@"^(?<year>\d+)([-/.](?<month>\d+)([-/.](?<day>\d+))?)?$", RegexOptions.Compiled);
+
         internal static void ApplyQueries(FilterCriteria criteria, string query)
         {
             try
             {
-                foreach (Match match in query_syntax_regex.Matches(query))
+                var matches = query_syntax_regex.Matches(query);
+
+                if (matches.Count == 0)
+                {
+                    criteria.SearchText = query;
+                    return;
+                }
+
+                List<(int index, int length)>? consumedRanges = null;
+
+                foreach (Match match in matches)
                 {
                     string key = match.Groups["key"].Value.ToLowerInvariant();
                     var op = parseOperator(match.Groups["op"].Value);
                     string value = match.Groups["value"].Value;
 
                     if (tryParseKeywordCriteria(criteria, key, value, op))
-                        query = query.Replace(match.ToString(), "");
+                    {
+                        consumedRanges ??= new List<(int, int)>(matches.Count);
+                        consumedRanges.Add((match.Index, match.Length));
+                    }
+                }
+
+                if (consumedRanges != null)
+                {
+                    var sb = new System.Text.StringBuilder(query);
+                    for (int i = consumedRanges.Count - 1; i >= 0; i--)
+                    {
+                        var (idx, len) = consumedRanges[i];
+                        sb.Remove(idx, len);
+                    }
+                    query = sb.ToString();
                 }
             }
             catch (Exception e)
@@ -203,19 +234,47 @@ namespace osu.Game.Screens.Select
             }
         }
 
-        private static bool tryParseEnum<TEnum>(string value, out TEnum result) where TEnum : struct
+        private static bool tryParseEnum<TEnum>(string value, out TEnum result) where TEnum : struct, Enum
         {
             // First try an exact match.
             if (Enum.TryParse(value, true, out result))
                 return true;
 
             // Then try a prefix match.
-            string? prefixMatch = Enum.GetNames(typeof(TEnum)).FirstOrDefault(name => name.StartsWith(value, true, CultureInfo.InvariantCulture));
+            string[] names = EnumNamesCache<TEnum>.Names;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (names[i].StartsWith(value, StringComparison.InvariantCultureIgnoreCase))
+                {
+                    result = EnumNamesCache<TEnum>.Values[i];
+                    return true;
+                }
+            }
 
-            if (prefixMatch == null)
-                return false;
+            result = default;
+            return false;
+        }
 
-            return Enum.TryParse(prefixMatch, true, out result);
+        private static class EnumNamesCache<TEnum> where TEnum : struct, Enum
+        {
+            public static readonly string[] Names = Enum.GetNames<TEnum>();
+            public static readonly TEnum[] Values = Enum.GetValues<TEnum>();
+        }
+
+        private static GroupCollection? tryMatchRegex(string value, Regex regex)
+        {
+            try
+            {
+                Match matches = regex.Match(value);
+                if (matches.Success)
+                    return matches.Groups;
+            }
+            catch (Exception e)
+            {
+                Logger.Log($"Failed to parse query ({e.Message})", level: LogLevel.Important);
+            }
+
+            return null;
         }
 
         private static GroupCollection? tryMatchRegex(string value, string regex)
@@ -434,7 +493,7 @@ namespace osu.Game.Screens.Select
                 }
                 else if (op == Operator.NotEqual)
                 {
-                    matchingValues.UnionWith(Enum.GetValues<T>());
+                    matchingValues.UnionWith(EnumNamesCache<T>.Values);
                     matchingValues.ExceptWith(parsedValues);
                 }
                 else
@@ -445,7 +504,7 @@ namespace osu.Game.Screens.Select
                 if (!tryParseEnum<T>(filterValue, out var pivotValue))
                     return false;
 
-                var allDefinedValues = Enum.GetValues<T>();
+                var allDefinedValues = EnumNamesCache<T>.Values;
 
                 foreach (var val in allDefinedValues)
                 {
@@ -535,9 +594,9 @@ namespace osu.Game.Screens.Select
 
             GroupCollection? match = null;
 
-            match ??= tryMatchRegex(val, @"^((?<hours>\d+):)?(?<minutes>\d+):(?<seconds>\d+)$");
-            match ??= tryMatchRegex(val, @"^((?<hours>\d+(\.\d+)?)h)?((?<minutes>\d+(\.\d+)?)m)?((?<seconds>\d+(\.\d+)?)s)?$");
-            match ??= tryMatchRegex(val, @"^(?<seconds>\d+(\.\d+)?)$");
+            match ??= tryMatchRegex(val, length_hms_regex);
+            match ??= tryMatchRegex(val, length_letter_regex);
+            match ??= tryMatchRegex(val, length_seconds_regex);
 
             if (match == null)
                 return false;
@@ -613,8 +672,8 @@ namespace osu.Game.Screens.Select
 
             GroupCollection? match = null;
 
-            match ??= tryMatchRegex(val, @"^((?<years>\d+)y)?((?<months>\d+)M)?((?<days>\d+(\.\d+)?)d)?((?<hours>\d+(\.\d+)?)h)?((?<minutes>\d+(\.\d+)?)m)?((?<seconds>\d+(\.\d+)?)s)?$");
-            match ??= tryMatchRegex(val, @"^(?<days>\d+(\.\d+)?)$");
+            match ??= tryMatchRegex(val, date_ago_full_regex);
+            match ??= tryMatchRegex(val, date_ago_days_regex);
 
             if (match == null)
                 return false;
@@ -694,7 +753,7 @@ namespace osu.Game.Screens.Select
         /// <param name="val">The string value to attempt parsing for.</param>
         private static bool tryUpdateRankedDateRange(ref FilterCriteria.OptionalRange<DateTimeOffset> dateRange, Operator op, string val)
         {
-            GroupCollection? match = tryMatchRegex(val, @"^(?<year>\d+)([-/.](?<month>\d+)([-/.](?<day>\d+))?)?$");
+            GroupCollection? match = tryMatchRegex(val, ranked_date_regex);
 
             if (match == null)
                 return false;

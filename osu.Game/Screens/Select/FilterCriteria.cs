@@ -1,4 +1,4 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
@@ -58,6 +58,9 @@ namespace osu.Game.Screens.Select
 
         private string searchText = string.Empty;
 
+        private static readonly Regex diff_regex = new Regex(@"(^|\s)\[(.*)(\]\s|$)", RegexOptions.Compiled);
+        private static readonly Regex quotes_regex = new Regex(@"(\""[^\""]+\""[!]?)", RegexOptions.Compiled);
+
         /// <summary>
         /// <see cref="SearchText"/> as a number (if it can be parsed as one).
         /// </summary>
@@ -79,7 +82,7 @@ namespace osu.Game.Screens.Select
                 //
                 // To keep things simple, the closing ']' may be included in the match group,
                 // and is trimmed post-match.
-                foreach (Match quotedSegment in Regex.Matches(value, "(^|\\s)\\[(.*)(\\]\\s|$)"))
+                foreach (Match quotedSegment in diff_regex.Matches(value))
                 {
                     DifficultyName = new OptionalTextFilter
                     {
@@ -90,7 +93,7 @@ namespace osu.Game.Screens.Select
                 }
 
                 // First handle quoted segments to ensure we keep inline spaces in exact matches.
-                foreach (Match quotedSegment in Regex.Matches(value, "(\"[^\"]+\"[!]?)"))
+                foreach (Match quotedSegment in quotes_regex.Matches(value))
                 {
                     terms.Add(new OptionalTextFilter { SearchTerm = quotedSegment.Value });
                     remainingText = remainingText.Replace(quotedSegment.Value, string.Empty);
@@ -98,6 +101,7 @@ namespace osu.Game.Screens.Select
 
                 // Then handle the rest splitting on any spaces.
                 string[] parts = remainingText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                terms.Capacity = terms.Count + parts.Length;
                 for (int i = 0; i < parts.Length; i++)
                 {
                     terms.Add(new OptionalTextFilter
@@ -202,6 +206,8 @@ namespace osu.Game.Screens.Select
 
             public MatchMode MatchMode { get; private set; }
 
+            private Regex? isolatedPhraseRegex;
+
             public bool Matches(string value)
             {
                 if (!HasFilter)
@@ -223,7 +229,13 @@ namespace osu.Game.Screens.Select
                         break;
 
                     case MatchMode.IsolatedPhrase:
-                        result = Regex.IsMatch(value, $@"(^|\b){Regex.Escape(searchTerm)}($|\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                        if (!value.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                        {
+                            result = false;
+                            break;
+                        }
+
+                        result = (isolatedPhraseRegex ??= new Regex($@"(^|\b){Regex.Escape(searchTerm)}($|\b)", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)).IsMatch(value);
                         break;
 
                     case MatchMode.FullPhrase:
@@ -250,6 +262,7 @@ namespace osu.Game.Screens.Select
                 set
                 {
                     searchTerm = value;
+                    isolatedPhraseRegex = null;
 
                     if (searchTerm.StartsWith('\"'))
                     {
@@ -263,6 +276,7 @@ namespace osu.Game.Screens.Select
                         {
                             searchTerm = searchTerm.Trim('\"');
                             MatchMode = MatchMode.IsolatedPhrase;
+                            isolatedPhraseRegex = new Regex($@"(^|\b){Regex.Escape(searchTerm)}($|\b)", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
                         }
                     }
                     else
