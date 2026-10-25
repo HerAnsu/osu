@@ -72,15 +72,13 @@ namespace osu.Game.Screens.Edit.Setup
         {
             base.UpdateAfterChildren();
 
-            if (scroll.DrawWidth > MAX_WIDTH)
+            var targetAxes = scroll.DrawWidth > MAX_WIDTH ? Axes.None : Axes.X;
+            float targetWidth = scroll.DrawWidth > MAX_WIDTH ? MAX_WIDTH : 1;
+
+            if (flow.RelativeSizeAxes != targetAxes || flow.Width != targetWidth)
             {
-                flow.RelativeSizeAxes = Axes.None;
-                flow.Width = MAX_WIDTH;
-            }
-            else
-            {
-                flow.RelativeSizeAxes = Axes.X;
-                flow.Width = 1;
+                flow.RelativeSizeAxes = targetAxes;
+                flow.Width = targetWidth;
             }
         }
 

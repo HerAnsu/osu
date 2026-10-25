@@ -6,6 +6,7 @@ using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
+using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Extensions;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
@@ -59,6 +60,9 @@ namespace osu.Game.Screens.Edit.Components
         private double? lastProgress;
         private double? lastCurrentTime;
         private double? lastTrackLength;
+        private TimingControlPoint? cachedTimingPoint;
+        private double cachedStartTime = double.NegativeInfinity;
+        private double cachedEndTime = double.NegativeInfinity;
 
         protected override void LoadComplete()
         {
@@ -66,7 +70,11 @@ namespace osu.Game.Screens.Edit.Components
             editorBeatmap.ControlPointInfo.ControlPointsChanged += invalidateTiming;
         }
 
-        private void invalidateTiming() => lastCurrentTime = null;
+        private void invalidateTiming()
+        {
+            lastCurrentTime = null;
+            cachedTimingPoint = null;
+        }
 
         protected override void Dispose(bool isDisposing)
         {
@@ -89,7 +97,36 @@ namespace osu.Game.Screens.Edit.Components
             lastCurrentTime = currentTime;
             lastTrackLength = trackLength;
 
-            double currentBpm = editorBeatmap.ControlPointInfo.TimingPointAt(currentTime).BPM;
+            double currentBpm;
+
+            if (cachedTimingPoint != null && currentTime >= cachedStartTime && currentTime < cachedEndTime)
+            {
+                currentBpm = cachedTimingPoint.BPM;
+            }
+            else
+            {
+                var controlPoints = editorBeatmap.ControlPointInfo;
+                cachedTimingPoint = controlPoints.TimingPointAt(currentTime);
+                currentBpm = cachedTimingPoint.BPM;
+
+                var timingPoints = controlPoints.TimingPoints;
+                int count = timingPoints.Count;
+
+                if (count == 0)
+                {
+                    cachedStartTime = double.NegativeInfinity;
+                    cachedEndTime = double.PositiveInfinity;
+                }
+                else
+                {
+                    cachedStartTime = ReferenceEquals(cachedTimingPoint, timingPoints[0])
+                        ? double.NegativeInfinity
+                        : cachedTimingPoint.Time;
+
+                    var nextPoint = controlPoints.TimingPointAfter(currentTime);
+                    cachedEndTime = nextPoint?.Time ?? double.PositiveInfinity;
+                }
+            }
             double newBPM = double.IsFinite(currentBpm) && currentBpm > 0 ? currentBpm : 0;
             double newProgress = trackLength > 0 && double.IsFinite(trackLength) && double.IsFinite(currentTime)
                 ? Math.Clamp((int)(currentTime / trackLength * 100), 0, 100)

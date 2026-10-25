@@ -24,8 +24,46 @@ namespace osu.Game.Extensions
         /// </summary>
         /// <param name="timeSpan">A time value.</param>
         /// <returns>An editor formatted display string.</returns>
-        public static string ToEditorFormattedString(this TimeSpan timeSpan) =>
-            $"{(timeSpan < TimeSpan.Zero ? "-" : string.Empty)}{(int)timeSpan.TotalMinutes:00}:{timeSpan:ss\\:fff}";
+        public static string ToEditorFormattedString(this TimeSpan timeSpan)
+        {
+            Span<char> buffer = stackalloc char[32];
+            bool negative = timeSpan < TimeSpan.Zero;
+            long ticks = timeSpan.Ticks;
+
+            if (negative)
+            {
+                buffer[0] = '-';
+                ticks = ticks == long.MinValue ? long.MaxValue : -ticks;
+            }
+
+            long totalSeconds = ticks / TimeSpan.TicksPerSecond;
+            long minutes = totalSeconds / 60;
+            int seconds = (int)(totalSeconds % 60);
+            int millis = (int)((ticks % TimeSpan.TicksPerSecond) / TimeSpan.TicksPerMillisecond);
+
+            int pos = negative ? 1 : 0;
+
+            if (minutes < 100)
+            {
+                buffer[pos++] = (char)('0' + (minutes / 10));
+                buffer[pos++] = (char)('0' + (minutes % 10));
+            }
+            else
+            {
+                minutes.TryFormat(buffer.Slice(pos), out int charsWritten, "00");
+                pos += charsWritten;
+            }
+
+            buffer[pos++] = ':';
+            buffer[pos++] = (char)('0' + (seconds / 10));
+            buffer[pos++] = (char)('0' + (seconds % 10));
+            buffer[pos++] = ':';
+            buffer[pos++] = (char)('0' + (millis / 100));
+            buffer[pos++] = (char)('0' + (millis / 10 % 10));
+            buffer[pos++] = (char)('0' + (millis % 10));
+
+            return new string(buffer.Slice(0, pos));
+        }
 
         /// <summary>
         /// Get a formatted duration (dd:hh:mm:ss with days/hours omitted if zero).

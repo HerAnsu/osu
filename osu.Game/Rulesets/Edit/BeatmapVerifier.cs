@@ -59,7 +59,11 @@ namespace osu.Game.Rulesets.Edit
 
         public IEnumerable<Issue> Run(BeatmapVerifierContext context)
         {
-            return checks.SelectMany(check => check.Run(context));
+            for (int i = 0; i < checks.Count; i++)
+            {
+                foreach (var issue in checks[i].Run(context))
+                    yield return issue;
+            }
         }
     }
 }

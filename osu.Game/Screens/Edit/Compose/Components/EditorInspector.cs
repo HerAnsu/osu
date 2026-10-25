@@ -35,7 +35,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         protected void AddHeader(string header)
         {
-            InspectorText.AddParagraph($"{header}", s =>
+            InspectorText.AddParagraph(header, s =>
             {
                 s.Font = OsuFont.Style.Caption2;
                 s.Colour = colourProvider.Content2;

@@ -195,6 +195,8 @@ namespace osu.Game.Screens.Edit.Timing
             return true;
         }
 
+        private int? lastCurrentBeat;
+
         protected override void Update()
         {
             base.Update();
@@ -207,7 +209,11 @@ namespace osu.Game.Screens.Edit.Timing
 
                 int currentBeat = (int)Math.Floor((accurateTime - selectedGroupStartTime) / timingPoint.BeatLength);
 
-                showFromBeat(currentBeat);
+                if (currentBeat != lastCurrentBeat)
+                {
+                    lastCurrentBeat = currentBeat;
+                    showFromBeat(currentBeat);
+                }
             }
         }
 

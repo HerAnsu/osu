@@ -76,6 +76,9 @@ namespace osu.Game.Screens.Edit
             bookmarks.BindTo(editorBeatmap.Bookmarks);
         }
 
+        private bool? lastHasAnyBookmark;
+        private bool? lastHasBookmarkCloseEnough;
+
         protected override void Update()
         {
             base.Update();
@@ -83,10 +86,19 @@ namespace osu.Game.Screens.Edit
             bool hasAnyBookmark = bookmarks.Count > 0;
             bool hasBookmarkCloseEnoughForDeletion = hasAnyBookmark && HasBookmarkCloseEnough(clock.CurrentTimeAccurate);
 
-            removeBookmarkMenuItem.Action.Disabled = !hasBookmarkCloseEnoughForDeletion;
-            seekToPreviousBookmarkMenuItem.Action.Disabled = !hasAnyBookmark;
-            seekToNextBookmarkMenuItem.Action.Disabled = !hasAnyBookmark;
-            resetBookmarkMenuItem.Action.Disabled = !hasAnyBookmark;
+            if (lastHasAnyBookmark != hasAnyBookmark)
+            {
+                lastHasAnyBookmark = hasAnyBookmark;
+                seekToPreviousBookmarkMenuItem.Action.Disabled = !hasAnyBookmark;
+                seekToNextBookmarkMenuItem.Action.Disabled = !hasAnyBookmark;
+                resetBookmarkMenuItem.Action.Disabled = !hasAnyBookmark;
+            }
+
+            if (lastHasBookmarkCloseEnough != hasBookmarkCloseEnoughForDeletion)
+            {
+                lastHasBookmarkCloseEnough = hasBookmarkCloseEnoughForDeletion;
+                removeBookmarkMenuItem.Action.Disabled = !hasBookmarkCloseEnoughForDeletion;
+            }
         }
 
         private void addBookmarkAtCurrentTime()

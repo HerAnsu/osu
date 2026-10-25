@@ -169,10 +169,19 @@ namespace osu.Game.Screens.Edit.Timing
 
             protected new UserTrackingScrollContainer Scroll => (UserTrackingScrollContainer)base.Scroll;
 
+            private ControlPointGroup? lastScrolledGroup;
+            private double lastScrollCurrent = double.NaN;
+
             public void ScrollTo(ControlPointGroup? group, bool force)
             {
                 if (group == null || (Scroll.UserScrolling && !force))
                     return;
+
+                if (!force && ReferenceEquals(group, lastScrolledGroup) && Scroll.Current == lastScrollCurrent)
+                    return;
+
+                lastScrolledGroup = group;
+                lastScrollCurrent = Scroll.Current;
 
                 // can't use `.ScrollIntoView()` here because of the list virtualisation not giving
                 // child items valid coordinates from the start, so ballpark something similar

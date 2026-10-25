@@ -651,12 +651,19 @@ namespace osu.Game.Screens.Edit
             return true;
         }
 
+        private bool? lastHasUnsavedChanges;
+
         protected override void Update()
         {
             base.Update();
             clock.ProcessFrame();
 
-            discardChangesMenuItem.Action.Disabled = !HasUnsavedChanges;
+            bool hasUnsavedChanges = HasUnsavedChanges;
+            if (lastHasUnsavedChanges != hasUnsavedChanges)
+            {
+                lastHasUnsavedChanges = hasUnsavedChanges;
+                discardChangesMenuItem.Action.Disabled = !hasUnsavedChanges;
+            }
         }
 
         public bool OnPressed(KeyBindingPressEvent<PlatformAction> e)
