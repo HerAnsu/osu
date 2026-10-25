@@ -537,18 +537,36 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 // The depth of blueprints is constantly changing (see above where selected blueprints are brought to the front).
                 // For this logic, we want a stable sort order so we can correctly cycle, thus using the blueprintMap instead.
                 // Filter only hovered blueprints first to avoid sorting the entire beatmap's blueprints twice.
-                var hoveredBlueprints = new List<SelectionBlueprint<T>>();
+                SelectionBlueprint<T> firstHovered = null;
+                List<SelectionBlueprint<T>> hoveredBlueprints = null;
 
                 foreach (var b in blueprintMap.Values)
                 {
                     if (b.IsHovered)
-                        hoveredBlueprints.Add(b);
+                    {
+                        if (firstHovered == null)
+                            firstHovered = b;
+                        else
+                        {
+                            hoveredBlueprints ??= new List<SelectionBlueprint<T>> { firstHovered };
+                            hoveredBlueprints.Add(b);
+                        }
+                    }
                 }
 
-                if (hoveredBlueprints.Count > 1)
+                if (hoveredBlueprints != null && hoveredBlueprints.Count > 1)
                 {
                     var ordered = ApplySelectionOrder(hoveredBlueprints).ToList();
-                    int selectedIndex = ordered.FindIndex(b => b.IsSelected);
+                    int selectedIndex = -1;
+                    for (int i = 0; i < ordered.Count; i++)
+                    {
+                        if (ordered[i].IsSelected)
+                        {
+                            selectedIndex = i;
+                            break;
+                        }
+                    }
+
                     int startIndex = selectedIndex >= 0 ? selectedIndex + 1 : 0;
 
                     for (int i = 0; i < ordered.Count; i++)

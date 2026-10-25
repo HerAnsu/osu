@@ -123,44 +123,39 @@ namespace osu.Game.Rulesets.Edit
             DistanceSpacingMultiplier.BindValueChanged(spacing => distanceSpacingSlider.Current.Value = spacing.NewValue);
         }
 
+        private double lastCurrentTime = double.NaN;
+        private int lastAliveCount = -1;
+        private double lastCalculatedSnap = double.NaN;
+        private string cachedContractedLabel = string.Empty;
+        private string cachedExpandedLabel = "Use current (unavailable)";
+
         private (HitObject before, HitObject after)? getObjectsOnEitherSideOfCurrentTime()
         {
-            if (!double.IsFinite(editorClock.CurrentTime))
+            double currentTime = editorClock.CurrentTime;
+            if (!double.IsFinite(currentTime))
                 return null;
 
             HitObject? lastBefore = null;
-
-            foreach (var entry in playfield.HitObjectContainer.AliveEntries)
-            {
-                double objTime = entry.Value.HitObject.StartTime;
-
-                if (objTime >= editorClock.CurrentTime)
-                    continue;
-
-                if (lastBefore == null || objTime > lastBefore.StartTime)
-                    lastBefore = entry.Value.HitObject;
-            }
-
-            if (lastBefore == null)
-                return null;
-
             HitObject? firstAfter = null;
 
             foreach (var entry in playfield.HitObjectContainer.AliveEntries)
             {
-                double objTime = entry.Value.HitObject.StartTime;
+                var hitObject = entry.Value.HitObject;
+                double objTime = hitObject.StartTime;
 
-                if (objTime < editorClock.CurrentTime)
-                    continue;
-
-                if (firstAfter == null || objTime < firstAfter.StartTime)
-                    firstAfter = entry.Value.HitObject;
+                if (objTime < currentTime)
+                {
+                    if (lastBefore == null || objTime > lastBefore.StartTime)
+                        lastBefore = hitObject;
+                }
+                else
+                {
+                    if (firstAfter == null || objTime < firstAfter.StartTime)
+                        firstAfter = hitObject;
+                }
             }
 
-            if (firstAfter == null)
-                return null;
-
-            if (lastBefore == firstAfter)
+            if (lastBefore == null || firstAfter == null || lastBefore == firstAfter)
                 return null;
 
             return (lastBefore, firstAfter);
@@ -172,26 +167,50 @@ namespace osu.Game.Rulesets.Edit
         {
             base.Update();
 
-            (HitObject before, HitObject after)? objects = getObjectsOnEitherSideOfCurrentTime();
+            double currentTime = editorClock.CurrentTime;
+            int aliveCount = playfield.HitObjectContainer.AliveEntries.Count;
 
-            double currentSnap = objects == null
-                ? 0
-                : ReadCurrentDistanceSnap(objects.Value.before, objects.Value.after);
+            if (currentTime != lastCurrentTime || aliveCount != lastAliveCount)
+            {
+                lastCurrentTime = currentTime;
+                lastAliveCount = aliveCount;
 
-            if (double.IsFinite(currentSnap) && currentSnap > DistanceSpacingMultiplier.MinValue)
-            {
-                currentDistanceSpacingButton.Enabled.Value = currentDistanceSpacingButton.Expanded.Value
-                                                             && !DistanceSpacingMultiplier.Disabled
-                                                             && !Precision.AlmostEquals(currentSnap, DistanceSpacingMultiplier.Value, DistanceSpacingMultiplier.Precision / 2);
-                currentDistanceSpacingButton.ContractedLabelText = $"current {currentSnap:N2}x";
-                currentDistanceSpacingButton.ExpandedLabelText = $"Use current ({currentSnap:N2}x)";
+                (HitObject before, HitObject after)? objects = getObjectsOnEitherSideOfCurrentTime();
+
+                double currentSnap = objects == null
+                    ? 0
+                    : ReadCurrentDistanceSnap(objects.Value.before, objects.Value.after);
+
+                if (currentSnap != lastCalculatedSnap)
+                {
+                    lastCalculatedSnap = currentSnap;
+
+                    if (double.IsFinite(currentSnap) && currentSnap > DistanceSpacingMultiplier.MinValue)
+                    {
+                        cachedContractedLabel = $"current {currentSnap:N2}x";
+                        cachedExpandedLabel = $"Use current ({currentSnap:N2}x)";
+                    }
+                    else
+                    {
+                        cachedContractedLabel = string.Empty;
+                        cachedExpandedLabel = "Use current (unavailable)";
+                    }
+                }
             }
-            else
-            {
-                currentDistanceSpacingButton.Enabled.Value = false;
-                currentDistanceSpacingButton.ContractedLabelText = string.Empty;
-                currentDistanceSpacingButton.ExpandedLabelText = "Use current (unavailable)";
-            }
+
+            bool isAvailable = double.IsFinite(lastCalculatedSnap) && lastCalculatedSnap > DistanceSpacingMultiplier.MinValue;
+            bool targetEnabled = isAvailable && currentDistanceSpacingButton.Expanded.Value
+                                             && !DistanceSpacingMultiplier.Disabled
+                                             && !Precision.AlmostEquals(lastCalculatedSnap, DistanceSpacingMultiplier.Value, DistanceSpacingMultiplier.Precision / 2);
+
+            if (currentDistanceSpacingButton.Enabled.Value != targetEnabled)
+                currentDistanceSpacingButton.Enabled.Value = targetEnabled;
+
+            if (currentDistanceSpacingButton.ContractedLabelText != cachedContractedLabel)
+                currentDistanceSpacingButton.ContractedLabelText = cachedContractedLabel;
+
+            if (currentDistanceSpacingButton.ExpandedLabelText != cachedExpandedLabel)
+                currentDistanceSpacingButton.ExpandedLabelText = cachedExpandedLabel;
         }
 
         public abstract IEnumerable<DrawableTernaryButton> CreateTernaryButtons();

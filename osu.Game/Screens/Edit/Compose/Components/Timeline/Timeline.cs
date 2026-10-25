@@ -214,7 +214,9 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
             base.Update();
 
             // The extrema of track time should be positioned at the centre of the container when scrolled to the start or end
-            Content.Margin = new MarginPadding { Horizontal = float.IsFinite(DrawWidth) ? DrawWidth / 2 : 0 };
+            float targetMargin = float.IsFinite(DrawWidth) ? DrawWidth / 2 : 0;
+            if (Content.Margin.Left != targetMargin || Content.Margin.Right != targetMargin)
+                Content.Margin = new MarginPadding { Horizontal = targetMargin };
 
             // This needs to happen after transforms are updated, but before the scroll position is updated in base.UpdateAfterChildren
             if (editorClock.IsRunning)

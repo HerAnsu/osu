@@ -230,6 +230,9 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             base.Update();
 
+            if (Alpha == 0 || buttons.Count == 0)
+                return;
+
             ensureButtonsOnScreen();
         }
 

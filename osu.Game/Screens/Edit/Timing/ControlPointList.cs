@@ -149,7 +149,8 @@ namespace osu.Game.Screens.Edit.Timing
             base.Update();
 
             addButton.Enabled.Value = double.IsFinite(clock.CurrentTime) && (selectedGroup.Value == null || !Precision.AlmostEquals(clock.CurrentTime, selectedGroup.Value.Time, 1));
-            table.Padding = new MarginPadding { Bottom = controls.DrawHeight };
+            if (table.Padding.Bottom != controls.DrawHeight)
+                table.Padding = new MarginPadding { Bottom = controls.DrawHeight };
         }
 
         private void delete()
