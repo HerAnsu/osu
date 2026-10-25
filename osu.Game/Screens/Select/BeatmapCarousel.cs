@@ -614,8 +614,10 @@ namespace osu.Game.Screens.Select
 
             BeatmapSetInfo? beatmapSetInfo = null;
 
-            foreach (var item in items)
+            for (int i = 0; i < items.Count; i++)
             {
+                var item = items[i];
+
                 if (item.Model is GroupedBeatmap groupedBeatmap)
                 {
                     var beatmapInfo = groupedBeatmap.Beatmap;
@@ -776,7 +778,7 @@ namespace osu.Game.Screens.Select
             if (set == null)
                 return;
 
-            bool canMakeVisible = !grouping.GroupItems.Any() || ExpandedGroup == set.Group;
+            bool canMakeVisible = grouping.GroupItems.Count == 0 || ExpandedGroup == set.Group;
 
             if (grouping.SetItems.TryGetValue(set, out var items))
             {
@@ -870,7 +872,15 @@ namespace osu.Game.Screens.Select
         {
             base.Update();
 
-            selectionFocusOffset = (float)Interpolation.DampContinuously(selectionFocusOffset, VisuallyFocusSelected ? 300 : 0, 100, Time.Elapsed);
+            float target = VisuallyFocusSelected ? 300 : 0;
+
+            if (selectionFocusOffset != target)
+            {
+                if (MathF.Abs(selectionFocusOffset - target) < 0.001f)
+                    selectionFocusOffset = target;
+                else
+                    selectionFocusOffset = (float)Interpolation.DampContinuously(selectionFocusOffset, target, 100, Time.Elapsed);
+            }
         }
 
         protected override float GetPanelXOffset(Drawable panel)
@@ -952,10 +962,7 @@ namespace osu.Game.Screens.Select
             {
                 Debug.Assert(score.BeatmapInfo != null);
 
-                if (topRankMapping.ContainsKey(score.BeatmapInfo.ID))
-                    continue;
-
-                topRankMapping[score.BeatmapInfo.ID] = score.Rank;
+                topRankMapping.TryAdd(score.BeatmapInfo.ID, score.Rank);
             }
 
             return topRankMapping;
@@ -1086,7 +1093,7 @@ namespace osu.Game.Screens.Select
         {
             var carouselItems = GetCarouselItems();
 
-            if (carouselItems?.Any() != true)
+            if (carouselItems == null || carouselItems.Count == 0)
                 return false;
 
             var selectionBefore = CurrentSelectionItem;
@@ -1354,10 +1361,10 @@ namespace osu.Game.Screens.Select
         {
             var carouselItems = GetCarouselItems();
 
-            if (carouselItems?.Any() != true)
+            if (carouselItems == null || carouselItems.Count == 0)
                 return false;
 
-            while (randomHistory.Any())
+            while (randomHistory.Count > 0)
             {
                 var previousBeatmap = randomHistory[^1];
                 randomHistory.RemoveAt(randomHistory.Count - 1);

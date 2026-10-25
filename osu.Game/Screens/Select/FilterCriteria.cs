@@ -97,10 +97,14 @@ namespace osu.Game.Screens.Select
                 }
 
                 // Then handle the rest splitting on any spaces.
-                terms.AddRange(remainingText.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => new OptionalTextFilter
+                string[] parts = remainingText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < parts.Length; i++)
                 {
-                    SearchTerm = s
-                }));
+                    terms.Add(new OptionalTextFilter
+                    {
+                        SearchTerm = parts[i]
+                    });
+                }
 
                 SearchTerms = terms.ToArray();
 

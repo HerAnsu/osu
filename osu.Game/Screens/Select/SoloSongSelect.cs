@@ -98,7 +98,11 @@ namespace osu.Game.Screens.Select
         {
             if (playerLoader != null) return;
 
-            modsAtGameplayStart = Mods.Value.Select(m => m.DeepClone()).ToArray();
+            var currentMods = Mods.Value;
+            var clonedMods = new Mod[currentMods.Count];
+            for (int i = 0; i < currentMods.Count; i++)
+                clonedMods[i] = currentMods[i].DeepClone();
+            modsAtGameplayStart = clonedMods;
 
             // Ctrl+Enter should start map with autoplay enabled.
             if (GetContainingInputManager()?.CurrentState?.Keyboard.ControlPressed == true)
@@ -130,7 +134,16 @@ namespace osu.Game.Screens.Select
             {
                 Player player;
 
-                var replayGeneratingMod = Mods.Value.OfType<ICreateReplayData>().FirstOrDefault();
+                ICreateReplayData? replayGeneratingMod = null;
+                var currentMods = Mods.Value;
+                for (int i = 0; i < currentMods.Count; i++)
+                {
+                    if (currentMods[i] is ICreateReplayData replayMod)
+                    {
+                        replayGeneratingMod = replayMod;
+                        break;
+                    }
+                }
 
                 if (replayGeneratingMod != null)
                 {

@@ -42,16 +42,35 @@ namespace osu.Game.Screens.Select
 
         private void storeLastActiveRateAdjustMod()
         {
-            lastActiveRateAdjustMod = (ModRateAdjust?)selectedMods.Value.OfType<ModRateAdjust>().SingleOrDefault()?.DeepClone() ?? lastActiveRateAdjustMod;
+            lastActiveRateAdjustMod = (ModRateAdjust?)getActiveRateAdjustMod()?.DeepClone() ?? lastActiveRateAdjustMod;
+        }
+
+        private ModRateAdjust? getActiveRateAdjustMod()
+        {
+            var mods = selectedMods.Value;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is ModRateAdjust rateAdjust)
+                    return rateAdjust;
+            }
+
+            return null;
         }
 
         public bool ChangeSpeed(double delta, IEnumerable<Mod> availableMods)
         {
-            double targetSpeed = (selectedMods.Value.OfType<ModRateAdjust>().SingleOrDefault()?.SpeedChange.Value ?? 1) + delta;
+            double targetSpeed = (getActiveRateAdjustMod()?.SpeedChange.Value ?? 1) + delta;
 
             if (Precision.AlmostEquals(targetSpeed, 1, 0.005))
             {
-                selectedMods.Value = selectedMods.Value.Where(m => m is not ModRateAdjust).ToList();
+                var filteredMods = new List<Mod>(selectedMods.Value.Count);
+                for (int i = 0; i < selectedMods.Value.Count; i++)
+                {
+                    if (selectedMods.Value[i] is not ModRateAdjust)
+                        filteredMods.Add(selectedMods.Value[i]);
+                }
+
+                selectedMods.Value = filteredMods;
                 onScreenDisplay?.Display(new SpeedChangeToast(targetSpeed));
                 return true;
             }
@@ -99,7 +118,13 @@ namespace osu.Game.Screens.Select
 
             targetMod.SpeedChange.Value = targetSpeed;
 
-            var intendedMods = selectedMods.Value.Where(m => m is not ModRateAdjust).Append(targetMod).ToList();
+            var intendedMods = new List<Mod>(selectedMods.Value.Count + 1);
+            for (int i = 0; i < selectedMods.Value.Count; i++)
+            {
+                if (selectedMods.Value[i] is not ModRateAdjust)
+                    intendedMods.Add(selectedMods.Value[i]);
+            }
+            intendedMods.Add(targetMod);
 
             if (!ModUtils.CheckCompatibleSet(intendedMods))
                 return false;

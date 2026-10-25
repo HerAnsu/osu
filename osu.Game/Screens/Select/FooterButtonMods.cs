@@ -231,7 +231,18 @@ namespace osu.Game.Screens.Select
                 return;
             }
 
-            if (Mods.Value.Any(m => !m.Ranked))
+            bool hasUnranked = false;
+            var mods = Mods.Value;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (!mods[i].Ranked)
+                {
+                    hasUnranked = true;
+                    break;
+                }
+            }
+
+            if (hasUnranked)
             {
                 unrankedBadge.MoveToX(0, duration, easing);
                 unrankedBadge.FadeIn(duration, easing);
@@ -271,10 +282,18 @@ namespace osu.Game.Screens.Select
             if (Mods.Value.Count == 0)
                 return;
 
-            if (modDisplay.DrawWidth * modDisplay.Scale.X > modContainer.DrawWidth)
-                overflowModCountDisplay.Show();
+            bool shouldOverflow = modDisplay.DrawWidth * modDisplay.Scale.X > modContainer.DrawWidth;
+
+            if (shouldOverflow)
+            {
+                if (overflowModCountDisplay.State.Value != Visibility.Visible)
+                    overflowModCountDisplay.Show();
+            }
             else
-                overflowModCountDisplay.Hide();
+            {
+                if (overflowModCountDisplay.State.Value != Visibility.Hidden)
+                    overflowModCountDisplay.Hide();
+            }
         }
 
         public partial class ModCountText : VisibilityContainer, IHasCustomTooltip<IReadOnlyList<Mod>>

@@ -305,7 +305,17 @@ namespace osu.Game.Screens.Select
 
                 items.Add(new OsuMenuItem(CommonStrings.Collections) { Items = collectionItems });
 
-                if (beatmapSet.Beatmaps.Any(b => b.Hidden))
+                bool hasHidden = false;
+                for (int i = 0; i < beatmapSet.Beatmaps.Count; i++)
+                {
+                    if (beatmapSet.Beatmaps[i].Hidden)
+                    {
+                        hasHidden = true;
+                        break;
+                    }
+                }
+
+                if (hasHidden)
                     items.Add(new OsuMenuItem(SongSelectStrings.RestoreAllHidden, MenuItemType.Standard, () => songSelect?.RestoreAllHidden(beatmapSet)));
 
                 items.Add(new OsuMenuItem(CommonStrings.DeleteWithConfirmation, MenuItemType.Destructive, () => songSelect?.Delete(beatmapSet)));
@@ -319,7 +329,12 @@ namespace osu.Game.Screens.Select
 
             TernaryState state;
 
-            int countExisting = beatmapSet.Beatmaps.Count(b => collection.BeatmapMD5Hashes.Contains(b.MD5Hash));
+            int countExisting = 0;
+            for (int i = 0; i < beatmapSet.Beatmaps.Count; i++)
+            {
+                if (collection.BeatmapMD5Hashes.Contains(beatmapSet.Beatmaps[i].MD5Hash))
+                    countExisting++;
+            }
 
             if (countExisting == beatmapSet.Beatmaps.Count)
                 state = TernaryState.True;

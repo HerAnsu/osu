@@ -45,16 +45,29 @@ namespace osu.Game.Screens.Select
             if (mods.Disabled)
                 return;
 
-            var touchDeviceMod = ruleset.Value.CreateInstance().GetTouchDeviceMod();
+            var touchDeviceMod = (ruleset.Value.GetCachedInstance() ?? ruleset.Value.CreateInstance()).GetTouchDeviceMod();
 
             if (touchDeviceMod == null)
                 return;
 
-            bool touchDeviceModEnabled = mods.Value.Any(mod => mod is ModTouchDevice);
+            var currentMods = mods.Value;
+            bool touchDeviceModEnabled = false;
+
+            for (int i = 0; i < currentMods.Count; i++)
+            {
+                if (currentMods[i] is ModTouchDevice)
+                {
+                    touchDeviceModEnabled = true;
+                    break;
+                }
+            }
 
             if (touchActive.Value && !touchDeviceModEnabled)
             {
-                var candidateMods = mods.Value.Append(touchDeviceMod).ToArray();
+                var candidateMods = new Mod[currentMods.Count + 1];
+                for (int i = 0; i < currentMods.Count; i++)
+                    candidateMods[i] = currentMods[i];
+                candidateMods[currentMods.Count] = touchDeviceMod;
 
                 if (!ModUtils.CheckCompatibleSet(candidateMods, out _))
                     return;
@@ -63,7 +76,16 @@ namespace osu.Game.Screens.Select
             }
 
             if (!touchActive.Value && touchDeviceModEnabled)
-                mods.Value = mods.Value.Where(mod => mod is not ModTouchDevice).ToArray();
+            {
+                var nonTouchMods = new List<Mod>(currentMods.Count);
+                for (int i = 0; i < currentMods.Count; i++)
+                {
+                    if (currentMods[i] is not ModTouchDevice)
+                        nonTouchMods.Add(currentMods[i]);
+                }
+
+                mods.Value = nonTouchMods;
+            }
         }
     }
 }

@@ -507,18 +507,24 @@ namespace osu.Game.Screens.Select
             if (Score.Mods.Length > 0)
             {
                 modsContainer.Padding = new MarginPadding { Top = 4f };
-                modsContainer.ChildrenEnumerable = Score.Mods.AsOrdered().Select(mod => new ModIcon(mod)
+                var orderedMods = Score.Mods.AsOrdered();
+                var icons = new List<ModIcon>();
+                foreach (var mod in orderedMods)
                 {
-                    Scale = new Vector2(0.3f),
-                    // trim mod icon height down to its true height for alignment purposes.
-                    Height = ModIcon.MOD_ICON_SIZE.Y * 3 / 4f,
-                });
+                    icons.Add(new ModIcon(mod)
+                    {
+                        Scale = new Vector2(0.3f),
+                        // trim mod icon height down to its true height for alignment purposes.
+                        Height = ModIcon.MOD_ICON_SIZE.Y * 3 / 4f,
+                    });
+                }
+                modsContainer.Children = icons;
             }
         }
 
         private (CaseTransformableString, LocalisableString DisplayAccuracy)[] getStatistics(ScoreInfo model) => new[]
         {
-            (BeatmapsetsStrings.ShowScoreboardHeadersCombo.ToUpper(), model.MaxCombo.ToString().Insert(model.MaxCombo.ToString().Length, "x")),
+            (BeatmapsetsStrings.ShowScoreboardHeadersCombo.ToUpper(), $"{model.MaxCombo}x"),
             (BeatmapsetsStrings.ShowScoreboardHeadersAccuracy.ToUpper(), model.DisplayAccuracy),
         };
 
