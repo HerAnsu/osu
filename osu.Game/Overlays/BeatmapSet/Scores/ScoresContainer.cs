@@ -3,6 +3,7 @@
 
 #nullable disable
 
+using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -67,7 +68,7 @@ namespace osu.Game.Overlays.BeatmapSet.Scores
                 loading.Hide();
                 loading.FinishTransforms();
 
-                if (value?.Scores.Any() != true)
+                if (value == null || value.Scores.Count == 0)
                     return;
 
                 var apiBeatmap = Beatmap.Value;
@@ -84,8 +85,12 @@ namespace osu.Game.Overlays.BeatmapSet.Scores
                     MD5Hash = apiBeatmap.MD5Hash
                 };
 
-                var scores = value.Scores.Select(s => s.ToScoreInfo(rulesets, beatmapInfo)).OrderByTotalScore().ToArray();
-                var topScore = scores.First();
+                var scores = new ScoreInfo[value.Scores.Count];
+                for (int i = 0; i < value.Scores.Count; i++)
+                    scores[i] = value.Scores[i].ToScoreInfo(rulesets, beatmapInfo);
+
+                Array.Sort(scores, ScoreInfoExtensions.TotalScoreComparer);
+                var topScore = scores[0];
 
                 scoreTable.DisplayScores(scores, apiBeatmap.Status.GrantsPerformancePoints());
                 scoreTable.Show();

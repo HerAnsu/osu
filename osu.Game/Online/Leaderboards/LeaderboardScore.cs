@@ -104,7 +104,16 @@ namespace osu.Game.Online.Leaderboards
         private void load(IAPIProvider api, OsuColour colour)
         {
             var user = Score.User;
-            bool isUserFriend = api.LocalUserState.Friends.Any(friend => friend.TargetID == user.OnlineID);
+            bool isUserFriend = false;
+            var friends = api.LocalUserState.Friends;
+            for (int i = 0; i < friends.Count; i++)
+            {
+                if (friends[i].TargetID == user.OnlineID)
+                {
+                    isUserFriend = true;
+                    break;
+                }
+            }
 
             statisticsLabels = GetStatistics(Score).Select(s => new ScoreComponentLabel(s)).ToList();
 
@@ -289,8 +298,15 @@ namespace osu.Game.Online.Leaderboards
 
         public override void Show()
         {
-            foreach (var d in new[] { avatar, nameLabel, ScoreText, scoreRank, flagBadgeAndDateContainer, modsContainer }.Concat(statisticsLabels))
-                d.FadeOut();
+            avatar.FadeOut();
+            nameLabel.FadeOut();
+            ScoreText.FadeOut();
+            scoreRank.FadeOut();
+            flagBadgeAndDateContainer.FadeOut();
+            modsContainer.FadeOut();
+
+            for (int i = 0; i < statisticsLabels.Count; i++)
+                statisticsLabels[i].FadeOut();
 
             Alpha = 0;
 

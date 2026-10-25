@@ -314,13 +314,18 @@ namespace osu.Game.Screens.Select
             HashSet<int>? friendUserIds = null;
             if (Scope.Value != BeatmapLeaderboardScope.Friend && api.LocalUserState.Friends.Count > 0)
             {
-                friendUserIds = new HashSet<int>();
-                foreach (var f in api.LocalUserState.Friends)
-                    friendUserIds.Add(f.TargetID);
+                var friends = api.LocalUserState.Friends;
+                friendUserIds = new HashSet<int>(friends.Count);
+                for (int i = 0; i < friends.Count; i++)
+                    friendUserIds.Add(friends[i].TargetID);
             }
 
-            LoadComponentsAsync(scores.Select((s, i) =>
+            var scoreList = scores as IReadOnlyList<ScoreInfo> ?? scores.ToList();
+            var componentsToLoad = new BeatmapLeaderboardScore[scoreList.Count];
+
+            for (int i = 0; i < scoreList.Count; i++)
             {
+                var s = scoreList[i];
                 BeatmapLeaderboardScore.HighlightType? highlightType = null;
 
                 if (s.OnlineID == userScore?.OnlineID)
@@ -328,7 +333,7 @@ namespace osu.Game.Screens.Select
                 else if (friendUserIds != null && friendUserIds.Contains(s.UserID))
                     highlightType = BeatmapLeaderboardScore.HighlightType.Friend;
 
-                return new BeatmapLeaderboardScore(s)
+                componentsToLoad[i] = new BeatmapLeaderboardScore(s)
                 {
                     Rank = i + 1,
                     Highlight = highlightType,
@@ -340,7 +345,9 @@ namespace osu.Game.Screens.Select
                         ? info => songSelect.PresentScore(info, ScorePresentType.Gameplay)
                         : null
                 };
-            }), loadedScores =>
+            }
+
+            LoadComponentsAsync(componentsToLoad, loadedScores =>
             {
                 int delay = 200;
                 int i = 0;
@@ -429,7 +436,8 @@ namespace osu.Game.Screens.Select
             personalBestDisplay.FadeOut(300, Easing.OutQuint);
             scoresScroll.TransformTo(nameof(scoresScroll.Padding), new MarginPadding(), 300, Easing.OutQuint);
 
-            scoreSfxDelegates.ForEach(d => d.Cancel());
+            for (int i = 0; i < scoreSfxDelegates.Count; i++)
+                scoreSfxDelegates[i].Cancel();
             scoreSfxDelegates.Clear();
         }
 

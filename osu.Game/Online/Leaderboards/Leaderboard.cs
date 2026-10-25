@@ -175,7 +175,7 @@ namespace osu.Game.Online.Leaderboards
                     throw new InvalidOperationException($"State {state} cannot be set by a leaderboard implementation.");
             }
 
-            Debug.Assert(!scores.Any());
+            Debug.Assert(scores.Count == 0);
 
             setState(state);
         }
@@ -266,11 +266,15 @@ namespace osu.Game.Online.Leaderboards
                 .Expire();
             scoreFlowContainer = null;
 
-            if (!scores.Any())
+            if (scores.Count == 0)
             {
                 setState(LeaderboardState.NoScores);
                 return;
             }
+
+            var drawables = new LeaderboardScore[scores.Count];
+            for (int i = 0; i < scores.Count; i++)
+                drawables[i] = CreateDrawableScore(scores[i], i + 1);
 
             LoadComponentAsync(new FillFlowContainer<LeaderboardScore>
             {
@@ -278,7 +282,7 @@ namespace osu.Game.Online.Leaderboards
                 AutoSizeAxes = Axes.Y,
                 Spacing = new Vector2(0f, 5f),
                 Padding = new MarginPadding { Top = 10, Bottom = 5 },
-                ChildrenEnumerable = scores.Select((s, index) => CreateDrawableScore(s, index + 1))
+                Children = drawables
             }, newFlow =>
             {
                 setState(LeaderboardState.Success);

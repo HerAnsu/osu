@@ -143,7 +143,9 @@ namespace osu.Game.Screens.OnlinePlay.DailyChallenge
 
             request.Success += req => Schedule(() =>
             {
-                var best = req.Scores.Select(s => s.CreateScoreInfo(scoreManager, rulesets, beatmap.Value.BeatmapInfo)).ToArray();
+                var best = new ScoreInfo[req.Scores.Count];
+                for (int i = 0; i < req.Scores.Count; i++)
+                    best[i] = req.Scores[i].CreateScoreInfo(scoreManager, rulesets, beatmap.Value.BeatmapInfo);
 
                 userBestScore.Value = req.UserScore;
                 var userBest = userBestScore.Value?.CreateScoreInfo(scoreManager, rulesets, beatmap.Value.BeatmapInfo);
@@ -159,24 +161,39 @@ namespace osu.Game.Screens.OnlinePlay.DailyChallenge
                 }
                 else
                 {
-                    LoadComponentsAsync(best.Select((s, index) =>
+                    HashSet<int>? friendUserIds = null;
+                    if (api.LocalUserState.Friends.Count > 0)
                     {
+                        var friends = api.LocalUserState.Friends;
+                        friendUserIds = new HashSet<int>(friends.Count);
+                        for (int i = 0; i < friends.Count; i++)
+                            friendUserIds.Add(friends[i].TargetID);
+                    }
+
+                    int localUserId = api.LocalUser.Value.Id;
+                    var drawables = new BeatmapLeaderboardScore[best.Length];
+
+                    for (int i = 0; i < best.Length; i++)
+                    {
+                        var s = best[i];
                         BeatmapLeaderboardScore.HighlightType? highlightType = null;
 
-                        if (s.UserID == api.LocalUser.Value.Id)
+                        if (s.UserID == localUserId)
                             highlightType = BeatmapLeaderboardScore.HighlightType.Own;
-                        else if (api.LocalUserState.Friends.Any(r => r.TargetID == s.UserID))
+                        else if (friendUserIds != null && friendUserIds.Contains(s.UserID))
                             highlightType = BeatmapLeaderboardScore.HighlightType.Friend;
 
-                        return new BeatmapLeaderboardScore(s, sheared: false)
+                        drawables[i] = new BeatmapLeaderboardScore(s, sheared: false)
                         {
-                            Rank = index + 1,
+                            Rank = i + 1,
                             Highlight = highlightType,
                             Action = () => PresentScore?.Invoke(s.OnlineID),
                             SelectedMods = { BindTarget = SelectedMods },
                             IsValidMod = IsValidMod,
                         };
-                    }), loaded =>
+                    }
+
+                    LoadComponentsAsync(drawables, loaded =>
                     {
                         scoreFlow.Clear();
                         scoreFlow.AddRange(loaded);

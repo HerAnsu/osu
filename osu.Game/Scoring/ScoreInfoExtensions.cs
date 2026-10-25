@@ -21,6 +21,29 @@ namespace osu.Game.Scoring
         public static string GetDisplayTitle(this IScoreInfo scoreInfo) => $"{scoreInfo.User.Username} playing {scoreInfo.Beatmap?.GetDisplayTitle() ?? "unknown"}";
 
         /// <summary>
+        /// Comparer for sorting scores by total score, then online ID, then date.
+        /// </summary>
+        public static readonly IComparer<ScoreInfo> TotalScoreComparer = new TotalScoreComparerImpl();
+
+        private class TotalScoreComparerImpl : IComparer<ScoreInfo>
+        {
+            public int Compare(ScoreInfo? a, ScoreInfo? b)
+            {
+                if (ReferenceEquals(a, b)) return 0;
+                if (a == null) return -1;
+                if (b == null) return 1;
+
+                int c = b.TotalScore.CompareTo(a.TotalScore);
+                if (c != 0) return c;
+
+                c = a.OnlineID.CompareTo(b.OnlineID);
+                if (c != 0) return c;
+
+                return a.Date.CompareTo(b.Date);
+            }
+        }
+
+        /// <summary>
         /// Orders an array of <see cref="ScoreInfo"/>s by total score.
         /// </summary>
         /// <param name="scores">The array of <see cref="ScoreInfo"/>s to reorder.</param>
@@ -59,6 +82,38 @@ namespace osu.Game.Scoring
                 default:
                     throw new ArgumentOutOfRangeException(nameof(leaderboardSortMode), leaderboardSortMode, null);
             }
+        }
+
+        /// <summary>
+        /// Sorts a list of <see cref="ScoreInfo"/>s in place by the selected <see cref="LeaderboardSortMode"/> without LINQ allocations.
+        /// </summary>
+        public static void SortByCriteria(this List<ScoreInfo> scores, LeaderboardSortMode leaderboardSortMode)
+        {
+            Comparison<ScoreInfo> comparison = leaderboardSortMode switch
+            {
+                LeaderboardSortMode.Score => static (a, b) => b.TotalScore.CompareTo(a.TotalScore),
+                LeaderboardSortMode.Accuracy => static (a, b) =>
+                {
+                    int c = b.Accuracy.CompareTo(a.Accuracy);
+                    return c != 0 ? c : b.TotalScore.CompareTo(a.TotalScore);
+                },
+                LeaderboardSortMode.MaxCombo => static (a, b) =>
+                {
+                    int c = b.MaxCombo.CompareTo(a.MaxCombo);
+                    return c != 0 ? c : b.TotalScore.CompareTo(a.TotalScore);
+                },
+                LeaderboardSortMode.Misses => static (a, b) =>
+                {
+                    int aMiss = a.Statistics.GetValueOrDefault(HitResult.Miss, 0);
+                    int bMiss = b.Statistics.GetValueOrDefault(HitResult.Miss, 0);
+                    int c = aMiss.CompareTo(bMiss);
+                    return c != 0 ? c : b.TotalScore.CompareTo(a.TotalScore);
+                },
+                LeaderboardSortMode.Date => static (a, b) => b.Date.CompareTo(a.Date),
+                _ => throw new ArgumentOutOfRangeException(nameof(leaderboardSortMode), leaderboardSortMode, null)
+            };
+
+            scores.Sort(comparison);
         }
 
         /// <summary>

@@ -67,10 +67,16 @@ namespace osu.Game.Screens.Play.Leaderboards
             if (sorting.IsValid)
                 return;
 
-            var orderedByScore = scores
-                                 .OrderByDescending(i => i.TotalScore.Value)
-                                 .ThenBy(i => i.TotalScoreTiebreaker)
-                                 .ToList();
+            var orderedByScore = new List<GameplayLeaderboardScore>(scores.Count);
+            for (int i = 0; i < scores.Count; i++)
+                orderedByScore.Add(scores[i]);
+
+            orderedByScore.Sort(static (a, b) =>
+            {
+                int c = b.TotalScore.Value.CompareTo(a.TotalScore.Value);
+                if (c != 0) return c;
+                return a.TotalScoreTiebreaker.CompareTo(b.TotalScoreTiebreaker);
+            });
 
             int delta = 0;
 

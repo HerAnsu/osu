@@ -15,6 +15,7 @@ namespace osu.Game.Online.Leaderboards
     public partial class UserTopScoreContainer<TScoreInfo> : VisibilityContainer
     {
         private const int duration = 500;
+        private const string your_personal_best = "YOUR PERSONAL BEST";
 
         public Bindable<TScoreInfo?> Score = new Bindable<TScoreInfo?>();
 
@@ -48,7 +49,7 @@ namespace osu.Game.Online.Leaderboards
                         {
                             Anchor = Anchor.TopCentre,
                             Origin = Anchor.TopCentre,
-                            Text = @"your personal best".ToUpperInvariant(),
+                            Text = your_personal_best,
                             Font = OsuFont.GetFont(size: 15, weight: FontWeight.Bold),
                         },
                         scoreContainer = new Container

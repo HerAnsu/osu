@@ -303,7 +303,18 @@ namespace osu.Game.Screens.Play.HUD
         {
             base.LoadComplete();
 
-            isFriend = User != null && api.LocalUserState.Friends.Any(u => User.OnlineID == u.TargetID);
+            if (User != null)
+            {
+                var friends = api.LocalUserState.Friends;
+                for (int i = 0; i < friends.Count; i++)
+                {
+                    if (User.OnlineID == friends[i].TargetID)
+                    {
+                        isFriend = true;
+                        break;
+                    }
+                }
+            }
 
             scoreDisplayMode = config.GetBindable<ScoringMode>(OsuSetting.ScoreDisplayMode);
             scoreDisplayMode.BindValueChanged(_ => updateScore());
@@ -396,14 +407,22 @@ namespace osu.Game.Screens.Play.HUD
             }
 
             bool showAccuracyAndCombo = rightLayer.Width >= accuracy_combo_width_cutoff;
+            float targetAccuracyComboAlpha = showAccuracyAndCombo ? 1 : 0;
 
-            accuracyText.Alpha = showAccuracyAndCombo ? 1 : 0;
-            comboText.Alpha = showAccuracyAndCombo ? 1 : 0;
+            if (accuracyText.Alpha != targetAccuracyComboAlpha)
+            {
+                accuracyText.Alpha = targetAccuracyComboAlpha;
+                comboText.Alpha = targetAccuracyComboAlpha;
+            }
 
             bool showUsernameAndScore = rightLayer.Width >= username_score_width_cutoff;
+            float targetUsernameScoreAlpha = showUsernameAndScore ? 1 : 0;
 
-            usernameText.Alpha = showUsernameAndScore ? 1 : 0;
-            scoreText.Alpha = showUsernameAndScore ? 1 : 0;
+            if (usernameText.Alpha != targetUsernameScoreAlpha)
+            {
+                usernameText.Alpha = targetUsernameScoreAlpha;
+                scoreText.Alpha = targetUsernameScoreAlpha;
+            }
         }
 
         private float computeRightLayerWidth() => Math.Max(0, DrawWidth - extended_left_panel_width - avatar_size / 2);

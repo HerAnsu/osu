@@ -46,6 +46,11 @@ namespace osu.Game.Online.Leaderboards
         [Resolved]
         private RulesetStore rulesets { get; set; } = null!;
 
+        private const string local_scores_filter = $"{nameof(ScoreInfo.BeatmapInfo)}.{nameof(BeatmapInfo.ID)} == $0"
+                                                  + $" AND {nameof(ScoreInfo.BeatmapInfo)}.{nameof(BeatmapInfo.Hash)} == {nameof(ScoreInfo.BeatmapHash)}"
+                                                  + $" AND {nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $1"
+                                                  + $" AND {nameof(ScoreInfo.DeletePending)} == false";
+
         /// <summary>
         /// Fetch leaderboard content with the new criteria specified in the background.
         /// On completion, <see cref="Scores"/> will be updated with the results from this call (unless a more recent call with a different criteria has completed).
@@ -74,11 +79,7 @@ namespace osu.Game.Online.Leaderboards
                 case BeatmapLeaderboardScope.Local:
                 {
                     localScoreSubscription = realm.RegisterForNotifications(r =>
-                        r.All<ScoreInfo>().Filter($"{nameof(ScoreInfo.BeatmapInfo)}.{nameof(BeatmapInfo.ID)} == $0"
-                                                  + $" AND {nameof(ScoreInfo.BeatmapInfo)}.{nameof(BeatmapInfo.Hash)} == {nameof(ScoreInfo.BeatmapHash)}"
-                                                  + $" AND {nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $1"
-                                                  + $" AND {nameof(ScoreInfo.DeletePending)} == false"
-                            , newCriteria.Beatmap.ID, newCriteria.Ruleset.ShortName), localScoresChanged);
+                        r.All<ScoreInfo>().Filter(local_scores_filter, newCriteria.Beatmap.ID, newCriteria.Ruleset.ShortName), localScoresChanged);
                     return;
                 }
 
@@ -134,16 +135,18 @@ namespace osu.Game.Online.Leaderboards
                         if (inFlightOnlineRequest != null && !newRequest.Equals(inFlightOnlineRequest))
                             return;
 
+                        var convertedScores = new ScoreInfo[response.Scores.Count];
+                        for (int i = 0; i < response.Scores.Count; i++)
+                            convertedScores[i] = response.Scores[i].ToScoreInfo(rulesets, newCriteria.Beatmap);
+
+                        Array.Sort(convertedScores, ScoreInfoExtensions.TotalScoreComparer);
+
+                        for (int i = 0; i < convertedScores.Length; i++)
+                            convertedScores[i].Position = i + 1;
+
                         var result = LeaderboardScores.Success
                         (
-                            response.Scores.Select(s => s.ToScoreInfo(rulesets, newCriteria.Beatmap))
-                                    .OrderByTotalScore()
-                                    .Select((s, idx) =>
-                                    {
-                                        s.Position = idx + 1;
-                                        return s;
-                                    })
-                                    .ToArray(),
+                            convertedScores,
                             scoresRequested: newRequest.ScoresRequested,
                             totalScores: response.ScoresCount,
                             response.UserScore?.CreateScoreInfo(rulesets, newCriteria.Beatmap)
@@ -177,24 +180,40 @@ namespace osu.Game.Online.Leaderboards
 
             if (CurrentCriteria.ExactMods != null)
             {
-                if (!CurrentCriteria.ExactMods.Any())
+                if (CurrentCriteria.ExactMods.Length == 0)
                 {
                     // we need to filter out all scores that have any mods to get all local nomod scores
-                    newScores = newScores.Where(s => !s.Mods.Any());
+                    newScores = newScores.Where(s => s.Mods.Length == 0);
                 }
                 else
                 {
                     // otherwise find all the scores that have all of the currently selected mods (similar to how web applies mod filters)
                     // we're creating and using a string HashSet representation of selected mods so that it can be translated into the DB query itself
-                    var selectedMods = CurrentCriteria.ExactMods.Select(m => m.Acronym).ToHashSet();
+                    var selectedMods = new HashSet<string>(CurrentCriteria.ExactMods.Length);
+                    for (int i = 0; i < CurrentCriteria.ExactMods.Length; i++)
+                        selectedMods.Add(CurrentCriteria.ExactMods[i].Acronym);
 
-                    newScores = newScores.Where(s => selectedMods.SetEquals(s.Mods.Select(m => m.Acronym)));
+                    newScores = newScores.Where(s =>
+                    {
+                        var mods = s.Mods;
+                        if (mods.Length != selectedMods.Count)
+                            return false;
+
+                        for (int i = 0; i < mods.Length; i++)
+                        {
+                            if (!selectedMods.Contains(mods[i].Acronym))
+                                return false;
+                        }
+
+                        return true;
+                    });
                 }
             }
 
-            newScores = newScores.Detach().OrderByCriteria(CurrentCriteria.Sorting);
+            var detachedScores = newScores.Detach();
+            detachedScores.SortByCriteria(CurrentCriteria.Sorting);
 
-            var newScoresArray = newScores.ToArray();
+            var newScoresArray = detachedScores.ToArray();
             scores.Value = LeaderboardScores.Success(newScoresArray, scoresRequested: newScoresArray.Length, totalScores: newScoresArray.Length, null);
         }
 
@@ -252,8 +271,21 @@ namespace osu.Game.Online.Leaderboards
                 foreach (var score in TopScores)
                     yield return score;
 
-                if (UserScore != null && TopScores.All(topScore => !topScore.Equals(UserScore) && !topScore.MatchesOnlineID(UserScore)))
-                    yield return UserScore;
+                if (UserScore != null)
+                {
+                    bool found = false;
+                    foreach (var topScore in TopScores)
+                    {
+                        if (topScore.Equals(UserScore) || topScore.MatchesOnlineID(UserScore))
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+
+                    if (!found)
+                        yield return UserScore;
+                }
             }
         }
 
