@@ -203,7 +203,6 @@ namespace osu.Game.Graphics.UserInterface
                                 int prevIndex = -1;
                                 Vector2 tPrevTR = Vector2.Zero;
                                 Vector2 tPrevBR = Vector2.Zero;
-                                Vector2 tPrevCapBR = Vector2.Zero;
 
                                 for (int i = 0; i < lengthsSpan.Length - 1; i++)
                                 {
@@ -247,22 +246,15 @@ namespace osu.Game.Graphics.UserInterface
                                         new Quad(tTL, tTR, tBL, tBR),
                                         colour);
 
-                                    if (capColour.HasValue && (h0 > 0.5f || h1 > 0.5f))
+                                    if (capColour.HasValue)
                                     {
-                                        Vector2 tCapBL;
-                                        if (hasPrev && prevIndex == i - 1)
-                                            tCapBL = tPrevCapBR;
-                                        else
-                                            tCapBL = Vector2Extensions.Transform(new Vector2(x0, Math.Min(drawSize.Y, y0 + 1.5f)), matrix);
-
+                                        Vector2 tCapBL = Vector2Extensions.Transform(new Vector2(x0, Math.Min(drawSize.Y, y0 + 1.5f)), matrix);
                                         Vector2 tCapBR = Vector2Extensions.Transform(new Vector2(x1, Math.Min(drawSize.Y, y1 + 1.5f)), matrix);
 
                                         renderer.DrawQuad(
                                             texture,
                                             new Quad(tTL, tTR, tCapBL, tCapBR),
                                             capColour.Value);
-
-                                        tPrevCapBR = tCapBR;
                                     }
 
                                     tPrevTR = tTR;
