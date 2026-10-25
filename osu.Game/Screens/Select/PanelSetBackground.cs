@@ -40,6 +40,20 @@ namespace osu.Game.Screens.Select
                 if (ReferenceEquals(working, value))
                     return;
 
+                if (value == null)
+                {
+                    working = null;
+
+                    loadCancellation?.Cancel();
+                    loadCancellation = null;
+
+                    sprite?.Expire();
+                    sprite = null;
+
+                    timeSinceUnpool = 0;
+                    return;
+                }
+
                 // this guard papers over excessive refreshes of the background asset which occur if `working == value` type guards are used.
                 // the root cause of why `working == value` type guards fail here is that `SongSelect` will invalidate working beatmaps very often
                 // (via https://github.com/ppy/osu/blob/d3ae20dd882381e109c20ca00ee5237e4dd1750d/osu.Game/Screens/SelectV2/SongSelect.cs#L506-L507),
@@ -51,8 +65,17 @@ namespace osu.Game.Screens.Select
                 // note that this is basically a reimplementation of the caching scheme in `WorkingBeatmapCache.getBackgroundFromStore()`,
                 // which cannot be used directly by retrieving the texture and checking texture reference equality,
                 // because missing the cache would incur a synchronous texture load on the update thread.
-                if (getBackgroundFileHash(working) == getBackgroundFileHash(value))
-                    return;
+                if (working != null)
+                {
+                    if (ReferenceEquals(working.BeatmapSetInfo, value.BeatmapSetInfo) &&
+                        string.Equals(working.Metadata?.BackgroundFile, value.Metadata?.BackgroundFile, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
+                    if (getBackgroundFileHash(working) == getBackgroundFileHash(value))
+                        return;
+                }
 
                 working = value;
 
@@ -67,7 +90,7 @@ namespace osu.Game.Screens.Select
         }
 
         private static string? getBackgroundFileHash(WorkingBeatmap? working)
-            => working?.BeatmapSetInfo.GetFile(working.Metadata.BackgroundFile)?.File.Hash;
+            => working?.BackgroundFileHash;
 
         public PanelSetBackground()
         {
@@ -151,21 +174,27 @@ namespace osu.Game.Screens.Select
                 if (timeSinceUnpool < 60)
                     return;
 
-                Quad containingSsdq = beatmapCarousel.ScreenSpaceDrawQuad;
+                if (timeSinceUnpool < 180)
+                {
+                    Quad containingSsdq = beatmapCarousel.ScreenSpaceDrawQuad;
 
-                // One may ask why we are not using `DelayedLoadWrapper` for this delayed load logic.
-                //
-                // - Using `DelayedLoadWrapper` would only allow us to load content when on screen, but we want to preload while panels are off-screen.
-                //   This allows a more seamless experience when a user is scrolling at a moderate speed, as we are loading in backgrounds before they
-                //   enter the visible viewport.
-                // - By using a slightly customised formula to decide when to start the load, we can coerce the loading of backgrounds into an order that
-                //   prioritises panels which are closest to the centre of the screen. Basically, we want to load backgrounds "outwards" from the visual
-                //   centre to give the user the best experience possible.
-                float timeUpdatingBeforeLoad = 60 + Math.Abs(containingSsdq.Centre.Y - ScreenSpaceDrawQuad.Centre.Y) / containingSsdq.Height * 60;
+                    // One may ask why we are not using `DelayedLoadWrapper` for this delayed load logic.
+                    //
+                    // - Using `DelayedLoadWrapper` would only allow us to load content when on screen, but we want to preload while panels are off-screen.
+                    //   This allows a more seamless experience when a user is scrolling at a moderate speed, as we are loading in backgrounds before they
+                    //   enter the visible viewport.
+                    // - By using a slightly customised formula to decide when to start the load, we can coerce the loading of backgrounds into an order that
+                    //   prioritises panels which are closest to the centre of the screen. Basically, we want to load backgrounds "outwards" from the visual
+                    //   centre to give the user the best experience possible.
+                    float height = containingSsdq.Height;
+                    float timeUpdatingBeforeLoad = height > 0
+                        ? 60 + Math.Abs(containingSsdq.Centre.Y - ScreenSpaceDrawQuad.Centre.Y) / height * 60
+                        : 60;
 
-                // We only trigger a load after this set has been in an updating state for a set amount of time.
-                if (timeSinceUnpool <= timeUpdatingBeforeLoad)
-                    return;
+                    // We only trigger a load after this set has been in an updating state for a set amount of time.
+                    if (timeSinceUnpool <= timeUpdatingBeforeLoad)
+                        return;
+                }
             }
 
             loadCancellation = new CancellationTokenSource();

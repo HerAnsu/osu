@@ -89,6 +89,12 @@ namespace osu.Game.Screens.Backgrounds
                 if (beatmap == value && beatmap != null)
                     return;
 
+                if (beatmap != null && value != null && (Background as BeatmapBackground)?.Beatmap.BeatmapInfo.BackgroundEquals(value.BeatmapInfo) == true)
+                {
+                    beatmap = value;
+                    return;
+                }
+
                 beatmap = value;
 
                 Schedule(() =>

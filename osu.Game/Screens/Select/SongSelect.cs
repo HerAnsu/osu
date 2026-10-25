@@ -1223,7 +1223,7 @@ namespace osu.Game.Screens.Select
                 if (t.IsCompletedSuccessfully)
                     Schedule(() => lastLookupResult.Value = BeatmapSetLookupResult.Completed(t.GetResultSafely()));
 
-                if (t.Exception != null)
+                if (!t.IsCanceled && t.Exception != null)
                 {
                     Logger.Log($"Error when fetching online beatmap set: {t.Exception}", LoggingTarget.Network);
                     Schedule(() => lastLookupResult.Value = BeatmapSetLookupResult.Completed(null));

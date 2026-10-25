@@ -72,20 +72,12 @@ namespace osu.Game.Beatmaps
             if (usableHeight >= height)
                 return textureUpload;
 
-            var image = Image.LoadPixelData(textureUpload.Data, width, height);
+            int cropY = (height - usableHeight) / 2;
+            var croppedData = textureUpload.Data.Slice(cropY * width, usableHeight * width);
+            var image = Image.LoadPixelData(croppedData, width, usableHeight);
 
             // The original texture upload will no longer be returned or used.
             textureUpload.Dispose();
-
-            // Crop the centre region of the background for now.
-            Rectangle cropRectangle = new Rectangle(
-                0,
-                (height - usableHeight) / 2,
-                width,
-                usableHeight
-            );
-
-            image.Mutate(i => i.Crop(cropRectangle));
 
             return new TextureUpload(image);
         }

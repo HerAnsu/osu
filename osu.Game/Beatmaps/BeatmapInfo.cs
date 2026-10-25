@@ -194,6 +194,15 @@ namespace osu.Game.Beatmaps
             Debug.Assert(x.BeatmapSet != null);
             Debug.Assert(y.BeatmapSet != null);
 
+            if (ReferenceEquals(x, y))
+                return true;
+
+            bool sameSet = ReferenceEquals(x.BeatmapSet, y.BeatmapSet)
+                           || (x.BeatmapSet.ID != Guid.Empty && x.BeatmapSet.ID == y.BeatmapSet.ID);
+
+            if (sameSet && string.Equals(x.Metadata.AudioFile, y.Metadata.AudioFile, StringComparison.OrdinalIgnoreCase))
+                return true;
+
             string? fileHashX = x.BeatmapSet.GetFile(x.Metadata.AudioFile)?.File.Hash;
             string? fileHashY = y.BeatmapSet.GetFile(y.Metadata.AudioFile)?.File.Hash;
 
@@ -204,6 +213,15 @@ namespace osu.Game.Beatmaps
         {
             Debug.Assert(x.BeatmapSet != null);
             Debug.Assert(y.BeatmapSet != null);
+
+            if (ReferenceEquals(x, y))
+                return true;
+
+            bool sameSet = ReferenceEquals(x.BeatmapSet, y.BeatmapSet)
+                           || (x.BeatmapSet.ID != Guid.Empty && x.BeatmapSet.ID == y.BeatmapSet.ID);
+
+            if (sameSet && string.Equals(x.Metadata.BackgroundFile, y.Metadata.BackgroundFile, StringComparison.OrdinalIgnoreCase))
+                return true;
 
             string? fileHashX = x.BeatmapSet.GetFile(x.Metadata.BackgroundFile)?.File.Hash;
             string? fileHashY = y.BeatmapSet.GetFile(y.Metadata.BackgroundFile)?.File.Hash;

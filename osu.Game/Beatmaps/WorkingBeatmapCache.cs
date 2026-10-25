@@ -33,6 +33,8 @@ namespace osu.Game.Beatmaps
     public class WorkingBeatmapCache : IBeatmapResourceProvider, IWorkingBeatmapCache
     {
         private readonly WeakList<BeatmapManagerWorkingBeatmap> workingCache = new WeakList<BeatmapManagerWorkingBeatmap>();
+        private readonly System.Collections.Generic.Dictionary<Guid, WeakReference<BeatmapManagerWorkingBeatmap>> fastWorkingCache = new System.Collections.Generic.Dictionary<Guid, WeakReference<BeatmapManagerWorkingBeatmap>>();
+        private int missCounter;
         private const int max_strong_cache_size = 24;
         private readonly System.Collections.Generic.List<BeatmapManagerWorkingBeatmap> strongCache = new System.Collections.Generic.List<BeatmapManagerWorkingBeatmap>(max_strong_cache_size);
 
@@ -83,14 +85,18 @@ namespace osu.Game.Beatmaps
 
         public void Invalidate(BeatmapSetInfo info)
         {
-            foreach (var b in info.Beatmaps)
-                Invalidate(b);
+            var beatmaps = info.Beatmaps;
+            for (int i = 0; i < beatmaps.Count; i++)
+                Invalidate(beatmaps[i]);
         }
 
         public void Invalidate(BeatmapInfo info)
         {
             lock (workingCache)
             {
+                if (info.ID != Guid.Empty)
+                    fastWorkingCache.Remove(info.ID);
+
                 BeatmapManagerWorkingBeatmap working = null;
 
                 foreach (var w in workingCache)
@@ -127,17 +133,34 @@ namespace osu.Game.Beatmaps
             {
                 BeatmapManagerWorkingBeatmap working = null;
 
-                foreach (var w in workingCache)
+                if (beatmapInfo.ID != Guid.Empty && fastWorkingCache.TryGetValue(beatmapInfo.ID, out var weakWorking))
                 {
-                    if (beatmapInfo.Equals(w.BeatmapInfo))
+                    if (weakWorking.TryGetTarget(out working))
                     {
-                        working = w;
-                        break;
+                        touchStrongCache(working);
+                        return working;
+                    }
+
+                    fastWorkingCache.Remove(beatmapInfo.ID);
+                }
+
+                if (working == null)
+                {
+                    foreach (var w in workingCache)
+                    {
+                        if (beatmapInfo.Equals(w.BeatmapInfo))
+                        {
+                            working = w;
+                            break;
+                        }
                     }
                 }
 
                 if (working != null)
                 {
+                    if (beatmapInfo.ID != Guid.Empty)
+                        fastWorkingCache[beatmapInfo.ID] = new WeakReference<BeatmapManagerWorkingBeatmap>(working);
+
                     touchStrongCache(working);
                     return working;
                 }
@@ -149,14 +172,20 @@ namespace osu.Game.Beatmaps
                 Debug.Assert(confirmFileHashIsUpToDate(beatmapInfo), "working beatmap returned with outdated path");
 
                 workingCache.Add(working = new BeatmapManagerWorkingBeatmap(beatmapInfo, this));
+                if (beatmapInfo.ID != Guid.Empty)
+                    fastWorkingCache[beatmapInfo.ID] = new WeakReference<BeatmapManagerWorkingBeatmap>(working);
+
                 touchStrongCache(working);
 
                 // best effort; may be higher than expected.
-                int cacheCount = 0;
-                foreach (var _ in workingCache)
-                    cacheCount++;
+                if ((++missCounter & 31) == 0)
+                {
+                    int cacheCount = 0;
+                    foreach (var _ in workingCache)
+                        cacheCount++;
 
-                GlobalStatistics.Get<int>("Beatmaps", $"Cached {nameof(WorkingBeatmap)}s").Value = cacheCount;
+                    GlobalStatistics.Get<int>("Beatmaps", $"Cached {nameof(WorkingBeatmap)}s").Value = cacheCount;
+                }
 
                 return working;
             }
@@ -190,10 +219,55 @@ namespace osu.Game.Beatmaps
             [CanBeNull]
             private byte[] rawBeatmapBytes;
 
+            private string backgroundStoragePath;
+            private bool backgroundStoragePathResolved;
+
+            private string audioStoragePath;
+            private bool audioStoragePathResolved;
+
+            private string beatmapFileStorePath;
+            private bool beatmapFileStorePathResolved;
+
             public BeatmapManagerWorkingBeatmap(BeatmapInfo beatmapInfo, [NotNull] IBeatmapResourceProvider resources)
                 : base(beatmapInfo, resources.AudioManager)
             {
                 this.resources = resources;
+            }
+
+            private string getBackgroundStoragePath()
+            {
+                if (!backgroundStoragePathResolved)
+                {
+                    backgroundStoragePath = !string.IsNullOrEmpty(Metadata?.BackgroundFile)
+                        ? BeatmapSetInfo.GetPathForFile(Metadata.BackgroundFile)
+                        : null;
+                    backgroundStoragePathResolved = true;
+                }
+                return backgroundStoragePath;
+            }
+
+            private string getAudioStoragePath()
+            {
+                if (!audioStoragePathResolved)
+                {
+                    audioStoragePath = !string.IsNullOrEmpty(Metadata?.AudioFile) && Metadata.AudioFile != virtual_track_filename
+                        ? BeatmapSetInfo.GetPathForFile(Metadata.AudioFile)
+                        : null;
+                    audioStoragePathResolved = true;
+                }
+                return audioStoragePath;
+            }
+
+            private string getBeatmapFileStorePath()
+            {
+                if (!beatmapFileStorePathResolved)
+                {
+                    beatmapFileStorePath = BeatmapInfo.Path != null
+                        ? BeatmapSetInfo.GetPathForFile(BeatmapInfo.Path)
+                        : null;
+                    beatmapFileStorePathResolved = true;
+                }
+                return beatmapFileStorePath;
             }
 
             [CanBeNull]
@@ -205,7 +279,7 @@ namespace osu.Game.Beatmaps
                 if (BeatmapInfo.Path == null)
                     return null;
 
-                string fileStorePath = BeatmapSetInfo.GetPathForFile(BeatmapInfo.Path);
+                string fileStorePath = getBeatmapFileStorePath();
 
                 using (var stream = GetStream(fileStorePath))
                 {
@@ -287,7 +361,10 @@ namespace osu.Game.Beatmaps
 
                 try
                 {
-                    string fileStorePath = BeatmapSetInfo.GetPathForFile(Metadata.BackgroundFile);
+                    string fileStorePath = getBackgroundStoragePath();
+                    if (fileStorePath == null)
+                        return null;
+
                     var texture = store.Get(fileStorePath);
 
                     if (texture == null)
@@ -315,7 +392,10 @@ namespace osu.Game.Beatmaps
 
                 try
                 {
-                    string fileStorePath = BeatmapSetInfo.GetPathForFile(Metadata.AudioFile);
+                    string fileStorePath = getAudioStoragePath();
+                    if (fileStorePath == null)
+                        return null;
+
                     var track = await resources.Tracks.GetAsync(fileStorePath, cancellationToken).ConfigureAwait(false);
 
                     if (track == null)

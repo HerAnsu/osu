@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.IO;
 using osu.Game.Beatmaps;
 using osu.Game.Database;
@@ -20,7 +21,24 @@ namespace osu.Game.Extensions
         /// </summary>
         /// <param name="fileInfo">The file info.</param>
         /// <returns>A relative file path.</returns>
-        public static string GetStoragePath(this IFileInfo fileInfo) => Path.Combine(fileInfo.Hash.Remove(1), fileInfo.Hash.Remove(2), fileInfo.Hash);
+        public static string GetStoragePath(this IFileInfo fileInfo)
+        {
+            string hash = fileInfo.Hash;
+            if (string.IsNullOrEmpty(hash) || hash.Length < 2)
+                return hash ?? string.Empty;
+
+            char sep = Path.DirectorySeparatorChar;
+            return string.Create(hash.Length + 5, (hash, sep), static (span, state) =>
+            {
+                var (h, s) = state;
+                span[0] = h[0];
+                span[1] = s;
+                span[2] = h[0];
+                span[3] = h[1];
+                span[4] = s;
+                h.AsSpan().CopyTo(span.Slice(5));
+            });
+        }
 
         /// <summary>
         /// Returns a user-facing string representing the <paramref name="model"/>.

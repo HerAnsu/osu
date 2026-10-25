@@ -1069,10 +1069,12 @@ namespace osu.Game.Screens.Select
             throw new InvalidOperationException();
         }
 
+        private static readonly HashSet<BeatmapInfo> empty_beatmap_set = new HashSet<BeatmapInfo>();
+
         private void updateVisibleBeatmaps(GroupedBeatmapSet groupedBeatmapSet, PanelBeatmapSet setPanel)
         {
             grouping.VisibleBeatmapMap.TryGetValue(groupedBeatmapSet, out var visibleBeatmaps);
-            setPanel.VisibleBeatmaps.Value = visibleBeatmaps ?? [];
+            setPanel.VisibleBeatmaps.Value = visibleBeatmaps ?? empty_beatmap_set;
         }
 
         #endregion

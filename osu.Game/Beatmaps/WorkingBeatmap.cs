@@ -35,6 +35,28 @@ namespace osu.Game.Beatmaps
         // TODO: remove once the fallback lookup is not required (and access via `working.BeatmapInfo.Metadata` directly).
         public BeatmapMetadata Metadata => BeatmapInfo.Metadata;
 
+        private string backgroundFileHash;
+        private bool backgroundFileHashResolved;
+
+        /// <summary>
+        /// Cached hash of the background file associated with this beatmap, if any.
+        /// </summary>
+        public string BackgroundFileHash
+        {
+            get
+            {
+                if (!backgroundFileHashResolved)
+                {
+                    backgroundFileHash = !string.IsNullOrEmpty(Metadata?.BackgroundFile)
+                        ? BeatmapSetInfo.GetFile(Metadata.BackgroundFile)?.File?.Hash
+                        : null;
+                    backgroundFileHashResolved = true;
+                }
+
+                return backgroundFileHash;
+            }
+        }
+
         public Storyboard Storyboard => storyboard.Value;
 
         public ISkin Skin => skin.Value;
