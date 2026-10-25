@@ -30,8 +30,6 @@ namespace osu.Game.Screens.Select
 
         private CancellationTokenSource? loadCancellation;
 
-        private double timeSinceUnpool;
-
         public WorkingBeatmap? Beatmap
         {
             get => working;
@@ -50,7 +48,6 @@ namespace osu.Game.Screens.Select
                     sprite?.Expire();
                     sprite = null;
 
-                    timeSinceUnpool = 0;
                     return;
                 }
 
@@ -85,7 +82,8 @@ namespace osu.Game.Screens.Select
                 sprite?.Expire();
                 sprite = null;
 
-                timeSinceUnpool = 0;
+
+                loadContentIfRequired();
             }
         }
 
@@ -159,43 +157,6 @@ namespace osu.Game.Screens.Select
             // A load is already in progress if the cancellation token is non-null, or already loaded.
             if (sprite != null || loadCancellation != null || working == null)
                 return;
-
-            if (beatmapCarousel != null)
-            {
-                if (beatmapCarousel.IsScrollingFast)
-                {
-                    timeSinceUnpool = 0;
-                    return;
-                }
-
-                timeSinceUnpool += Time.Elapsed;
-
-                // timeUpdatingBeforeLoad is strictly >= 60ms. Skip quad calculations until at least 60ms elapsed.
-                if (timeSinceUnpool < 60)
-                    return;
-
-                if (timeSinceUnpool < 180)
-                {
-                    Quad containingSsdq = beatmapCarousel.ScreenSpaceDrawQuad;
-
-                    // One may ask why we are not using `DelayedLoadWrapper` for this delayed load logic.
-                    //
-                    // - Using `DelayedLoadWrapper` would only allow us to load content when on screen, but we want to preload while panels are off-screen.
-                    //   This allows a more seamless experience when a user is scrolling at a moderate speed, as we are loading in backgrounds before they
-                    //   enter the visible viewport.
-                    // - By using a slightly customised formula to decide when to start the load, we can coerce the loading of backgrounds into an order that
-                    //   prioritises panels which are closest to the centre of the screen. Basically, we want to load backgrounds "outwards" from the visual
-                    //   centre to give the user the best experience possible.
-                    float height = containingSsdq.Height;
-                    float timeUpdatingBeforeLoad = height > 0
-                        ? 60 + Math.Abs(containingSsdq.Centre.Y - ScreenSpaceDrawQuad.Centre.Y) / height * 60
-                        : 60;
-
-                    // We only trigger a load after this set has been in an updating state for a set amount of time.
-                    if (timeSinceUnpool <= timeUpdatingBeforeLoad)
-                        return;
-                }
-            }
 
             loadCancellation = new CancellationTokenSource();
 

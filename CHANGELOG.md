@@ -740,3 +740,11 @@
     * Replaced `Enumerable.Empty<CarouselItem>()` with `Array.Empty<CarouselItem>()`.
   * In `SongSelect.cs`:
     * Guarded online lookup error logging with `!t.IsCanceled`, eliminating spurious network error logs on rapid carousel navigation.
+
+* **[PanelBeatmapSet.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapSet.cs)**, **[PanelBeatmapStandalone.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapStandalone.cs)**, **[PanelSetBackground.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelSetBackground.cs)** & **[SongSelect.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/SongSelect.cs)**: Removed Beatmap Background Loading Debounce During Carousel Scrolling:
+  * In PanelBeatmapSet.cs & PanelBeatmapStandalone.cs:
+    * Removed 60ms scheduledBackgroundRetrieval delay and carousel.IsScrollingFast rescheduling, immediately assigning setBackground.Beatmap on PrepareForUse() as panels scroll into view.
+  * In PanelSetBackground.cs:
+    * Removed artificial 60–180ms delayed load accumulation (	imeSinceUnpool) and fast scroll suspension in loadContentIfRequired(). Asynchronous background loading begins immediately upon panel manifestation and beatmap assignment, rendering backgrounds without grey-box delays during scrolling.
+  * In SongSelect.cs:
+    * Removed 50ms delay before beginning asynchronous background preloading for the queued beatmap selection, accelerating screen background transitions.

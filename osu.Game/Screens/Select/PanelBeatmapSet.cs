@@ -42,7 +42,6 @@ namespace osu.Game.Screens.Select
 
         private Box chevronBackground = null!;
         private PanelSetBackground setBackground = null!;
-        private ScheduledDelegate? scheduledBackgroundRetrieval;
 
         private OsuSpriteText titleText = null!;
         private OsuSpriteText artistText = null!;
@@ -198,7 +197,7 @@ namespace osu.Game.Screens.Select
             var beatmapSet = groupedBeatmapSet.BeatmapSet;
 
             // Choice of background image matches BSS implementation (always uses the lowest `beatmap_id` from the set).
-            scheduleBackgroundRetrieval(beatmapSet);
+            setBackground.Beatmap = beatmaps.GetWorkingBeatmap(getLowestOnlineIDBeatmap(beatmapSet));
 
             titleText.Text = new RomanisableString(beatmapSet.Metadata.TitleUnicode, beatmapSet.Metadata.Title);
             artistText.Text = new RomanisableString(beatmapSet.Metadata.ArtistUnicode, beatmapSet.Metadata.Artist);
@@ -207,27 +206,10 @@ namespace osu.Game.Screens.Select
             spreadDisplay.BeatmapSet.Value = beatmapSet;
         }
 
-        private void scheduleBackgroundRetrieval(BeatmapSetInfo beatmapSet)
-        {
-            scheduledBackgroundRetrieval?.Cancel();
-            scheduledBackgroundRetrieval = Scheduler.AddDelayed(s =>
-            {
-                if (carousel?.IsScrollingFast == true)
-                {
-                    scheduleBackgroundRetrieval(s);
-                    return;
-                }
-
-                setBackground.Beatmap = beatmaps.GetWorkingBeatmap(getLowestOnlineIDBeatmap(s));
-            }, beatmapSet, 60);
-        }
-
         protected override void FreeAfterUse()
         {
             base.FreeAfterUse();
 
-            scheduledBackgroundRetrieval?.Cancel();
-            scheduledBackgroundRetrieval = null;
             setBackground.Beatmap = null;
             updateButton.BeatmapSet = null;
             spreadDisplay.BeatmapSet.Value = null;

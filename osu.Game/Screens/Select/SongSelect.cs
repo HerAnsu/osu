@@ -490,7 +490,7 @@ namespace osu.Game.Screens.Select
             {
                 performDebounceSelection();
             }
-            else if (debounceElapsedTime >= 50 && preloadedBeatmap == null)
+            else if (preloadedBeatmap == null)
             {
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
                 preloadedBeatmap.BeginAsyncLoad();

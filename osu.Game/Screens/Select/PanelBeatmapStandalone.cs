@@ -53,7 +53,6 @@ namespace osu.Game.Screens.Select
         private CancellationTokenSource? starDifficultyCancellationSource;
 
         private PanelSetBackground beatmapBackground = null!;
-        private ScheduledDelegate? scheduledBackgroundRetrieval;
 
         private OsuSpriteText titleText = null!;
         private OsuSpriteText artistText = null!;
@@ -236,7 +235,7 @@ namespace osu.Game.Screens.Select
 
             var beatmapSet = beatmap.BeatmapSet!;
 
-            scheduleBackgroundRetrieval(beatmap);
+            beatmapBackground.Beatmap = beatmaps.GetWorkingBeatmap(beatmap);
 
             titleText.Text = new RomanisableString(beatmapSet.Metadata.TitleUnicode, beatmapSet.Metadata.Title);
             artistText.Text = new RomanisableString(beatmapSet.Metadata.ArtistUnicode, beatmapSet.Metadata.Artist);
@@ -260,27 +259,10 @@ namespace osu.Game.Screens.Select
             updateKeyCount();
         }
 
-        private void scheduleBackgroundRetrieval(BeatmapInfo b)
-        {
-            scheduledBackgroundRetrieval?.Cancel();
-            scheduledBackgroundRetrieval = Scheduler.AddDelayed(info =>
-            {
-                if (carousel?.IsScrollingFast == true)
-                {
-                    scheduleBackgroundRetrieval(info);
-                    return;
-                }
-
-                beatmapBackground.Beatmap = beatmaps.GetWorkingBeatmap(info);
-            }, b, 60);
-        }
-
         protected override void FreeAfterUse()
         {
             base.FreeAfterUse();
 
-            scheduledBackgroundRetrieval?.Cancel();
-            scheduledBackgroundRetrieval = null;
             beatmapBackground.Beatmap = null;
             updateButton.BeatmapSet = null;
             localRank.Beatmap = null;
