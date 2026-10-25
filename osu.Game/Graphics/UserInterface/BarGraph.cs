@@ -199,13 +199,22 @@ namespace osu.Game.Graphics.UserInterface
                             if (continuous && lengthsSpan.Length >= 2)
                             {
                                 float stepX = drawSize.X / (lengthsSpan.Length - 1);
+                                bool hasPrev = false;
+                                int prevIndex = -1;
+                                Vector2 tPrevTR = Vector2.Zero;
+                                Vector2 tPrevBR = Vector2.Zero;
+                                Vector2 tPrevCapBR = Vector2.Zero;
+
                                 for (int i = 0; i < lengthsSpan.Length - 1; i++)
                                 {
                                     float l0 = lengthsSpan[i];
                                     float l1 = lengthsSpan[i + 1];
 
                                     if (l0 <= 0.0001f && l1 <= 0.0001f)
+                                    {
+                                        hasPrev = false;
                                         continue;
+                                    }
 
                                     float x0 = i * stepX;
                                     float x1 = (i + 1) * stepX;
@@ -216,36 +225,50 @@ namespace osu.Game.Graphics.UserInterface
                                     float y0 = drawSize.Y - h0;
                                     float y1 = drawSize.Y - h1;
 
-                                    Vector2 pTL = new Vector2(x0, y0);
-                                    Vector2 pTR = new Vector2(x1, y1);
-                                    Vector2 pBL = new Vector2(x0, drawSize.Y);
-                                    Vector2 pBR = new Vector2(x1, drawSize.Y);
+                                    Vector2 tTL;
+                                    Vector2 tBL;
+
+                                    if (hasPrev && prevIndex == i - 1)
+                                    {
+                                        tTL = tPrevTR;
+                                        tBL = tPrevBR;
+                                    }
+                                    else
+                                    {
+                                        tTL = Vector2Extensions.Transform(new Vector2(x0, y0), matrix);
+                                        tBL = Vector2Extensions.Transform(new Vector2(x0, drawSize.Y), matrix);
+                                    }
+
+                                    Vector2 tTR = Vector2Extensions.Transform(new Vector2(x1, y1), matrix);
+                                    Vector2 tBR = Vector2Extensions.Transform(new Vector2(x1, drawSize.Y), matrix);
 
                                     renderer.DrawQuad(
                                         texture,
-                                        new Quad(
-                                            Vector2Extensions.Transform(pTL, matrix),
-                                            Vector2Extensions.Transform(pTR, matrix),
-                                            Vector2Extensions.Transform(pBL, matrix),
-                                            Vector2Extensions.Transform(pBR, matrix)
-                                        ),
+                                        new Quad(tTL, tTR, tBL, tBR),
                                         colour);
 
                                     if (capColour.HasValue && (h0 > 0.5f || h1 > 0.5f))
                                     {
-                                        Vector2 capBL = new Vector2(x0, Math.Min(drawSize.Y, y0 + 1.5f));
-                                        Vector2 capBR = new Vector2(x1, Math.Min(drawSize.Y, y1 + 1.5f));
+                                        Vector2 tCapBL;
+                                        if (hasPrev && prevIndex == i - 1)
+                                            tCapBL = tPrevCapBR;
+                                        else
+                                            tCapBL = Vector2Extensions.Transform(new Vector2(x0, Math.Min(drawSize.Y, y0 + 1.5f)), matrix);
+
+                                        Vector2 tCapBR = Vector2Extensions.Transform(new Vector2(x1, Math.Min(drawSize.Y, y1 + 1.5f)), matrix);
 
                                         renderer.DrawQuad(
                                             texture,
-                                            new Quad(
-                                                Vector2Extensions.Transform(pTL, matrix),
-                                                Vector2Extensions.Transform(pTR, matrix),
-                                                Vector2Extensions.Transform(capBL, matrix),
-                                                Vector2Extensions.Transform(capBR, matrix)
-                                            ),
+                                            new Quad(tTL, tTR, tCapBL, tCapBR),
                                             capColour.Value);
+
+                                        tPrevCapBR = tCapBR;
                                     }
+
+                                    tPrevTR = tTR;
+                                    tPrevBR = tBR;
+                                    prevIndex = i;
+                                    hasPrev = true;
                                 }
                             }
                             else

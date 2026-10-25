@@ -119,7 +119,17 @@ namespace osu.Game.Screens.OnlinePlay.Matchmaking.Match
         protected override void Update()
         {
             base.Update();
-            var bubble = flow.FirstOrDefault(b => b.Active);
+
+            StageSegment? bubble = null;
+            var children = flow.Children;
+            for (int i = 0; i < children.Count; i++)
+            {
+                if (children[i].Active)
+                {
+                    bubble = children[i];
+                    break;
+                }
+            }
 
             if (bubble != null)
             {

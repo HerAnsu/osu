@@ -95,7 +95,7 @@ namespace osu.Game.Seasonal
             // handle seeks or OOB by skipping to current.
             if (lastObjectIndex == null || lastObjectIndex >= hitObjects.Count || (lastObjectIndex >= 0 && hitObjects[lastObjectIndex.Value].StartTime > time)
                 || Math.Abs(beatmapClock.ElapsedFrameTime) > 500)
-                lastObjectIndex = hitObjects.Count(h => h.StartTime < time) - 1;
+                lastObjectIndex = findLastObjectIndexBefore(time);
 
             while (lastObjectIndex < hitObjects.Count - 1)
             {
@@ -139,16 +139,16 @@ namespace osu.Game.Seasonal
                 Color4 col = SeasonalUIConfig.PRIMARY_COLOUR_2;
 
                 // whistles are red
-                if (h.Samples.Any(s => s.Name == HitSampleInfo.HIT_WHISTLE))
+                if (hasSample(h, HitSampleInfo.HIT_WHISTLE))
                     col = SeasonalUIConfig.PRIMARY_COLOUR_1;
                 // clap is third ambient (yellow) colour
-                else if (h.Samples.Any(s => s.Name == HitSampleInfo.HIT_CLAP))
+                else if (hasSample(h, HitSampleInfo.HIT_CLAP))
                     col = SeasonalUIConfig.AMBIENT_COLOUR_1;
 
                 light.Colour = col;
 
                 // finish results in larger lighting
-                if (h.Samples.Any(s => s.Name == HitSampleInfo.HIT_FINISH))
+                if (hasSample(h, HitSampleInfo.HIT_FINISH))
                     light.Scale = new Vector2(3);
 
                 light
@@ -202,5 +202,42 @@ namespace osu.Game.Seasonal
                 Alpha = 0.5f;
             }
         }
+
+        private int findLastObjectIndexBefore(double time)
+        {
+            int low = 0;
+            int high = hitObjects.Count - 1;
+            int result = -1;
+
+            while (low <= high)
+            {
+                int mid = low + ((high - low) >> 1);
+
+                if (hitObjects[mid].StartTime < time)
+                {
+                    result = mid;
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
+
+            return result;
+        }
+
+        private static bool hasSample(HitObject h, string name)
+        {
+            var samples = h.Samples;
+            for (int i = 0; i < samples.Count; i++)
+            {
+                if (samples[i].Name == name)
+                    return true;
+            }
+
+            return false;
+        }
     }
 }
+

@@ -280,9 +280,26 @@ namespace osu.Game.Graphics.Containers
                 headerBackgroundContainer.Height = expandableHeaderSize + fixedHeaderSize;
                 headerBackgroundContainer.Y = ExpandableHeader?.Y ?? 0;
 
-                var flowChildren = scrollContentContainer.FlowingChildren.OfType<T>();
+                float smallestSectionHeight = float.MaxValue;
+                T? firstPresent = null;
+                T? lastPresent = null;
 
-                float smallestSectionHeight = flowChildren.Any() ? flowChildren.Min(d => d.Height) : 0;
+                var children = scrollContentContainer.Children;
+                for (int i = 0; i < children.Count; i++)
+                {
+                    var child = children[i];
+                    if (!child.IsPresent)
+                        continue;
+
+                    if (child.Height < smallestSectionHeight)
+                        smallestSectionHeight = child.Height;
+
+                    firstPresent ??= child;
+                    lastPresent = child;
+                }
+
+                if (smallestSectionHeight == float.MaxValue)
+                    smallestSectionHeight = 0;
 
                 // scroll offset is our fixed header height if we have it plus 10% of content height
                 // plus 5% to fix floating point errors and to not have a section instantly unselect when scrolling upwards
@@ -291,19 +308,28 @@ namespace osu.Game.Graphics.Containers
 
                 float scrollCentre = fixedHeaderSize + scrollContainer.DisplayableContent * scroll_y_centre + selectionLenienceAboveSection;
 
-                var presentChildren = flowChildren.Where(c => c.IsPresent);
-
                 if (lastClickedSection != null)
                     SelectedSection.Value = lastClickedSection;
                 else if (Precision.AlmostBigger(0, scrollContainer.Current))
-                    SelectedSection.Value = presentChildren.FirstOrDefault();
+                    SelectedSection.Value = firstPresent;
                 else if (Precision.AlmostBigger(scrollContainer.Current, scrollContainer.ScrollableExtent))
-                    SelectedSection.Value = presentChildren.LastOrDefault();
+                    SelectedSection.Value = lastPresent;
                 else
                 {
-                    SelectedSection.Value = presentChildren
-                                            .TakeWhile(section => scrollContainer.GetChildPosInContent(section) - currentScroll - scrollCentre <= 0)
-                                            .LastOrDefault() ?? presentChildren.FirstOrDefault();
+                    T? candidate = null;
+                    for (int i = 0; i < children.Count; i++)
+                    {
+                        var child = children[i];
+                        if (!child.IsPresent)
+                            continue;
+
+                        if (scrollContainer.GetChildPosInContent(child) - currentScroll - scrollCentre <= 0)
+                            candidate = child;
+                        else
+                            break;
+                    }
+
+                    SelectedSection.Value = candidate ?? firstPresent;
                 }
             }
         }
