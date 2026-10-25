@@ -62,12 +62,26 @@ namespace osu.Game.Screens.Edit.Compose
             {
                 DrawableHitObject matchingDrawable = null;
 
-                foreach (var d in playfield.AllHitObjects)
+                if (playfield.AllHitObjects is IReadOnlyList<DrawableHitObject> hitObjectList)
                 {
-                    if (d.HitObject == hitObject)
+                    for (int i = 0; i < hitObjectList.Count; i++)
                     {
-                        matchingDrawable = d;
-                        break;
+                        if (hitObjectList[i].HitObject == hitObject)
+                        {
+                            matchingDrawable = hitObjectList[i];
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (var d in playfield.AllHitObjects)
+                    {
+                        if (d.HitObject == hitObject)
+                        {
+                            matchingDrawable = d;
+                            break;
+                        }
                     }
                 }
 

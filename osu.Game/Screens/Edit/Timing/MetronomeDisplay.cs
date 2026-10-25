@@ -296,6 +296,8 @@ namespace osu.Game.Screens.Edit.Timing
             }
         }
 
+        private double lastTimingPointCheckTime = double.NaN;
+
         protected override void Update()
         {
             base.Update();
@@ -303,9 +305,16 @@ namespace osu.Game.Screens.Edit.Timing
             if (BeatSyncSource.ControlPoints == null)
                 return;
 
-            metronomeClock.Rate = IsBeatSyncedWithTrack ? BeatSyncSource.Clock.Rate : 1;
+            double targetRate = IsBeatSyncedWithTrack ? BeatSyncSource.Clock.Rate : 1;
+            if (metronomeClock.Rate != targetRate)
+                metronomeClock.Rate = targetRate;
 
-            timingPoint = BeatSyncSource.ControlPoints.TimingPointAt(BeatSyncSource.Clock.CurrentTime);
+            double currentTime = BeatSyncSource.Clock.CurrentTime;
+            if (currentTime != lastTimingPointCheckTime)
+            {
+                lastTimingPointCheckTime = currentTime;
+                timingPoint = BeatSyncSource.ControlPoints.TimingPointAt(currentTime);
+            }
 
             Divisor = metronomeTick.Divisor = Math.Max(1, computeSpedUpDivisor());
 

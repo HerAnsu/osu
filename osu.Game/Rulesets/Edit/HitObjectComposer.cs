@@ -337,36 +337,53 @@ namespace osu.Game.Rulesets.Edit
             }, true);
         }
 
+        private Vector2? lastFocusMousePos;
+
         protected override void Update()
         {
             base.Update();
 
+            float targetWidth;
+            float targetX;
+            Anchor targetAnchor;
+
             if (ApplyHorizontalCentering)
             {
-                PlayfieldContentContainer.Anchor = Anchor.Centre;
-                PlayfieldContentContainer.Origin = Anchor.Centre;
-
-                // Ensure that the playfield is always centered but also doesn't get cut off by toolboxes.
-                PlayfieldContentContainer.Width = Math.Max(1024, DrawWidth) - TOOLBOX_CONTRACTED_SIZE_RIGHT * 2;
-                PlayfieldContentContainer.X = 0;
+                targetAnchor = Anchor.Centre;
+                targetWidth = Math.Max(1024, DrawWidth) - TOOLBOX_CONTRACTED_SIZE_RIGHT * 2;
+                targetX = 0;
             }
             else
             {
-                PlayfieldContentContainer.Anchor = Anchor.CentreLeft;
-                PlayfieldContentContainer.Origin = Anchor.CentreLeft;
-
-                PlayfieldContentContainer.Width = Math.Max(1024, DrawWidth);
-                PlayfieldContentContainer.X = LeftToolbox.DrawWidth;
+                targetAnchor = Anchor.CentreLeft;
+                targetWidth = Math.Max(1024, DrawWidth);
+                targetX = LeftToolbox.DrawWidth;
             }
+
+            if (PlayfieldContentContainer.Anchor != targetAnchor)
+            {
+                PlayfieldContentContainer.Anchor = targetAnchor;
+                PlayfieldContentContainer.Origin = targetAnchor;
+            }
+
+            if (PlayfieldContentContainer.Width != targetWidth)
+                PlayfieldContentContainer.Width = targetWidth;
+
+            if (PlayfieldContentContainer.X != targetX)
+                PlayfieldContentContainer.X = targetX;
 
             if (InputManager != null)
             {
                 var mousePos = InputManager.CurrentState.Mouse.Position;
-                if (float.IsFinite(mousePos.X) && float.IsFinite(mousePos.Y))
+                if (mousePos != lastFocusMousePos)
                 {
-                    composerFocusMode.Value = PlayfieldContentContainer.Contains(mousePos)
-                                              && !LeftToolbox.Contains(mousePos)
-                                              && !RightToolbox.Contains(mousePos);
+                    lastFocusMousePos = mousePos;
+                    if (float.IsFinite(mousePos.X) && float.IsFinite(mousePos.Y))
+                    {
+                        composerFocusMode.Value = PlayfieldContentContainer.Contains(mousePos)
+                                                  && !LeftToolbox.Contains(mousePos)
+                                                  && !RightToolbox.Contains(mousePos);
+                    }
                 }
             }
         }

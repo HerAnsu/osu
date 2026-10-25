@@ -176,12 +176,26 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             DrawableHitObject drawable = null;
 
-            foreach (var d in Composer.HitObjects)
+            if (Composer.HitObjects is IReadOnlyList<DrawableHitObject> hitObjectList)
             {
-                if (d.HitObject == item)
+                for (int i = 0; i < hitObjectList.Count; i++)
                 {
-                    drawable = d;
-                    break;
+                    if (hitObjectList[i].HitObject == item)
+                    {
+                        drawable = hitObjectList[i];
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                foreach (var d in Composer.HitObjects)
+                {
+                    if (d.HitObject == item)
+                    {
+                        drawable = d;
+                        break;
+                    }
                 }
             }
 
