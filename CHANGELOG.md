@@ -592,3 +592,99 @@
     * In `BeatmapInfo.cs`, converted `AudioEquals` and `BackgroundEquals` to use dedicated static methods `compareAudioFiles` and `compareBackgroundFiles`, removing lambda delegate allocations on every beatmap change.
 
 
+* **[`BarGraph.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Graphics/UserInterface/BarGraph.cs)**, **[`StrainSummaryPart.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Edit/Components/Timelines/Summary/Parts/StrainSummaryPart.cs)** & **[`SummaryTimeline.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Edit/Components/Timelines/Summary/SummaryTimeline.cs)**: Continuous Smooth Strain Waveform Aesthetics, Subpixel Rendering & Artifact Fixes:
+  * In `BarGraph.cs`:
+    * Added `Continuous` rendering mode producing smooth, continuous quad strips along the waveform rather than segmented vertical bars.
+    * Increased waveform sample granularity to up to 2048 points with subpixel positioning for silky-smooth curves across wide displays.
+    * Fixed diagonal needle artifact: removed `tPrevCapBR` and stale vertex reuse in `Continuous` mode. Previously, skipped caps left `tCapBL` reading uninitialized `Vector2.Zero`, drawing an ultra-thin (<0.6px) quad stretching from the top-left screen corner down to the waveform that rasterized as a diagonal dotted line. Vertices are now calculated strictly locally between [x0, x1].
+  * In `StrainSummaryPart.cs`:
+    * Implemented Gaussian smoothing pass over raw strain peaks with dynamic kernel radius, eliminating high-frequency jagged spikes.
+    * Applied power-law dynamic range compression (strain^0.75), elevating quiet/low-strain sections while keeping intense choruses visually balanced without clipping.
+    * Added luminous neon crest cap with customizable gradient highlighting the peak contour of the strain profile.
+    * Isolated background strain calculation from UI/scene-graph mutation events, preventing cross-thread race conditions on `EditorBeatmap`.
+  * In `SummaryTimeline.cs`:
+    * Situated the continuous strain waveform directly under the Kiai timeline bar for optimal visual alignment and contrast.
+
+* **[`TimeDisplayExtensions.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Extensions/TimeDisplayExtensions.cs)**, **[`TimeInfoContainer.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Edit/Components/TimeInfoContainer.cs)**, **[`BeatmapVerifier.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Rulesets/Edit/BeatmapVerifier.cs)**, **[`EditorInspector.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Edit/Compose/Components/EditorInspector.cs)**, **[`ControlPointTable.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Edit/Timing/ControlPointTable.cs)**, **[`BookmarkController.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Edit/BookmarkController.cs)**, **[`SetupScreen.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Edit/Setup/SetupScreen.cs)**, **[`WaveformComparisonDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Edit/Timing/WaveformComparisonDisplay.cs)** & **[`Editor.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Edit/Editor.cs)**: Editor Timing, Inspector, Verification & UI Update Optimizations:
+  * In `TimeDisplayExtensions.cs`:
+    * Refactored `ToEditorFormattedString(TimeSpan)` using `Span<char> buffer = stackalloc char[32]` with zero sub-allocations, single-pass numeric formatting, and direct single-string construction.
+  * In `TimeInfoContainer.cs`:
+    * Cached active `TimingControlPoint` and validity range `[cachedStartTime, cachedEndTime)`. Eliminated per-frame binary search in `TimingPointAt` during continuous editor playback.
+  * In `BeatmapVerifier.cs`:
+    * Replaced LINQ `checks.SelectMany(check => check.Run(context))` with an indexed loop and `yield return issue`, removing intermediate enumerable allocations during map verification.
+  * In `EditorInspector.cs`:
+    * Replaced `AddParagraph($"{header}", ...)` with `AddParagraph(header, ...)`.
+  * In `ControlPointTable.cs`:
+    * Added `lastScrolledGroup` and `lastScrollCurrent` guards in `ControlPointRowList.ScrollTo`, skipping per-frame linear searches over `Items.Children`.
+  * In `BookmarkController.cs`:
+    * Added change guards on menu item action states in `Update()`.
+  * In `SetupScreen.cs`:
+    * Added inequality guards before setting `flow.RelativeSizeAxes` and `flow.Width` in `UpdateAfterChildren()`.
+  * In `WaveformComparisonDisplay.cs`:
+    * Cached `lastCurrentBeat` in `Update()` to avoid redundant updates when stopped.
+  * In `Editor.cs`:
+    * Added `lastHasUnsavedChanges` guard before updating `discardChangesMenuItem.Action.Disabled`.
+
+* **[`BeatmapCarousel.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapCarousel.cs)**, **[`FooterButtonMods.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/FooterButtonMods.cs)**, **[`FilterCriteria.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/FilterCriteria.cs)**, **[`PanelBeatmapSet.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapSet.cs)**, **[`SongSelectTouchInputDetector.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/SongSelectTouchInputDetector.cs)**, **[`ModSpeedHotkeyHandler.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/ModSpeedHotkeyHandler.cs)**, **[`SoloSongSelect.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/SoloSongSelect.cs)** & **[`BeatmapLeaderboardScore.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs)**: Song Select Carousel, Filters, Mods & Ranking Displays Optimization:
+  * In `BeatmapCarousel.cs`:
+    * Guarded `Update()` damping math (`Interpolation.DampContinuously`), completely skipping exponential calculations (`Math.Exp`) every frame when carousel selection focus offset is resting at 0.
+    * In `GetBeatmapInfoGuidToTopRankMapping`, replaced `ContainsKey` lookup followed by indexer assignment with atomic `topRankMapping.TryAdd(score.BeatmapInfo.ID, score.Rank)`, halving dictionary hash lookups across thousands of local scores.
+    * Replaced LINQ `!grouping.GroupItems.Any()` with O(1) property check `grouping.GroupItems.Count == 0`, avoiding interface enumerator allocation.
+    * In `NextRandom()` and `PreviousRandom()`, replaced `carouselItems?.Any() != true` and `randomHistory.Any()` with direct `.Count` checks.
+    * Converted `attemptSelectSingleFilteredResult` from `foreach` over `IList<CarouselItem>` to an indexed `for` loop.
+  * In `FooterButtonMods.cs`:
+    * Added visibility change guard before calling `overflowModCountDisplay.Show()` or `Hide()` in `Update()`, stopping redundant State modifications and transform triggers every frame.
+    * Replaced `Mods.Value.Any(m => !m.Ranked)` with an indexed loop.
+  * In `FilterCriteria.cs`:
+    * Replaced LINQ `.Select(s => new OptionalTextFilter ...)` with direct indexed array iteration in `SearchText` setter.
+  * In `PanelBeatmapSet.cs`:
+    * Replaced `beatmapSet.Beatmaps.Any(b => b.Hidden)` and `.Count(b => ...)` in collection menu construction with zero-allocation indexed loops.
+  * In `SongSelectTouchInputDetector.cs`:
+    * Used `ruleset.Value.GetCachedInstance() ?? ruleset.Value.CreateInstance()` instead of creating a fresh ruleset instance on every mod/ruleset change.
+    * Replaced LINQ `Any`, `Append`, and `Where` with pre-allocated arrays and loops.
+  * In `ModSpeedHotkeyHandler.cs`:
+    * Replaced `selectedMods.Value.OfType<ModRateAdjust>()`, `.Where()`, and `.Append()` with dedicated helper and fast list filtering.
+  * In `SoloSongSelect.cs`:
+    * Replaced LINQ `Select(m => m.DeepClone()).ToArray()` with pre-sized `Mod[]` array loop and direct loop for replay mod detection.
+  * In `BeatmapLeaderboardScore.cs`:
+    * Replaced `model.MaxCombo.ToString().Insert(model.MaxCombo.ToString().Length, "x")` with single interpolation `$"{model.MaxCombo}x"`.
+    * Replaced LINQ `.Select(...)` in mod icons with direct list population.
+
+* **[`ScoreInfoExtensions.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Scoring/ScoreInfoExtensions.cs)**, **[`LeaderboardManager.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Online/Leaderboards/LeaderboardManager.cs)**, **[`Leaderboard.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Online/Leaderboards/Leaderboard.cs)**, **[`LeaderboardScore.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Online/Leaderboards/LeaderboardScore.cs)**, **[`UserTopScoreContainer.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Online/Leaderboards/UserTopScoreContainer.cs)**, **[`BeatmapLeaderboardWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs)**, **[`ScoresContainer.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Overlays/BeatmapSet/Scores/ScoresContainer.cs)**, **[`DailyChallengeLeaderboard.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/OnlinePlay/DailyChallenge/DailyChallengeLeaderboard.cs)**, **[`DrawableGameplayLeaderboard.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Play/HUD/DrawableGameplayLeaderboard.cs)**, **[`DrawableGameplayLeaderboardScore.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Play/HUD/DrawableGameplayLeaderboardScore.cs)**, **[`SoloGameplayLeaderboardProvider.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Play/Leaderboards/SoloGameplayLeaderboardProvider.cs)**, **[`PlaylistsGameplayLeaderboardProvider.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Play/Leaderboards/PlaylistsGameplayLeaderboardProvider.cs)** & **[`MultiplayerLeaderboardProvider.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Play/Leaderboards/MultiplayerLeaderboardProvider.cs)**: Leaderboard Network Fetching, Realm Database Querying, Sorting & Gameplay HUD Optimizations:
+  * In `ScoreInfoExtensions.cs`:
+    * Implemented zero-allocation static `TotalScoreComparer` (`IComparer<ScoreInfo>`) ordering by decreasing `TotalScore`, then `OnlineID`, then `Date`.
+    * Implemented zero-allocation `SortByCriteria(this List<ScoreInfo>, LeaderboardSortMode)` using static singleton comparison delegates.
+  * In `LeaderboardManager.cs`:
+    * Constantized Realm query filter `local_scores_filter`, eliminating runtime string allocations on every local leaderboard request.
+    * Replaced online score conversion pipeline `.Select().OrderByTotalScore().Select().ToArray()` with direct array population and `Array.Sort(..., TotalScoreComparer)`.
+    * Optimized local score exact mods filtering: replaced `selectedMods.SetEquals(s.Mods.Select(m => m.Acronym))` per score with an O(1) length check (`mods.Length == selectedMods.Count`) and indexed `selectedMods.Contains(mods[i].Acronym)`, eliminating LINQ Select and SetEquals allocations across all database records.
+    * Detached local scores directly into `List<ScoreInfo>` and sorted in place via `SortByCriteria`.
+    * In `LeaderboardScores.AllScores`, replaced `TopScores.All(...)` with an allocation-free loop with early exit.
+  * In `Leaderboard.cs`:
+    * In `updateScoresDrawables()`, pre-allocated `drawables` array and populated via indexed loop instead of `scores.Select(...).ChildrenEnumerable`.
+    * Replaced `scores.Any()` with `.Count == 0`.
+  * In `ScoresContainer.cs`:
+    * Replaced LINQ `.Select().OrderByTotalScore().ToArray()` and `.First()` with direct array and `Array.Sort`.
+  * In `DailyChallengeLeaderboard.cs`:
+    * Cached `friendUserIds` in a `HashSet<int>` once before constructing scores, eliminating O(N * M) `Friends.Any` LINQ evaluations per item.
+    * Pre-allocated `best` and `drawables` arrays.
+  * In `DrawableGameplayLeaderboard.cs`:
+    * In `Update()`, replaced `foreach (var c in Flow)` with `for (int i = 0; i < Flow.Count; i++)`, eliminating hundreds of heap enumerator allocations per second during gameplay (144Hz–360Hz).
+    * In `sort()`, eliminated array copying (`Flow.ToArray()`) by iterating `Flow` by index.
+    * Added inequality guards on `Width` and `Height` to prevent redundant setter calls.
+  * In `DrawableGameplayLeaderboardScore.cs`:
+    * In `Update()`, guarded alpha assignments against redundant property updates every frame.
+    * Replaced `Friends.Any` with indexed loop.
+  * In gameplay leaderboard providers (`Solo`, `Playlists`, `Multiplayer`):
+    * Replaced `scores.OrderByDescending(...).ThenBy(...).ToList()` during gameplay with direct copy and `.Sort(static (a, b) => ...)`.
+  * In `BeatmapLeaderboardWedge.cs`:
+    * Pre-sized `friendUserIds` and populated via loop.
+    * Replaced `scores.Select(...)` with pre-allocated array in `LoadComponentsAsync`.
+    * Replaced `scoreSfxDelegates.ForEach(...)` with indexed loop.
+  * In `LeaderboardScore.cs`:
+    * Replaced `new[] { ... }.Concat(...)` in `LeaderboardScore.Show()` with direct element fading.
+    * Replaced `Friends.Any` with indexed loop.
+  * In `UserTopScoreContainer.cs`:
+    * Constantized string allocation "YOUR PERSONAL BEST".
+  * In `BeatmapLeaderboardScore.cs`:
+    * Replaced `rank?.FormatRank().Insert(0, "#")` with single interpolation `$"#{rank.Value.FormatRank()}"`.
