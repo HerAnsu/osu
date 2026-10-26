@@ -1003,3 +1003,8 @@ ull or throws unexpected cancellations to synchronous callers.
     * In `ContextMenuItems`, replaced LINQ `Score.Mods.Where(...).ToArray()` with direct loop filtration.
     * Replaced `d => d.FadeInFromZero(200)` lambda in avatar load with static method group `fadeInAvatar`.
     * Removed unused dead code `getStatistics()`.
+* **[`BeatmapSetInfo.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/BeatmapSetInfo.cs)**: Zero-Allocation Realm Beatmap Set Metrics, Online Update Status & Metadata Fast-Path:
+  * In `AllBeatmapsUpToDate`: Replaced LINQ `Beatmaps.All(b => b.MatchesOnlineVersion)` with a zero-allocation indexed `for` loop with immediate short-circuiting on the first outdated difficulty, eliminating delegate and `IEnumerator<BeatmapInfo>` heap allocations upon every beatmap selection in Song Select.
+  * In `MaxStarDifficulty`, `MaxLength` & `MaxBPM`: Replaced LINQ `Beatmaps.Max(...)` calls with direct indexed loops, completely bypassing `Func<BeatmapInfo, double>` delegate allocations, `IEnumerator` allocations, and LINQ `Max` enumerator dispatch.
+  * In `Metadata`: Replaced LINQ `Beatmaps.FirstOrDefault()?.Metadata ?? new BeatmapMetadata()` with `Beatmaps.Count > 0 ? Beatmaps[0].Metadata : empty_metadata`, utilizing a static singleton `empty_metadata` to avoid allocating new `BeatmapMetadata` instances for empty sets and indexing directly without enumerator allocations.
+  * Completely eliminated `using System.Linq;` from `BeatmapSetInfo.cs`.

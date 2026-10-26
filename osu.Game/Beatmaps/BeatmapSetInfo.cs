@@ -1,9 +1,8 @@
-﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using JetBrains.Annotations;
 using Newtonsoft.Json;
 using osu.Game.Database;
@@ -19,6 +18,8 @@ namespace osu.Game.Beatmaps
     [MapTo("BeatmapSet")]
     public class BeatmapSetInfo : RealmObject, IHasGuidPrimaryKey, IHasRealmFiles, ISoftDelete, IEquatable<BeatmapSetInfo>, IBeatmapSetInfo
     {
+        private static readonly BeatmapMetadata empty_metadata = new BeatmapMetadata();
+
         [PrimaryKey]
         public Guid ID { get; set; }
 
@@ -38,7 +39,7 @@ namespace osu.Game.Beatmaps
         public DateTimeOffset? DateRanked { get; set; }
 
         [JsonIgnore]
-        public IBeatmapMetadataInfo Metadata => Beatmaps.FirstOrDefault()?.Metadata ?? new BeatmapMetadata();
+        public IBeatmapMetadataInfo Metadata => Beatmaps.Count > 0 ? Beatmaps[0].Metadata : empty_metadata;
 
         public IList<BeatmapInfo> Beatmaps { get; } = null!;
 
@@ -63,11 +64,65 @@ namespace osu.Game.Beatmaps
         /// </summary>
         public bool Protected { get; set; }
 
-        public double MaxStarDifficulty => Beatmaps.Count == 0 ? 0 : Beatmaps.Max(b => b.StarRating);
+        public double MaxStarDifficulty
+        {
+            get
+            {
+                var beatmaps = Beatmaps;
+                int count = beatmaps.Count;
+                if (count == 0) return 0;
 
-        public double MaxLength => Beatmaps.Count == 0 ? 0 : Beatmaps.Max(b => b.Length);
+                double max = beatmaps[0].StarRating;
+                for (int i = 1; i < count; i++)
+                {
+                    double val = beatmaps[i].StarRating;
+                    if (val > max)
+                        max = val;
+                }
 
-        public double MaxBPM => Beatmaps.Count == 0 ? 0 : Beatmaps.Max(b => b.BPM);
+                return max;
+            }
+        }
+
+        public double MaxLength
+        {
+            get
+            {
+                var beatmaps = Beatmaps;
+                int count = beatmaps.Count;
+                if (count == 0) return 0;
+
+                double max = beatmaps[0].Length;
+                for (int i = 1; i < count; i++)
+                {
+                    double val = beatmaps[i].Length;
+                    if (val > max)
+                        max = val;
+                }
+
+                return max;
+            }
+        }
+
+        public double MaxBPM
+        {
+            get
+            {
+                var beatmaps = Beatmaps;
+                int count = beatmaps.Count;
+                if (count == 0) return 0;
+
+                double max = beatmaps[0].BPM;
+                for (int i = 1; i < count; i++)
+                {
+                    double val = beatmaps[i].BPM;
+                    if (val > max)
+                        max = val;
+                }
+
+                return max;
+            }
+        }
 
         public BeatmapSetInfo(IEnumerable<BeatmapInfo>? beatmaps = null)
             : this()
@@ -104,6 +159,21 @@ namespace osu.Game.Beatmaps
 
         IEnumerable<INamedFileUsage> IHasNamedFiles.Files => Files;
 
-        public bool AllBeatmapsUpToDate => Beatmaps.All(b => b.MatchesOnlineVersion);
+        public bool AllBeatmapsUpToDate
+        {
+            get
+            {
+                var beatmaps = Beatmaps;
+                int count = beatmaps.Count;
+
+                for (int i = 0; i < count; i++)
+                {
+                    if (!beatmaps[i].MatchesOnlineVersion)
+                        return false;
+                }
+
+                return true;
+            }
+        }
     }
 }
