@@ -857,3 +857,27 @@ ull or throws unexpected cancellations to synchronous callers.
     * In `GetAdjustedDisplayDifficulty()`, bypassed `ModUtils.CalculateRateWithMods(mods)` rate calculation and difficulty range math when `mods.Count == 0` or `rate == 1`, making Song Select wedge difficulty statistics calculation instantaneous and allocation-free in the standard gameplay state.
   * In `ManiaRuleset.cs`:
     * In `GetAdjustedDisplayDifficulty()`, replaced `mods.Any(m => m is ManiaModHardRock)` and `mods.Any(m => m is ManiaModEasy)` LINQ queries with an allocation-free loop over active mods, bypassing `IBeatmapDifficultyInfo.DifficultyRange` and `InverseDifficultyRange` calculations when no difficulty-adjusting mods are active.
+
+* **[`ControlPointInfo.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/ControlPoints/ControlPointInfo.cs)**, **[`ControlPointGroup.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/ControlPoints/ControlPointGroup.cs)**, **[`Ruleset.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Rulesets/Ruleset.cs)**, **[`WorkingBeatmap.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/WorkingBeatmap.cs)**, **[`OsuBeatmapConverter.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game.Rulesets.Osu/Beatmaps/OsuBeatmapConverter.cs)**, **[`CatchBeatmapConverter.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game.Rulesets.Catch/Beatmaps/CatchBeatmapConverter.cs)**, **[`ManiaBeatmapConverter.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game.Rulesets.Mania/Beatmaps/ManiaBeatmapConverter.cs)**, **[`BeatmapTitleWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.cs)**, **[`BeatmapTitleWedge.DifficultyDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.DifficultyDisplay.cs)** & **[`BeatmapLeaderboardWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs)**: Zero-Allocation Beatmap Conversion & Display Wedge Optimizations:
+  * In `ControlPointInfo.cs` & `ControlPointGroup.cs`:
+    * In `ControlPointGroup`, added internal `AddFast(ControlPoint point)` which bypasses redundant $O(K)$ duplicate type searches during cloning.
+    * In `ControlPointInfo`, added `CreateAndAddGroup(double time)` which appends directly to `groups`.
+    * In `ControlPointInfo.DeepClone()`, switched to `CreateAndAddGroup` and `AddFast`, completely eliminating $O(\log N)$ binary searches (`findGroupIndex`), list insertions (`groups.Insert(~i, newGroup)`), and duplicate type checks per control point during beatmap conversion.
+  * In `Ruleset.cs`:
+    * In `GetBeatmapAttributesForDisplay()`, replaced `yield return` with returning a fixed 4-element `RulesetBeatmapAttribute[]` array, bypassing compiler-generated `IEnumerable<RulesetBeatmapAttribute>` state machine allocations on every beatmap selection in Song Select.
+  * In `BeatmapTitleWedge.DifficultyDisplay.cs`:
+    * In `updateDifficultyStatistics()`, added fast-path check for `displayAttributes is RulesetBeatmapAttribute[] arr` with an indexed `for` loop, eliminating `IEnumerator<RulesetBeatmapAttribute>` state machine allocations upon selecting a beatmap.
+  * In `BeatmapTitleWedge.cs`:
+    * In `updateLengthAndBpmStatistics()`, added zero-allocation early exit `double rate = mods.Value.Count == 0 ? 1.0 : ModUtils.CalculateRateWithMods(mods.Value)`, bypassing LINQ rate calculation enumerators. When `rate == 1.0`, avoided redundant floating-point divisions across `bpmMax`, `bpmMin`, `mostCommonBPM`, `drainLength`, and `hitLength`.
+  * In `WorkingBeatmap.cs`:
+    * In `GetStatistics(IRulesetInfo ruleset)`, replaced unconditional `converted.GetStatistics().ToArray()` with `converted.GetStatistics() as BeatmapStatistic[] ?? converted.GetStatistics().ToArray()`, avoiding duplicate array allocations when ruleset statistics are already returned as arrays.
+  * In `OsuBeatmapConverter.cs`:
+    * In `ConvertHitObject()`, restructured pattern matching to prioritize curves (`IHasPathWithRepeats`) and spinners (`IHasDuration`), eliminating multiple upfront interface casts (`IHasPosition`, `IHasCombo`, `IHasSliderVelocity`, `IHasGenerateTicks`) for standard hit circles.
+  * In `CatchBeatmapConverter.cs`:
+    * In `ConvertHitObject()`, scoped `xPositionData`, `yPositionData`, and `sliderVelocityData` interface casts strictly to branches that need them, eliminating redundant casts for banana showers and fruits.
+  * In `ManiaBeatmapConverter.cs`:
+    * In `ConvertHitObject()`, bypassed `(original as IHasDuration)` casting when `legacyType == LegacyHitObjectType.Circle`.
+  * In `BeatmapLeaderboardWedge.cs`:
+    * In `RefetchScores()`, replaced `mods.Value.ToArray()` with `(mods.Value.Count == 0 ? Array.Empty<Mod>() : mods.Value.ToArray())` when `FilterBySelectedMods.Value == true`, avoiding empty array allocations.
+  * In `PanelBeatmapStandalone.SpreadDisplay.cs`:
+    * In `updateBeatmap()`, pre-allocated `otherStarDifficulties` list capacity with `set?.Beatmaps.Count ?? 0`.

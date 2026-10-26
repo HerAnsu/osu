@@ -50,61 +50,63 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
 
         protected override void ConvertHitObject(HitObject original, IBeatmap beatmap, List<OsuHitObject> target, CancellationToken cancellationToken)
         {
-            var positionData = original as IHasPosition;
-            var comboData = original as IHasCombo;
-            Vector2 pos = positionData?.Position ?? Vector2.Zero;
-            bool newCombo = comboData?.NewCombo ?? false;
-            int comboOffset = comboData?.ComboOffset ?? 0;
-
-            switch (original)
+            if (original is IHasPathWithRepeats curveData)
             {
-                case IHasPathWithRepeats curveData:
-                    var sliderVelocityData = original as IHasSliderVelocity;
-                    var generateTicksData = original as IHasGenerateTicks;
-                    var slider = new Slider
-                    {
-                        StartTime = original.StartTime,
-                        Samples = original.Samples,
-                        Path = curveData.Path,
-                        NodeSamples = curveData.NodeSamples,
-                        RepeatCount = curveData.RepeatCount,
-                        Position = pos,
-                        NewCombo = newCombo,
-                        ComboOffset = comboOffset,
-                    };
-                    // prior to v8, speed multipliers don't adjust for how many ticks are generated over the same distance.
-                    // this results in more (or less) ticks being generated in <v8 maps for the same time duration.
-                    if (beatmap.BeatmapVersion < 8)
-                        slider.TickDistanceMultiplier = 1f / ((LegacyControlPointInfo)beatmap.ControlPointInfo).DifficultyPointAt(original.StartTime).SliderVelocity;
-                    if (generateTicksData != null && !generateTicksData.GenerateTicks)
-                        slider.GenerateTicks = false;
-                    if (sliderVelocityData != null && sliderVelocityData.SliderVelocityMultiplier != 1)
-                        slider.SliderVelocityMultiplier = sliderVelocityData.SliderVelocityMultiplier;
-                    target.Add(slider);
-                    break;
+                var positionData = original as IHasPosition;
+                var comboData = original as IHasCombo;
+                Vector2 pos = positionData?.Position ?? Vector2.Zero;
+                bool newCombo = comboData?.NewCombo ?? false;
+                int comboOffset = comboData?.ComboOffset ?? 0;
 
-                case IHasDuration endTimeData:
-                    target.Add(new Spinner
-                    {
-                        StartTime = original.StartTime,
-                        Samples = original.Samples,
-                        EndTime = endTimeData.EndTime,
-                        Position = positionData != null ? pos : OsuPlayfield.BASE_SIZE / 2,
-                        NewCombo = newCombo,
-                        ComboOffset = comboOffset,
-                    });
-                    break;
-
-                default:
-                    target.Add(new HitCircle
-                    {
-                        StartTime = original.StartTime,
-                        Samples = original.Samples,
-                        Position = pos,
-                        NewCombo = newCombo,
-                        ComboOffset = comboOffset,
-                    });
-                    break;
+                var sliderVelocityData = original as IHasSliderVelocity;
+                var generateTicksData = original as IHasGenerateTicks;
+                var slider = new Slider
+                {
+                    StartTime = original.StartTime,
+                    Samples = original.Samples,
+                    Path = curveData.Path,
+                    NodeSamples = curveData.NodeSamples,
+                    RepeatCount = curveData.RepeatCount,
+                    Position = pos,
+                    NewCombo = newCombo,
+                    ComboOffset = comboOffset,
+                };
+                // prior to v8, speed multipliers don't adjust for how many ticks are generated over the same distance.
+                // this results in more (or less) ticks being generated in <v8 maps for the same time duration.
+                if (beatmap.BeatmapVersion < 8)
+                    slider.TickDistanceMultiplier = 1f / ((LegacyControlPointInfo)beatmap.ControlPointInfo).DifficultyPointAt(original.StartTime).SliderVelocity;
+                if (generateTicksData != null && !generateTicksData.GenerateTicks)
+                    slider.GenerateTicks = false;
+                if (sliderVelocityData != null && sliderVelocityData.SliderVelocityMultiplier != 1)
+                    slider.SliderVelocityMultiplier = sliderVelocityData.SliderVelocityMultiplier;
+                target.Add(slider);
+            }
+            else if (original is IHasDuration endTimeData)
+            {
+                var positionData = original as IHasPosition;
+                var comboData = original as IHasCombo;
+                target.Add(new Spinner
+                {
+                    StartTime = original.StartTime,
+                    Samples = original.Samples,
+                    EndTime = endTimeData.EndTime,
+                    Position = positionData != null ? positionData.Position : OsuPlayfield.BASE_SIZE / 2,
+                    NewCombo = comboData?.NewCombo ?? false,
+                    ComboOffset = comboData?.ComboOffset ?? 0,
+                });
+            }
+            else
+            {
+                var positionData = original as IHasPosition;
+                var comboData = original as IHasCombo;
+                target.Add(new HitCircle
+                {
+                    StartTime = original.StartTime,
+                    Samples = original.Samples,
+                    Position = positionData?.Position ?? Vector2.Zero,
+                    NewCombo = comboData?.NewCombo ?? false,
+                    ComboOffset = comboData?.ComboOffset ?? 0,
+                });
             }
         }
 

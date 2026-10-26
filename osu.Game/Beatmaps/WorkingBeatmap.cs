@@ -699,7 +699,7 @@ namespace osu.Game.Beatmaps
                     return Array.Empty<BeatmapStatistic>();
 
                 IBeatmap converted = converter.Convert();
-                var convertedStats = converted.GetStatistics().ToArray();
+                var convertedStats = converted.GetStatistics() as BeatmapStatistic[] ?? converted.GetStatistics().ToArray();
 
                 lock (cachedStatistics)
                 {

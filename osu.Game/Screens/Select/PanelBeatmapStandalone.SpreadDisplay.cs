@@ -161,7 +161,7 @@ namespace osu.Game.Screens.Select
                 var currentRuleset = ruleset.Value;
                 bool showConverted = showConvertedBeatmaps.Value;
 
-                var otherStarDifficulties = new List<double>();
+                var otherStarDifficulties = new List<double>(set?.Beatmaps.Count ?? 0);
 
                 if (set != null)
                 {

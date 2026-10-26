@@ -815,6 +815,17 @@ namespace osu.Game.Beatmaps.ControlPoints
 
         protected virtual ControlPointInfo CreateInstance() => new ControlPointInfo();
 
+        protected ControlPointGroup CreateAndAddGroup(double time)
+        {
+            var newGroup = new ControlPointGroup(time);
+            newGroup.ItemAdded += GroupItemAdded;
+            newGroup.ItemChanged += raiseControlPointsChanged;
+            newGroup.ItemRemoved += GroupItemRemoved;
+
+            groups.Add(newGroup);
+            return newGroup;
+        }
+
         public virtual ControlPointInfo DeepClone()
         {
             var controlPointInfo = CreateInstance();
@@ -822,11 +833,11 @@ namespace osu.Game.Beatmaps.ControlPoints
             for (int i = 0; i < groups.Count; i++)
             {
                 var group = groups[i];
-                var newGroup = controlPointInfo.GroupAt(group.Time, true);
+                var newGroup = controlPointInfo.CreateAndAddGroup(group.Time);
                 var points = group.ControlPoints;
 
                 for (int j = 0; j < points.Count; j++)
-                    newGroup.Add(points[j].DeepClone());
+                    newGroup.AddFast(points[j].DeepClone());
             }
 
             return controlPointInfo;

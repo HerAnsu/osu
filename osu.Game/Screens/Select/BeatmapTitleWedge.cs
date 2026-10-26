@@ -284,14 +284,14 @@ namespace osu.Game.Screens.Select
                 if (beatmap == null || token.IsCancellationRequested)
                     return;
 
-                double rate = ModUtils.CalculateRateWithMods(mods.Value);
+                double rate = mods.Value.Count == 0 ? 1.0 : ModUtils.CalculateRateWithMods(mods.Value);
 
-                int bpmMax = FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMaximum, rate);
-                int bpmMin = FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMinimum, rate);
-                int mostCommonBPM = FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength(), rate);
+                int bpmMax = rate == 1.0 ? FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMaximum) : FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMaximum, rate);
+                int bpmMin = rate == 1.0 ? FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMinimum) : FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMinimum, rate);
+                int mostCommonBPM = rate == 1.0 ? FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength()) : FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength(), rate);
 
-                double drainLength = Math.Round(beatmap.CalculateDrainLength() / rate);
-                double hitLength = Math.Round(beatmapInfo.Length / rate);
+                double drainLength = rate == 1.0 ? Math.Round(beatmap.CalculateDrainLength()) : Math.Round(beatmap.CalculateDrainLength() / rate);
+                double hitLength = rate == 1.0 ? Math.Round(beatmapInfo.Length) : Math.Round(beatmapInfo.Length / rate);
 
                 Schedule(() =>
                 {

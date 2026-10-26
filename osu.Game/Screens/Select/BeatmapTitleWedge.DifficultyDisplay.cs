@@ -20,6 +20,7 @@ using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Localisation;
+using osu.Game.Rulesets.Difficulty;
 using osu.Game.Online;
 using osu.Game.Online.Chat;
 using osu.Game.Overlays;
@@ -329,8 +330,18 @@ namespace osu.Game.Screens.Select
 
                 var displayAttributes = rulesetInstance.GetBeatmapAttributesForDisplay(beatmap.Value.BeatmapInfo, mods.Value);
                 var statistics = new List<StatisticDifficulty.Data>(4);
-                foreach (var a in displayAttributes)
-                    statistics.Add(new StatisticDifficulty.Data(a));
+
+                if (displayAttributes is RulesetBeatmapAttribute[] arr)
+                {
+                    for (int i = 0; i < arr.Length; i++)
+                        statistics.Add(new StatisticDifficulty.Data(arr[i]));
+                }
+                else
+                {
+                    foreach (var a in displayAttributes)
+                        statistics.Add(new StatisticDifficulty.Data(a));
+                }
+
                 difficultyStatisticsDisplay.Statistics = statistics;
             });
 

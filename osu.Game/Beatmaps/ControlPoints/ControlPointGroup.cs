@@ -55,6 +55,15 @@ namespace osu.Game.Beatmaps.ControlPoints
             point.Changed += raiseItemChanged;
         }
 
+        internal void AddFast(ControlPoint point)
+        {
+            point.AttachGroup(this);
+
+            controlPoints.Add(point);
+            ItemAdded?.Invoke(point);
+            point.Changed += raiseItemChanged;
+        }
+
         public void Remove(ControlPoint point)
         {
             controlPoints.Remove(point);

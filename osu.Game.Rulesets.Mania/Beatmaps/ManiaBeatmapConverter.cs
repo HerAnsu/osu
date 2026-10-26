@@ -194,7 +194,9 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
             }
 
             double startTime = original.StartTime;
-            double endTime = (original as IHasDuration)?.EndTime ?? startTime;
+            double endTime = legacyType == LegacyHitObjectType.Circle
+                ? startTime
+                : (original as IHasDuration)?.EndTime ?? startTime;
             Vector2 position = (original as IHasPosition)?.Position ?? Vector2.Zero;
 
             PatternGenerator conversion;

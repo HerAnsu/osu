@@ -34,14 +34,14 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
 
         protected override void ConvertHitObject(HitObject obj, IBeatmap beatmap, List<CatchHitObject> target, CancellationToken cancellationToken)
         {
-            var xPositionData = obj as IHasXPosition;
-            var yPositionData = obj as IHasYPosition;
             var comboData = obj as IHasCombo;
-            var sliderVelocityData = obj as IHasSliderVelocity;
 
             switch (obj)
             {
                 case IHasPathWithRepeats curveData:
+                    var xPositionData = obj as IHasXPosition;
+                    var yPositionData = obj as IHasYPosition;
+                    var sliderVelocityData = obj as IHasSliderVelocity;
                     target.Add(new JuiceStream
                     {
                         StartTime = obj.StartTime,
@@ -72,14 +72,16 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
                     break;
 
                 default:
+                    var xPos = obj as IHasXPosition;
+                    var yPos = obj as IHasYPosition;
                     target.Add(new Fruit
                     {
                         StartTime = obj.StartTime,
                         Samples = obj.Samples,
                         NewCombo = comboData?.NewCombo ?? false,
                         ComboOffset = comboData?.ComboOffset ?? 0,
-                        X = xPositionData?.X ?? 0,
-                        LegacyConvertedY = yPositionData?.Y ?? CatchHitObject.DEFAULT_LEGACY_CONVERT_Y
+                        X = xPos?.X ?? 0,
+                        LegacyConvertedY = yPos?.Y ?? CatchHitObject.DEFAULT_LEGACY_CONVERT_Y
                     });
                     break;
             }
