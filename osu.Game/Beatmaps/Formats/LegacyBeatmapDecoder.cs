@@ -20,6 +20,7 @@ using osu.Game.Rulesets;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Legacy;
 using osu.Game.Rulesets.Objects.Types;
+using osu.Game.Rulesets.Scoring;
 using osu.Game.Screens.Edit;
 using osu.Game.Utils;
 using osuTK;
@@ -198,6 +199,28 @@ namespace osu.Game.Beatmaps.Formats
 
         private void applyDefaults(HitObject hitObject, ref LegacyControlPointTracker tracker)
         {
+            if (hitObject is ConvertSlider slider)
+            {
+                DifficultyControlPoint difficultyControlPoint = tracker.DifficultyPointAt(slider.StartTime);
+                slider.GenerateTicks = difficultyControlPoint.GenerateTicks;
+                slider.SliderVelocityMultiplier = difficultyControlPoint.SliderVelocity;
+
+                slider.Kiai = tracker.EffectPointAt(slider.StartTime + 1).KiaiMode;
+                slider.HitWindows ??= HitWindows.Empty;
+
+                TimingControlPoint timingPoint = tracker.TimingPointAt(slider.StartTime);
+                double scoringDistance = 100 * beatmap.Difficulty.SliderMultiplier * slider.SliderVelocityMultiplier;
+                slider.Velocity = scoringDistance / timingPoint.BeatLength;
+                return;
+            }
+
+            if (hitObject is ConvertHitObject convertObj)
+            {
+                convertObj.Kiai = tracker.EffectPointAt(convertObj.StartTime + 1).KiaiMode;
+                convertObj.HitWindows ??= HitWindows.Empty;
+                return;
+            }
+
             if (hitObject is IHasGenerateTicks hasGenerateTicks)
             {
                 DifficultyControlPoint difficultyControlPoint = tracker.DifficultyPointAt(hitObject.StartTime);

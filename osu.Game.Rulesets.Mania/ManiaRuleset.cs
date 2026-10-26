@@ -456,14 +456,59 @@ namespace osu.Game.Rulesets.Mania
             // (even negative in the case of Easy).
             // stable handles this wrong on song select and just assumes that it can handle mania EZ / HR the same way as all other rulesets.
 
-            double perfectHitWindow = IBeatmapDifficultyInfo.DifficultyRange(adjustedDifficulty.OverallDifficulty, ManiaHitWindows.PERFECT_WINDOW_RANGE);
+            if (mods.Count > 0)
+            {
+                bool hasHardRock = false;
+                bool hasEasy = false;
 
-            if (mods.Any(m => m is ManiaModHardRock))
-                perfectHitWindow /= ManiaModHardRock.HIT_WINDOW_DIFFICULTY_MULTIPLIER;
-            else if (mods.Any(m => m is ManiaModEasy))
-                perfectHitWindow /= ManiaModEasy.HIT_WINDOW_DIFFICULTY_MULTIPLIER;
+                if (mods is IReadOnlyList<Mod> list)
+                {
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        var m = list[i];
+                        if (m is ManiaModHardRock)
+                        {
+                            hasHardRock = true;
+                            break;
+                        }
+                        if (m is ManiaModEasy)
+                        {
+                            hasEasy = true;
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (var m in mods)
+                    {
+                        if (m is ManiaModHardRock)
+                        {
+                            hasHardRock = true;
+                            break;
+                        }
+                        if (m is ManiaModEasy)
+                        {
+                            hasEasy = true;
+                            break;
+                        }
+                    }
+                }
 
-            adjustedDifficulty.OverallDifficulty = (float)IBeatmapDifficultyInfo.InverseDifficultyRange(perfectHitWindow, ManiaHitWindows.PERFECT_WINDOW_RANGE);
+                if (hasHardRock)
+                {
+                    double perfectHitWindow = IBeatmapDifficultyInfo.DifficultyRange(adjustedDifficulty.OverallDifficulty, ManiaHitWindows.PERFECT_WINDOW_RANGE);
+                    perfectHitWindow /= ManiaModHardRock.HIT_WINDOW_DIFFICULTY_MULTIPLIER;
+                    adjustedDifficulty.OverallDifficulty = (float)IBeatmapDifficultyInfo.InverseDifficultyRange(perfectHitWindow, ManiaHitWindows.PERFECT_WINDOW_RANGE);
+                }
+                else if (hasEasy)
+                {
+                    double perfectHitWindow = IBeatmapDifficultyInfo.DifficultyRange(adjustedDifficulty.OverallDifficulty, ManiaHitWindows.PERFECT_WINDOW_RANGE);
+                    perfectHitWindow /= ManiaModEasy.HIT_WINDOW_DIFFICULTY_MULTIPLIER;
+                    adjustedDifficulty.OverallDifficulty = (float)IBeatmapDifficultyInfo.InverseDifficultyRange(perfectHitWindow, ManiaHitWindows.PERFECT_WINDOW_RANGE);
+                }
+            }
+
             adjustedDifficulty.CircleSize = ManiaBeatmapConverter.GetColumnCount(LegacyBeatmapConversionDifficultyInfo.FromBeatmapInfo(beatmapInfo), mods);
 
             return adjustedDifficulty;

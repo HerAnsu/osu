@@ -431,10 +431,28 @@ namespace osu.Game.Rulesets
         /// <returns>The adjusted difficulty attributes.</returns>
         public virtual BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo beatmapInfo, IReadOnlyCollection<Mod> mods)
         {
-            BeatmapDifficulty adjustedDifficulty = new BeatmapDifficulty(beatmapInfo.Difficulty);
+            var originalDifficulty = beatmapInfo.Difficulty;
+            BeatmapDifficulty adjustedDifficulty = new BeatmapDifficulty(originalDifficulty);
 
-            foreach (var mod in mods.OfType<IApplicableToDifficulty>())
-                mod.ApplyToDifficulty(adjustedDifficulty);
+            if (mods.Count == 0)
+                return adjustedDifficulty;
+
+            if (mods is IReadOnlyList<Mod> list)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i] is IApplicableToDifficulty diffMod)
+                        diffMod.ApplyToDifficulty(adjustedDifficulty);
+                }
+            }
+            else
+            {
+                foreach (var mod in mods)
+                {
+                    if (mod is IApplicableToDifficulty diffMod)
+                        diffMod.ApplyToDifficulty(adjustedDifficulty);
+                }
+            }
 
             return adjustedDifficulty;
         }

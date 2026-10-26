@@ -413,7 +413,12 @@ namespace osu.Game.Rulesets.Osu
         public override BeatmapDifficulty GetAdjustedDisplayDifficulty(IBeatmapInfo difficulty, IReadOnlyCollection<Mod> mods)
         {
             BeatmapDifficulty adjustedDifficulty = base.GetAdjustedDisplayDifficulty(difficulty, mods);
+            if (mods.Count == 0)
+                return adjustedDifficulty;
+
             double rate = ModUtils.CalculateRateWithMods(mods);
+            if (rate == 1)
+                return adjustedDifficulty;
 
             double preempt = IBeatmapDifficultyInfo.DifficultyRange(adjustedDifficulty.ApproachRate, OsuHitObject.PREEMPT_MAX, OsuHitObject.PREEMPT_MID, OsuHitObject.PREEMPT_MIN);
             preempt /= rate;
