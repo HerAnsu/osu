@@ -98,8 +98,20 @@ namespace osu.Game.Beatmaps.Formats
 
         protected virtual bool ShouldSkipLine(string line)
         {
-            ReadOnlySpan<char> span = line.AsSpan().TrimStart();
-            return span.IsEmpty || span.StartsWith("//");
+            if (line.Length == 0)
+                return true;
+
+            char first = line[0];
+            if (first == '/' && line.Length >= 2 && line[1] == '/')
+                return true;
+
+            if (char.IsWhiteSpace(first))
+            {
+                ReadOnlySpan<char> span = line.AsSpan().TrimStart();
+                return span.IsEmpty || span.StartsWith("//");
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -122,9 +134,9 @@ namespace osu.Game.Beatmaps.Formats
 
         protected string StripComments(string line)
         {
-            int index = line.AsSpan().IndexOf("//".AsSpan());
+            int index = line.IndexOf("//", StringComparison.Ordinal);
             if (index > 0)
-                return line.Substring(0, index);
+                return line[..index];
 
             return line;
         }

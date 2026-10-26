@@ -748,3 +748,18 @@
     * Removed artificial 60–180ms delayed load accumulation (	imeSinceUnpool) and fast scroll suspension in loadContentIfRequired(). Asynchronous background loading begins immediately upon panel manifestation and beatmap assignment, rendering backgrounds without grey-box delays during scrolling.
   * In SongSelect.cs:
     * Removed 50ms delay before beginning asynchronous background preloading for the queued beatmap selection, accelerating screen background transitions.
+* **[`WorkingBeatmapCache.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/WorkingBeatmapCache.cs)**, **[`WorkingBeatmap.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/WorkingBeatmap.cs)**, **[`LegacyDecoder.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/Formats/LegacyDecoder.cs)** & **[`BeatmapTitleWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.cs)**: Song Select Beatmap Decoding, Statistics Fast-Path & Thread Allocation Optimization:
+  * In `WorkingBeatmapCache.cs`:
+    * Optimized `GetBeatmap()` hashing: replaced stream-based `memoryStream.ComputeMD5Hash()` (which allocated `MD5` object and 3 intermediate hex strings) with stack-allocated SIMD hardware acceleration via `MD5.HashData(bytes, hashBytes)` and `Convert.ToHexStringLower(hashBytes)`. Reused `BeatmapInfo.MD5Hash` directly when matching, eliminating heap string allocations on every beatmap load.
+    * Replaced fallback `memoryStream.ComputeSHA2Hash()` with static `SHA256.HashData(bytes, shaBytes)` without stream seeking.
+    * Postponed `MemoryStream` instantiation until strictly required by `LineBufferedReader`, eliminating multiple stream seeks and rewind calls.
+  * In `WorkingBeatmap.cs`:
+    * In `loadBeatmapAsync()`, replaced `Task.Factory.StartNew(..., TaskCreationOptions.LongRunning)` with `Task.Run(..., token)`. Avoided creating a dedicated OS thread (`Thread.Start`) on every single beatmap selection and preloading, running parsing directly on the high-performance ThreadPool worker threads and eliminating OS thread context switching and stack allocation penalties.
+    * Added cancellation checks before and after beatmap retrieval, cleanly aborting decode tasks on rapid navigation.
+    * In `GetStatistics(IRulesetInfo ruleset)`, introduced an $O(N)$ linear fast-path for standard osu! maps in standard ruleset: counts circles, sliders, and spinners directly from `Beatmap.HitObjects` (`ConvertHitCircle`, `ConvertSlider`, `ConvertSpinner`), completely bypassing beatmap cloning, processor instantiation, and heavy `ApplyDefaults()` geometry generation (nested slider ticks, repeats, heads, tails, and Bezier curve subdivision).
+    * In generic ruleset path for `GetStatistics()`, called `converter.Convert()` and `converted.GetStatistics().ToArray()` directly, skipping `ApplyDefaults` nested object generation and processor overhead since statistics only examine top-level hit objects.
+  * In `LegacyDecoder.cs`:
+    * In `ShouldSkipLine()`, added early character checks (`line.Length == 0`, `line[0] == '/'`, `char.IsWhiteSpace(first)`), avoiding `TrimStart()` and span slicing on standard beatmap data lines (hit objects and timing points).
+    * In `StripComments()`, switched `IndexOf` to ordinal string search `line.IndexOf("//", StringComparison.Ordinal)` and range slice `line[..index]`.
+  * In `BeatmapTitleWedge.cs`:
+    * Guarded `updateLengthAndBpmStatistics()` against null beatmaps upon cancellation, preventing exceptions when rapidly scrolling past beatmaps.

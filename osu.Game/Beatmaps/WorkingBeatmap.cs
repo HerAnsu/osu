@@ -23,6 +23,9 @@ using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.UI;
 using osu.Game.Skinning;
+using osu.Game.Localisation;
+using osu.Game.Rulesets.Objects.Legacy;
+using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Storyboards;
 
 namespace osu.Game.Beatmaps
@@ -330,10 +333,14 @@ namespace osu.Game.Beatmaps
                 catch (AggregateException ae)
                 {
                     // This is the exception that is generally expected here, which occurs via natural cancellation of the asynchronous load
-                    if (ae.InnerExceptions.FirstOrDefault() is TaskCanceledException)
+                    if (ae.InnerExceptions.FirstOrDefault() is TaskCanceledException or OperationCanceledException)
                         return null;
 
                     Logger.Error(ae, $"Beatmap failed to load ({BeatmapInfo})");
+                    return null;
+                }
+                catch (OperationCanceledException)
+                {
                     return null;
                 }
                 catch (Exception e)
@@ -350,10 +357,15 @@ namespace osu.Game.Beatmaps
         {
             lock (beatmapFetchLock)
             {
-                return beatmapLoadTask ??= Task.Factory.StartNew(() =>
+                var token = loadCancellationSource.Token;
+
+                return beatmapLoadTask ??= Task.Run(() =>
                 {
-                    // Todo: Handle cancellation during beatmap parsing
+                    token.ThrowIfCancellationRequested();
+
                     var b = GetBeatmap() ?? new Beatmap();
+
+                    token.ThrowIfCancellationRequested();
 
                     // Copy across values of key properties for which the database-backed model has data that the decoded beatmap isn't going to.
                     b.BeatmapInfo.ID = BeatmapInfo.ID;
@@ -370,7 +382,7 @@ namespace osu.Game.Beatmaps
 
                     cachedBeatmap = b;
                     return b;
-                }, loadCancellationSource.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                }, token);
             }
         }
 
@@ -584,15 +596,92 @@ namespace osu.Game.Beatmaps
                 if (rulesetInstance == null)
                     return Array.Empty<BeatmapStatistic>();
 
-                var playable = GetPlayableBeatmap(rulesetInstance, Array.Empty<Mod>());
-                var list = playable.GetStatistics().ToArray();
+                // Fast path for osu! standard: avoid full beatmap cloning, processor instantiation,
+                // and nested object/curve generation (ApplyDefaults) just to count 3 statistics.
+                if (ruleset.OnlineID == 0 && (BeatmapInfo.Ruleset.OnlineID == 0 || BeatmapInfo.Ruleset.ShortName == "osu"))
+                {
+                    int circles = 0;
+                    int sliders = 0;
+                    int spinners = 0;
+
+                    var hitObjects = Beatmap.HitObjects;
+                    if (hitObjects is List<HitObject> list)
+                    {
+                        var span = CollectionsMarshal.AsSpan(list);
+                        for (int i = 0; i < span.Length; i++)
+                        {
+                            var h = span[i];
+                            if (h is IHasPathWithRepeats or ConvertSlider)
+                                sliders++;
+                            else if (h is IHasDuration or ConvertSpinner)
+                                spinners++;
+                            else
+                                circles++;
+                        }
+                    }
+                    else
+                    {
+                        for (int i = 0; i < hitObjects.Count; i++)
+                        {
+                            var h = hitObjects[i];
+                            if (h is IHasPathWithRepeats or ConvertSlider)
+                                sliders++;
+                            else if (h is IHasDuration or ConvertSpinner)
+                                spinners++;
+                            else
+                                circles++;
+                        }
+                    }
+
+                    int sum = Math.Max(1, circles + sliders);
+
+                    var listStats = new[]
+                    {
+                        new BeatmapStatistic
+                        {
+                            Name = BeatmapStatisticStrings.Circles,
+                            Content = circles.ToString(),
+                            CreateIcon = () => new BeatmapStatisticIcon(BeatmapStatisticsIconType.Circles),
+                            BarDisplayLength = circles / (float)sum,
+                        },
+                        new BeatmapStatistic
+                        {
+                            Name = BeatmapStatisticStrings.Sliders,
+                            Content = sliders.ToString(),
+                            CreateIcon = () => new BeatmapStatisticIcon(BeatmapStatisticsIconType.Sliders),
+                            BarDisplayLength = sliders / (float)sum,
+                        },
+                        new BeatmapStatistic
+                        {
+                            Name = BeatmapStatisticStrings.Spinners,
+                            Content = spinners.ToString(),
+                            CreateIcon = () => new BeatmapStatisticIcon(BeatmapStatisticsIconType.Spinners),
+                            BarDisplayLength = spinners / (float)sum,
+                        }
+                    };
+
+                    lock (cachedStatistics)
+                    {
+                        cachedStatistics[key] = listStats;
+                    }
+
+                    return listStats;
+                }
+
+                // General path: convert top-level hit objects and query statistics without running ApplyDefaults/nested object expansion.
+                IBeatmapConverter converter = CreateBeatmapConverter(Beatmap, rulesetInstance);
+                if (Beatmap.HitObjects.Count > 0 && !converter.CanConvert())
+                    return Array.Empty<BeatmapStatistic>();
+
+                IBeatmap converted = converter.Convert();
+                var convertedStats = converted.GetStatistics().ToArray();
 
                 lock (cachedStatistics)
                 {
-                    cachedStatistics[key] = list;
+                    cachedStatistics[key] = convertedStats;
                 }
 
-                return list;
+                return convertedStats;
             }
             catch (BeatmapInvalidForRulesetException)
             {

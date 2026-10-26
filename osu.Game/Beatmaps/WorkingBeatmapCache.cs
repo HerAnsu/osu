@@ -6,6 +6,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -305,22 +306,33 @@ namespace osu.Game.Beatmaps
                     if (bytes == null)
                         return null;
 
-                    using var memoryStream = new MemoryStream(bytes, false);
+                    Span<byte> hashBytes = stackalloc byte[16];
+                    MD5.HashData(bytes, hashBytes);
+                    string streamMD5 = Convert.ToHexStringLower(hashBytes);
 
-                    string streamMD5 = memoryStream.ComputeMD5Hash();
-
-                    if (streamMD5 != BeatmapInfo.MD5Hash)
+                    if (!string.IsNullOrEmpty(BeatmapInfo.MD5Hash) && streamMD5.Equals(BeatmapInfo.MD5Hash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        streamMD5 = BeatmapInfo.MD5Hash;
+                    }
+                    else if (streamMD5 != BeatmapInfo.MD5Hash)
                     {
                         Logger.Log($"Beatmap failed to load (file {BeatmapInfo.Path} does not have the expected hash).", level: LogLevel.Error);
                         return null;
                     }
 
-                    memoryStream.Seek(0, SeekOrigin.Begin);
+                    string streamSHA2;
+                    if (!string.IsNullOrEmpty(BeatmapInfo.Hash))
+                    {
+                        streamSHA2 = BeatmapInfo.Hash;
+                    }
+                    else
+                    {
+                        Span<byte> shaBytes = stackalloc byte[32];
+                        SHA256.HashData(bytes, shaBytes);
+                        streamSHA2 = Convert.ToHexStringLower(shaBytes);
+                    }
 
-                    string streamSHA2 = !string.IsNullOrEmpty(BeatmapInfo.Hash) ? BeatmapInfo.Hash : memoryStream.ComputeSHA2Hash();
-
-                    memoryStream.Seek(0, SeekOrigin.Begin);
-
+                    using var memoryStream = new MemoryStream(bytes, false);
                     using (var reader = new LineBufferedReader(memoryStream))
                     {
                         var beatmap = Decoder.GetDecoder<Beatmap>(reader).Decode(reader);

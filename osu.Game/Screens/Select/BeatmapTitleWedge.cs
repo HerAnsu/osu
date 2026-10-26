@@ -281,7 +281,7 @@ namespace osu.Game.Screens.Select
                 // This can take time as it is a synchronous task.
                 var beatmap = working.Value.Beatmap;
 
-                if (token.IsCancellationRequested)
+                if (beatmap == null || token.IsCancellationRequested)
                     return;
 
                 double rate = ModUtils.CalculateRateWithMods(mods.Value);
