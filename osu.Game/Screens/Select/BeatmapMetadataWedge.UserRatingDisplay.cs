@@ -1,9 +1,8 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System.Linq;
+using System;
 using osu.Framework.Allocation;
-using osu.Framework.Extensions.LocalisationExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
@@ -30,23 +29,31 @@ namespace osu.Game.Screens.Select
                 {
                     const int rating_range = 10;
 
-                    if (!value.Any())
+                    if (value == null || value.Length <= 1)
                     {
-                        negativeText.Text = 0.ToLocalisableString(@"N0");
-                        positiveText.Text = 0.ToLocalisableString(@"N0");
+                        negativeText.Text = PanelGroupFormatting.FormatCount(0);
+                        positiveText.Text = PanelGroupFormatting.FormatCount(0);
                         positiveBar.ResizeWidthTo(0, 300, Easing.OutQuint);
+                        return;
                     }
-                    else
+
+                    int available = Math.Min(rating_range, value.Length - 1);
+                    int positiveCount = 0;
+                    int totalCount = 0;
+
+                    for (int i = 1; i <= available; i++)
                     {
-                        var usableRange = value.Skip(1).Take(rating_range); // adjust for API returning weird empty data at 0.
+                        int count = value[i];
+                        totalCount += count;
 
-                        int positiveCount = usableRange.Skip(rating_range / 2).Sum();
-                        int totalCount = usableRange.Sum();
-
-                        negativeText.Text = (totalCount - positiveCount).ToLocalisableString(@"N0");
-                        positiveText.Text = positiveCount.ToLocalisableString(@"N0");
-                        positiveBar.ResizeWidthTo(totalCount == 0 ? 0 : (float)positiveCount / totalCount, 300, Easing.OutQuint);
+                        if (i > rating_range / 2)
+                            positiveCount += count;
                     }
+
+                    int negativeCount = totalCount - positiveCount;
+                    negativeText.Text = PanelGroupFormatting.FormatCount(negativeCount);
+                    positiveText.Text = PanelGroupFormatting.FormatCount(positiveCount);
+                    positiveBar.ResizeWidthTo(totalCount == 0 ? 0 : (float)positiveCount / totalCount, 300, Easing.OutQuint);
                 }
             }
 

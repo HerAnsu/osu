@@ -2,7 +2,6 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
@@ -31,14 +30,44 @@ namespace osu.Game.Screens.Select
             {
                 set
                 {
-                    int[] retries = value.Retries ?? Array.Empty<int>();
-                    int[] fails = value.Fails ?? Array.Empty<int>();
-                    int[] total = retries.Zip(fails, (r, f) => r + f).ToArray();
+                    int[]? retries = value.Retries;
+                    int[]? fails = value.Fails;
 
-                    int maximum = total.DefaultIfEmpty(0).Max();
+                    int retriesLength = retries?.Length ?? 0;
+                    int failsLength = fails?.Length ?? 0;
+                    int length = Math.Min(retriesLength, failsLength);
 
-                    retriesGraph.Data = total.Select(r => maximum == 0 ? 0 : (float)r / maximum).ToArray();
-                    failsGraph.Data = fails.Select(r => maximum == 0 ? 0 : (float)r / maximum).ToArray();
+                    if (length == 0)
+                    {
+                        retriesGraph.Data = Array.Empty<float>();
+                        failsGraph.Data = failsLength == 0 ? Array.Empty<float>() : new float[failsLength];
+                        return;
+                    }
+
+                    Span<int> total = length <= 128 ? stackalloc int[length] : new int[length];
+                    int maximum = 0;
+
+                    for (int i = 0; i < length; i++)
+                    {
+                        int sum = retries![i] + fails![i];
+                        total[i] = sum;
+                        if (sum > maximum)
+                            maximum = sum;
+                    }
+
+                    float invMax = maximum > 0 ? 1f / maximum : 0f;
+
+                    float[] retriesFloats = new float[length];
+                    float[] failsFloats = new float[failsLength];
+
+                    for (int i = 0; i < length; i++)
+                        retriesFloats[i] = total[i] * invMax;
+
+                    for (int i = 0; i < failsLength; i++)
+                        failsFloats[i] = fails![i] * invMax;
+
+                    retriesGraph.Data = retriesFloats;
+                    failsGraph.Data = failsFloats;
                 }
             }
 
@@ -87,6 +116,7 @@ namespace osu.Game.Screens.Select
                 private readonly float[] displayedData = new float[100];
 
                 private float[] data = new float[100];
+                private bool isAnimating;
 
                 public float[] Data
                 {
@@ -94,6 +124,7 @@ namespace osu.Game.Screens.Select
                     set
                     {
                         data = value;
+                        isAnimating = true;
                         Invalidate(Invalidation.DrawNode);
                     }
                 }
@@ -110,15 +141,36 @@ namespace osu.Game.Screens.Select
                 {
                     base.Update();
 
+                    if (!isAnimating)
+                        return;
+
                     bool changed = false;
+                    bool stillAnimating = false;
 
                     for (int i = 0; i < displayedData.Length; i++)
                     {
-                        float before = displayedData[i];
-                        float value = (uint)i < (uint)data.Length ? data[i] : 0f;
-                        displayedData[i] = (float)Interpolation.DampContinuously(displayedData[i], value, 40, Time.Elapsed);
-                        changed |= displayedData[i] != before;
+                        float current = displayedData[i];
+                        float target = (uint)i < (uint)data.Length ? data[i] : 0f;
+
+                        if (current == target)
+                            continue;
+
+                        if (MathF.Abs(current - target) < 0.0005f)
+                        {
+                            displayedData[i] = target;
+                            changed = true;
+                        }
+                        else
+                        {
+                            displayedData[i] = (float)Interpolation.DampContinuously(current, target, 40, Time.Elapsed);
+                            if (displayedData[i] != current)
+                                changed = true;
+
+                            stillAnimating = true;
+                        }
                     }
+
+                    isAnimating = stillAnimating;
 
                     if (changed)
                         Invalidate(Invalidation.DrawNode);

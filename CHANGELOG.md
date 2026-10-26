@@ -1008,3 +1008,17 @@ ull or throws unexpected cancellations to synchronous callers.
   * In `MaxStarDifficulty`, `MaxLength` & `MaxBPM`: Replaced LINQ `Beatmaps.Max(...)` calls with direct indexed loops, completely bypassing `Func<BeatmapInfo, double>` delegate allocations, `IEnumerator` allocations, and LINQ `Max` enumerator dispatch.
   * In `Metadata`: Replaced LINQ `Beatmaps.FirstOrDefault()?.Metadata ?? new BeatmapMetadata()` with `Beatmaps.Count > 0 ? Beatmaps[0].Metadata : empty_metadata`, utilizing a static singleton `empty_metadata` to avoid allocating new `BeatmapMetadata` instances for empty sets and indexing directly without enumerator allocations.
   * Completely eliminated `using System.Linq;` from `BeatmapSetInfo.cs`.
+* **[`BeatmapMetadataWedge.RatingSpreadDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapMetadataWedge.RatingSpreadDisplay.cs)**, **[`BeatmapMetadataWedge.UserRatingDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapMetadataWedge.UserRatingDisplay.cs)** & **[`BeatmapMetadataWedge.FailRetryDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapMetadataWedge.FailRetryDisplay.cs)**: Song Select Rating Spread, User Ratings & Fail/Retry Points Zero-Allocation Pipeline & Animation Sleep:
+  * In `RatingSpreadDisplay.cs`:
+    * Replaced `!value.Any()`, `usableRange = value.Skip(1).Take(10)`, and `usableRange.Max()` with a single-pass loop finding the maximum rating, computing the reciprocal multiplier `invMax = 1f / maxRating` once.
+    * Replaced quadratic $O(N^2)$ `usableRange.ElementAt(i)` element indexing in the bar height loop with direct array lookups `value[i + 1]`, eliminating dozens of iterator allocations and iterations per beatmap selection.
+    * Replaced multi-stage LINQ chains (`Enumerable.Range().Select().ToArray()`, `SkipLast(1).Select().SelectMany().Append().ToArray()`) in the constructor with direct pre-sized array allocations for `graph`, `ColumnDimensions`, and `Content`.
+    * Removed `using System.Linq;`.
+  * In `UserRatingDisplay.cs`:
+    * Consolidated `usableRange.Skip(5).Sum()` and `usableRange.Sum()` into a single zero-allocation indexed loop over `value[1..10]`.
+    * Replaced `0.ToLocalisableString(@"N0")` and `(count).ToLocalisableString(@"N0")` with `PanelGroupFormatting.FormatCount(count)`, leveraging cached singleton strings for counts 0..1000 and eliminating `LocalisableFormattableString` object allocations and integer boxing.
+    * Removed `using System.Linq;` and `using osu.Framework.Extensions.LocalisationExtensions;`.
+  * In `FailRetryDisplay.cs`:
+    * Replaced `retries.Zip(fails, (r, f) => r + f).ToArray()`, `total.DefaultIfEmpty(0).Max()`, and dual `Select().ToArray()` LINQ allocations in `Data` setter with stack-allocated `Span<int> total = stackalloc int[length]`, a single-pass loop computing sums and finding `maximum`, and direct array assignments with `invMax` multiplication.
+    * In `GraphDrawable`: Added `isAnimating` sleep tracking and sub-pixel snap threshold `MathF.Abs(current - target) < 0.0005f`. Once bars reach target height, animation immediately transitions to sleep, completely bypassing per-frame loops of 100 transcendental `Interpolation.DampContinuously` calculations and stopping redundant `Invalidate(Invalidation.DrawNode)` calls every frame.
+    * Removed `using System.Linq;`.

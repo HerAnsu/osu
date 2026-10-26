@@ -1,7 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System.Linq;
+using System;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
@@ -30,18 +30,30 @@ namespace osu.Game.Screens.Select
             {
                 set
                 {
-                    if (!value.Any())
+                    if (value == null || value.Length <= 1)
                     {
-                        foreach (var bar in graph)
-                            bar.ResizeHeightTo(min_height, 300, Easing.OutQuint);
-                    }
-                    else
-                    {
-                        var usableRange = value.Skip(1).Take(rating_range); // adjust for API returning weird empty data at 0.
-                        int maxRating = usableRange.Max();
-
                         for (int i = 0; i < graph.Length; i++)
-                            graph[i].ResizeHeightTo(min_height + (max_height - min_height) * (maxRating == 0 ? 0 : usableRange.ElementAt(i) / (float)maxRating), 300, Easing.OutQuint);
+                            graph[i].ResizeHeightTo(min_height, 300, Easing.OutQuint);
+                        return;
+                    }
+
+                    int available = Math.Min(rating_range, value.Length - 1);
+                    int maxRating = 0;
+
+                    for (int i = 1; i <= available; i++)
+                    {
+                        if (value[i] > maxRating)
+                            maxRating = value[i];
+                    }
+
+                    float invMax = maxRating > 0 ? 1f / maxRating : 0f;
+                    float heightRange = max_height - min_height;
+
+                    for (int i = 0; i < graph.Length; i++)
+                    {
+                        int rating = (i < available) ? value[i + 1] : 0;
+                        float targetHeight = min_height + heightRange * (rating * invMax);
+                        graph[i].ResizeHeightTo(targetHeight, 300, Easing.OutQuint);
                     }
                 }
             }
@@ -51,7 +63,25 @@ namespace osu.Game.Screens.Select
                 RelativeSizeAxes = Axes.X;
                 AutoSizeAxes = Axes.Y;
 
-                graph = Enumerable.Range(0, rating_range).Select(_ => new GraphBar()).ToArray();
+                graph = new GraphBar[rating_range];
+                for (int i = 0; i < rating_range; i++)
+                    graph[i] = new GraphBar();
+
+                var columnDimensions = new Dimension[rating_range * 2 - 1];
+                var rowContent = new Drawable[rating_range * 2 - 1];
+
+                for (int i = 0; i < rating_range; i++)
+                {
+                    int col = i * 2;
+                    columnDimensions[col] = new Dimension();
+                    rowContent[col] = graph[i];
+
+                    if (i < rating_range - 1)
+                    {
+                        columnDimensions[col + 1] = new Dimension(GridSizeMode.Absolute, 1f);
+                        rowContent[col + 1] = Empty();
+                    }
+                }
 
                 InternalChildren = new[]
                 {
@@ -73,19 +103,8 @@ namespace osu.Game.Screens.Select
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
                                 RowDimensions = new[] { new Dimension(GridSizeMode.Absolute, max_height) },
-                                ColumnDimensions = graph.SkipLast(1).Select(_ => new[]
-                                {
-                                    new Dimension(),
-                                    new Dimension(GridSizeMode.Absolute, 1f),
-                                }).SelectMany(d => d).Append(new Dimension()).ToArray(),
-                                Content = new[]
-                                {
-                                    graph.SkipLast(1).Select(g => new[]
-                                    {
-                                        g,
-                                        Empty()
-                                    }).SelectMany(g => g).Append(graph[^1]).ToArray()
-                                },
+                                ColumnDimensions = columnDimensions,
+                                Content = new[] { rowContent },
                             }
                         },
                     }
@@ -95,10 +114,10 @@ namespace osu.Game.Screens.Select
             [BackgroundDependencyLoader]
             private void load(OsuColour colours)
             {
-                for (int i = 0; i < 10; i++)
+                for (int i = 0; i < rating_range; i++)
                 {
-                    var left = Interpolation.ValueAt(i, colours.Blue4, colours.Blue0, 0, 10);
-                    var right = Interpolation.ValueAt(i + 1, colours.Blue4, colours.Blue0, 0, 10);
+                    var left = Interpolation.ValueAt(i, colours.Blue4, colours.Blue0, 0, rating_range);
+                    var right = Interpolation.ValueAt(i + 1, colours.Blue4, colours.Blue0, 0, rating_range);
                     graph[i].Colour = ColourInfo.GradientHorizontal(left, right);
                 }
             }
