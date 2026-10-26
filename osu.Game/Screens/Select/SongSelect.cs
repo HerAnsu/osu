@@ -458,6 +458,9 @@ namespace osu.Game.Screens.Select
 
         private void debounceQueueSelection(BeatmapInfo beatmap)
         {
+            if (ReferenceEquals(debounceQueuedSelection, beatmap))
+                return;
+
             if (!EqualityComparer<BeatmapInfo>.Default.Equals(debounceQueuedSelection, beatmap))
             {
                 if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
@@ -924,7 +927,8 @@ namespace osu.Game.Screens.Select
 
             // Required to undo results screen dimming the background.
             // Probably needs more thought because this needs to be in every `ApplyToBackground` currently to restore sane defaults.
-            backgroundModeBeatmap.FadeColour(Color4.White, 250);
+            if (backgroundModeBeatmap.Colour != Color4.White)
+                backgroundModeBeatmap.FadeColour(Color4.White, 250);
 
             bool backgroundRevealActive = revealBackgroundDelegate?.State == ScheduledDelegate.RunState.Running || revealBackgroundDelegate?.State == ScheduledDelegate.RunState.Complete;
             backgroundModeBeatmap.BlurAmount.Value = configBackgroundBlur.Value && !backgroundRevealActive ? 20 : 0f;
@@ -1218,17 +1222,25 @@ namespace osu.Game.Screens.Select
             lastLookupResult.Value = BeatmapSetLookupResult.InProgress();
             onlineLookupCancellation = new CancellationTokenSource();
             currentOnlineLookup = onlineLookupSource.GetBeatmapSetAsync(beatmapSetInfo.OnlineID, onlineLookupCancellation.Token);
-            currentOnlineLookup.ContinueWith(t =>
-            {
-                if (t.IsCompletedSuccessfully)
-                    Schedule(() => lastLookupResult.Value = BeatmapSetLookupResult.Completed(t.GetResultSafely()));
 
-                if (!t.IsCanceled && t.Exception != null)
+            if (currentOnlineLookup.IsCompletedSuccessfully)
+            {
+                lastLookupResult.Value = BeatmapSetLookupResult.Completed(currentOnlineLookup.GetResultSafely());
+            }
+            else
+            {
+                currentOnlineLookup.ContinueWith(t =>
                 {
-                    Logger.Log($"Error when fetching online beatmap set: {t.Exception}", LoggingTarget.Network);
-                    Schedule(() => lastLookupResult.Value = BeatmapSetLookupResult.Completed(null));
-                }
-            });
+                    if (t.IsCompletedSuccessfully)
+                        Schedule(() => lastLookupResult.Value = BeatmapSetLookupResult.Completed(t.GetResultSafely()));
+
+                    if (!t.IsCanceled && t.Exception != null)
+                    {
+                        Logger.Log($"Error when fetching online beatmap set: {t.Exception}", LoggingTarget.Network);
+                        Schedule(() => lastLookupResult.Value = BeatmapSetLookupResult.Completed(null));
+                    }
+                });
+            }
         }
 
         #endregion

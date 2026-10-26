@@ -224,31 +224,43 @@ namespace osu.Game.Screens.Select
 
             statusPill.Status = beatmapInfo.Status;
 
-            var titleText = new RomanisableString(metadata.TitleUnicode, metadata.Title);
-            string titleString = titleText.ToString();
+            var romanised = metadata.GetRomanisedStrings();
+
+            string titleString = metadata.Title;
             if (DisplayedTitle != titleString)
             {
+                var titleText = romanised.Title;
                 titleLabel.CreateContent = () => new OsuSpriteText
                 {
                     Text = titleText,
                     Shadow = true,
                     Font = OsuFont.Style.Title,
                 };
-                titleLink.Action = () => songSelect?.AddToSearch(titleText.GetPreferred(localisation.CurrentParameters.Value.PreferOriginalScript));
+                titleLink.Action = () =>
+                {
+                    bool preferOriginal = localisation.CurrentParameters.Value.PreferOriginalScript;
+                    string search = (preferOriginal && !string.IsNullOrEmpty(metadata.TitleUnicode)) ? metadata.TitleUnicode : metadata.Title;
+                    songSelect?.AddToSearch(search);
+                };
                 DisplayedTitle = titleString;
             }
 
-            var artistText = new RomanisableString(metadata.ArtistUnicode, metadata.Artist);
-            string artistString = artistText.ToString();
+            string artistString = metadata.Artist;
             if (DisplayedArtist != artistString)
             {
+                var artistText = romanised.Artist;
                 artistLabel.CreateContent = () => new OsuSpriteText
                 {
                     Text = artistText,
                     Shadow = true,
                     Font = OsuFont.Style.Heading2,
                 };
-                artistLink.Action = () => songSelect?.AddToSearch(artistText.GetPreferred(localisation.CurrentParameters.Value.PreferOriginalScript));
+                artistLink.Action = () =>
+                {
+                    bool preferOriginal = localisation.CurrentParameters.Value.PreferOriginalScript;
+                    string search = (preferOriginal && !string.IsNullOrEmpty(metadata.ArtistUnicode)) ? metadata.ArtistUnicode : metadata.Artist;
+                    songSelect?.AddToSearch(search);
+                };
                 DisplayedArtist = artistString;
             }
 
@@ -274,7 +286,7 @@ namespace osu.Game.Screens.Select
             lengthStatistic.TooltipText = BeatmapsetsStrings.ShowStatsTotalLength(drainLength.ToFormattedDuration());
 
             bpmStatistic.Text = bpmMin == bpmMax
-                ? $"{bpmMin}"
+                ? bpmMin.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : LocalisableString.Interpolate($"{bpmMin}-{bpmMax} ({SongSelectStrings.MostlyBPM(mostCommonBPM)})");
         }
 

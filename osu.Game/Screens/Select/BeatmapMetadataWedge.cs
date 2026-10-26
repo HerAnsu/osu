@@ -470,9 +470,16 @@ namespace osu.Game.Screens.Select
 
             realm.RunAsync(r =>
             {
+                if (token.IsCancellationRequested)
+                    return Array.Empty<string>();
+
                 // need to refetch because `beatmap.Value.BeatmapInfo` is not going to have the latest tags
                 var refetchedBeatmap = r.Find<BeatmapInfo>(beatmap.Value.BeatmapInfo.ID);
-                return refetchedBeatmap?.Metadata.UserTags.ToArray() ?? [];
+                var userTagsList = refetchedBeatmap?.Metadata.UserTags;
+                if (userTagsList == null || userTagsList.Count == 0)
+                    return Array.Empty<string>();
+
+                return userTagsList.ToArray();
             }, token).ContinueWith(t =>
             {
                 string[] tags = t.GetResultSafely();

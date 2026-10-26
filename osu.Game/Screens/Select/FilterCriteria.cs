@@ -73,6 +73,31 @@ namespace osu.Game.Screens.Select
             {
                 searchText = value;
 
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    SearchTerms = Array.Empty<OptionalTextFilter>();
+                    SearchNumber = null;
+                    return;
+                }
+
+                // Fast-path: if there are no brackets '[' and no quotes '"', bypass both regex passes completely
+                if (value.IndexOf('[') == -1 && value.IndexOf('"') == -1)
+                {
+                    string[] rawParts = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    var rawTerms = new OptionalTextFilter[rawParts.Length];
+                    for (int i = 0; i < rawParts.Length; i++)
+                    {
+                        rawTerms[i] = new OptionalTextFilter
+                        {
+                            SearchTerm = rawParts[i]
+                        };
+                    }
+
+                    SearchTerms = rawTerms;
+                    SearchNumber = rawTerms.Length == 1 && int.TryParse(rawTerms[0].SearchTerm, out int parsedNum) ? parsedNum : null;
+                    return;
+                }
+
                 List<OptionalTextFilter> terms = new List<OptionalTextFilter>();
 
                 string remainingText = value;
@@ -82,21 +107,27 @@ namespace osu.Game.Screens.Select
                 //
                 // To keep things simple, the closing ']' may be included in the match group,
                 // and is trimmed post-match.
-                foreach (Match quotedSegment in diff_regex.Matches(value))
+                if (value.IndexOf('[') >= 0)
                 {
-                    DifficultyName = new OptionalTextFilter
+                    foreach (Match quotedSegment in diff_regex.Matches(value))
                     {
-                        SearchTerm = quotedSegment.Groups[2].Value.Trim(']')
-                    };
+                        DifficultyName = new OptionalTextFilter
+                        {
+                            SearchTerm = quotedSegment.Groups[2].Value.Trim(']')
+                        };
 
-                    remainingText = remainingText.Replace(quotedSegment.Value, string.Empty);
+                        remainingText = remainingText.Replace(quotedSegment.Value, string.Empty);
+                    }
                 }
 
                 // First handle quoted segments to ensure we keep inline spaces in exact matches.
-                foreach (Match quotedSegment in quotes_regex.Matches(value))
+                if (value.IndexOf('"') >= 0)
                 {
-                    terms.Add(new OptionalTextFilter { SearchTerm = quotedSegment.Value });
-                    remainingText = remainingText.Replace(quotedSegment.Value, string.Empty);
+                    foreach (Match quotedSegment in quotes_regex.Matches(value))
+                    {
+                        terms.Add(new OptionalTextFilter { SearchTerm = quotedSegment.Value });
+                        remainingText = remainingText.Replace(quotedSegment.Value, string.Empty);
+                    }
                 }
 
                 // Then handle the rest splitting on any spaces.

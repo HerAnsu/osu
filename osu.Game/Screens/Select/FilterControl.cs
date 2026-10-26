@@ -239,8 +239,24 @@ namespace osu.Game.Screens.Select
                 // // Updating the criteria here so early triggers a re-ordering of panels on song select, via... some mechanism.
                 // // Todo: Investigate/fix and potentially remove this.
                 // TODO: this might be simply removable with the new song select & carousel code.
-                if (m.NewValue.SequenceEqual(m.OldValue))
+                if (m.NewValue == m.OldValue)
                     return;
+
+                if (m.NewValue.Count == m.OldValue.Count)
+                {
+                    bool equal = true;
+                    for (int i = 0; i < m.NewValue.Count; i++)
+                    {
+                        if (!EqualityComparer<Mod>.Default.Equals(m.NewValue[i], m.OldValue[i]))
+                        {
+                            equal = false;
+                            break;
+                        }
+                    }
+
+                    if (equal)
+                        return;
+                }
 
                 var rulesetCriteria = currentCriteria.RulesetCriteria;
                 if (rulesetCriteria?.FilterMayChangeFromMods(currentCriteria, m) == true)

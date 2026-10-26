@@ -213,8 +213,7 @@ namespace osu.Game.Online.Leaderboards
             var detachedScores = newScores.Detach();
             detachedScores.SortByCriteria(CurrentCriteria.Sorting);
 
-            var newScoresArray = detachedScores.ToArray();
-            scores.Value = LeaderboardScores.Success(newScoresArray, scoresRequested: newScoresArray.Length, totalScores: newScoresArray.Length, null);
+            scores.Value = LeaderboardScores.Success(detachedScores, scoresRequested: detachedScores.Count, totalScores: detachedScores.Count, null);
         }
 
         protected override void Dispose(bool isDisposing)

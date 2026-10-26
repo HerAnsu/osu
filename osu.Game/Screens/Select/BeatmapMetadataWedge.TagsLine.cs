@@ -88,8 +88,10 @@ namespace osu.Game.Screens.Select
                 float limit = DrawWidth - overflowButton.DrawWidth - 5;
                 int totalTagsShown = 0;
 
-                foreach (var child in Children)
+                var children = Children;
+                for (int i = 0; i < children.Count; i++)
                 {
+                    var child = children[i];
                     if (child is TagsOverflowButton) continue;
 
                     if (child.X + child.DrawWidth < limit)
@@ -115,27 +117,41 @@ namespace osu.Game.Screens.Select
 
             private void updateTags()
             {
-                ChildrenEnumerable = tags.Select(t => new OsuHoverContainer
+                if (tags.Length == 0)
                 {
-                    AutoSizeAxes = Axes.Both,
-                    Action = () => PerformSearch?.Invoke(t),
-                    IdleColour = colourProvider.Light2,
-                    AlwaysPresent = true,
-                    Alpha = 0f,
-                    Child = new OsuSpriteText
-                    {
-                        Text = t,
-                        Font = OsuFont.Style.Caption1,
-                    },
-                });
+                    Clear();
+                    overflowButton = null;
+                    drawSizeLayout.Invalidate();
+                    return;
+                }
 
-                Add(overflowButton = new TagsOverflowButton(tags)
+                var children = new Drawable[tags.Length + 1];
+                for (int i = 0; i < tags.Length; i++)
+                {
+                    string t = tags[i];
+                    children[i] = new OsuHoverContainer
+                    {
+                        AutoSizeAxes = Axes.Both,
+                        Action = () => PerformSearch?.Invoke(t),
+                        IdleColour = colourProvider.Light2,
+                        AlwaysPresent = true,
+                        Alpha = 0f,
+                        Child = new OsuSpriteText
+                        {
+                            Text = t,
+                            Font = OsuFont.Style.Caption1,
+                        },
+                    };
+                }
+
+                children[^1] = overflowButton = new TagsOverflowButton(tags)
                 {
                     Alpha = 0f,
                     PerformSearch = s => PerformSearch?.Invoke(s),
                     TagsShownCount = { BindTarget = tagsShownCount },
-                });
+                };
 
+                Children = children;
                 drawSizeLayout.Invalidate();
             }
 

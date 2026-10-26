@@ -66,42 +66,46 @@ namespace osu.Game.Screens.Select
                 .FadeOut(SongSelect.ENTER_DURATION / 3, Easing.In);
         }
 
-        private Drawable? currentContent;
+        private VisibilityContainer? currentContent;
+        private BeatmapMetadataWedge? metadataWedge;
+        private BeatmapLeaderboardWedge? leaderboardWedge;
 
         private void updateDisplay()
         {
-            if (currentContent != null)
-            {
-                currentContent.Hide();
-                currentContent.Expire();
-            }
+            currentContent?.Hide();
 
             switch (header.Type.Value)
             {
                 default:
                 case Header.Selection.Details:
-                    currentContent = new BeatmapMetadataWedge();
+                    if (metadataWedge == null)
+                        contentContainer.Add(metadataWedge = new BeatmapMetadataWedge());
+                    currentContent = metadataWedge;
                     break;
 
                 case Header.Selection.Ranking:
-                    currentContent = new BeatmapLeaderboardWedge
+                    if (leaderboardWedge == null)
                     {
-                        Scope = { BindTarget = header.Scope },
-                        Sorting = { BindTarget = header.Sorting },
-                        FilterBySelectedMods = { BindTarget = header.FilterBySelectedMods },
-                    };
-
+                        contentContainer.Add(leaderboardWedge = new BeatmapLeaderboardWedge
+                        {
+                            Scope = { BindTarget = header.Scope },
+                            Sorting = { BindTarget = header.Sorting },
+                            FilterBySelectedMods = { BindTarget = header.FilterBySelectedMods },
+                        });
+                    }
+                    currentContent = leaderboardWedge;
                     break;
             }
 
-            contentContainer.Add(currentContent);
             currentContent.Show();
         }
 
         public void Refresh()
         {
-            if (currentContent is BeatmapLeaderboardWedge leaderboardWedge)
-                leaderboardWedge.RefetchScores();
+            if (currentContent is BeatmapLeaderboardWedge activeLeaderboard)
+                activeLeaderboard.RefetchScores();
+            else
+                leaderboardWedge?.RefetchScores();
         }
     }
 }

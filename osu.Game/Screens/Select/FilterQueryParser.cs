@@ -27,8 +27,25 @@ namespace osu.Game.Screens.Select
         private static readonly Regex date_ago_days_regex = new Regex(@"^(?<days>\d+(\.\d+)?)$", RegexOptions.Compiled);
         private static readonly Regex ranked_date_regex = new Regex(@"^(?<year>\d+)([-/.](?<month>\d+)([-/.](?<day>\d+))?)?$", RegexOptions.Compiled);
 
+        private static readonly System.Buffers.SearchValues<char> query_syntax_chars =
+            System.Buffers.SearchValues.Create([':', '=', '>', '<']);
+
         internal static void ApplyQueries(FilterCriteria criteria, string query)
         {
+            if (string.IsNullOrEmpty(query))
+            {
+                criteria.SearchText = string.Empty;
+                return;
+            }
+
+            // Fast-path: query_syntax_regex requires at least one operator character (':', '=', '>', or '<').
+            // If none are present, no keyword syntax can match, bypassing the regex engine completely.
+            if (!query.AsSpan().ContainsAny(query_syntax_chars))
+            {
+                criteria.SearchText = query;
+                return;
+            }
+
             try
             {
                 var matches = query_syntax_regex.Matches(query);

@@ -223,7 +223,7 @@ namespace osu.Game.Screens.Select
 
                     updateDifficultyStatistics();
 
-                    if (m.NewValue.Any())
+                    if (m.NewValue.Count > 0)
                     {
                         settingChangeTracker = new ModSettingChangeTracker(m.NewValue);
                         settingChangeTracker.SettingChanged += _ => updateDifficultyStatistics();
