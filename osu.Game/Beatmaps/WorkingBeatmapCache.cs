@@ -229,6 +229,9 @@ namespace osu.Game.Beatmaps
             private string beatmapFileStorePath;
             private bool beatmapFileStorePathResolved;
 
+            private string storyboardFileStorePath;
+            private bool storyboardFileStorePathResolved;
+
             public BeatmapManagerWorkingBeatmap(BeatmapInfo beatmapInfo, [NotNull] IBeatmapResourceProvider resources)
                 : base(beatmapInfo, resources.AudioManager)
             {
@@ -271,6 +274,39 @@ namespace osu.Game.Beatmaps
                 return beatmapFileStorePath;
             }
 
+            private string getStoryboardFileStorePath(string mainStoryboardFilename)
+            {
+                if (!storyboardFileStorePathResolved)
+                {
+                    storyboardFileStorePath = !string.IsNullOrEmpty(mainStoryboardFilename) && BeatmapSetInfo != null
+                        ? BeatmapSetInfo.GetPathForFile(mainStoryboardFilename)
+                        : null;
+                    storyboardFileStorePathResolved = true;
+                }
+                return storyboardFileStorePath;
+            }
+
+            private static bool md5Equals(ReadOnlySpan<byte> hash, ReadOnlySpan<char> hex)
+            {
+                if (hex.Length != 32 || hash.Length != 16)
+                    return false;
+
+                for (int i = 0; i < 16; i++)
+                {
+                    byte b = hash[i];
+                    char c1 = hex[i * 2];
+                    char c2 = hex[i * 2 + 1];
+
+                    int v1 = c1 >= '0' && c1 <= '9' ? c1 - '0' : (c1 >= 'a' && c1 <= 'f' ? c1 - 'a' + 10 : (c1 >= 'A' && c1 <= 'F' ? c1 - 'A' + 10 : -1));
+                    int v2 = c2 >= '0' && c2 <= '9' ? c2 - '0' : (c2 >= 'a' && c2 <= 'f' ? c2 - 'a' + 10 : (c2 >= 'A' && c2 <= 'F' ? c2 - 'A' + 10 : -1));
+
+                    if (v1 < 0 || v2 < 0 || (v1 << 4 | v2) != b)
+                        return false;
+                }
+
+                return true;
+            }
+
             [CanBeNull]
             private byte[] getRawBeatmapBytes()
             {
@@ -308,16 +344,20 @@ namespace osu.Game.Beatmaps
 
                     Span<byte> hashBytes = stackalloc byte[16];
                     MD5.HashData(bytes, hashBytes);
-                    string streamMD5 = Convert.ToHexStringLower(hashBytes);
+                    string streamMD5;
 
-                    if (!string.IsNullOrEmpty(BeatmapInfo.MD5Hash) && streamMD5.Equals(BeatmapInfo.MD5Hash, StringComparison.OrdinalIgnoreCase))
+                    if (!string.IsNullOrEmpty(BeatmapInfo.MD5Hash) && md5Equals(hashBytes, BeatmapInfo.MD5Hash.AsSpan()))
                     {
                         streamMD5 = BeatmapInfo.MD5Hash;
                     }
-                    else if (streamMD5 != BeatmapInfo.MD5Hash)
+                    else
                     {
-                        Logger.Log($"Beatmap failed to load (file {BeatmapInfo.Path} does not have the expected hash).", level: LogLevel.Error);
-                        return null;
+                        streamMD5 = Convert.ToHexStringLower(hashBytes);
+                        if (streamMD5 != BeatmapInfo.MD5Hash)
+                        {
+                            Logger.Log($"Beatmap failed to load (file {BeatmapInfo.Path} does not have the expected hash).", level: LogLevel.Error);
+                            return null;
+                        }
                     }
 
                     string streamSHA2;
@@ -439,7 +479,7 @@ namespace osu.Game.Beatmaps
 
                 try
                 {
-                    string fileStorePath = BeatmapSetInfo.GetPathForFile(Metadata.AudioFile);
+                    string fileStorePath = getAudioStoragePath();
                     var track = resources.Tracks.Get(fileStorePath);
 
                     if (track == null)
@@ -467,7 +507,7 @@ namespace osu.Game.Beatmaps
 
                 try
                 {
-                    string fileStorePath = BeatmapSetInfo.GetPathForFile(Metadata.AudioFile);
+                    string fileStorePath = getAudioStoragePath();
 
                     var trackData = GetStream(fileStorePath);
 
@@ -508,7 +548,7 @@ namespace osu.Game.Beatmaps
                         Stream storyboardFileStream = null;
 
                         string mainStoryboardFilename = getMainStoryboardFilename(BeatmapSetInfo.Metadata);
-                        string storyboardFileStorePath = BeatmapSetInfo?.GetPathForFile(mainStoryboardFilename);
+                        string storyboardFileStorePath = getStoryboardFileStorePath(mainStoryboardFilename);
 
                         if (storyboardFileStorePath != null)
                         {

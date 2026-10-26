@@ -330,25 +330,47 @@ namespace osu.Game.Beatmaps.Formats
         {
             public int CustomSampleBank;
 
+            private HitSampleInfo? cachedAppliedNormal;
+            private HitSampleInfo? cachedAppliedFinish;
+            private HitSampleInfo? cachedAppliedWhistle;
+            private HitSampleInfo? cachedAppliedClap;
+
             public override HitSampleInfo ApplyTo(HitSampleInfo hitSampleInfo)
             {
                 if (hitSampleInfo is ConvertHitObjectParser.LegacyHitSampleInfo legacy)
                 {
-                    int targetCustomSampleBank = legacy.CustomSampleBank > 0 ? legacy.CustomSampleBank : CustomSampleBank;
-                    int targetVolume = hitSampleInfo.Volume > 0 ? hitSampleInfo.Volume : SampleVolume;
-                    string targetBank = legacy.BankSpecified ? legacy.Bank : SampleBank;
+                    if (ReferenceEquals(legacy, ConvertHitObjectParser.default_normal_sample))
+                        return cachedAppliedNormal ??= applyToInternal(legacy);
 
-                    if (legacy.BankSpecified && targetCustomSampleBank == legacy.CustomSampleBank && targetVolume == legacy.Volume && targetBank == legacy.Bank)
-                        return hitSampleInfo;
+                    if (ReferenceEquals(legacy, ConvertHitObjectParser.default_finish_sample))
+                        return cachedAppliedFinish ??= applyToInternal(legacy);
 
-                    return legacy.With(
-                        newCustomSampleBank: targetCustomSampleBank,
-                        newVolume: targetVolume,
-                        newBank: targetBank
-                    );
+                    if (ReferenceEquals(legacy, ConvertHitObjectParser.default_whistle_sample))
+                        return cachedAppliedWhistle ??= applyToInternal(legacy);
+
+                    if (ReferenceEquals(legacy, ConvertHitObjectParser.default_clap_sample))
+                        return cachedAppliedClap ??= applyToInternal(legacy);
+
+                    return applyToInternal(legacy);
                 }
 
                 return base.ApplyTo(hitSampleInfo);
+            }
+
+            private HitSampleInfo applyToInternal(ConvertHitObjectParser.LegacyHitSampleInfo legacy)
+            {
+                int targetCustomSampleBank = legacy.CustomSampleBank > 0 ? legacy.CustomSampleBank : CustomSampleBank;
+                int targetVolume = legacy.Volume > 0 ? legacy.Volume : SampleVolume;
+                string targetBank = legacy.BankSpecified ? legacy.Bank : SampleBank;
+
+                if (legacy.BankSpecified && targetCustomSampleBank == legacy.CustomSampleBank && targetVolume == legacy.Volume && targetBank == legacy.Bank)
+                    return legacy;
+
+                return legacy.With(
+                    newCustomSampleBank: targetCustomSampleBank,
+                    newVolume: targetVolume,
+                    newBank: targetBank
+                );
             }
 
             public override bool IsRedundant(ControlPoint? existing)
@@ -361,6 +383,10 @@ namespace osu.Game.Beatmaps.Formats
                 base.CopyFrom(other);
 
                 CustomSampleBank = ((LegacySampleControlPoint)other).CustomSampleBank;
+                cachedAppliedNormal = null;
+                cachedAppliedFinish = null;
+                cachedAppliedWhistle = null;
+                cachedAppliedClap = null;
             }
 
             public override bool Equals(ControlPoint? other)

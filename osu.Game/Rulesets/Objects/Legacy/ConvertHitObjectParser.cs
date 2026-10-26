@@ -237,7 +237,7 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
         private void readCustomSampleBanks(ReadOnlySpan<char> str, SampleBankInfo bankInfo, bool banksOnly = false)
         {
-            if (str.IsEmpty)
+            if (str.IsEmpty || str.SequenceEqual("0:0:0:0:") || str.SequenceEqual("0:0:0:0") || (banksOnly && str.SequenceEqual("0:0")))
                 return;
 
             Span<Range> split = stackalloc Range[6];
@@ -653,10 +653,10 @@ namespace osu.Game.Rulesets.Objects.Legacy
             return soundTypes;
         }
 
-        private static readonly LegacyHitSampleInfo default_normal_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_NORMAL, null, 0, true, 0, false);
-        private static readonly LegacyHitSampleInfo default_finish_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_FINISH, null, 0, true, 0, false);
-        private static readonly LegacyHitSampleInfo default_whistle_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_WHISTLE, null, 0, true, 0, false);
-        private static readonly LegacyHitSampleInfo default_clap_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_CLAP, null, 0, true, 0, false);
+        internal static readonly LegacyHitSampleInfo default_normal_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_NORMAL, null, 0, true, 0, false);
+        internal static readonly LegacyHitSampleInfo default_finish_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_FINISH, null, 0, true, 0, false);
+        internal static readonly LegacyHitSampleInfo default_whistle_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_WHISTLE, null, 0, true, 0, false);
+        internal static readonly LegacyHitSampleInfo default_clap_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_CLAP, null, 0, true, 0, false);
 
         private static void populateSamples(ICollection<HitSampleInfo> soundTypes, LegacyHitSoundType type, SampleBankInfo bankInfo)
         {

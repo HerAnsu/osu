@@ -20,6 +20,38 @@ namespace osu.Game.Beatmaps.Formats
 
         public static float ParseFloat(ReadOnlySpan<char> input, float parseLimit = (float)MAX_PARSE_VALUE, bool allowNaN = false)
         {
+            if (input.Length > 0 && input.Length <= 9)
+            {
+                bool negative = input[0] == '-';
+                int start = negative ? 1 : 0;
+
+                if (start < input.Length)
+                {
+                    int val = 0;
+                    bool allDigits = true;
+
+                    for (int i = start; i < input.Length; i++)
+                    {
+                        uint d = (uint)(input[i] - '0');
+                        if (d > 9)
+                        {
+                            allDigits = false;
+                            break;
+                        }
+
+                        val = val * 10 + (int)d;
+                    }
+
+                    if (allDigits && val <= 16777216)
+                    {
+                        float result = negative ? (val == 0 ? -0f : -val) : val;
+                        if (result < -parseLimit) throw new OverflowException("Value is too low");
+                        if (result > parseLimit) throw new OverflowException("Value is too high");
+                        return result;
+                    }
+                }
+            }
+
             float output = float.Parse(input, CultureInfo.InvariantCulture);
 
             if (output < -parseLimit) throw new OverflowException("Value is too low");
@@ -35,6 +67,38 @@ namespace osu.Game.Beatmaps.Formats
 
         public static double ParseDouble(ReadOnlySpan<char> input, double parseLimit = MAX_PARSE_VALUE, bool allowNaN = false)
         {
+            if (input.Length > 0 && input.Length <= 9)
+            {
+                bool negative = input[0] == '-';
+                int start = negative ? 1 : 0;
+
+                if (start < input.Length)
+                {
+                    int val = 0;
+                    bool allDigits = true;
+
+                    for (int i = start; i < input.Length; i++)
+                    {
+                        uint d = (uint)(input[i] - '0');
+                        if (d > 9)
+                        {
+                            allDigits = false;
+                            break;
+                        }
+
+                        val = val * 10 + (int)d;
+                    }
+
+                    if (allDigits)
+                    {
+                        double result = negative ? (val == 0 ? -0.0 : -val) : val;
+                        if (result < -parseLimit) throw new OverflowException("Value is too low");
+                        if (result > parseLimit) throw new OverflowException("Value is too high");
+                        return result;
+                    }
+                }
+            }
+
             double output = double.Parse(input, CultureInfo.InvariantCulture);
 
             if (output < -parseLimit) throw new OverflowException("Value is too low");
@@ -50,27 +114,35 @@ namespace osu.Game.Beatmaps.Formats
 
         public static int ParseInt(ReadOnlySpan<char> input, int parseLimit = (int)MAX_PARSE_VALUE)
         {
-            if (input.Length > 0 && input.Length <= 9)
+            if (input.Length > 0 && input.Length <= 10)
             {
-                int val = 0;
-                bool allDigits = true;
+                bool negative = input[0] == '-';
+                int start = negative ? 1 : 0;
 
-                for (int i = 0; i < input.Length; i++)
+                if (start < input.Length && input.Length - start <= 9)
                 {
-                    uint d = (uint)(input[i] - '0');
-                    if (d > 9)
+                    int val = 0;
+                    bool allDigits = true;
+
+                    for (int i = start; i < input.Length; i++)
                     {
-                        allDigits = false;
-                        break;
+                        uint d = (uint)(input[i] - '0');
+                        if (d > 9)
+                        {
+                            allDigits = false;
+                            break;
+                        }
+
+                        val = val * 10 + (int)d;
                     }
 
-                    val = val * 10 + (int)d;
-                }
-
-                if (allDigits)
-                {
-                    if (val > parseLimit) throw new OverflowException("Value is too high");
-                    return val;
+                    if (allDigits)
+                    {
+                        int result = negative ? -val : val;
+                        if (result > parseLimit) throw new OverflowException("Value is too high");
+                        if (result < -parseLimit) throw new OverflowException("Value is too low");
+                        return result;
+                    }
                 }
             }
 

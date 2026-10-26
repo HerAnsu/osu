@@ -272,7 +272,7 @@ namespace osu.Game.Screens.Select
                     return;
                 }
 
-                int delay = beatmap.Value.BeatmapLoaded ? 0 : 75;
+                int delay = beatmap.Value.BeatmapLoaded ? 0 : 25;
 
                 countStatisticsScheduledDelegate = Scheduler.AddDelayed(() =>
                 {
@@ -287,7 +287,7 @@ namespace osu.Game.Screens.Select
                         if (cancellationToken.IsCancellationRequested)
                             return;
 
-                        var statistics = new List<StatisticDifficulty.Data>();
+                        var statistics = rawStats is IReadOnlyCollection<BeatmapStatistic> coll ? new List<StatisticDifficulty.Data>(coll.Count) : new List<StatisticDifficulty.Data>();
                         foreach (var s in rawStats)
                             statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
 
