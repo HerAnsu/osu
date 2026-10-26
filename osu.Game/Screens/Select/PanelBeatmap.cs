@@ -220,7 +220,7 @@ namespace osu.Game.Screens.Select
 
             localRank.Beatmap = beatmap;
             difficultyText.Text = beatmap.DifficultyName;
-            authorText.Text = BeatmapsetsStrings.ShowDetailsMappedBy(beatmap.Metadata.Author.Username);
+            authorText.Text = beatmap.Metadata.GetRomanisedStrings().MappedBy;
 
             starRatingDisplay.Current.Value = new StarDifficulty(beatmap.StarRating, 0);
             starCounter.Current = (float)beatmap.StarRating;

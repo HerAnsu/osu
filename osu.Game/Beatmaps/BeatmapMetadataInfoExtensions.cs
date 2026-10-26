@@ -75,5 +75,28 @@ namespace osu.Game.Beatmaps
 
             return new RomanisableString($"{artistUnicode} - {titleUnicode} {author}".Trim(), $"{metadataInfo.Artist} - {metadataInfo.Title} {author}".Trim());
         }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IBeatmapMetadataInfo, RomanisedMetadataStrings> romanised_cache =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<IBeatmapMetadataInfo, RomanisedMetadataStrings>();
+
+        public class RomanisedMetadataStrings
+        {
+            public readonly LocalisableString Title;
+            public readonly LocalisableString Artist;
+            public readonly LocalisableString MappedBy;
+
+            public RomanisedMetadataStrings(IBeatmapMetadataInfo metadata)
+            {
+                Title = new RomanisableString(metadata.TitleUnicode, metadata.Title);
+                Artist = new RomanisableString(metadata.ArtistUnicode, metadata.Artist);
+                MappedBy = Resources.Localisation.Web.BeatmapsetsStrings.ShowDetailsMappedBy(metadata.Author.Username);
+            }
+        }
+
+        /// <summary>
+        /// Retrieves cached localisable strings for Title, Artist, and MappedBy to avoid repeated boxing on carousel panels.
+        /// </summary>
+        public static RomanisedMetadataStrings GetRomanisedStrings(this IBeatmapMetadataInfo metadataInfo)
+            => romanised_cache.GetValue(metadataInfo, static m => new RomanisedMetadataStrings(m));
     }
 }

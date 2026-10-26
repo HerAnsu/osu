@@ -2,7 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
-using System.Linq;
+using System.Collections.Generic;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -21,6 +21,16 @@ namespace osu.Game.Screens.Select
 {
     public partial class PanelLocalRankDisplay : CompositeDrawable
     {
+        private static readonly string query_filter =
+            $"{nameof(ScoreInfo.BeatmapHash)} == $0"
+            + $" AND {nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $1"
+            + $" AND {nameof(ScoreInfo.DeletePending)} == false";
+
+        // Fast in-memory cache of local top ranks across carousel panels to eliminate pop-in and redundant queries
+        private static readonly Dictionary<(string hash, string ruleset), ScoreRank?> rank_cache = new Dictionary<(string, string), ScoreRank?>();
+
+        public static void ClearCache() => rank_cache.Clear();
+
         private BeatmapInfo? beatmap;
 
         public BeatmapInfo? Beatmap
@@ -28,7 +38,7 @@ namespace osu.Game.Screens.Select
             get => beatmap;
             set
             {
-                if (beatmap?.Equals(value) == true)
+                if (ReferenceEquals(beatmap, value) || beatmap?.Equals(value) == true)
                     return;
 
                 beatmap = value;
@@ -79,7 +89,11 @@ namespace osu.Game.Screens.Select
             base.LoadComplete();
 
             ruleset.BindValueChanged(_ => updateSubscription());
-            localUser.BindValueChanged(_ => updateSubscription(), true);
+            localUser.BindValueChanged(_ =>
+            {
+                rank_cache.Clear();
+                updateSubscription();
+            }, true);
         }
 
         protected override void Update()
@@ -94,20 +108,26 @@ namespace osu.Game.Screens.Select
         {
             scoreSubscription?.Dispose();
             scoreSubscription = null;
-            setRankFromScore(null);
 
             if (beatmap == null)
+            {
+                setRank(null);
                 return;
+            }
+
+            string rulesetShortName = ruleset.Value?.ShortName ?? string.Empty;
+
+            // Fast-path: immediately display cached rank to eliminate visual pop-in and prevent destroying UpdateableRank's inner drawable
+            if (rank_cache.TryGetValue((beatmap.Hash, rulesetShortName), out var cachedRank))
+                setRank(cachedRank);
+            else
+                setRank(null);
 
             if (carousel?.IsScrollingFast == true)
                 return;
 
-            string rulesetShortName = ruleset.Value.ShortName;
             scoreSubscription = realm.RegisterForNotifications(r =>
-                r.All<ScoreInfo>().Filter($"{nameof(ScoreInfo.BeatmapHash)} == $0"
-                                          + $" AND {nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $1"
-                                          + $" AND {nameof(ScoreInfo.DeletePending)} == false",
-                    beatmap.Hash, rulesetShortName), localScoresChanged);
+                r.All<ScoreInfo>().Filter(query_filter, beatmap.Hash, rulesetShortName), localScoresChanged);
         }
 
         private void localScoresChanged(IRealmCollection<ScoreInfo> sender, ChangeSet? changes)
@@ -127,7 +147,7 @@ namespace osu.Game.Screens.Select
                 if (s.UserID == localUserId || s.UserID <= 1)
                 {
                     long totalScore = s.TotalScore;
-                    long ticks = s.Date.UtcDateTime.Ticks;
+                    long ticks = s.Date.UtcTicks;
 
                     if (topScore == null
                         || totalScore > maxTotalScore
@@ -140,13 +160,23 @@ namespace osu.Game.Screens.Select
                 }
             }
 
-            setRankFromScore(topScore);
+            setRank(topScore?.Rank);
         }
 
-        private void setRankFromScore(ScoreInfo? topScore)
+        private void setRank(ScoreRank? rank)
         {
-            updateable.Rank = topScore?.Rank;
-            updateable.Alpha = topScore != null ? 1 : 0;
+            if (beatmap != null)
+            {
+                string rulesetShortName = ruleset.Value?.ShortName ?? string.Empty;
+                rank_cache[(beatmap.Hash, rulesetShortName)] = rank;
+            }
+
+            if (updateable.Rank != rank)
+                updateable.Rank = rank;
+
+            float targetAlpha = rank != null ? 1 : 0;
+            if (updateable.Alpha != targetAlpha)
+                updateable.Alpha = targetAlpha;
         }
 
         protected override void Dispose(bool isDisposing)

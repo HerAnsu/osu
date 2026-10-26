@@ -921,3 +921,24 @@ ull or throws unexpected cancellations to synchronous callers.
     * Added $O(1)$ fast-path lookup via `grouping.ItemMap.TryGetValue(previousBeatmap, out var mapping)`, avoiding full-carousel linear scans on random navigation rewinds.
   * In `GroupDefinition`, `GroupedBeatmapSet` & `GroupedBeatmap`:
     * Implemented optimized `Equals` and `GetHashCode` with `ReferenceEquals` and `EqualityComparer<T>.Default`, eliminating reflection overhead from default record equality contracts while strictly adhering to Roslyn Banned API rules.
+
+* **[`PanelLocalRankDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelLocalRankDisplay.cs)**, **[`BeatmapMetadataInfoExtensions.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/BeatmapMetadataInfoExtensions.cs)**, **[`PanelBeatmapSet.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapSet.cs)**, **[`PanelBeatmapSet.SpreadDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapSet.SpreadDisplay.cs)**, **[`PanelBeatmap.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmap.cs)** & **[`PanelBeatmapStandalone.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapStandalone.cs)**: Song Select Panel Caching, Rank Pop-in Elimination & LocalisableString Zero-Allocation Reuse:
+  * In `PanelLocalRankDisplay.cs`:
+    * Cached static Realm query filter string `query_filter` across all rank panels, eliminating per-panel interpolated string allocations and parser re-compilation.
+    * Added static fast in-memory cache `rank_cache` (`Dictionary<(string hash, string ruleset), ScoreRank?>`).
+    * On panel recycling/unfreezing, immediately populates the cached rank synchronously. This eliminates rank pop-in/flicker and prevents `UpdateableRank` from repeatedly destroying and re-instantiating its inner `DrawableRank`.
+    * Clears `rank_cache` on `localUser.BindValueChanged` when switching accounts.
+    * In `localScoresChanged`, replaced `s.Date.UtcDateTime.Ticks` with `s.Date.UtcTicks`, avoiding `DateTime` struct creation.
+    * Added layout invalidation guards `if (updateable.Rank != rank)` and `if (updateable.Alpha != targetAlpha)` to avoid redundant layout recalculations on identical rank states.
+    * Added `ReferenceEquals` fast check in `Beatmap` setter to immediately skip identical beatmap re-assignments.
+  * In `BeatmapMetadataInfoExtensions.cs`:
+    * Introduced `RomanisedMetadataStrings` class and `GetRomanisedStrings(this IBeatmapMetadataInfo)` extension method backed by `ConditionalWeakTable<IBeatmapMetadataInfo, RomanisedMetadataStrings>`.
+    * Pre-creates and caches `Title`, `Artist`, and `MappedBy` `LocalisableString` objects once per metadata instance. Completely eliminates repeated boxing of `RomanisableString` and `LocalisableStringData` heap allocations every time a panel enters view during fast scrolling.
+  * In `PanelBeatmapSet.cs`:
+    * Added `ConditionalWeakTable<BeatmapSetInfo, BeatmapInfo> lowest_beatmap_cache` to `getLowestOnlineIDBeatmap()`, turning $O(N)$ linear scans through difficulty sets into instant $O(1)$ lookups.
+    * Reused cached `beatmapSet.Metadata.GetRomanisedStrings()` for `titleText` and `artistText`.
+  * In `PanelBeatmapSet.SpreadDisplay.cs`:
+    * In `updateBeatmapSet()`, allocated `new List<BeatmapInfo>(setBeatmaps.Count)` with exact initial capacity, eliminating list resizing allocations during ruleset filtering.
+  * In `PanelBeatmap.cs` & `PanelBeatmapStandalone.cs`:
+    * Updated `PrepareForUse()` to reuse `beatmap.Metadata.GetRomanisedStrings()` (`Title`, `Artist`, `MappedBy`), removing repeated localisable string allocations during carousel scrolling.
+

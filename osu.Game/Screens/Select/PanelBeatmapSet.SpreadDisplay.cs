@@ -127,7 +127,7 @@ namespace osu.Game.Screens.Select
                 var currentRuleset = ruleset.Value;
                 bool showConverted = showConvertedBeatmaps.Value;
 
-                var beatmaps = new List<BeatmapInfo>();
+                var beatmaps = new List<BeatmapInfo>(setBeatmaps.Count);
                 for (int i = 0; i < setBeatmaps.Count; i++)
                 {
                     var b = setBeatmaps[i];

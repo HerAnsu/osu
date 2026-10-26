@@ -237,8 +237,9 @@ namespace osu.Game.Screens.Select
 
             beatmapBackground.Beatmap = beatmaps.GetWorkingBeatmap(beatmap);
 
-            titleText.Text = new RomanisableString(beatmapSet.Metadata.TitleUnicode, beatmapSet.Metadata.Title);
-            artistText.Text = new RomanisableString(beatmapSet.Metadata.ArtistUnicode, beatmapSet.Metadata.Artist);
+            var strings = beatmapSet.Metadata.GetRomanisedStrings();
+            titleText.Text = strings.Title;
+            artistText.Text = strings.Artist;
             updateButton.BeatmapSet = beatmapSet;
             statusPill.Status = beatmap.Status;
 
@@ -247,7 +248,7 @@ namespace osu.Game.Screens.Select
 
             localRank.Beatmap = beatmap;
             difficultyText.Text = beatmap.DifficultyName;
-            authorText.Text = BeatmapsetsStrings.ShowDetailsMappedBy(beatmap.Metadata.Author.Username);
+            authorText.Text = strings.MappedBy;
 
             starRatingDisplay.Current.Value = new StarDifficulty(beatmap.StarRating, 0);
             spreadDisplay.StarDifficulty.Value = new StarDifficulty(beatmap.StarRating, 0);
