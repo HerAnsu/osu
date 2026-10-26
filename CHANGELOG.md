@@ -1022,3 +1022,20 @@ ull or throws unexpected cancellations to synchronous callers.
     * Replaced `retries.Zip(fails, (r, f) => r + f).ToArray()`, `total.DefaultIfEmpty(0).Max()`, and dual `Select().ToArray()` LINQ allocations in `Data` setter with stack-allocated `Span<int> total = stackalloc int[length]`, a single-pass loop computing sums and finding `maximum`, and direct array assignments with `invMax` multiplication.
     * In `GraphDrawable`: Added `isAnimating` sleep tracking and sub-pixel snap threshold `MathF.Abs(current - target) < 0.0005f`. Once bars reach target height, animation immediately transitions to sleep, completely bypassing per-frame loops of 100 transcendental `Interpolation.DampContinuously` calculations and stopping redundant `Invalidate(Invalidation.DrawNode)` calls every frame.
     * Removed `using System.Linq;`.
+* **[`PanelBeatmap.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmap.cs)**, **[`PanelBeatmapStandalone.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapStandalone.cs)** & **[`PanelBeatmapStandalone.SpreadDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelBeatmapStandalone.SpreadDisplay.cs)**: Song Select Beatmap Panels Per-Frame Math Elimination, Variant String Caching & Pool Lifecycle Hardening:
+  * In `PanelBeatmap.cs`:
+    * Eliminated per-frame division `1 / starRatingDisplay.Scale.X` and redundant `MarginPadding` struct allocations in `Update()`, caching `lastHasRank` and only updating `mainFill.Margin` when local rank presence changes.
+    * Implemented `GetCachedVariantString(LocalisableString)` caching formatted variant labels (e.g. `[4K] `, `[7K] `) across both difficulty panel types, completely eliminating `LocalisableString.Interpolate` allocations during beatmap and mod switches.
+    * Replaced LINQ `GameplayVariants.Count() > 1` with a zero-allocation `hasMultipleVariants` helper using `ICollection<int>` count or early-breaking 2-step iteration.
+    * In `FreeAfterUse()`, added `starCounter.StopAnimation()` to clear and finalize transforms before returning to pool, avoiding orphaned animations when recycled.
+    * In `ContextMenuItems`, pre-sized list capacity and eliminated redundant delegate allocations.
+    * Removed `using System.Linq;`.
+  * In `PanelBeatmapStandalone.cs`:
+    * Replaced per-frame `mainFill.Margin` recalculations with `lastHasRank` change tracking.
+    * Replaced `keyCountText.Text = LocalisableString.Interpolate(...)` with cached singleton variant lookups from `PanelBeatmap.GetCachedVariantString`.
+    * Replaced `GameplayVariants.Count() > 1` with `hasMultipleVariants` helper.
+    * Pre-sized list capacity in `ContextMenuItems`.
+    * Removed `using System.Linq;`.
+  * In `PanelBeatmapStandalone.SpreadDisplay.cs`:
+    * Implemented static `cached_plus_counts = new string[101]` for counts `+0`..`+100`, eliminating string allocations during beatmap spread updates.
+    * Removed `using System.Linq;`.

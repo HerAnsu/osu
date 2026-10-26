@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -25,6 +24,22 @@ namespace osu.Game.Screens.Select
     {
         public partial class SpreadDisplay : OsuAnimatedButton
         {
+            private static readonly string[] cached_plus_counts = new string[101];
+
+            static SpreadDisplay()
+            {
+                for (int i = 0; i <= 100; i++)
+                    cached_plus_counts[i] = $"+{i}";
+            }
+
+            private static string formatPlusCount(int count)
+            {
+                if ((uint)count < (uint)cached_plus_counts.Length)
+                    return cached_plus_counts[count];
+
+                return $"+{count}";
+            }
+
             public Bindable<BeatmapInfo?> Beatmap { get; } = new Bindable<BeatmapInfo?>();
             public Bindable<StarDifficulty> StarDifficulty { get; } = new Bindable<StarDifficulty>();
             public BindableBool Selected { get; } = new BindableBool();
@@ -249,7 +264,7 @@ namespace osu.Game.Screens.Select
 
                 int countNotShown = otherStarDifficulties.Count - (preceding.Count + succeeding.Count);
                 countText.Alpha = countNotShown > 0 ? 1 : 0;
-                countText.Text = $@"+{countNotShown}";
+                countText.Text = formatPlusCount(countNotShown);
 
                 if (startIndex > 0)
                 {

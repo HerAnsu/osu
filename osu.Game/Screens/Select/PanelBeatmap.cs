@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -192,6 +191,28 @@ namespace osu.Game.Screens.Select
             };
         }
 
+        private static readonly Dictionary<LocalisableString, LocalisableString> cached_variant_strings = new Dictionary<LocalisableString, LocalisableString>();
+
+        public static LocalisableString GetCachedVariantString(LocalisableString variantName)
+        {
+            lock (cached_variant_strings)
+            {
+                if (!cached_variant_strings.TryGetValue(variantName, out var formatted))
+                    cached_variant_strings[variantName] = formatted = LocalisableString.Interpolate($"[{variantName}] ");
+
+                return formatted;
+            }
+        }
+
+        private static bool hasMultipleVariants(Ruleset ruleset)
+        {
+            if (ruleset.GameplayVariants is ICollection<int> col)
+                return col.Count > 1;
+
+            using var enumerator = ruleset.GameplayVariants.GetEnumerator();
+            return enumerator.MoveNext() && enumerator.MoveNext();
+        }
+
         private string? currentRulesetShortName;
         private bool currentRulesetHasMultipleVariants;
 
@@ -202,12 +223,12 @@ namespace osu.Game.Screens.Select
             ruleset.BindValueChanged(r =>
             {
                 var instance = r.NewValue?.GetCachedInstance();
-                currentRulesetHasMultipleVariants = instance != null && instance.GameplayVariants.Count() > 1;
+                currentRulesetHasMultipleVariants = instance != null && hasMultipleVariants(instance);
                 updateKeyCount();
             });
 
             var initialInstance = ruleset.Value?.GetCachedInstance();
-            currentRulesetHasMultipleVariants = initialInstance != null && initialInstance.GameplayVariants.Count() > 1;
+            currentRulesetHasMultipleVariants = initialInstance != null && hasMultipleVariants(initialInstance);
 
             mods.BindValueChanged(_ => updateKeyCount(), true);
         }
@@ -250,6 +271,8 @@ namespace osu.Game.Screens.Select
             return ruleset.CreateIcon();
         }
 
+        private bool? lastHasRank;
+
         protected override void FreeAfterUse()
         {
             base.FreeAfterUse();
@@ -259,6 +282,9 @@ namespace osu.Game.Screens.Select
 
             starDifficultyCancellationSource?.Cancel();
             starDifficultyCancellationSource = null;
+
+            lastHasRank = null;
+            starCounter.StopAnimation();
         }
 
         private void computeStarRating()
@@ -293,9 +319,13 @@ namespace osu.Game.Screens.Select
 
             // Dirty hack to make sure we don't take up spacing in parent fill flow when not displaying a rank.
             // I can't find a better way to do this.
-            float targetLeft = 1 / starRatingDisplay.Scale.X * (localRank.HasRank ? 0 : -3);
-            if (mainFill.Margin.Left != targetLeft)
+            bool hasRank = localRank.HasRank;
+            if (hasRank != lastHasRank)
+            {
+                lastHasRank = hasRank;
+                float targetLeft = hasRank ? 0 : -3f / starRatingDisplay.Scale.X;
                 mainFill.Margin = new MarginPadding { Left = targetLeft };
+            }
 
             var diffColour = starRatingDisplay.DisplayedDifficultyColour;
 
@@ -334,20 +364,19 @@ namespace osu.Game.Screens.Select
             var variantName = rulesetInstance.GetVariantName(variant);
 
             variantText.Alpha = 1;
-            variantText.Text = LocalisableString.Interpolate($"[{variantName}] ");
+            variantText.Text = GetCachedVariantString(variantName);
         }
 
         public override MenuItem[] ContextMenuItems
         {
             get
             {
-                if (Item == null)
+                if (Item == null || songSelect == null)
                     return Array.Empty<MenuItem>();
 
-                List<MenuItem> items = new List<MenuItem>();
-
-                if (songSelect != null)
-                    items.AddRange(songSelect.GetForwardActions(beatmap));
+                List<MenuItem> items = new List<MenuItem>(8);
+                foreach (var action in songSelect.GetForwardActions(beatmap))
+                    items.Add(action);
 
                 return items.ToArray();
             }
