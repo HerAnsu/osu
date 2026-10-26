@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Extensions.Color4Extensions;
@@ -94,9 +93,39 @@ namespace osu.Game.Screens.Select
         private static readonly Color4 personal_best_gradient_left = Color4Extensions.FromHex("#66FFCC");
         private static readonly Color4 personal_best_gradient_right = Color4Extensions.FromHex("#51A388");
 
+        private static readonly MarginPadding positional_input_margin = new MarginPadding { Vertical = BeatmapLeaderboardWedge.SPACING_BETWEEN_SCORES / 2f };
+        private static readonly LocalisableString header_combo = BeatmapsetsStrings.ShowScoreboardHeadersCombo.ToUpper();
+        private static readonly LocalisableString header_accuracy = BeatmapsetsStrings.ShowScoreboardHeadersAccuracy.ToUpper();
+        private static readonly ColourInfo cover_background_gradient = ColourInfo.GradientHorizontal(Colour4.White.Opacity(0.5f), Colour4.FromHex(@"222A27").Opacity(1));
+
+        private static readonly string[] cached_rank_strings = new string[101];
+
+        static BeatmapLeaderboardScore()
+        {
+            for (int i = 1; i <= 100; i++)
+                cached_rank_strings[i] = $"#{i}";
+        }
+
+        private static string formatRankText(int? rank)
+        {
+            if (rank == null)
+                return "-";
+
+            int val = rank.Value;
+            if ((uint)val <= 100 && val > 0)
+                return cached_rank_strings[val];
+
+            return $"#{val.FormatRank()}";
+        }
+
         private Colour4 foregroundColour;
+        private Colour4 foregroundHoverColour;
         private Colour4 backgroundColour;
+        private Colour4 backgroundHoverColour;
         private ColourInfo totalScoreBackgroundGradient;
+        private ColourInfo totalScoreHoverGradient;
+        private ColourInfo highlightNormalColour;
+        private ColourInfo highlightHoverColour;
 
         private IBindable<ScoringMode> scoringMode { get; set; } = null!;
 
@@ -118,13 +147,12 @@ namespace osu.Game.Screens.Select
         private Container rankLabelOverlay = null!;
 
         private readonly bool sheared;
+        private readonly Vector2 invertedShear;
+        private bool modsLoaded;
 
         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos)
         {
-            var inputRectangle = DrawRectangle;
-
-            inputRectangle = inputRectangle.Inflate(new MarginPadding { Vertical = BeatmapLeaderboardWedge.SPACING_BETWEEN_SCORES / 2 });
-
+            var inputRectangle = DrawRectangle.Inflate(positional_input_margin);
             return inputRectangle.Contains(ToLocalSpace(screenSpacePos));
         }
 
@@ -133,6 +161,7 @@ namespace osu.Game.Screens.Select
             Score = score;
 
             this.sheared = sheared;
+            invertedShear = sheared ? -OsuGame.SHEAR : Vector2.Zero;
 
             Shear = sheared ? OsuGame.SHEAR : Vector2.Zero;
             RelativeSizeAxes = Axes.X;
@@ -143,8 +172,25 @@ namespace osu.Game.Screens.Select
         private void load()
         {
             foregroundColour = colourProvider.Background5;
+            foregroundHoverColour = foregroundColour.Lighten(0.2f);
+
             backgroundColour = colourProvider.Background3;
-            totalScoreBackgroundGradient = ColourInfo.GradientHorizontal(backgroundColour.Opacity(0), backgroundColour);
+            backgroundHoverColour = backgroundColour.Lighten(0.2f);
+
+            var backgroundTransparent = backgroundColour.Opacity(0);
+            totalScoreBackgroundGradient = ColourInfo.GradientHorizontal(backgroundTransparent, backgroundColour);
+            totalScoreHoverGradient = ColourInfo.GradientHorizontal(backgroundTransparent.Lighten(0.2f), backgroundColour.Lighten(0.2f));
+
+            highlightNormalColour = getHighlightColour(Highlight, 0);
+            highlightHoverColour = getHighlightColour(Highlight, 0.2f);
+
+            var rankColour = OsuColour.ForRank(Score.Rank);
+            var rankColourDarkened = rankColour.Darken(0.2f);
+            var rankColourSemiTransparent = rankColour.Opacity(0.5f);
+
+            var rightBoxGradient = ColourInfo.GradientHorizontal(backgroundTransparent, rankColour);
+            var trianglesGradient = ColourInfo.GradientHorizontal(backgroundTransparent, rankColourDarkened);
+            var totalScoreRankGradient = ColourInfo.GradientHorizontal(backgroundTransparent, rankColourSemiTransparent);
 
             Child = new Container
             {
@@ -170,7 +216,7 @@ namespace osu.Game.Screens.Select
                                 RelativeSizeAxes = Axes.Both,
                                 Padding = new MarginPadding { Right = -10f },
                                 Alpha = Highlight != null ? 1 : 0,
-                                Colour = getHighlightColour(Highlight),
+                                Colour = highlightNormalColour,
                                 Child = new Box { RelativeSizeAxes = Axes.Both },
                             },
                             new RankLabel(Rank, sheared, darkText: Highlight == HighlightType.Own)
@@ -200,10 +246,10 @@ namespace osu.Game.Screens.Select
                                 {
                                     RelativeSizeAxes = Axes.Both,
                                     Model = Score.User,
-                                    Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
+                                    Shear = invertedShear,
                                     Anchor = Anchor.BottomLeft,
                                     Origin = Anchor.BottomLeft,
-                                    Colour = ColourInfo.GradientHorizontal(Colour4.White.Opacity(0.5f), Colour4.FromHex(@"222A27").Opacity(1)),
+                                    Colour = cover_background_gradient,
                                 },
                                 new GridContainer
                                 {
@@ -230,7 +276,7 @@ namespace osu.Game.Screens.Select
                                                         Anchor = Anchor.Centre,
                                                         Origin = Anchor.Centre,
                                                         Scale = new Vector2(1.1f),
-                                                        Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
+                                                        Shear = invertedShear,
                                                         RelativeSizeAxes = Axes.Both,
                                                     })
                                                     {
@@ -270,7 +316,7 @@ namespace osu.Game.Screens.Select
                                                 {
                                                     new FillFlowContainer
                                                     {
-                                                        Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
+                                                        Shear = invertedShear,
                                                         Direction = FillDirection.Horizontal,
                                                         Spacing = new Vector2(5),
                                                         AutoSizeAxes = Axes.Both,
@@ -301,7 +347,7 @@ namespace osu.Game.Screens.Select
                                                     new TruncatingSpriteText
                                                     {
                                                         RelativeSizeAxes = Axes.X,
-                                                        Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
+                                                        Shear = invertedShear,
                                                         Text = Score.User.Username,
                                                         Font = OsuFont.Style.Heading2,
                                                     }
@@ -317,16 +363,16 @@ namespace osu.Game.Screens.Select
                                                     Name = @"Statistics container",
                                                     Padding = new MarginPadding { Right = 10 },
                                                     Spacing = new Vector2(20, 0),
-                                                    Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
+                                                    Shear = invertedShear,
                                                     Anchor = Anchor.CentreRight,
                                                     Origin = Anchor.CentreRight,
                                                     AutoSizeAxes = Axes.Both,
                                                     Direction = FillDirection.Horizontal,
                                                     Children = new Drawable[]
                                                     {
-                                                        new ScoreComponentLabel(BeatmapsetsStrings.ShowScoreboardHeadersCombo.ToUpper(), $"{Score.MaxCombo}x",
+                                                        new ScoreComponentLabel(header_combo, $"{Score.MaxCombo}x",
                                                             Score.IsPerfect(), 60),
-                                                        new ScoreComponentLabel(BeatmapsetsStrings.ShowScoreboardHeadersAccuracy.ToUpper(), Score.DisplayAccuracy, Score.Accuracy == 1,
+                                                        new ScoreComponentLabel(header_accuracy, Score.DisplayAccuracy, Score.Accuracy == 1,
                                                             55),
                                                     },
                                                     Alpha = 0,
@@ -358,7 +404,7 @@ namespace osu.Game.Screens.Select
                                     Child = new Box
                                     {
                                         RelativeSizeAxes = Axes.Both,
-                                        Colour = ColourInfo.GradientHorizontal(backgroundColour.Opacity(0), OsuColour.ForRank(Score.Rank)),
+                                        Colour = rightBoxGradient,
                                     },
                                 },
                                 new Box
@@ -367,21 +413,21 @@ namespace osu.Game.Screens.Select
                                     Width = grade_width,
                                     Anchor = Anchor.TopRight,
                                     Origin = Anchor.TopRight,
-                                    Colour = OsuColour.ForRank(Score.Rank),
+                                    Colour = rankColour,
                                 },
                                 new TrianglesV2
                                 {
-                                    Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
+                                    Shear = invertedShear,
                                     RelativeSizeAxes = Axes.Both,
                                     Anchor = Anchor.TopRight,
                                     Origin = Anchor.TopRight,
                                     SpawnRatio = 2,
                                     Velocity = 0.7f,
-                                    Colour = ColourInfo.GradientHorizontal(backgroundColour.Opacity(0), OsuColour.ForRank(Score.Rank).Darken(0.2f)),
+                                    Colour = trianglesGradient,
                                 },
                                 new Container
                                 {
-                                    Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
+                                    Shear = invertedShear,
                                     Anchor = Anchor.CentreRight,
                                     Origin = Anchor.CentreRight,
                                     RelativeSizeAxes = Axes.Y,
@@ -421,7 +467,7 @@ namespace osu.Game.Screens.Select
                                             new Box
                                             {
                                                 RelativeSizeAxes = Axes.Both,
-                                                Colour = ColourInfo.GradientHorizontal(backgroundColour.Opacity(0), OsuColour.ForRank(Score.Rank).Opacity(0.5f)),
+                                                Colour = totalScoreRankGradient,
                                             },
                                             new FillFlowContainer
                                             {
@@ -441,7 +487,7 @@ namespace osu.Game.Screens.Select
                                                         Current = scoreManager.GetBindableTotalScoreString(Score),
                                                         Spacing = new Vector2(-1.5f),
                                                         Font = OsuFont.Style.Subtitle.With(weight: FontWeight.Light, fixedWidth: true),
-                                                        Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
+                                                        Shear = invertedShear,
                                                     },
                                                     modsContainer = new FillFlowContainer<Drawable>
                                                     {
@@ -450,7 +496,7 @@ namespace osu.Game.Screens.Select
                                                         AutoSizeAxes = Axes.Both,
                                                         Direction = FillDirection.Horizontal,
                                                         Spacing = new Vector2(-10, 0),
-                                                        Shear = sheared ? -OsuGame.SHEAR : Vector2.Zero,
+                                                        Shear = invertedShear,
                                                     },
                                                 }
                                             }
@@ -462,8 +508,10 @@ namespace osu.Game.Screens.Select
                     }
                 }
             };
-            innerAvatar.OnLoadComplete += d => d.FadeInFromZero(200);
+            innerAvatar.OnLoadComplete += fadeInAvatar;
         }
+
+        private static void fadeInAvatar(Drawable d) => d.FadeInFromZero(200);
 
         private ColourInfo getHighlightColour(HighlightType? highlightType, float lightenAmount = 0)
         {
@@ -504,11 +552,17 @@ namespace osu.Game.Screens.Select
 
         private void updateModDisplay()
         {
-            if (Score.Mods.Length > 0)
+            if (modsLoaded)
+                return;
+
+            modsLoaded = true;
+
+            var mods = Score.Mods;
+            if (mods.Length > 0)
             {
                 modsContainer.Padding = new MarginPadding { Top = 4f };
-                var orderedMods = Score.Mods.AsOrdered();
-                var icons = new List<ModIcon>();
+                var orderedMods = mods.AsOrdered();
+                var icons = new List<ModIcon>(mods.Length);
                 foreach (var mod in orderedMods)
                 {
                     icons.Add(new ModIcon(mod)
@@ -521,12 +575,6 @@ namespace osu.Game.Screens.Select
                 modsContainer.Children = icons;
             }
         }
-
-        private (CaseTransformableString, LocalisableString DisplayAccuracy)[] getStatistics(ScoreInfo model) => new[]
-        {
-            (BeatmapsetsStrings.ShowScoreboardHeadersCombo.ToUpper(), $"{model.MaxCombo}x"),
-            (BeatmapsetsStrings.ShowScoreboardHeadersAccuracy.ToUpper(), model.DisplayAccuracy),
-        };
 
         protected override bool OnHover(HoverEvent e)
         {
@@ -542,12 +590,10 @@ namespace osu.Game.Screens.Select
 
         private void updateState()
         {
-            var lightenedGradient = ColourInfo.GradientHorizontal(backgroundColour.Opacity(0).Lighten(0.2f), backgroundColour.Lighten(0.2f));
-
-            foreground.FadeColour(IsHovered ? foregroundColour.Lighten(0.2f) : foregroundColour, transition_duration, Easing.OutQuint);
-            background.FadeColour(IsHovered ? backgroundColour.Lighten(0.2f) : backgroundColour, transition_duration, Easing.OutQuint);
-            totalScoreBackground.FadeColour(IsHovered ? lightenedGradient : totalScoreBackgroundGradient, transition_duration, Easing.OutQuint);
-            highlightGradient.FadeColour(getHighlightColour(Highlight, IsHovered ? 0.2f : 0), transition_duration, Easing.OutQuint);
+            foreground.FadeColour(IsHovered ? foregroundHoverColour : foregroundColour, transition_duration, Easing.OutQuint);
+            background.FadeColour(IsHovered ? backgroundHoverColour : backgroundColour, transition_duration, Easing.OutQuint);
+            totalScoreBackground.FadeColour(IsHovered ? totalScoreHoverGradient : totalScoreBackgroundGradient, transition_duration, Easing.OutQuint);
+            highlightGradient.FadeColour(IsHovered ? highlightHoverColour : highlightNormalColour, transition_duration, Easing.OutQuint);
 
             if (IsHovered && currentMode != DisplayMode.Full)
                 rankLabelOverlay.FadeIn(transition_duration, Easing.OutQuint);
@@ -561,6 +607,8 @@ namespace osu.Game.Screens.Select
 
         private DisplayMode? currentMode;
         private float lastDrawWidth = -1;
+        private float lastLeftPadding = -1;
+        private float lastRightPadding = -1;
 
         protected override void Update()
         {
@@ -579,8 +627,11 @@ namespace osu.Game.Screens.Select
             float leftPadding = rankLabelStandalone.DrawWidth;
             float rightPadding = rightContent.DrawWidth;
 
-            if (centreContent.Padding.Left != leftPadding || centreContent.Padding.Right != rightPadding)
+            if (lastLeftPadding != leftPadding || lastRightPadding != rightPadding)
             {
+                lastLeftPadding = leftPadding;
+                lastRightPadding = rightPadding;
+
                 centreContent.Padding = new MarginPadding
                 {
                     Left = leftPadding,
@@ -591,7 +642,44 @@ namespace osu.Game.Screens.Select
 
         private void updateDisplayMode(DisplayMode mode)
         {
-            double duration = currentMode == null ? 0 : transition_duration;
+            if (currentMode == null)
+            {
+                if (mode >= DisplayMode.Full)
+                {
+                    rankLabelStandalone.Alpha = 1f;
+                    rankLabelStandalone.Width = rank_label_width;
+                }
+                else
+                {
+                    rankLabelStandalone.Alpha = 0f;
+                    rankLabelStandalone.Width = 0f;
+                }
+
+                if (mode >= DisplayMode.Regular)
+                {
+                    statisticsContainer.Alpha = 1f;
+                    statisticsContainer.X = 0f;
+                    statisticsContainer.Direction = FillDirection.Horizontal;
+                    statisticsContainer.Scale = Vector2.One;
+                }
+                else if (mode >= DisplayMode.Compact)
+                {
+                    statisticsContainer.Alpha = 1f;
+                    statisticsContainer.X = 0f;
+                    statisticsContainer.Direction = FillDirection.Vertical;
+                    statisticsContainer.Scale = new Vector2(0.8f);
+                }
+                else
+                {
+                    statisticsContainer.Alpha = 0f;
+                    statisticsContainer.X = statisticsContainer.DrawWidth;
+                }
+
+                currentMode = mode;
+                return;
+            }
+
+            const double duration = transition_duration;
             if (mode >= DisplayMode.Full)
                 rankLabelStandalone.FadeIn(duration, Easing.OutQuint).ResizeWidthTo(rank_label_width, duration, Easing.OutQuint);
             else
@@ -640,10 +728,20 @@ namespace osu.Game.Screens.Select
                 List<MenuItem> items = new List<MenuItem>();
 
                 // system mods should never be copied across regardless of anything.
-                var copyableMods = Score.Mods.Where(m => IsValidMod.Invoke(m) && m.Type != ModType.System).ToArray();
+                var mods = Score.Mods;
+                var copyableMods = new List<Mod>(mods.Length);
+                for (int i = 0; i < mods.Length; i++)
+                {
+                    var m = mods[i];
+                    if (m.Type != ModType.System && IsValidMod.Invoke(m))
+                        copyableMods.Add(m);
+                }
 
-                if (copyableMods.Length > 0)
-                    items.Add(new OsuMenuItem(SongSelectStrings.UseTheseMods, MenuItemType.Highlighted, () => SelectedMods.Value = copyableMods));
+                if (copyableMods.Count > 0)
+                {
+                    var copyableModsArray = copyableMods.ToArray();
+                    items.Add(new OsuMenuItem(SongSelectStrings.UseTheseMods, MenuItemType.Highlighted, () => SelectedMods.Value = copyableModsArray));
+                }
 
                 if (Score.OnlineID > 0)
                     items.Add(new OsuMenuItem(CommonStrings.CopyLink, MenuItemType.Standard, () => game?.CopyToClipboard($@"{api.Endpoints.WebsiteUrl}/scores/{Score.OnlineID}")));
@@ -707,7 +805,7 @@ namespace osu.Game.Screens.Select
                 {
                     AutoSizeAxes = Axes.Both,
                     Direction = FillDirection.Vertical,
-                    Children = new[]
+                    Children = new Drawable[]
                     {
                         new OsuSpriteText
                         {
@@ -724,7 +822,7 @@ namespace osu.Game.Screens.Select
                             Font = OsuFont.Style.Body,
                             Colour = perfect ? colours.Lime1 : Color4.White,
                         },
-                        Empty().With(d => d.Width = minWidth),
+                        new Container { Width = minWidth },
                     }
                 };
             }
@@ -747,7 +845,7 @@ namespace osu.Game.Screens.Select
                     Anchor = Anchor.Centre,
                     Origin = Anchor.Centre,
                     Font = OsuFont.Style.Heading2,
-                    Text = rank != null ? $"#{rank.Value.FormatRank()}" : "-",
+                    Text = formatRankText(rank),
                     Shadow = !darkText,
                 };
             }

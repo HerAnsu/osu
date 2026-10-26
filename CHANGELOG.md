@@ -983,3 +983,23 @@ ull or throws unexpected cancellations to synchronous callers.
     * Added `onExpanded(bool animated = true)` with instant snapping in `PrepareForUse()` and `FreeAfterUse()` overrides with `FinishTransforms()`.
     * Added text assignment guards for `starRatingText.Text` and `countText.Text` to prevent redundant layout invalidation.
     * Cached `triggerClickAction` in `ContextMenuItems`.
+* **[`BeatmapLeaderboardScore.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapLeaderboardScore.cs)**: Song Select Leaderboard Score Optimization, Colour Caching, Input Inflation & Transform Elimination:
+  * Static Precomputations & Formatting Caches:
+    * Precomputed static `positional_input_margin = new MarginPadding { Vertical = SPACING_BETWEEN_SCORES / 2f }`, eliminating `new MarginPadding` allocations on every cursor move in `ReceivePositionalInputAt()`.
+    * Precomputed static `header_combo` and `header_accuracy` strings, eliminating repetitive `BeatmapsetsStrings...ToUpper()` case transformation wrapper allocations across all loaded scores.
+    * Cached static `cover_background_gradient`, eliminating redundant `ColourInfo.GradientHorizontal` computations on every score load.
+    * Implemented `cached_rank_strings = new string[101]` for ranks 1..100, providing zero-allocation singleton string reuse for both standalone and overlay rank labels across leaderboards.
+  * Colour & Gradient Precomputations:
+    * Precomputed and cached `foregroundHoverColour`, `backgroundHoverColour`, `totalScoreBackgroundGradient`, `totalScoreHoverGradient`, `highlightNormalColour`, and `highlightHoverColour` in `load()`.
+    * Precalculated rank colors and gradients (`rightBoxGradient`, `trianglesGradient`, `totalScoreRankGradient`), eliminating 4 calls to `OsuColour.ForRank()` and redundant opacity transformations per score.
+    * In `updateState()`, eliminated all color arithmetic, opacity computations, and gradient instantiations upon hover and hover loss.
+  * Initial Layout & Transform Elimination:
+    * In `updateDisplayMode()`, added instant value assignment branch when `currentMode == null` (`duration == 0`), directly setting properties (`Alpha`, `Width`, `X`, `Scale`, `Direction`) and bypassing the creation and queueing of 6 `Transform` objects per score on initial display (300 transforms saved for a 50-score leaderboard).
+  * Per-Frame Padding Check Optimization:
+    * In `Update()`, replaced reading and copying the `MarginPadding` struct (`centreContent.Padding.Left` and `.Right`) with checking cached primitive floats `lastLeftPadding` and `lastRightPadding`.
+  * Mod Icons & Lambda Allocations:
+    * Added `modsLoaded` guard in `updateModDisplay()`, avoiding wiping and regenerating mod icons when scoring mode changes. Pre-sized `new List<ModIcon>(mods.Length)` to avoid list resizes.
+    * Replaced `Empty().With(d => d.Width = minWidth)` lambda allocation in `ScoreComponentLabel` with `new Container { Width = minWidth }`.
+    * In `ContextMenuItems`, replaced LINQ `Score.Mods.Where(...).ToArray()` with direct loop filtration.
+    * Replaced `d => d.FadeInFromZero(200)` lambda in avatar load with static method group `fadeInAvatar`.
+    * Removed unused dead code `getStatistics()`.
