@@ -161,9 +161,17 @@ namespace osu.Game.Screens.Select
                 contentDate.Date = date;
             }
 
+            private void clearExceptTags()
+            {
+                contentText.Text = string.Empty;
+                contentLinkText.Text = string.Empty;
+                contentDate.Hide();
+                contentLoading.Hide();
+            }
+
             private void setTags(string[] tags, Action<string> searchAction)
             {
-                clear();
+                clearExceptTags();
 
                 contentTags.PerformSearch = searchAction;
                 contentTags.Tags = tags;

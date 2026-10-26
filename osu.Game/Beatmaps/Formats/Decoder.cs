@@ -73,23 +73,25 @@ namespace osu.Game.Beatmaps.Formats
                 throw new IOException(@"Unknown decoder type");
 
             // start off with the first line of the file
-            string? line = stream.PeekLine()?.Trim();
+            string? line = stream.PeekLine();
 
-            while (line != null && line.Length == 0)
+            while (line != null && line.AsSpan().Trim().IsEmpty)
             {
                 // consume the previously peeked empty line and advance to the next one
                 stream.ReadLine();
-                line = stream.PeekLine()?.Trim();
+                line = stream.PeekLine();
             }
 
             if (line == null)
                 throw new IOException("Unknown file format (no content)");
 
+            line = line.Trim();
+
             Func<string, Decoder>? decoder = null;
 
             foreach (var (key, value) in typedDecoders)
             {
-                if (line.StartsWith(key, StringComparison.InvariantCulture))
+                if (line.StartsWith(key, StringComparison.Ordinal))
                 {
                     decoder = value;
                     break;

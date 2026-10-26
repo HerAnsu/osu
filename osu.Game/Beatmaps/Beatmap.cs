@@ -16,7 +16,7 @@ using osuTK;
 
 namespace osu.Game.Beatmaps
 {
-    public class Beatmap<T> : IBeatmap<T>, IHitObjectSpanProvider
+    public class Beatmap<T> : IBeatmap<T>, IHitObjectSpanProvider, IBeatmapDrainLengthCache
         where T : HitObject
     {
         private BeatmapDifficulty difficulty = new BeatmapDifficulty();
@@ -63,9 +63,29 @@ namespace osu.Game.Beatmaps
         [JsonIgnore]
         public BeatmapMetadata Metadata => BeatmapInfo.Metadata;
 
-        public ControlPointInfo ControlPointInfo { get; set; } = new ControlPointInfo();
+        private ControlPointInfo controlPointInfo = new ControlPointInfo();
 
-        public SortedList<BreakPeriod> Breaks { get; set; } = new SortedList<BreakPeriod>(Comparer<BreakPeriod>.Default);
+        public ControlPointInfo ControlPointInfo
+        {
+            get => controlPointInfo;
+            set
+            {
+                controlPointInfo = value;
+                cachedMostCommonBeatLength = null;
+            }
+        }
+
+        private SortedList<BreakPeriod> breaks = new SortedList<BreakPeriod>(Comparer<BreakPeriod>.Default);
+
+        public SortedList<BreakPeriod> Breaks
+        {
+            get => breaks;
+            set
+            {
+                breaks = value;
+                cachedDrainLength = null;
+            }
+        }
 
         [JsonIgnore]
         public double TotalBreakTime
@@ -80,8 +100,19 @@ namespace osu.Game.Beatmaps
             }
         }
 
+        private List<T> hitObjects = new List<T>();
+
         [JsonConverter(typeof(TypedListConverter<HitObject>))]
-        public List<T> HitObjects { get; set; } = new List<T>();
+        public List<T> HitObjects
+        {
+            get => hitObjects;
+            set
+            {
+                hitObjects = value;
+                cachedDrainLength = null;
+                cachedMostCommonBeatLength = null;
+            }
+        }
 
         IReadOnlyList<T> IBeatmap<T>.HitObjects => HitObjects;
 
@@ -89,7 +120,41 @@ namespace osu.Game.Beatmaps
 
         public virtual IEnumerable<BeatmapStatistic> GetStatistics() => Enumerable.Empty<BeatmapStatistic>();
 
+        private double? cachedDrainLength;
+
+        public double CalculateDrainLength()
+        {
+            if (cachedDrainLength.HasValue)
+                return cachedDrainLength.Value;
+
+            var span = CollectionsMarshal.AsSpan(HitObjects);
+            if (span.Length == 0)
+                return (cachedDrainLength = 0).Value;
+
+            double firstObjectTime = span[0].StartTime;
+            double lastObjectTime = double.MinValue;
+            for (int i = 0; i < span.Length; i++)
+            {
+                double endTime = span[i].GetEndTime();
+                if (endTime > lastObjectTime)
+                    lastObjectTime = endTime;
+            }
+
+            double playableLength = lastObjectTime - firstObjectTime;
+            return (cachedDrainLength = Math.Max(playableLength - TotalBreakTime, 0)).Value;
+        }
+
+        private double? cachedMostCommonBeatLength;
+
         public double GetMostCommonBeatLength()
+        {
+            if (cachedMostCommonBeatLength.HasValue)
+                return cachedMostCommonBeatLength.Value;
+
+            return (cachedMostCommonBeatLength = calculateMostCommonBeatLength()).Value;
+        }
+
+        private double calculateMostCommonBeatLength()
         {
             var timingPoints = ControlPointInfo.TimingPoints;
             int count = timingPoints.Count;

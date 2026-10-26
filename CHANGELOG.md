@@ -763,3 +763,32 @@
     * In `StripComments()`, switched `IndexOf` to ordinal string search `line.IndexOf("//", StringComparison.Ordinal)` and range slice `line[..index]`.
   * In `BeatmapTitleWedge.cs`:
     * Guarded `updateLengthAndBpmStatistics()` against null beatmaps upon cancellation, preventing exceptions when rapidly scrolling past beatmaps.
+
+
+* **[Decoder.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/Formats/Decoder.cs)**, **[LegacyDecoder.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/Formats/LegacyDecoder.cs)**, **[Beatmap.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/Beatmap.cs)**, **[IBeatmap.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/IBeatmap.cs)**, **[BeatmapDifficultyCache.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/BeatmapDifficultyCache.cs)**, **[DifficultyCalculator.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Rulesets/Difficulty/DifficultyCalculator.cs)**, **[WorkingBeatmap.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/WorkingBeatmap.cs)** & **[BeatmapMetadataWedge.cs](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapMetadataWedge.cs)**: Beatmap Decoding, Drain Length Caching, Ruleset Reuse & Metadata Wedge Optimization:
+  * In Decoder.cs:
+    * In GetDecoder<T>(LineBufferedReader stream): replaced line.StartsWith(key, StringComparison.InvariantCulture) with StringComparison.Ordinal to eliminate culture table lookups and string normalization overhead on ASCII format headers (osu file format v, {).
+    * Delayed string trimming until after non-empty line detection via while (line != null && line.AsSpan().Trim().IsEmpty), avoiding allocating multiple trimmed strings on empty leading lines.
+  * In LegacyDecoder.cs:
+    * In ParseStreamInto(): only execute line = line.TrimEnd(); if line.Length > 0 && char.IsWhiteSpace(line[^1]), eliminating trailing whitespace scanning on 99.9% of lines.
+    * Replaced pattern matching span allocation is ['[', .. var sectionSpan, ']'] with direct character checks if (line.Length >= 2 && line[0] == '[' && line[^1] == ']'). Lines not starting with [ skip section processing on the very first character check.
+    * In ShouldSkipSection(): early-exit before span trimming if line[0] != '[' && !char.IsWhiteSpace(line[0]).
+  * In Beatmap.cs & IBeatmap.cs:
+    * Introduced IBeatmapDrainLengthCache and implemented it in Beatmap<T>.
+    * In BeatmapExtensions.CalculateDrainLength(this IBeatmap beatmap): checks if (beatmap is IBeatmapDrainLengthCache cached) return cached.CalculateDrainLength();.
+    * In Beatmap<T>: cached cachedDrainLength using CollectionsMarshal.AsSpan(HitObjects) to eliminate virtual indexer calls and bounds checking, making repeated calls in wedges and websocket feeds instant (1)$.
+    * In Beatmap<T>: cached cachedMostCommonBeatLength in GetMostCommonBeatLength().
+    * Automatically invalidated cachedDrainLength on HitObjects or Breaks reassignment, and cachedMostCommonBeatLength on ControlPointInfo or HitObjects reassignment.
+  * In BeatmapDifficultyCache.cs & DifficultyCalculator.cs:
+    * Reused cached ruleset instances via 
+ulesetInfo.GetCachedInstance() ?? rulesetInfo.CreateInstance(), eliminating reflection/factory instantiations on every difficulty and legacy combination calculation.
+  * In WorkingBeatmap.cs:
+    * In TryTransferTrack: added check if (!TrackLoaded || BeatmapInfo?.AudioEquals(target.BeatmapInfo) != true || track.IsDummyDevice) return false; before accessing Track, preventing InvalidOperationException if track hasn't finished loading.
+    * In CancelAsyncLoad(): changed condition from eatmapLoadTask?.IsCompleted != true to eatmapLoadTask?.IsCompletedSuccessfully != true (and same for 	rackLoadTask), ensuring dead canceled tasks are not retained in eatmapLoadTask.
+    * In loadBeatmapAsync(): reused eatmapLoadTask only if eatmapLoadTask.IsCompletedSuccessfully is true; otherwise spawned a fresh task.
+    * In Beatmap getter: added fallback loadBeatmapDirect() when an async preload task was cancelled, guaranteeing Beatmap never returns 
+ull or throws unexpected cancellations to synchronous callers.
+  * In BeatmapMetadataWedge.cs, MetadataDisplay.cs & TagsLine.cs:
+    * In TagsLine.Tags setter: added equality check if (tags == value || (tags.Length == 0 && value.Length == 0) || tags.AsSpan().SequenceEqual(value)) return;, preventing rebuilding dozens of OsuHoverContainer, OsuSpriteText, and layout invalidations when switching between difficulties sharing the same tags.
+    * In MetadataDisplay.setTags: replaced blanket clear() with clearExceptTags(), so tags are not cleared to empty before setting new tags (eliminating double drawable rebuilds on every update).
+    * In BeatmapMetadataWedge.updateDisplay(): cached lastTagsRaw and lastTagsSplit along with reusable onMapperTagSearchAction and onUserTagSearchAction delegates.

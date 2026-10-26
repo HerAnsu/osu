@@ -52,6 +52,9 @@ namespace osu.Game.Beatmaps.Formats
 
                 if (ShouldSkipSection(section))
                 {
+                    if (line.Length > 0 && line[0] != '[' && !char.IsWhiteSpace(line[0]))
+                        continue;
+
                     ReadOnlySpan<char> trimmedStart = line.AsSpan().TrimStart();
                     if (!trimmedStart.StartsWith('['))
                         continue;
@@ -63,10 +66,12 @@ namespace osu.Game.Beatmaps.Formats
                     line = StripComments(line);
                 }
 
-                line = line.TrimEnd();
+                if (line.Length > 0 && char.IsWhiteSpace(line[^1]))
+                    line = line.TrimEnd();
 
-                if (line.AsSpan() is ['[', .. var sectionSpan, ']'])
+                if (line.Length >= 2 && line[0] == '[' && line[^1] == ']')
                 {
+                    var sectionSpan = line.AsSpan(1, line.Length - 2);
                     if (!parseSection(sectionSpan, out section))
                         Logger.Log($"Unknown section \"{line}\" in \"{output}\"");
 

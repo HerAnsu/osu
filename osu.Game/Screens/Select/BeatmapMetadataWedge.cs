@@ -36,6 +36,11 @@ namespace osu.Game.Screens.Select
         private MetadataDisplay submitted = null!;
         private MetadataDisplay ranked = null!;
 
+        private string? lastTagsRaw;
+        private string[]? lastTagsSplit;
+        private Action<string>? onMapperTagSearchAction;
+        private Action<string>? onUserTagSearchAction;
+
         private Drawable ratingsWedge = null!;
         private SuccessRateDisplay successRateDisplay = null!;
         private UserRatingDisplay userRatingDisplay = null!;
@@ -388,9 +393,22 @@ namespace osu.Game.Screens.Select
                 source.Data = ("-", null);
 
             if (!string.IsNullOrEmpty(metadata.Tags))
-                mapperTags.Tags = (metadata.Tags.Split(' ', StringSplitOptions.RemoveEmptyEntries), t => songSelect?.AddToSearch(t));
+            {
+                if (lastTagsRaw != metadata.Tags)
+                {
+                    lastTagsRaw = metadata.Tags;
+                    lastTagsSplit = metadata.Tags.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                }
+
+                onMapperTagSearchAction ??= t => songSelect?.AddToSearch(t);
+                mapperTags.Tags = (lastTagsSplit!, onMapperTagSearchAction);
+            }
             else
-                mapperTags.Tags = (Array.Empty<string>(), _ => { });
+            {
+                lastTagsRaw = null;
+                lastTagsSplit = null;
+                mapperTags.Tags = (Array.Empty<string>(), static _ => { });
+            }
 
             submitted.Date = beatmapSetInfo.DateSubmitted;
             ranked.Date = beatmapSetInfo.DateRanked;
@@ -471,7 +489,8 @@ namespace osu.Game.Screens.Select
                     }
 
                     userTags.FadeIn(transition_duration, Easing.OutQuint);
-                    userTags.Tags = (tags, tag => songSelect?.AddToSearch($@"tag=""{tag}""!"));
+                    onUserTagSearchAction ??= tag => songSelect?.AddToSearch($@"tag=""{tag}""!");
+                    userTags.Tags = (tags, onUserTagSearchAction);
                 });
             }, token);
         }

@@ -306,7 +306,7 @@ namespace osu.Game.Beatmaps
 
             try
             {
-                var ruleset = rulesetInfo.CreateInstance();
+                var ruleset = rulesetInfo.GetCachedInstance() ?? rulesetInfo.CreateInstance();
                 Debug.Assert(ruleset != null);
 
                 PlayableCachedWorkingBeatmap workingBeatmap = new PlayableCachedWorkingBeatmap(beatmapManager.GetWorkingBeatmap(key.BeatmapInfo));

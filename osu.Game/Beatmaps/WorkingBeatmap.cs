@@ -171,7 +171,7 @@ namespace osu.Game.Beatmaps
                 loadCancellationSource?.Cancel();
                 loadCancellationSource = new CancellationTokenSource();
 
-                if (beatmapLoadTask?.IsCompleted != true)
+                if (beatmapLoadTask?.IsCompletedSuccessfully != true)
                 {
                     beatmapLoadTask = null;
                     cachedBeatmap = null;
@@ -183,7 +183,7 @@ namespace osu.Game.Beatmaps
                 trackLoadCancellationSource?.Cancel();
                 trackLoadCancellationSource = null;
 
-                if (track == null && trackLoadTask?.IsCompleted != true)
+                if (track == null && trackLoadTask?.IsCompletedSuccessfully != true)
                 {
                     trackLoadTask = null;
                 }
@@ -262,11 +262,11 @@ namespace osu.Game.Beatmaps
         /// <returns>Whether the track has been transferred to the <paramref name="target"/>.</returns>
         public virtual bool TryTransferTrack([NotNull] WorkingBeatmap target)
         {
-            if (BeatmapInfo?.AudioEquals(target.BeatmapInfo) != true || Track.IsDummyDevice)
+            if (!TrackLoaded || BeatmapInfo?.AudioEquals(target.BeatmapInfo) != true || track.IsDummyDevice)
                 return false;
 
             target.CancelTrackAsyncLoad();
-            target.track = Track;
+            target.track = track;
             return true;
         }
 
@@ -330,25 +330,51 @@ namespace osu.Game.Beatmaps
                 {
                     return loadBeatmapAsync().GetResultSafely();
                 }
-                catch (AggregateException ae)
+                catch (AggregateException ae) when (ae.InnerExceptions.FirstOrDefault() is TaskCanceledException or OperationCanceledException)
                 {
-                    // This is the exception that is generally expected here, which occurs via natural cancellation of the asynchronous load
-                    if (ae.InnerExceptions.FirstOrDefault() is TaskCanceledException or OperationCanceledException)
-                        return null;
-
-                    Logger.Error(ae, $"Beatmap failed to load ({BeatmapInfo})");
-                    return null;
+                    return loadBeatmapDirect();
                 }
                 catch (OperationCanceledException)
                 {
-                    return null;
+                    return loadBeatmapDirect();
                 }
                 catch (Exception e)
                 {
                     Logger.Error(e, $"Beatmap failed to load ({BeatmapInfo})");
-                    return null;
+                    return loadBeatmapDirect();
                 }
             }
+        }
+
+        private IBeatmap loadBeatmapDirect()
+        {
+            lock (beatmapFetchLock)
+            {
+                if (cachedBeatmap != null)
+                    return cachedBeatmap;
+
+                var b = GetBeatmap() ?? new Beatmap();
+                populateBeatmapInfo(b);
+
+                cachedBeatmap = b;
+                return b;
+            }
+        }
+
+        private void populateBeatmapInfo(IBeatmap b)
+        {
+            // Copy across values of key properties for which the database-backed model has data that the decoded beatmap isn't going to.
+            b.BeatmapInfo.ID = BeatmapInfo.ID;
+            b.BeatmapInfo.UserSettings = BeatmapInfo.UserSettings;
+            b.BeatmapInfo.BeatmapSet = BeatmapInfo.BeatmapSet;
+            b.BeatmapInfo.Status = BeatmapInfo.Status;
+            b.BeatmapInfo.OnlineID = BeatmapInfo.OnlineID;
+            b.BeatmapInfo.OnlineMD5Hash = BeatmapInfo.OnlineMD5Hash;
+            b.BeatmapInfo.LastLocalUpdate = BeatmapInfo.LastLocalUpdate;
+            b.BeatmapInfo.LastOnlineUpdate = BeatmapInfo.LastOnlineUpdate;
+            b.BeatmapInfo.LastPlayed = BeatmapInfo.LastPlayed;
+            b.BeatmapInfo.EditorTimestamp = BeatmapInfo.EditorTimestamp;
+            b.BeatmapInfo.StarRating = BeatmapInfo.StarRating; // this could be recomputed in the decoding process but it's a bit annoying to do.
         }
 
         private Task<IBeatmap> beatmapLoadTask;
@@ -357,9 +383,15 @@ namespace osu.Game.Beatmaps
         {
             lock (beatmapFetchLock)
             {
+                if (cachedBeatmap != null)
+                    return Task.FromResult(cachedBeatmap);
+
+                if (beatmapLoadTask != null && beatmapLoadTask.IsCompletedSuccessfully)
+                    return beatmapLoadTask;
+
                 var token = loadCancellationSource.Token;
 
-                return beatmapLoadTask ??= Task.Run(() =>
+                return beatmapLoadTask = Task.Run(() =>
                 {
                     token.ThrowIfCancellationRequested();
 
@@ -367,18 +399,7 @@ namespace osu.Game.Beatmaps
 
                     token.ThrowIfCancellationRequested();
 
-                    // Copy across values of key properties for which the database-backed model has data that the decoded beatmap isn't going to.
-                    b.BeatmapInfo.ID = BeatmapInfo.ID;
-                    b.BeatmapInfo.UserSettings = BeatmapInfo.UserSettings;
-                    b.BeatmapInfo.BeatmapSet = BeatmapInfo.BeatmapSet;
-                    b.BeatmapInfo.Status = BeatmapInfo.Status;
-                    b.BeatmapInfo.OnlineID = BeatmapInfo.OnlineID;
-                    b.BeatmapInfo.OnlineMD5Hash = BeatmapInfo.OnlineMD5Hash;
-                    b.BeatmapInfo.LastLocalUpdate = BeatmapInfo.LastLocalUpdate;
-                    b.BeatmapInfo.LastOnlineUpdate = BeatmapInfo.LastOnlineUpdate;
-                    b.BeatmapInfo.LastPlayed = BeatmapInfo.LastPlayed;
-                    b.BeatmapInfo.EditorTimestamp = BeatmapInfo.EditorTimestamp;
-                    b.BeatmapInfo.StarRating = BeatmapInfo.StarRating; // this could be recomputed in the decoding process but it's a bit annoying to do.
+                    populateBeatmapInfo(b);
 
                     cachedBeatmap = b;
                     return b;
@@ -424,7 +445,7 @@ namespace osu.Game.Beatmaps
 
         public virtual IBeatmap GetPlayableBeatmap(IRulesetInfo ruleset, IReadOnlyList<Mod> mods, CancellationToken token)
         {
-            var rulesetInstance = ruleset.CreateInstance();
+            var rulesetInstance = ruleset.GetCachedInstance() ?? ruleset.CreateInstance();
 
             if (rulesetInstance == null)
                 throw new RulesetLoadException("Creating ruleset instance failed when attempting to create playable beatmap.");
@@ -436,10 +457,14 @@ namespace osu.Game.Beatmaps
         {
             ArgumentNullException.ThrowIfNull(ruleset);
 
-            IBeatmapConverter converter = CreateBeatmapConverter(Beatmap, ruleset);
+            var currentBeatmap = Beatmap;
+            if (currentBeatmap == null)
+                throw new BeatmapInvalidForRulesetException("Beatmap could not be loaded.");
+
+            IBeatmapConverter converter = CreateBeatmapConverter(currentBeatmap, ruleset);
 
             // Check if the beatmap can be converted
-            if (Beatmap.HitObjects.Count > 0 && !converter.CanConvert())
+            if (currentBeatmap.HitObjects.Count > 0 && !converter.CanConvert())
                 throw new BeatmapInvalidForRulesetException($"{nameof(Beatmaps.Beatmap)} can not be converted for the ruleset (ruleset: {ruleset.RulesetInfo.InstantiationInfo}, converter: {converter}).");
 
             bool hasMods = mods.Count > 0;
