@@ -18,10 +18,10 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
             int drumRolls = 0;
             int swells = 0;
 
-            var hitObjects = HitObjects;
-            for (int i = 0; i < hitObjects.Count; i++)
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(HitObjects);
+            for (int i = 0; i < span.Length; i++)
             {
-                switch (hitObjects[i])
+                switch (span[i])
                 {
                     case Hit:
                         hits++;

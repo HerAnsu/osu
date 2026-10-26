@@ -287,9 +287,23 @@ namespace osu.Game.Screens.Select
                         if (cancellationToken.IsCancellationRequested)
                             return;
 
-                        var statistics = rawStats is IReadOnlyCollection<BeatmapStatistic> coll ? new List<StatisticDifficulty.Data>(coll.Count) : new List<StatisticDifficulty.Data>();
-                        foreach (var s in rawStats)
-                            statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
+                        List<StatisticDifficulty.Data> statistics;
+                        if (rawStats is BeatmapStatistic[] arr)
+                        {
+                            var statsSpan = arr.AsSpan();
+                            statistics = new List<StatisticDifficulty.Data>(statsSpan.Length);
+                            for (int i = 0; i < statsSpan.Length; i++)
+                            {
+                                var s = statsSpan[i];
+                                statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
+                            }
+                        }
+                        else
+                        {
+                            statistics = rawStats is IReadOnlyCollection<BeatmapStatistic> coll ? new List<StatisticDifficulty.Data>(coll.Count) : new List<StatisticDifficulty.Data>();
+                            foreach (var s in rawStats)
+                                statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
+                        }
 
                         Schedule(() =>
                         {
@@ -314,7 +328,7 @@ namespace osu.Game.Screens.Select
                 Ruleset rulesetInstance = ruleset.Value.GetCachedInstance() ?? ruleset.Value.CreateInstance();
 
                 var displayAttributes = rulesetInstance.GetBeatmapAttributesForDisplay(beatmap.Value.BeatmapInfo, mods.Value);
-                var statistics = new List<StatisticDifficulty.Data>();
+                var statistics = new List<StatisticDifficulty.Data>(4);
                 foreach (var a in displayAttributes)
                     statistics.Add(new StatisticDifficulty.Data(a));
                 difficultyStatisticsDisplay.Statistics = statistics;

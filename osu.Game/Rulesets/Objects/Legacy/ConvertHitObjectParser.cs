@@ -122,8 +122,9 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
                 if (!hasCustomNodeBanks && !hasCustomNodeSounds)
                 {
+                    var samples = convertSoundType(soundType, bankInfo);
                     for (int i = 0; i < nodes; i++)
-                        nodeSamples.Add(convertSoundType(soundType, bankInfo));
+                        nodeSamples.Add(samples);
                 }
                 else
                 {
@@ -641,8 +642,38 @@ namespace osu.Game.Rulesets.Objects.Legacy
             };
         }
 
-        private List<HitSampleInfo> convertSoundType(LegacyHitSoundType type, SampleBankInfo bankInfo)
+        internal static readonly LegacyHitSampleInfo default_normal_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_NORMAL, null, 0, true, 0, false);
+        internal static readonly LegacyHitSampleInfo default_layered_normal_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_NORMAL, null, 0, true, 0, true);
+        internal static readonly LegacyHitSampleInfo default_finish_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_FINISH, null, 0, true, 0, false);
+        internal static readonly LegacyHitSampleInfo default_whistle_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_WHISTLE, null, 0, true, 0, false);
+        internal static readonly LegacyHitSampleInfo default_clap_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_CLAP, null, 0, true, 0, false);
+
+        private static readonly IList<HitSampleInfo>[] default_sound_samples = new IList<HitSampleInfo>[16];
+
+        static ConvertHitObjectParser()
         {
+            var dummyBankInfo = new SampleBankInfo();
+            for (int i = 0; i < 16; i++)
+            {
+                var list = new List<HitSampleInfo>();
+                populateSamples(list, (LegacyHitSoundType)i, dummyBankInfo);
+                default_sound_samples[i] = list.ToArray();
+            }
+        }
+
+        private static bool isDefaultBankInfo(SampleBankInfo bankInfo)
+            => bankInfo.BankForNormal == null
+               && bankInfo.BankForAdditions == null
+               && bankInfo.Volume == 0
+               && bankInfo.CustomSampleBank == 0
+               && bankInfo.Filename == null
+               && bankInfo.EditorAutoBank;
+
+        private IList<HitSampleInfo> convertSoundType(LegacyHitSoundType type, SampleBankInfo bankInfo)
+        {
+            if (isDefaultBankInfo(bankInfo) && (uint)type < 16)
+                return default_sound_samples[(uint)type];
+
             int capacity = 1;
             if ((type & LegacyHitSoundType.Finish) != 0) capacity++;
             if ((type & LegacyHitSoundType.Whistle) != 0) capacity++;
@@ -653,20 +684,15 @@ namespace osu.Game.Rulesets.Objects.Legacy
             return soundTypes;
         }
 
-        internal static readonly LegacyHitSampleInfo default_normal_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_NORMAL, null, 0, true, 0, false);
-        internal static readonly LegacyHitSampleInfo default_finish_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_FINISH, null, 0, true, 0, false);
-        internal static readonly LegacyHitSampleInfo default_whistle_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_WHISTLE, null, 0, true, 0, false);
-        internal static readonly LegacyHitSampleInfo default_clap_sample = new LegacyHitSampleInfo(HitSampleInfo.HIT_CLAP, null, 0, true, 0, false);
-
         private static void populateSamples(ICollection<HitSampleInfo> soundTypes, LegacyHitSoundType type, SampleBankInfo bankInfo)
         {
             if (string.IsNullOrEmpty(bankInfo.Filename))
             {
                 bool isLayered = type != LegacyHitSoundType.None && (type & LegacyHitSoundType.Normal) == 0;
 
-                if (bankInfo.BankForNormal == null && bankInfo.Volume == 0 && bankInfo.CustomSampleBank == 0 && !isLayered)
+                if (bankInfo.BankForNormal == null && bankInfo.Volume == 0 && bankInfo.CustomSampleBank == 0)
                 {
-                    soundTypes.Add(default_normal_sample);
+                    soundTypes.Add(isLayered ? default_layered_normal_sample : default_normal_sample);
                 }
                 else
                 {

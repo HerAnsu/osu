@@ -19,10 +19,10 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
             int juiceStreams = 0;
             int bananaShowers = 0;
 
-            var hitObjects = HitObjects;
-            for (int i = 0; i < hitObjects.Count; i++)
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(HitObjects);
+            for (int i = 0; i < span.Length; i++)
             {
-                switch (hitObjects[i])
+                switch (span[i])
                 {
                     case Fruit:
                         fruits++;
