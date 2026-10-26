@@ -134,7 +134,12 @@ namespace osu.Game.Beatmaps
             lock (trackFetchLock)
             {
                 if (track != null)
-                    return Task.FromResult(track);
+                {
+                    if (trackLoadTask != null && trackLoadTask.IsCompletedSuccessfully && trackLoadTask.GetResultSafely() == track)
+                        return trackLoadTask;
+
+                    return trackLoadTask = Task.FromResult(track);
+                }
 
                 if (trackLoadTask != null)
                     return trackLoadTask;
@@ -384,7 +389,12 @@ namespace osu.Game.Beatmaps
             lock (beatmapFetchLock)
             {
                 if (cachedBeatmap != null)
-                    return Task.FromResult(cachedBeatmap);
+                {
+                    if (beatmapLoadTask != null && beatmapLoadTask.IsCompletedSuccessfully && beatmapLoadTask.GetResultSafely() == cachedBeatmap)
+                        return beatmapLoadTask;
+
+                    return beatmapLoadTask = Task.FromResult(cachedBeatmap);
+                }
 
                 if (beatmapLoadTask != null && beatmapLoadTask.IsCompletedSuccessfully)
                     return beatmapLoadTask;
@@ -599,6 +609,21 @@ namespace osu.Game.Beatmaps
         protected virtual IBeatmapConverter CreateBeatmapConverter(IBeatmap beatmap, Ruleset ruleset) => ruleset.CreateBeatmapConverter(beatmap);
 
         private readonly Dictionary<string, IReadOnlyList<BeatmapStatistic>> cachedStatistics = new Dictionary<string, IReadOnlyList<BeatmapStatistic>>();
+
+        /// <summary>
+        /// Attempts to synchronously retrieve cached beatmap statistics for the specified ruleset without computing or converting.
+        /// </summary>
+        public bool TryGetCachedStatistics(IRulesetInfo ruleset, out IReadOnlyList<BeatmapStatistic> statistics)
+        {
+            if (ruleset == null)
+            {
+                statistics = null;
+                return false;
+            }
+
+            lock (cachedStatistics)
+                return cachedStatistics.TryGetValue(ruleset.ShortName, out statistics);
+        }
 
         /// <summary>
         /// Retrieves beatmap statistics (circles, sliders, spinners, etc.) for the specified ruleset, caching the result.

@@ -32,6 +32,23 @@ namespace osu.Game.Database
         }
 
         /// <summary>
+        /// Attempts to synchronously retrieve the cached value for the given lookup, recording a cache hit if found.
+        /// </summary>
+        /// <param name="lookup">The lookup to retrieve.</param>
+        /// <param name="value">The cached value if present.</param>
+        /// <returns>Whether the value was found in the cache.</returns>
+        protected bool TryGetCachedValue(TLookup lookup, [MaybeNullWhen(false)] out TValue value)
+        {
+            if (CheckExists(lookup, out value))
+            {
+                statistics.Value.HitCount++;
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Retrieve the cached value for the given lookup.
         /// </summary>
         /// <param name="lookup">The lookup to retrieve.</param>

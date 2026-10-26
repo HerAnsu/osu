@@ -182,7 +182,11 @@ namespace osu.Game.Beatmaps
                 return Task.FromResult<StarDifficulty?>(new StarDifficulty(beatmapInfo.StarRating, (beatmapInfo as IBeatmapOnlineInfo)?.MaxCombo ?? 0));
             }
 
-            return GetAsync(new DifficultyCacheLookup(localBeatmapInfo, localRulesetInfo, mods), cancellationToken, computationDelay);
+            var lookup = new DifficultyCacheLookup(localBeatmapInfo, localRulesetInfo, mods);
+            if (TryGetCachedValue(lookup, out var existing))
+                return Task.FromResult(existing);
+
+            return GetAsync(lookup, cancellationToken, computationDelay);
         }
 
         protected override Task<StarDifficulty?> ComputeValueAsync(DifficultyCacheLookup lookup, CancellationToken cancellationToken = default)
@@ -264,32 +268,52 @@ namespace osu.Game.Beatmaps
         {
             // GetDifficultyAsync will fall back to existing data from IBeatmapInfo if not locally available
             // (contrary to GetAsync)
-            GetDifficultyAsync(bindable.BeatmapInfo, rulesetInfo, mods, linkedCancellationTokenSource.Token, computationDelay)
-                .ContinueWith(task =>
+            var task = GetDifficultyAsync(bindable.BeatmapInfo, rulesetInfo, mods, linkedCancellationTokenSource.Token, computationDelay);
+
+            if (task.IsCompletedSuccessfully)
+            {
+                if (!linkedCancellationTokenSource.IsCancellationRequested)
+                {
+                    StarDifficulty? starDifficulty = task.GetResultSafely();
+
+                    if (starDifficulty != null)
+                        bindable.Value = starDifficulty.Value;
+                }
+
+                lock (bindableUpdateLock)
+                {
+                    linkedCancellationSources.Remove(linkedCancellationTokenSource);
+                    linkedCancellationTokenSource.Dispose();
+                }
+
+                return;
+            }
+
+            task.ContinueWith(t =>
+                {
+                    // We're on a threadpool thread, but we should exit back to the update thread so consumers can safely handle value-changed events.
+                    Schedule(() =>
                     {
-                        // We're on a threadpool thread, but we should exit back to the update thread so consumers can safely handle value-changed events.
-                        Schedule(() =>
+                        if (!linkedCancellationTokenSource.IsCancellationRequested)
                         {
-                            if (!linkedCancellationTokenSource.IsCancellationRequested)
-                            {
-                                StarDifficulty? starDifficulty = task.GetResultSafely();
+                            StarDifficulty? starDifficulty = t.GetResultSafely();
 
-                                if (starDifficulty != null)
-                                    bindable.Value = starDifficulty.Value;
-                            }
+                            if (starDifficulty != null)
+                                bindable.Value = starDifficulty.Value;
+                        }
 
-                            // Once the linked cancellation token source is of no remaining use to anybody, clean it up.
-                            lock (bindableUpdateLock)
-                            {
-                                linkedCancellationSources.Remove(linkedCancellationTokenSource);
-                                linkedCancellationTokenSource.Dispose();
-                            }
-                        });
-                    },
-                    // This continuation MUST run even if the antecedent `GetDifficultyAsync()` call was canceled in order to clean up `linkedCancellationTokenSource`.
-                    // Due to this, `ContinueWith()` CANNOT accept `linkedCancellationTokenSource.Token` here, because if it did, then in an event of a cancellation,
-                    // the continuation would never be scheduled for execution.
-                    CancellationToken.None);
+                        // Once the linked cancellation token source is of no remaining use to anybody, clean it up.
+                        lock (bindableUpdateLock)
+                        {
+                            linkedCancellationSources.Remove(linkedCancellationTokenSource);
+                            linkedCancellationTokenSource.Dispose();
+                        }
+                    });
+                },
+                // This continuation MUST run even if the antecedent `GetDifficultyAsync()` call was canceled in order to clean up `linkedCancellationTokenSource`.
+                // Due to this, `ContinueWith()` CANNOT accept `linkedCancellationTokenSource.Token` here, because if it did, then in an event of a cancellation,
+                // the continuation would never be scheduled for execution.
+                CancellationToken.None);
         }
 
         /// <summary>

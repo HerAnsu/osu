@@ -263,6 +263,33 @@ namespace osu.Game.Screens.Select
 
             private ScheduledDelegate? countStatisticsScheduledDelegate;
 
+            private void applyCountStatistics(IEnumerable<BeatmapStatistic> rawStats, CancellationToken cancellationToken)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+
+                List<StatisticDifficulty.Data> statistics;
+                if (rawStats is BeatmapStatistic[] arr)
+                {
+                    var statsSpan = arr.AsSpan();
+                    statistics = new List<StatisticDifficulty.Data>(statsSpan.Length);
+                    for (int i = 0; i < statsSpan.Length; i++)
+                    {
+                        var s = statsSpan[i];
+                        statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
+                    }
+                }
+                else
+                {
+                    statistics = rawStats is IReadOnlyCollection<BeatmapStatistic> coll ? new List<StatisticDifficulty.Data>(coll.Count) : new List<StatisticDifficulty.Data>();
+                    foreach (var s in rawStats)
+                        statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
+                }
+
+                countStatisticsDisplay.FadeIn(200, Easing.OutQuint);
+                countStatisticsDisplay.Statistics = statistics;
+            }
+
             private void updateCountStatistics(CancellationToken cancellationToken)
             {
                 countStatisticsScheduledDelegate?.Cancel();
@@ -270,6 +297,12 @@ namespace osu.Game.Screens.Select
                 if (beatmap.IsDefault)
                 {
                     countStatisticsDisplay.FadeOut(300, Easing.OutQuint);
+                    return;
+                }
+
+                if (ruleset.Value != null && beatmap.Value.TryGetCachedStatistics(ruleset.Value, out var cachedStats))
+                {
+                    applyCountStatistics(cachedStats, cancellationToken);
                     return;
                 }
 
@@ -288,32 +321,7 @@ namespace osu.Game.Screens.Select
                         if (cancellationToken.IsCancellationRequested)
                             return;
 
-                        List<StatisticDifficulty.Data> statistics;
-                        if (rawStats is BeatmapStatistic[] arr)
-                        {
-                            var statsSpan = arr.AsSpan();
-                            statistics = new List<StatisticDifficulty.Data>(statsSpan.Length);
-                            for (int i = 0; i < statsSpan.Length; i++)
-                            {
-                                var s = statsSpan[i];
-                                statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
-                            }
-                        }
-                        else
-                        {
-                            statistics = rawStats is IReadOnlyCollection<BeatmapStatistic> coll ? new List<StatisticDifficulty.Data>(coll.Count) : new List<StatisticDifficulty.Data>();
-                            foreach (var s in rawStats)
-                                statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
-                        }
-
-                        Schedule(() =>
-                        {
-                            if (cancellationToken.IsCancellationRequested)
-                                return;
-
-                            countStatisticsDisplay.FadeIn(200, Easing.OutQuint);
-                            countStatisticsDisplay.Statistics = statistics;
-                        });
+                        Schedule(() => applyCountStatistics(rawStats, cancellationToken));
                     }, cancellationToken);
                 }, delay);
             }

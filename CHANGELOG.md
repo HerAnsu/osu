@@ -881,3 +881,19 @@ ull or throws unexpected cancellations to synchronous callers.
     * In `RefetchScores()`, replaced `mods.Value.ToArray()` with `(mods.Value.Count == 0 ? Array.Empty<Mod>() : mods.Value.ToArray())` when `FilterBySelectedMods.Value == true`, avoiding empty array allocations.
   * In `PanelBeatmapStandalone.SpreadDisplay.cs`:
     * In `updateBeatmap()`, pre-allocated `otherStarDifficulties` list capacity with `set?.Beatmaps.Count ?? 0`.
+
+* **[`BeatmapDifficultyCache.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/BeatmapDifficultyCache.cs)**, **[`MemoryCachingComponent.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Database/MemoryCachingComponent.cs)**, **[`WorkingBeatmap.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/WorkingBeatmap.cs)**, **[`WorkingBeatmapCache.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/WorkingBeatmapCache.cs)**, **[`BeatmapTitleWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.cs)** & **[`BeatmapTitleWedge.DifficultyDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.DifficultyDisplay.cs)**: Synchronous Cache Fast-Path, Zero-Latency Wedge Statistics & WeakReference Pool:
+  * In `MemoryCachingComponent.cs`:
+    * Added `TryGetCachedValue(lookup, out value)` to provide zero-allocation synchronous cache lookups with telemetry hit count tracking.
+  * In `BeatmapDifficultyCache.cs`:
+    * In `GetDifficultyAsync()`, added synchronous fast-path `TryGetCachedValue`: returns `Task.FromResult` immediately on cache hits, bypassing async state machine instantiation and allocations.
+    * In `updateBindable()`, added synchronous completion fast-path for `task.IsCompletedSuccessfully`: sets `bindable.Value = starDifficulty.Value` synchronously on the Update thread and cleans up `linkedCancellationSources` immediately. Bypasses `.ContinueWith(...)` task allocation, ThreadPool thread hopping, and `Schedule` queueing for already cached difficulty calculations.
+  * In `WorkingBeatmap.cs`:
+    * Added `TryGetCachedStatistics(ruleset, out statistics)` for synchronous $O(1)$ lock-guarded lookup of ruleset statistics.
+    * In `loadBeatmapAsync()` and `loadTrackAsync()`, reused existing completed `Task.FromResult` tasks (`beatmapLoadTask`, `trackLoadTask`) when beatmaps/tracks are already cached, eliminating redundant `Task.FromResult` heap allocations.
+  * In `BeatmapTitleWedge.DifficultyDisplay.cs`:
+    * In `updateCountStatistics()`, added fast-path checking `beatmap.Value.TryGetCachedStatistics(ruleset.Value, out var cachedStats)`. When statistics are already cached, immediately updates `countStatisticsDisplay.Statistics` on the UI thread without a 25 ms debounce delay or background `Task.Run` dispatch.
+  * In `BeatmapTitleWedge.cs`:
+    * In `updateLengthAndBpmStatistics()`, added fast-path checking `working.Value.BeatmapLoaded`. When the beatmap is already loaded in memory, calculates and renders length, drain length, and BPM statistics synchronously on the UI thread, eliminating the 25 ms debounce delay and background thread context switch.
+  * In `WorkingBeatmapCache.cs`:
+    * In `GetWorkingBeatmap()`, reused existing `WeakReference<BeatmapManagerWorkingBeatmap>` instances in `fastWorkingCache` via `SetTarget(working)` when resurrecting collected entries, eliminating recurring `new WeakReference` allocations during fast carousel scrolling.

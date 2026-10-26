@@ -259,6 +259,25 @@ namespace osu.Game.Screens.Select
         private ScheduledDelegate? lengthBpmScheduledDelegate;
         private CancellationTokenSource? lengthBpmCancellationSource;
 
+        private void applyLengthAndBpmStatistics(IBeatmap beatmap, BeatmapInfo beatmapInfo)
+        {
+            double rate = mods.Value.Count == 0 ? 1.0 : ModUtils.CalculateRateWithMods(mods.Value);
+
+            int bpmMax = rate == 1.0 ? FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMaximum) : FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMaximum, rate);
+            int bpmMin = rate == 1.0 ? FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMinimum) : FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMinimum, rate);
+            int mostCommonBPM = rate == 1.0 ? FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength()) : FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength(), rate);
+
+            double drainLength = rate == 1.0 ? Math.Round(beatmap.CalculateDrainLength()) : Math.Round(beatmap.CalculateDrainLength() / rate);
+            double hitLength = rate == 1.0 ? Math.Round(beatmapInfo.Length) : Math.Round(beatmapInfo.Length / rate);
+
+            lengthStatistic.Text = hitLength.ToFormattedDuration();
+            lengthStatistic.TooltipText = BeatmapsetsStrings.ShowStatsTotalLength(drainLength.ToFormattedDuration());
+
+            bpmStatistic.Text = bpmMin == bpmMax
+                ? $"{bpmMin}"
+                : LocalisableString.Interpolate($"{bpmMin}-{bpmMax} ({SongSelectStrings.MostlyBPM(mostCommonBPM)})");
+        }
+
         private void updateLengthAndBpmStatistics()
         {
             lengthBpmScheduledDelegate?.Cancel();
@@ -268,46 +287,40 @@ namespace osu.Game.Screens.Select
 
             var token = lengthBpmCancellationSource.Token;
 
-            int delay = working.Value.BeatmapLoaded ? 0 : 25;
+            if (working.Value.BeatmapLoaded)
+            {
+                var loadedBeatmap = working.Value.Beatmap;
+                if (loadedBeatmap != null)
+                {
+                    applyLengthAndBpmStatistics(loadedBeatmap, working.Value.BeatmapInfo);
+                    return;
+                }
+            }
 
             lengthBpmScheduledDelegate = Scheduler.AddDelayed(() =>
             {
                 Task.Run(() =>
                 {
-                if (token.IsCancellationRequested)
-                    return;
-
-                var beatmapInfo = working.Value.BeatmapInfo;
-                // This can take time as it is a synchronous task.
-                var beatmap = working.Value.Beatmap;
-
-                if (beatmap == null || token.IsCancellationRequested)
-                    return;
-
-                double rate = mods.Value.Count == 0 ? 1.0 : ModUtils.CalculateRateWithMods(mods.Value);
-
-                int bpmMax = rate == 1.0 ? FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMaximum) : FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMaximum, rate);
-                int bpmMin = rate == 1.0 ? FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMinimum) : FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMinimum, rate);
-                int mostCommonBPM = rate == 1.0 ? FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength()) : FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength(), rate);
-
-                double drainLength = rate == 1.0 ? Math.Round(beatmap.CalculateDrainLength()) : Math.Round(beatmap.CalculateDrainLength() / rate);
-                double hitLength = rate == 1.0 ? Math.Round(beatmapInfo.Length) : Math.Round(beatmapInfo.Length / rate);
-
-                Schedule(() =>
-                {
                     if (token.IsCancellationRequested)
                         return;
 
-                    lengthStatistic.Text = hitLength.ToFormattedDuration();
-                    lengthStatistic.TooltipText = BeatmapsetsStrings.ShowStatsTotalLength(drainLength.ToFormattedDuration());
+                    var beatmapInfo = working.Value.BeatmapInfo;
+                    // This can take time as it is a synchronous task.
+                    var beatmap = working.Value.Beatmap;
 
-                    bpmStatistic.Text = bpmMin == bpmMax
-                        ? $"{bpmMin}"
-                        : LocalisableString.Interpolate($"{bpmMin}-{bpmMax} ({SongSelectStrings.MostlyBPM(mostCommonBPM)})");
-                });
-            }, token);
-        }, delay);
-    }
+                    if (beatmap == null || token.IsCancellationRequested)
+                        return;
+
+                    Schedule(() =>
+                    {
+                        if (token.IsCancellationRequested)
+                            return;
+
+                        applyLengthAndBpmStatistics(beatmap, beatmapInfo);
+                    });
+                }, token);
+            }, 25);
+        }
 
         private CancellationTokenSource? onlineDisplayCancellationSource;
 

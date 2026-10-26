@@ -137,16 +137,15 @@ namespace osu.Game.Beatmaps
             lock (workingCache)
             {
                 BeatmapManagerWorkingBeatmap working = null;
+                WeakReference<BeatmapManagerWorkingBeatmap> weakWorking = null;
 
-                if (beatmapInfo.ID != Guid.Empty && fastWorkingCache.TryGetValue(beatmapInfo.ID, out var weakWorking))
+                if (beatmapInfo.ID != Guid.Empty && fastWorkingCache.TryGetValue(beatmapInfo.ID, out weakWorking))
                 {
                     if (weakWorking.TryGetTarget(out working))
                     {
                         touchStrongCache(working);
                         return working;
                     }
-
-                    fastWorkingCache.Remove(beatmapInfo.ID);
                 }
 
                 if (working == null)
@@ -164,7 +163,12 @@ namespace osu.Game.Beatmaps
                 if (working != null)
                 {
                     if (beatmapInfo.ID != Guid.Empty)
-                        fastWorkingCache[beatmapInfo.ID] = new WeakReference<BeatmapManagerWorkingBeatmap>(working);
+                    {
+                        if (weakWorking != null)
+                            weakWorking.SetTarget(working);
+                        else
+                            fastWorkingCache[beatmapInfo.ID] = new WeakReference<BeatmapManagerWorkingBeatmap>(working);
+                    }
 
                     touchStrongCache(working);
                     return working;
@@ -178,7 +182,12 @@ namespace osu.Game.Beatmaps
 
                 workingCache.Add(working = new BeatmapManagerWorkingBeatmap(beatmapInfo, this));
                 if (beatmapInfo.ID != Guid.Empty)
-                    fastWorkingCache[beatmapInfo.ID] = new WeakReference<BeatmapManagerWorkingBeatmap>(working);
+                {
+                    if (weakWorking != null)
+                        weakWorking.SetTarget(working);
+                    else
+                        fastWorkingCache[beatmapInfo.ID] = new WeakReference<BeatmapManagerWorkingBeatmap>(working);
+                }
 
                 touchStrongCache(working);
 
