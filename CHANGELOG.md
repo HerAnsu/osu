@@ -808,3 +808,19 @@ ull or throws unexpected cancellations to synchronous callers.
   * In `BeatmapTitleWedge.DifficultyDisplay.cs`:
     * Reduced count statistics update debounce from 75 ms to 25 ms, accelerating the visual appearance of hit object counts (circles, sliders, spinners) by 50 ms upon selecting a beatmap.
     * Pre-allocated `List<StatisticDifficulty.Data>` capacity matching `rawStats.Count`.
+
+* **[`OsuDifficultyCalculator.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game.Rulesets.Osu/Difficulty/OsuDifficultyCalculator.cs)**, **[`TaikoDifficultyCalculator.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game.Rulesets.Taiko/Difficulty/TaikoDifficultyCalculator.cs)**, **[`CatchDifficultyCalculator.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game.Rulesets.Catch/Difficulty/CatchDifficultyCalculator.cs)**, **[`ManiaDifficultyCalculator.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game.Rulesets.Mania/Difficulty/ManiaDifficultyCalculator.cs)**, **[`JudgementProcessor.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Rulesets/Scoring/JudgementProcessor.cs)**, **[`ManiaScoreProcessor.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game.Rulesets.Mania/Scoring/ManiaScoreProcessor.cs)**, **[`BeatmapConverter.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/BeatmapConverter.cs)**, **[`WorkingBeatmapCache.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/WorkingBeatmapCache.cs)** & **[`BeatmapTitleWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.cs)**: Ruleset Difficulty Calculation, Autoplay Simulation, LRU Cache & Title Wedge Optimization:
+  * In `OsuDifficultyCalculator.cs`, `TaikoDifficultyCalculator.cs`, `CatchDifficultyCalculator.cs` & `ManiaDifficultyCalculator.cs`:
+    * Converted `CreateDifficultyHitObjects` and `CreateDifficultyAttributes` object loops across all 4 rulesets to direct contiguous memory span traversal via `CollectionsMarshal.AsSpan(hitList)`, eliminating virtual indexer dispatches and array bounds checks on every hitobject.
+    * In `CatchDifficultyCalculator.cs`, converted `CatchBeatmap.GetPalpableObjects(beatmap.HitObjects)` iteration to direct span access, eliminating enumerator state machine allocations.
+  * In `JudgementProcessor.cs`:
+    * Replaced recursive `yield return enumerateRecursively(...)` iterator generator (which previously allocated nested `IEnumerator<HitObject>` state machines for every hitobject with nested slider ticks and repeats) with direct pre-sized list recursion `addRecursively(List<HitObject>, ...)`.
+    * In `SimulateAutoplay(beatmap)`, implemented zero-allocation `CollectionsMarshal.AsSpan(list)` evaluation loop, accelerating autoplay score and maximum statistics calculations when computing beatmap star ratings in `BeatmapDifficultyCache`.
+  * In `ManiaScoreProcessor.cs`:
+    * In `EnumerateHitObjects(beatmap)`, replaced LINQ `.Order(JudgementOrderComparer.DEFAULT)` with zero-allocation in-place `list.Sort(JudgementOrderComparer.DEFAULT)`.
+  * In `BeatmapConverter.cs`:
+    * Guarded `original.Breaks.AddRange(Beatmap.Breaks)` so it only executes when `Beatmap.Breaks.Count > 0`, avoiding iterator allocations and list copying on break-free beatmaps.
+  * In `WorkingBeatmapCache.cs`:
+    * In `touchStrongCache(working)`, added an immediate early return if `strongCache[^1] == working`, avoiding redundant $O(N)$ list removal and array shifting when repeatedly accessing the currently selected working beatmap.
+  * In `BeatmapTitleWedge.cs`:
+    * Reduced `updateLengthAndBpmStatistics()` debounce delay from 75 ms to 25 ms, matching `DifficultyDisplay` and speeding up total length, drain length, and BPM statistic display upon selecting beatmaps in song select.

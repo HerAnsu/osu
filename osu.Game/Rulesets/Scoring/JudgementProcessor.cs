@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using osu.Framework.Bindables;
 using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Extensions.TypeExtensions;
@@ -147,16 +148,37 @@ namespace osu.Game.Rulesets.Scoring
         {
             IsSimulating = true;
 
-            foreach (var obj in EnumerateHitObjects(beatmap))
+            var objects = EnumerateHitObjects(beatmap);
+
+            if (objects is List<HitObject> list)
             {
-                var judgement = obj.Judgement;
+                var span = CollectionsMarshal.AsSpan(list);
+                for (int i = 0; i < span.Length; i++)
+                {
+                    var obj = span[i];
+                    var judgement = obj.Judgement;
 
-                var result = CreateResult(obj, judgement);
-                if (result == null)
-                    throw new InvalidOperationException($"{GetType().ReadableName()} must provide a {nameof(JudgementResult)} through {nameof(CreateResult)}.");
+                    var result = CreateResult(obj, judgement);
+                    if (result == null)
+                        throw new InvalidOperationException($"{GetType().ReadableName()} must provide a {nameof(JudgementResult)} through {nameof(CreateResult)}.");
 
-                result.Type = GetSimulatedHitResult(judgement);
-                ApplyResult(result);
+                    result.Type = GetSimulatedHitResult(judgement);
+                    ApplyResult(result);
+                }
+            }
+            else
+            {
+                foreach (var obj in objects)
+                {
+                    var judgement = obj.Judgement;
+
+                    var result = CreateResult(obj, judgement);
+                    if (result == null)
+                        throw new InvalidOperationException($"{GetType().ReadableName()} must provide a {nameof(JudgementResult)} through {nameof(CreateResult)}.");
+
+                    result.Type = GetSimulatedHitResult(judgement);
+                    ApplyResult(result);
+                }
             }
 
             IsSimulating = false;
@@ -172,9 +194,13 @@ namespace osu.Game.Rulesets.Scoring
         /// This method is provided so that rulesets can specify custom ordering that is correct for them and matches processing order during actual gameplay.
         /// </remarks>
         protected virtual IEnumerable<HitObject> EnumerateHitObjects(IBeatmap beatmap)
-            => enumerateRecursively(beatmap.HitObjects);
+        {
+            var list = new List<HitObject>(beatmap.HitObjects.Count * 2);
+            addRecursively(list, beatmap.HitObjects);
+            return list;
+        }
 
-        private static IEnumerable<HitObject> enumerateRecursively(IReadOnlyList<HitObject> hitObjects)
+        private static void addRecursively(List<HitObject> list, IReadOnlyList<HitObject> hitObjects)
         {
             int count = hitObjects.Count;
 
@@ -193,16 +219,13 @@ namespace osu.Game.Rulesets.Scoring
                         int subCount = subNested.Count;
 
                         if (subCount > 0)
-                        {
-                            foreach (var n in enumerateRecursively(subNested))
-                                yield return n;
-                        }
+                            addRecursively(list, subNested);
 
-                        yield return nestedObj;
+                        list.Add(nestedObj);
                     }
                 }
 
-                yield return hitObject;
+                list.Add(hitObject);
             }
         }
 

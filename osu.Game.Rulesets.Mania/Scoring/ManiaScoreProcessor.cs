@@ -23,7 +23,17 @@ namespace osu.Game.Rulesets.Mania.Scoring
         }
 
         protected override IEnumerable<HitObject> EnumerateHitObjects(IBeatmap beatmap)
-            => base.EnumerateHitObjects(beatmap).Order(JudgementOrderComparer.DEFAULT);
+        {
+            var objects = base.EnumerateHitObjects(beatmap);
+
+            if (objects is List<HitObject> list)
+            {
+                list.Sort(JudgementOrderComparer.DEFAULT);
+                return list;
+            }
+
+            return objects.Order(JudgementOrderComparer.DEFAULT);
+        }
 
         protected override double ComputeTotalScore(double comboProgress, double accuracyProgress, double bonusPortion)
         {

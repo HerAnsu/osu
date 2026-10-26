@@ -14,6 +14,7 @@ using osu.Game.Rulesets.Osu.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Osu.Difficulty.Skills;
 using osu.Game.Rulesets.Osu.Difficulty.Utils;
 using osu.Game.Rulesets.Osu.Mods;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Utils;
 
@@ -99,21 +100,45 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             int spinnerCount = 0;
 
             var hitObjects = beatmap.HitObjects;
-            for (int i = 0; i < hitObjects.Count; i++)
+            if (hitObjects is List<HitObject> hitList)
             {
-                switch (hitObjects[i])
+                var hitSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitList);
+                for (int i = 0; i < hitSpan.Length; i++)
                 {
-                    case HitCircle:
-                        hitCircleCount++;
-                        break;
+                    switch (hitSpan[i])
+                    {
+                        case HitCircle:
+                            hitCircleCount++;
+                            break;
 
-                    case Slider:
-                        sliderCount++;
-                        break;
+                        case Slider:
+                            sliderCount++;
+                            break;
 
-                    case Spinner:
-                        spinnerCount++;
-                        break;
+                        case Spinner:
+                            spinnerCount++;
+                            break;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < hitObjects.Count; i++)
+                {
+                    switch (hitObjects[i])
+                    {
+                        case HitCircle:
+                            hitCircleCount++;
+                            break;
+
+                        case Slider:
+                            sliderCount++;
+                            break;
+
+                        case Spinner:
+                            spinnerCount++;
+                            break;
+                    }
                 }
             }
 
@@ -215,12 +240,26 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             // The first jump is formed by the first two hitobjects of the map.
             // If the map has less than two OsuHitObjects, the enumerator will not return anything.
-            var lastObj = hitObjects[0];
-            for (int i = 1; i < hitObjects.Count; i++)
+            if (hitObjects is List<HitObject> list)
             {
-                var currentObj = hitObjects[i];
-                objects.Add(new OsuDifficultyHitObject(currentObj, lastObj, clockRate, objects, objects.Count));
-                lastObj = currentObj;
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+                var lastObj = span[0];
+                for (int i = 1; i < span.Length; i++)
+                {
+                    var currentObj = span[i];
+                    objects.Add(new OsuDifficultyHitObject(currentObj, lastObj, clockRate, objects, objects.Count));
+                    lastObj = currentObj;
+                }
+            }
+            else
+            {
+                var lastObj = hitObjects[0];
+                for (int i = 1; i < hitObjects.Count; i++)
+                {
+                    var currentObj = hitObjects[i];
+                    objects.Add(new OsuDifficultyHitObject(currentObj, lastObj, clockRate, objects, objects.Count));
+                    lastObj = currentObj;
+                }
             }
 
             return objects;

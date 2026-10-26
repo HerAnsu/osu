@@ -268,7 +268,7 @@ namespace osu.Game.Screens.Select
 
             var token = lengthBpmCancellationSource.Token;
 
-            int delay = working.Value.BeatmapLoaded ? 0 : 75;
+            int delay = working.Value.BeatmapLoaded ? 0 : 25;
 
             lengthBpmScheduledDelegate = Scheduler.AddDelayed(() =>
             {

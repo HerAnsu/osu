@@ -41,6 +41,10 @@ namespace osu.Game.Beatmaps
 
         private void touchStrongCache(BeatmapManagerWorkingBeatmap working)
         {
+            int count = strongCache.Count;
+            if (count > 0 && strongCache[count - 1] == working)
+                return;
+
             strongCache.Remove(working);
             strongCache.Add(working);
 

@@ -11,6 +11,7 @@ using osu.Game.Rulesets.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Difficulty.Skills;
 using osu.Game.Rulesets.Difficulty.Utils;
 using osu.Game.Rulesets.Mods;
+using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Taiko.Difficulty.Preprocessing;
 using osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Colour;
 using osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Rhythm;
@@ -82,20 +83,43 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             double clockRate = ModUtils.CalculateRateWithMods(mods);
 
             // Generate TaikoDifficultyHitObjects from the beatmap's hit objects.
-            for (int i = 2; i < beatmap.HitObjects.Count; i++)
+            var hitObjects = beatmap.HitObjects;
+            if (hitObjects is List<HitObject> hitList)
             {
-                difficultyHitObjects.Add(new TaikoDifficultyHitObject(
-                    beatmap.HitObjects[i],
-                    beatmap.HitObjects[i - 1],
-                    clockRate,
-                    difficultyHitObjects,
-                    centreObjects,
-                    rimObjects,
-                    noteObjects,
-                    difficultyHitObjects.Count,
-                    beatmap.ControlPointInfo,
-                    beatmap.Difficulty.SliderMultiplier
-                ));
+                var hitSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitList);
+                for (int i = 2; i < hitSpan.Length; i++)
+                {
+                    difficultyHitObjects.Add(new TaikoDifficultyHitObject(
+                        hitSpan[i],
+                        hitSpan[i - 1],
+                        clockRate,
+                        difficultyHitObjects,
+                        centreObjects,
+                        rimObjects,
+                        noteObjects,
+                        difficultyHitObjects.Count,
+                        beatmap.ControlPointInfo,
+                        beatmap.Difficulty.SliderMultiplier
+                    ));
+                }
+            }
+            else
+            {
+                for (int i = 2; i < hitObjects.Count; i++)
+                {
+                    difficultyHitObjects.Add(new TaikoDifficultyHitObject(
+                        hitObjects[i],
+                        hitObjects[i - 1],
+                        clockRate,
+                        difficultyHitObjects,
+                        centreObjects,
+                        rimObjects,
+                        noteObjects,
+                        difficultyHitObjects.Count,
+                        beatmap.ControlPointInfo,
+                        beatmap.Difficulty.SliderMultiplier
+                    ));
+                }
             }
 
             TaikoColourDifficultyPreprocessor.ProcessAndAssign(difficultyHitObjects);

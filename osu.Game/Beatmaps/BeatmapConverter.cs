@@ -53,7 +53,8 @@ namespace osu.Game.Beatmaps
 
             // Used in osu!mania conversion.
             original.Breaks = new SortedList<BreakPeriod>(Comparer<BreakPeriod>.Default);
-            original.Breaks.AddRange(Beatmap.Breaks);
+            if (Beatmap.Breaks.Count > 0)
+                original.Breaks.AddRange(Beatmap.Breaks);
 
             return ConvertBeatmap(original, cancellationToken);
         }

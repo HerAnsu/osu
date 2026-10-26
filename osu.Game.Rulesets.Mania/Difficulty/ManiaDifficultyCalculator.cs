@@ -47,8 +47,17 @@ namespace osu.Game.Rulesets.Mania.Difficulty
 
             int maxCombo = 0;
             var hitObjects = beatmap.HitObjects;
-            for (int i = 0; i < hitObjects.Count; i++)
-                maxCombo += maxComboForObject(hitObjects[i]);
+            if (hitObjects is List<HitObject> hitList)
+            {
+                var hitSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitList);
+                for (int i = 0; i < hitSpan.Length; i++)
+                    maxCombo += maxComboForObject(hitSpan[i]);
+            }
+            else
+            {
+                for (int i = 0; i < hitObjects.Count; i++)
+                    maxCombo += maxComboForObject(hitObjects[i]);
+            }
 
             ManiaDifficultyAttributes attributes = new ManiaDifficultyAttributes
             {
