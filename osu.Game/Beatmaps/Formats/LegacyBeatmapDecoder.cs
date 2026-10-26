@@ -137,7 +137,7 @@ namespace osu.Game.Beatmaps.Formats
             postProcessBreaks(this.beatmap);
 
             var legacyControlPoints = this.beatmap.ControlPointInfo as LegacyControlPointInfo;
-            var tracker = new LegacyControlPointTracker(legacyControlPoints);
+            var tracker = new LegacyControlPointTracker(legacyControlPoints, this.beatmap.ControlPointInfo);
 
             for (int i = 0; i < hitObjectsSpan.Length; i++)
             {
@@ -265,13 +265,21 @@ namespace osu.Game.Beatmaps.Formats
             private readonly int diffCount;
             private int diffIndex;
 
-            public LegacyControlPointTracker(LegacyControlPointInfo? info)
+            private readonly SortedList<TimingControlPoint>? timingPoints;
+            private readonly int timingCount;
+            private int timingIndex;
+
+            private readonly SortedList<EffectControlPoint>? effectPoints;
+            private readonly int effectCount;
+            private int effectIndex;
+
+            public LegacyControlPointTracker(LegacyControlPointInfo? legacyInfo, ControlPointInfo? controlPointInfo)
             {
-                if (info != null)
+                if (legacyInfo != null)
                 {
-                    samplePoints = info.SamplePointsList;
+                    samplePoints = legacyInfo.SamplePointsList;
                     sampleCount = samplePoints.Count;
-                    diffPoints = info.DifficultyPointsList;
+                    diffPoints = legacyInfo.DifficultyPointsList;
                     diffCount = diffPoints.Count;
                 }
                 else
@@ -282,8 +290,67 @@ namespace osu.Game.Beatmaps.Formats
                     diffCount = 0;
                 }
 
+                if (controlPointInfo != null)
+                {
+                    timingPoints = controlPointInfo.TimingPointsList;
+                    timingCount = timingPoints.Count;
+                    effectPoints = controlPointInfo.EffectPointsList;
+                    effectCount = effectPoints.Count;
+                }
+                else
+                {
+                    timingPoints = null;
+                    timingCount = 0;
+                    effectPoints = null;
+                    effectCount = 0;
+                }
+
                 sampleIndex = 0;
                 diffIndex = 0;
+                timingIndex = 0;
+                effectIndex = 0;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public TimingControlPoint TimingPointAt(double time)
+            {
+                if (timingCount == 0 || timingPoints == null)
+                    return TimingControlPoint.DEFAULT;
+
+                if (timingCount == 1)
+                    return timingPoints[0];
+
+                if (time < timingPoints[0].Time)
+                    return timingPoints[0];
+
+                while (timingIndex + 1 < timingCount && time >= timingPoints[timingIndex + 1].Time)
+                    timingIndex++;
+
+                while (timingIndex > 0 && time < timingPoints[timingIndex].Time)
+                    timingIndex--;
+
+                return timingPoints[timingIndex];
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public EffectControlPoint EffectPointAt(double time)
+            {
+                if (effectCount == 0 || effectPoints == null)
+                    return EffectControlPoint.DEFAULT;
+
+                if (time < effectPoints[0].Time)
+                    return EffectControlPoint.DEFAULT;
+
+                if (effectCount == 1)
+                    return effectPoints[0];
+
+                while (effectIndex + 1 < effectCount && time >= effectPoints[effectIndex + 1].Time)
+                    effectIndex++;
+
+                while (effectIndex > 0 && time < effectPoints[effectIndex].Time)
+                    effectIndex--;
+
+                return effectPoints[effectIndex];
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]

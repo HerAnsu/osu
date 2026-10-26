@@ -835,3 +835,13 @@ ull or throws unexpected cancellations to synchronous callers.
   * In `BeatmapTitleWedge.DifficultyDisplay.cs`:
     * In `updateCountStatistics()`, added fast-path for `rawStats is BeatmapStatistic[] arr` with `arr.AsSpan()`, eliminating `IEnumerator<BeatmapStatistic>` state machine allocation in the background statistics update loop upon selecting a beatmap.
     * In `updateDifficultyStatistics()`, pre-allocated `new List<StatisticDifficulty.Data>(4)` with fixed initial capacity for ruleset difficulty attributes (CS, AR, OD, HP), avoiding list array reallocations.
+
+* **[`ConvertHitObjectParser.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Rulesets/Objects/Legacy/ConvertHitObjectParser.cs)**, **[`LegacyBeatmapDecoder.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/Formats/LegacyBeatmapDecoder.cs)** & **[`ControlPointInfo.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/ControlPoints/ControlPointInfo.cs)**: Fast-Path Legacy Beatmap Decoder Control Point Tracking & Node Sample Isolation:
+  * In `ControlPointInfo.cs`:
+    * Exposed internal direct access to `TimingPointsList` and `EffectPointsList` collections.
+  * In `LegacyBeatmapDecoder.cs`:
+    * Extended `LegacyControlPointTracker` to track active `TimingControlPoint` and `EffectControlPoint` sequentially alongside `DifficultyControlPoint` and `SampleControlPoint`.
+    * Implemented direct fast-path `applyDefaults` for `ConvertHitObject`: bypassed recursive `hitObject.ApplyDefaults` virtual dispatch, nested object lifecycle checks, and empty hit window allocations during decoding.
+    * Replaced per-hitobject $O(\log N)$ `BinarySearchWithFallback` lookups for Kiai mode (`EffectPointAt`) and slider velocity calculation (`TimingPointAt`) with $O(1)$ amortized sequential tracker lookups, cutting thousands of binary search passes per beatmap loaded in Song Select.
+  * In `ConvertHitObjectParser.cs`:
+    * Maintained per-node sample list isolation while leveraging static singletons for default hit sound samples (`default_normal_sample`, `default_layered_normal_sample`, `default_finish_sample`, `default_whistle_sample`, `default_clap_sample`), ensuring cross-node sample volume independence without heap allocations for sample objects.

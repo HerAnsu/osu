@@ -43,6 +43,8 @@ namespace osu.Game.Beatmaps.ControlPoints
         [JsonProperty]
         public IReadOnlyList<TimingControlPoint> TimingPoints => timingPoints;
 
+        internal SortedList<TimingControlPoint> TimingPointsList => timingPoints;
+
         private readonly SortedList<TimingControlPoint> timingPoints = new SortedList<TimingControlPoint>(Comparer<TimingControlPoint>.Default);
 
         /// <summary>
@@ -50,6 +52,8 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// </summary>
         [JsonProperty]
         public IReadOnlyList<EffectControlPoint> EffectPoints => effectPoints;
+
+        internal SortedList<EffectControlPoint> EffectPointsList => effectPoints;
 
         private readonly SortedList<EffectControlPoint> effectPoints = new SortedList<EffectControlPoint>(Comparer<EffectControlPoint>.Default);
 
