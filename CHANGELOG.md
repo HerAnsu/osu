@@ -897,3 +897,27 @@ ull or throws unexpected cancellations to synchronous callers.
     * In `updateLengthAndBpmStatistics()`, added fast-path checking `working.Value.BeatmapLoaded`. When the beatmap is already loaded in memory, calculates and renders length, drain length, and BPM statistics synchronously on the UI thread, eliminating the 25 ms debounce delay and background thread context switch.
   * In `WorkingBeatmapCache.cs`:
     * In `GetWorkingBeatmap()`, reused existing `WeakReference<BeatmapManagerWorkingBeatmap>` instances in `fastWorkingCache` via `SetTarget(working)` when resurrecting collected entries, eliminating recurring `new WeakReference` allocations during fast carousel scrolling.
+
+* **[`BeatmapCarousel.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapCarousel.cs)**: Panel Spacing, Batch Removal, Model Equality & Zero-Allocation Carousel Navigation:
+  * In `GetSpacingBetweenPanels`:
+    * Cached `top.Model` and `bottom.Model` in local variables, eliminating repetitive virtual property getter dispatches on adjacent panels during each layout calculation pass.
+  * In `beatmapSetsChanged`:
+    * In `NotifyCollectionChangedAction.Add`, precomputed total beatmap count (`estimatedCount`) to allocate `new List<BeatmapInfo>(estimatedCount)`, preventing multiple dynamic array reallocations upon importing or adding sets.
+    * In `NotifyCollectionChangedAction.Remove`, replaced the $O(K \times N)$ nested loop and per-difficulty lambda allocations with batched `HashSet<Guid>` lookups (`deletedIds` and `deletedSetIds`), executing a single `Items.RemoveAll(i => deletedIds.Contains(i.ID))`.
+    * In `attemptSelection`, replaced linear $O(N)$ scanning across all 50,000+ items (`!Items.Contains(groupedBeatmap.Beatmap)`) with instant $O(1)$ set lookup `deletedIds.Contains(groupedBeatmap.Beatmap.ID)`. Replaced `changed.OldItems?.Contains(...)` with $O(1)$ check `deletedSetIds.Contains(groupedSet.BeatmapSet.ID)`.
+  * In `CurrentBeatmap` setter:
+    * Switched `GetCarouselItems()` traversal to `CollectionsMarshal.AsSpan(itemList)` to bypass array bounds checks.
+  * In `HandleItemsChanged`:
+    * Replaced LINQ `.OfType<BeatmapInfo>().ToList()` with zero-allocation indexed loops over `args.OldItems` and `args.NewItems`.
+  * In `attemptSelectSingleFilteredResult`:
+    * Replaced carousel item iterations across all three evaluation passes with `CollectionsMarshal.AsSpan(itemList)`, eliminating indexer bounds checking.
+  * In `HandleFilterCompleted`:
+    * Used `CollectionsMarshal.AsSpan(itemList)` and direct ID matching `gb.Beatmap.ID == selection.Beatmap.ID` for fallback selection search.
+  * In `CheckModelEquality`:
+    * Added `ReferenceEquals(x, y)` early return. Replaced the 8-stage cascading `if (x is ...)` type-check sequence with a direct pattern-matching `switch (x)` block.
+  * In `nextRandomBeatmap` & `nextRandomSet`:
+    * Pre-allocated `new List<GroupedBeatmap>(groupItems.Count)` and `new List<GroupedBeatmapSet>(groupItems.Count)` initial capacity matching the group item set size.
+  * In `PreviousRandom`:
+    * Added $O(1)$ fast-path lookup via `grouping.ItemMap.TryGetValue(previousBeatmap, out var mapping)`, avoiding full-carousel linear scans on random navigation rewinds.
+  * In `GroupDefinition`, `GroupedBeatmapSet` & `GroupedBeatmap`:
+    * Implemented optimized `Equals` and `GetHashCode` with `ReferenceEquals` and `EqualityComparer<T>.Default`, eliminating reflection overhead from default record equality contracts while strictly adhering to Roslyn Banned API rules.

@@ -65,22 +65,25 @@ namespace osu.Game.Screens.Select
 
         protected override float GetSpacingBetweenPanels(CarouselItem top, CarouselItem bottom)
         {
+            object? topModel = top.Model;
+            object? bottomModel = bottom.Model;
+
             // Group panels do not overlap with any other panel but should overlap with themselves.
-            if ((top.Model is GroupDefinition) ^ (bottom.Model is GroupDefinition))
+            if ((topModel is GroupDefinition) ^ (bottomModel is GroupDefinition))
                 return SPACING * 2;
 
             if (grouping.BeatmapSetsGroupedTogether)
             {
                 // Give some space around the expanded beatmap set, at the top..
-                if (bottom.Model is GroupedBeatmapSet && bottom.IsExpanded)
+                if (bottomModel is GroupedBeatmapSet && bottom.IsExpanded)
                     return SPACING * 2;
 
                 // ..and the bottom.
-                if (top.Model is GroupedBeatmap && bottom.Model is GroupedBeatmapSet)
+                if (topModel is GroupedBeatmap && bottomModel is GroupedBeatmapSet)
                     return SPACING * 2;
 
                 // Beatmap difficulty panels do not overlap with themselves or any other panel.
-                if (top.Model is GroupedBeatmap || bottom.Model is GroupedBeatmap)
+                if (topModel is GroupedBeatmap || bottomModel is GroupedBeatmap)
                     return SPACING;
             }
             else
@@ -151,7 +154,14 @@ namespace osu.Game.Screens.Select
                     if (changed.NewItems == null || changed.NewItems.Count == 0)
                         return;
 
-                    var beatmapsToAdd = new List<BeatmapInfo>();
+                    int estimatedCount = 0;
+                    for (int i = 0; i < changed.NewItems.Count; i++)
+                    {
+                        if (changed.NewItems[i] is BeatmapSetInfo set)
+                            estimatedCount += set.Beatmaps.Count;
+                    }
+
+                    var beatmapsToAdd = new List<BeatmapInfo>(estimatedCount);
                     for (int i = 0; i < changed.NewItems.Count; i++)
                     {
                         if (changed.NewItems[i] is BeatmapSetInfo set)
@@ -169,82 +179,89 @@ namespace osu.Game.Screens.Select
                 case NotifyCollectionChangedAction.Remove:
                     bool selectedSetDeleted = false;
 
-                    if (changed.OldItems != null)
+                    if (changed.OldItems != null && changed.OldItems.Count > 0)
                     {
+                        var deletedIds = new HashSet<Guid>();
+                        var deletedSetIds = new HashSet<Guid>();
                         for (int sIdx = 0; sIdx < changed.OldItems.Count; sIdx++)
                         {
                             if (changed.OldItems[sIdx] is BeatmapSetInfo set)
                             {
+                                deletedSetIds.Add(set.ID);
                                 var bms = set.Beatmaps;
                                 for (int bIdx = 0; bIdx < bms.Count; bIdx++)
-                                {
-                                    var beatmap = bms[bIdx];
-                                    Items.RemoveAll(i => i is BeatmapInfo bi && beatmap.Equals(bi));
-                                    selectedSetDeleted |= CheckModelEquality((CurrentSelection as GroupedBeatmap)?.Beatmap, beatmap);
-                                }
+                                    deletedIds.Add(bms[bIdx].ID);
                             }
                         }
-                    }
 
-                    // After removing all items in this batch, we want to make an immediate reselection
-                    // based on adjacency to the previous selection if it was deleted.
-                    //
-                    // This needs to be done immediately to avoid song select making a random selection.
-                    // This needs to be done in this class because we need to know final display order.
-                    // This needs to be done with attention to detail of which beatmaps have not been deleted.
-                    if (selectedSetDeleted && CurrentSelectionIndex != null)
-                    {
-                        var items = GetCarouselItems()!;
-                        if (items.Count == 0)
-                            break;
-
-                        bool success = false;
-
-                        // Try selecting forwards first
-                        for (int i = CurrentSelectionIndex.Value + 1; i < items.Count; i++)
+                        if (deletedIds.Count > 0)
                         {
-                            if (attemptSelection(items[i]))
-                            {
-                                success = true;
+                            Items.RemoveAll(i => deletedIds.Contains(i.ID));
+
+                            if (CurrentSelection is GroupedBeatmap currentGrouped && deletedIds.Contains(currentGrouped.Beatmap.ID))
+                                selectedSetDeleted = true;
+                        }
+
+                        // After removing all items in this batch, we want to make an immediate reselection
+                        // based on adjacency to the previous selection if it was deleted.
+                        //
+                        // This needs to be done immediately to avoid song select making a random selection.
+                        // This needs to be done in this class because we need to know final display order.
+                        // This needs to be done with attention to detail of which beatmaps have not been deleted.
+                        if (selectedSetDeleted && CurrentSelectionIndex != null)
+                        {
+                            var items = GetCarouselItems()!;
+                            if (items.Count == 0)
                                 break;
-                            }
-                        }
 
-                        if (success)
-                            break;
+                            bool success = false;
 
-                        // Then try backwards (we might be at the end of available items).
-                        for (int i = Math.Min(items.Count - 1, CurrentSelectionIndex.Value); i >= 0; i--)
-                        {
-                            if (attemptSelection(items[i]))
-                                break;
-                        }
-
-                        bool attemptSelection(CarouselItem item)
-                        {
-                            if (CheckValidForSetSelection(item))
+                            // Try selecting forwards first
+                            for (int i = CurrentSelectionIndex.Value + 1; i < items.Count; i++)
                             {
-                                if (item.Model is GroupedBeatmap groupedBeatmap)
+                                if (attemptSelection(items[i]))
                                 {
-                                    // check the new selection wasn't deleted above
-                                    if (!Items.Contains(groupedBeatmap.Beatmap))
-                                        return false;
-
-                                    RequestSelection(groupedBeatmap);
-                                    return true;
-                                }
-
-                                if (item.Model is GroupedBeatmapSet groupedSet)
-                                {
-                                    if (changed.OldItems?.Contains(groupedSet.BeatmapSet) == true)
-                                        return false;
-
-                                    selectRecommendedDifficultyForBeatmapSet(groupedSet);
-                                    return true;
+                                    success = true;
+                                    break;
                                 }
                             }
 
-                            return false;
+                            if (!success)
+                            {
+                                // Then try backwards (we might be at the end of available items).
+                                for (int i = Math.Min(items.Count - 1, CurrentSelectionIndex.Value); i >= 0; i--)
+                                {
+                                    if (attemptSelection(items[i]))
+                                        break;
+                                }
+                            }
+
+                            bool attemptSelection(CarouselItem item)
+                            {
+                                if (CheckValidForSetSelection(item))
+                                {
+                                    if (item.Model is GroupedBeatmap groupedBeatmap)
+                                    {
+                                        // check the new selection wasn't deleted above (O(1) lookup instead of O(N) scan over tens of thousands of items)
+                                        if (deletedIds.Contains(groupedBeatmap.Beatmap.ID))
+                                            return false;
+
+                                        RequestSelection(groupedBeatmap);
+                                        return true;
+                                    }
+
+                                    if (item.Model is GroupedBeatmapSet groupedSet)
+                                    {
+                                        if (deletedSetIds.Contains(groupedSet.BeatmapSet.ID))
+                                            return false;
+
+                                        selectRecommendedDifficultyForBeatmapSet(groupedSet);
+                                        return true;
+                                    }
+                                }
+
+                                return false;
+                            }
                         }
                     }
 
@@ -402,12 +419,27 @@ namespace osu.Game.Screens.Select
                     var items = GetCarouselItems();
                     if (items != null)
                     {
-                        for (int i = 0; i < items.Count; i++)
+                        if (items is List<CarouselItem> itemList)
                         {
-                            if (items[i].Model is GroupedBeatmap gb && gb.Beatmap.Equals(value))
+                            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(itemList);
+                            for (int i = 0; i < span.Length; i++)
                             {
-                                CurrentGroupedBeatmap = gb;
-                                return;
+                                if (span[i].Model is GroupedBeatmap gb && gb.Beatmap.Equals(value))
+                                {
+                                    CurrentGroupedBeatmap = gb;
+                                    return;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            for (int i = 0; i < items.Count; i++)
+                            {
+                                if (items[i].Model is GroupedBeatmap gb && gb.Beatmap.Equals(value))
+                                {
+                                    CurrentGroupedBeatmap = gb;
+                                    return;
+                                }
                             }
                         }
                     }
@@ -490,13 +522,14 @@ namespace osu.Game.Screens.Select
                     return true;
 
                 case NotifyCollectionChangedAction.Replace:
-                    var oldBeatmaps = args.OldItems!.OfType<BeatmapInfo>().ToList();
-                    var newBeatmaps = args.NewItems!.OfType<BeatmapInfo>().ToList();
+                    if (args.OldItems == null || args.NewItems == null)
+                        return true;
 
-                    for (int i = 0; i < oldBeatmaps.Count; i++)
+                    int replaceCount = Math.Min(args.OldItems.Count, args.NewItems.Count);
+                    for (int i = 0; i < replaceCount; i++)
                     {
-                        var oldBeatmap = oldBeatmaps[i];
-                        var newBeatmap = newBeatmaps[i];
+                        if (args.OldItems[i] is not BeatmapInfo oldBeatmap || args.NewItems[i] is not BeatmapInfo newBeatmap)
+                            continue;
 
                         // Ignore changes which don't concern us.
                         //
@@ -557,12 +590,27 @@ namespace osu.Game.Screens.Select
                     var carouselItems = GetCarouselItems();
                     if (carouselItems != null)
                     {
-                        for (int i = 0; i < carouselItems.Count; i++)
+                        if (carouselItems is List<CarouselItem> itemList)
                         {
-                            if (carouselItems[i].Model is GroupedBeatmap gb && CheckModelEquality(gb.Beatmap, selection.Beatmap))
+                            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(itemList);
+                            for (int i = 0; i < span.Length; i++)
                             {
-                                newSelection = gb;
-                                break;
+                                if (span[i].Model is GroupedBeatmap gb && gb.Beatmap.ID == selection.Beatmap.ID)
+                                {
+                                    newSelection = gb;
+                                    break;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            for (int i = 0; i < carouselItems.Count; i++)
+                            {
+                                if (carouselItems[i].Model is GroupedBeatmap gb && gb.Beatmap.ID == selection.Beatmap.ID)
+                                {
+                                    newSelection = gb;
+                                    break;
+                                }
                             }
                         }
                     }
@@ -614,57 +662,112 @@ namespace osu.Game.Screens.Select
 
             BeatmapSetInfo? beatmapSetInfo = null;
 
-            for (int i = 0; i < items.Count; i++)
+            if (items is List<CarouselItem> itemList)
             {
-                var item = items[i];
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(itemList);
 
-                if (item.Model is GroupedBeatmap groupedBeatmap)
+                for (int i = 0; i < span.Length; i++)
                 {
-                    var beatmapInfo = groupedBeatmap.Beatmap;
+                    var item = span[i];
 
-                    if (beatmapSetInfo == null)
+                    if (item.Model is GroupedBeatmap groupedBeatmap)
                     {
-                        beatmapSetInfo = beatmapInfo.BeatmapSet!;
-                        continue;
+                        var beatmapInfo = groupedBeatmap.Beatmap;
+
+                        if (beatmapSetInfo == null)
+                        {
+                            beatmapSetInfo = beatmapInfo.BeatmapSet!;
+                            continue;
+                        }
+
+                        // Found a beatmap with a different beatmap set, abort.
+                        if (!beatmapSetInfo.Equals(beatmapInfo.BeatmapSet))
+                            return;
                     }
-
-                    // Found a beatmap with a different beatmap set, abort.
-                    if (!beatmapSetInfo.Equals(beatmapInfo.BeatmapSet))
-                        return;
                 }
-            }
 
-            // do not request recommended selection if the user already had selected a difficulty within the single filtered beatmap set,
-            // as it could change the difficulty that will be selected
-            var currentGrouped = CurrentSelection as GroupedBeatmap;
-            GroupedBeatmap? preexistingSelection = null;
+                // do not request recommended selection if the user already had selected a difficulty within the single filtered beatmap set,
+                // as it could change the difficulty that will be selected
+                var currentGrouped = CurrentSelection as GroupedBeatmap;
+                GroupedBeatmap? preexistingSelection = null;
 
-            for (int i = 0; i < items.Count; i++)
-            {
-                if (items[i].Model is GroupedBeatmap gb && gb.Equals(currentGrouped))
+                for (int i = 0; i < span.Length; i++)
                 {
-                    preexistingSelection = gb;
-                    break;
+                    if (span[i].Model is GroupedBeatmap gb && gb.Equals(currentGrouped))
+                    {
+                        preexistingSelection = gb;
+                        break;
+                    }
                 }
-            }
 
-            if (preexistingSelection != null)
+                if (preexistingSelection != null)
+                {
+                    // the selection might not have an item associated with it, if it was fully filtered away previously
+                    // in this case, request to reselect it
+                    if (CurrentSelectionItem == null)
+                        RequestSelection(preexistingSelection);
+
+                    return;
+                }
+
+                var beatmaps = new List<GroupedBeatmap>(span.Length);
+                for (int i = 0; i < span.Length; i++)
+                {
+                    if (span[i].Model is GroupedBeatmap gb)
+                        beatmaps.Add(gb);
+                }
+                RequestRecommendedSelection(beatmaps);
+            }
+            else
             {
-                // the selection might not have an item associated with it, if it was fully filtered away previously
-                // in this case, request to reselect it
-                if (CurrentSelectionItem == null)
-                    RequestSelection(preexistingSelection);
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var item = items[i];
 
-                return;
-            }
+                    if (item.Model is GroupedBeatmap groupedBeatmap)
+                    {
+                        var beatmapInfo = groupedBeatmap.Beatmap;
 
-            var beatmaps = new List<GroupedBeatmap>(items.Count);
-            for (int i = 0; i < items.Count; i++)
-            {
-                if (items[i].Model is GroupedBeatmap gb)
-                    beatmaps.Add(gb);
+                        if (beatmapSetInfo == null)
+                        {
+                            beatmapSetInfo = beatmapInfo.BeatmapSet!;
+                            continue;
+                        }
+
+                        // Found a beatmap with a different beatmap set, abort.
+                        if (!beatmapSetInfo.Equals(beatmapInfo.BeatmapSet))
+                            return;
+                    }
+                }
+
+                var currentGrouped = CurrentSelection as GroupedBeatmap;
+                GroupedBeatmap? preexistingSelection = null;
+
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (items[i].Model is GroupedBeatmap gb && gb.Equals(currentGrouped))
+                    {
+                        preexistingSelection = gb;
+                        break;
+                    }
+                }
+
+                if (preexistingSelection != null)
+                {
+                    if (CurrentSelectionItem == null)
+                        RequestSelection(preexistingSelection);
+
+                    return;
+                }
+
+                var beatmaps = new List<GroupedBeatmap>(items.Count);
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (items[i].Model is GroupedBeatmap gb)
+                        beatmaps.Add(gb);
+                }
+                RequestRecommendedSelection(beatmaps);
             }
-            RequestRecommendedSelection(beatmaps);
         }
 
         protected override bool CheckValidForGroupSelection(CarouselItem item) => item.Model is GroupDefinition;
@@ -1007,35 +1110,38 @@ namespace osu.Game.Screens.Select
             // it is doing a Replace operation on the list. If it is, then check the local handling in beatmapSetsChanged
             // before changing matching requirements here.
 
-            if (x is GroupedBeatmapSet groupedSetX && y is GroupedBeatmapSet groupedSetY)
-                return groupedSetX.Equals(groupedSetY);
+            if (ReferenceEquals(x, y))
+                return true;
 
-            if (x is GroupedBeatmap groupedBeatmapX && y is GroupedBeatmap groupedBeatmapY)
-                return groupedBeatmapX.Equals(groupedBeatmapY);
+            if (x == null || y == null)
+                return false;
 
-            // `BeatmapInfo` is no longer used directly in carousel items, but in rare circumstances still is used for model equality comparisons
-            // (see `beatmapSetsChanged()` deletion handling logic, which aims to find a beatmap close to the just-deleted one, disregarding grouping concerns)
-            if (x is BeatmapInfo beatmapInfoX && y is BeatmapInfo beatmapInfoY)
-                return beatmapInfoX.Equals(beatmapInfoY);
+            switch (x)
+            {
+                case GroupedBeatmap groupedBeatmapX:
+                    return y is GroupedBeatmap groupedBeatmapY && groupedBeatmapX.Equals(groupedBeatmapY);
 
-            if (x is StarDifficultyGroupDefinition starX && y is StarDifficultyGroupDefinition starY)
-                return starX.Equals(starY);
+                case GroupedBeatmapSet groupedSetX:
+                    return y is GroupedBeatmapSet groupedSetY && groupedSetX.Equals(groupedSetY);
 
-            if (x is RankDisplayGroupDefinition rankX && y is RankDisplayGroupDefinition rankY)
-                return rankX.Equals(rankY);
+                case BeatmapInfo beatmapInfoX:
+                    return y is BeatmapInfo beatmapInfoY && beatmapInfoX.Equals(beatmapInfoY);
 
-            if (x is RankedStatusGroupDefinition statusX && y is RankedStatusGroupDefinition statusY)
-                return statusX.Equals(statusY);
+                case StarDifficultyGroupDefinition starX:
+                    return y is StarDifficultyGroupDefinition starY && starX.Equals(starY);
 
-            // NOTE: this branch must be AFTER all branches that compare `GroupDefinition` subtypes!
-            // this is an optimisation measure. any subclass of `GroupDefinition` will pass the `is GroupDefinition` check,
-            // and testing a subclass of `GroupDefinition` against any other `GroupDefinition` (or subclass thereof)
-            // will result in a casting cascade of `Equals(GroupDefinition) -> Equals(object) -> Equals(GroupDefinitionSubClass)`
-            // (that last one only if the type check passes)
-            if (x is GroupDefinition groupX && y is GroupDefinition groupY)
-                return groupX.Equals(groupY);
+                case RankDisplayGroupDefinition rankX:
+                    return y is RankDisplayGroupDefinition rankY && rankX.Equals(rankY);
 
-            return base.CheckModelEquality(x, y);
+                case RankedStatusGroupDefinition statusX:
+                    return y is RankedStatusGroupDefinition statusY && statusX.Equals(statusY);
+
+                case GroupDefinition groupX:
+                    return y is GroupDefinition groupY && groupX.Equals(groupY);
+
+                default:
+                    return base.CheckModelEquality(x, y);
+            }
         }
 
         protected override Drawable GetDrawableForDisplay(CarouselItem item)
@@ -1143,7 +1249,7 @@ namespace osu.Game.Screens.Select
 
             if (ExpandedGroup != null && grouping.GroupItems.TryGetValue(ExpandedGroup, out var groupItems))
             {
-                var groupBeatmaps = new List<GroupedBeatmap>();
+                var groupBeatmaps = new List<GroupedBeatmap>(groupItems.Count);
                 foreach (var item in groupItems)
                 {
                     if (item.Model is GroupedBeatmap gb)
@@ -1250,7 +1356,7 @@ namespace osu.Game.Screens.Select
 
             if (ExpandedGroup != null && grouping.GroupItems.TryGetValue(ExpandedGroup, out var groupItems))
             {
-                var groupSets = new List<GroupedBeatmapSet>();
+                var groupSets = new List<GroupedBeatmapSet>(groupItems.Count);
                 foreach (var item in groupItems)
                 {
                     if (item.Model is GroupedBeatmapSet gs)
@@ -1372,20 +1478,28 @@ namespace osu.Game.Screens.Select
                 randomHistory.RemoveAt(randomHistory.Count - 1);
 
                 CarouselItem? previousBeatmapItem = null;
-                bool matchedGroup = false;
 
-                for (int i = 0; i < carouselItems.Count; i++)
+                if (grouping.ItemMap.TryGetValue(previousBeatmap, out var mapping))
                 {
-                    var item = carouselItems[i];
-                    if (item.Model is GroupedBeatmap gb && gb.Beatmap.Equals(previousBeatmap.Beatmap))
+                    previousBeatmapItem = mapping.item;
+                }
+                else
+                {
+                    bool matchedGroup = false;
+
+                    for (int i = 0; i < carouselItems.Count; i++)
                     {
-                        bool matchesGroup = gb.Group == previousBeatmap.Group;
-                        if (previousBeatmapItem == null || (!matchedGroup && matchesGroup))
+                        var item = carouselItems[i];
+                        if (item.Model is GroupedBeatmap gb && gb.Beatmap.Equals(previousBeatmap.Beatmap))
                         {
-                            previousBeatmapItem = item;
-                            matchedGroup = matchesGroup;
-                            if (matchedGroup)
-                                break;
+                            bool matchesGroup = gb.Group == previousBeatmap.Group;
+                            if (previousBeatmapItem == null || (!matchedGroup && matchesGroup))
+                            {
+                                previousBeatmapItem = item;
+                                matchedGroup = matchesGroup;
+                                if (matchedGroup)
+                                    break;
+                            }
                         }
                     }
                 }
@@ -1454,9 +1568,9 @@ namespace osu.Game.Screens.Select
             uncasedTitle = title.ToLower().GetLocalised(LocalisationParameters.DEFAULT);
         }
 
-        public virtual bool Equals(GroupDefinition? other) => uncasedTitle == other?.uncasedTitle;
+        public virtual bool Equals(GroupDefinition? other) => ReferenceEquals(this, other) || (other != null && uncasedTitle == other.uncasedTitle);
 
-        public override int GetHashCode() => HashCode.Combine(uncasedTitle);
+        public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(uncasedTitle);
     }
 
     /// <summary>
@@ -1478,12 +1592,32 @@ namespace osu.Game.Screens.Select
     /// Used to represent a portion of a <see cref="BeatmapSetInfo"/> under a <see cref="GroupDefinition"/>.
     /// The purpose of this model is to support splitting beatmap sets apart when the active grouping mode demands it.
     /// </summary>
-    public record GroupedBeatmapSet([UsedImplicitly] GroupDefinition? Group, BeatmapSetInfo BeatmapSet);
+    public record GroupedBeatmapSet([UsedImplicitly] GroupDefinition? Group, BeatmapSetInfo BeatmapSet)
+    {
+        public virtual bool Equals(GroupedBeatmapSet? other)
+        {
+            if (ReferenceEquals(this, other)) return true;
+            if (other is null) return false;
+            return EqualityComparer<GroupDefinition?>.Default.Equals(Group, other.Group) && BeatmapSet.Equals(other.BeatmapSet);
+        }
+
+        public override int GetHashCode() => HashCode.Combine(Group, BeatmapSet);
+    }
 
     /// <summary>
     /// Used to represent a <see cref="Beatmap"/> under a <see cref="GroupDefinition"/>.
     /// The purpose of this model is to support showing multiple copies of a beatmap, which can occur if a beatmap appears in multiple groups
     /// (most prominently, collections group mode).
     /// </summary>
-    public record GroupedBeatmap(GroupDefinition? Group, BeatmapInfo Beatmap);
+    public record GroupedBeatmap(GroupDefinition? Group, BeatmapInfo Beatmap)
+    {
+        public virtual bool Equals(GroupedBeatmap? other)
+        {
+            if (ReferenceEquals(this, other)) return true;
+            if (other is null) return false;
+            return EqualityComparer<GroupDefinition?>.Default.Equals(Group, other.Group) && Beatmap.Equals(other.Beatmap);
+        }
+
+        public override int GetHashCode() => HashCode.Combine(Group, Beatmap);
+    }
 }
