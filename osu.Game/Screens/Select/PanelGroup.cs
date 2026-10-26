@@ -35,6 +35,10 @@ namespace osu.Game.Screens.Select
         private OsuSpriteText countText = null!;
         private Box glow = null!;
 
+        private ColourInfo expandedTrianglesColour;
+        private ColourInfo collapsedTrianglesColour;
+        private Action? triggerClickAction;
+
         [Resolved]
         private OverlayColourProvider colourProvider { get; set; } = null!;
 
@@ -42,6 +46,9 @@ namespace osu.Game.Screens.Select
         private void load()
         {
             Height = HEIGHT;
+
+            expandedTrianglesColour = ColourInfo.GradientHorizontal(colourProvider.Highlight1.Opacity(0.25f), colourProvider.Highlight1.Opacity(0f));
+            collapsedTrianglesColour = ColourInfo.GradientHorizontal(colourProvider.Background6, colourProvider.Background5);
 
             Icon = iconContainer = new Container
             {
@@ -77,7 +84,7 @@ namespace osu.Game.Screens.Select
                     RelativeSizeAxes = Axes.Both,
                     Thickness = 0.02f,
                     SpawnRatio = 0.6f,
-                    Colour = ColourInfo.GradientHorizontal(colourProvider.Background6, colourProvider.Background5)
+                    Colour = collapsedTrianglesColour,
                 },
                 glow = new Box
                 {
@@ -123,22 +130,44 @@ namespace osu.Game.Screens.Select
         {
             base.LoadComplete();
 
-            Expanded.BindValueChanged(_ => onExpanded(), true);
+            Expanded.BindValueChanged(_ => onExpanded(animated: true), false);
+            onExpanded(animated: false);
         }
 
-        private void onExpanded()
+        private void onExpanded(bool animated = true)
         {
+            float targetWidth = Expanded.Value ? 20f : 5f;
+            float targetAlpha = Expanded.Value ? 1f : 0f;
+            ColourInfo targetTrianglesColour = Expanded.Value ? expandedTrianglesColour : collapsedTrianglesColour;
+            float targetGlowAlpha = Expanded.Value ? 0.4f : 0f;
+
+            if (!animated)
+            {
+                iconContainer.FinishTransforms();
+                iconContainer.Width = targetWidth;
+                iconContainer.Alpha = targetAlpha;
+
+                triangles.FinishTransforms();
+                triangles.Colour = targetTrianglesColour;
+
+                glow.FinishTransforms();
+                glow.Alpha = targetGlowAlpha;
+                return;
+            }
+
             const float duration = 500;
 
-            iconContainer.ResizeWidthTo(Expanded.Value ? 20f : 5f, duration, Easing.OutQuint);
-            iconContainer.FadeTo(Expanded.Value ? 1f : 0f, duration, Easing.OutQuint);
+            if (iconContainer.Width != targetWidth)
+                iconContainer.ResizeWidthTo(targetWidth, duration, Easing.OutQuint);
 
-            ColourInfo colour = Expanded.Value
-                ? ColourInfo.GradientHorizontal(colourProvider.Highlight1.Opacity(0.25f), colourProvider.Highlight1.Opacity(0f))
-                : ColourInfo.GradientHorizontal(colourProvider.Background6, colourProvider.Background5);
+            if (iconContainer.Alpha != targetAlpha)
+                iconContainer.FadeTo(targetAlpha, duration, Easing.OutQuint);
 
-            triangles.FadeColour(colour, duration, Easing.OutQuint);
-            glow.FadeTo(Expanded.Value ? 0.4f : 0, duration, Easing.OutQuint);
+            if (!triangles.Colour.Equals(targetTrianglesColour))
+                triangles.FadeColour(targetTrianglesColour, duration, Easing.OutQuint);
+
+            if (glow.Alpha != targetGlowAlpha)
+                glow.FadeTo(targetGlowAlpha, duration, Easing.OutQuint);
         }
 
         protected override void PrepareForUse()
@@ -149,8 +178,27 @@ namespace osu.Game.Screens.Select
 
             GroupDefinition group = (GroupDefinition)Item.Model;
 
-            titleText.Text = group.Title;
-            countText.Text = Item.NestedItemCount.ToString("N0");
+            if (!titleText.Text.Equals(group.Title))
+                titleText.Text = group.Title;
+
+            string formattedCount = PanelGroupFormatting.FormatCount(Item.NestedItemCount);
+            if (!countText.Text.Equals(formattedCount))
+                countText.Text = formattedCount;
+
+            onExpanded(animated: false);
+
+            float targetX = -TopLevelContent.X;
+            if (countPill.X != targetX)
+                countPill.X = targetX;
+        }
+
+        protected override void FreeAfterUse()
+        {
+            base.FreeAfterUse();
+
+            iconContainer.FinishTransforms();
+            triangles.FinishTransforms();
+            glow.FinishTransforms();
         }
 
         protected override void UpdateAfterChildren()
@@ -172,9 +220,29 @@ namespace osu.Game.Screens.Select
 
                 return new MenuItem[]
                 {
-                    new OsuMenuItem(Expanded.Value ? WebCommonStrings.ButtonsCollapse.ToSentence() : WebCommonStrings.ButtonsExpand.ToSentence(), MenuItemType.Highlighted, () => TriggerClick())
+                    new OsuMenuItem(Expanded.Value ? WebCommonStrings.ButtonsCollapse.ToSentence() : WebCommonStrings.ButtonsExpand.ToSentence(), MenuItemType.Highlighted, triggerClickAction ??= () => TriggerClick())
                 };
             }
+        }
+    }
+
+    internal static class PanelGroupFormatting
+    {
+        private const int CACHED_COUNT_LIMIT = 1000;
+        private static readonly string[] cached_counts = new string[CACHED_COUNT_LIMIT + 1];
+
+        static PanelGroupFormatting()
+        {
+            for (int i = 0; i <= CACHED_COUNT_LIMIT; i++)
+                cached_counts[i] = i.ToString("N0");
+        }
+
+        public static string FormatCount(int count)
+        {
+            if ((uint)count <= CACHED_COUNT_LIMIT)
+                return cached_counts[count];
+
+            return count.ToString("N0");
         }
     }
 }

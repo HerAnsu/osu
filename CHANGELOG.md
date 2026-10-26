@@ -968,3 +968,18 @@ ull or throws unexpected cancellations to synchronous callers.
     * In `updateBackgroundDim()`, added a guard `if (backgroundModeBeatmap.Colour != Color4.White)` to prevent adding redundant 250 ms fade transforms on every beatmap change.
     * In `fetchOnlineInfo()`, added synchronous completion fast-path for `currentOnlineLookup.IsCompletedSuccessfully`, setting `lastLookupResult.Value` immediately and bypassing `ContinueWith`, ThreadPool thread hopping, and `Schedule` queueing.
     * In `debounceQueueSelection()`, added `ReferenceEquals` fast check to prevent extending debounce duration on redundant selections.
+* **[`PanelGroup.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelGroup.cs)**, **[`PanelGroupRankDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelGroupRankDisplay.cs)**, **[`PanelGroupRankedStatus.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelGroupRankedStatus.cs)** & **[`PanelGroupStarDifficulty.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelGroupStarDifficulty.cs)**: Song Select Group Panel Pooling, String Allocation Elimination & Transform Lifecycle Hardening:
+  * In `PanelGroup.cs`:
+    * Implemented static `PanelGroupFormatting` caching pre-formatted `ToString("N0")` strings for counts 0..1000 (`cached_counts = new string[1001]`) with a branch-free `(uint)count <= CACHED_COUNT_LIMIT` check, eliminating string allocations during rapid carousel scrolling through grouped beatmap sets.
+    * Cached `expandedTrianglesColour` and `collapsedTrianglesColour` in `load()`, avoiding horizontal gradient and opacity re-calculations during panel expansions.
+    * Implemented `onExpanded(bool animated = true)` supporting instant snapping (`animated: false`) in `LoadComplete()` and `PrepareForUse()`, eliminating 500 ms transform queues upon initial display and pool retrieval.
+    * Added property value guards (`iconContainer.Width != targetWidth`, `iconContainer.Alpha != targetAlpha`, `!triangles.Colour.Equals(targetTrianglesColour)`, `glow.Alpha != targetGlowAlpha`) to skip transform creation when states are unchanged.
+    * Added layout invalidation guards for `titleText.Text` and `countText.Text` in `PrepareForUse()`.
+    * Implemented `FreeAfterUse()` finishing active transforms on `iconContainer`, `triangles`, and `glow` upon returning to `DrawablePool<PanelGroup>`.
+    * Pre-aligned `countPill.X` to `-TopLevelContent.X` in `PrepareForUse()`.
+    * Cached `triggerClickAction` in `ContextMenuItems`, avoiding delegate allocations on right-click context menu invocations.
+  * In `PanelGroupRankDisplay.cs`, `PanelGroupRankedStatus.cs` & `PanelGroupStarDifficulty.cs`:
+    * Replaced `Item.NestedItemCount.ToLocalisableString(@"N0")` with zero-allocation `PanelGroupFormatting.FormatCount(Item.NestedItemCount)`.
+    * Added `onExpanded(bool animated = true)` with instant snapping in `PrepareForUse()` and `FreeAfterUse()` overrides with `FinishTransforms()`.
+    * Added text assignment guards for `starRatingText.Text` and `countText.Text` to prevent redundant layout invalidation.
+    * Cached `triggerClickAction` in `ContextMenuItems`.

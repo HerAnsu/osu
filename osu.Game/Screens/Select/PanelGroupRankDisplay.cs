@@ -40,6 +40,7 @@ namespace osu.Game.Screens.Select
         private OsuSpriteText countText = null!;
         private TrianglesV2 triangles = null!;
         private Box glow = null!;
+        private Action? triggerClickAction;
 
         [BackgroundDependencyLoader]
         private void load()
@@ -134,7 +135,8 @@ namespace osu.Game.Screens.Select
         {
             base.LoadComplete();
 
-            Expanded.BindValueChanged(_ => onExpanded(), true);
+            Expanded.BindValueChanged(_ => onExpanded(animated: true), false);
+            onExpanded(animated: false);
         }
 
         private Color4 rankColour;
@@ -180,25 +182,55 @@ namespace osu.Game.Screens.Select
                     break;
             }
 
-            starRatingText.Text = group.Title;
+            if (!starRatingText.Text.Equals(group.Title))
+                starRatingText.Text = group.Title;
 
             ColourInfo colour = ColourInfo.GradientHorizontal(rankColour.Darken(0.6f), rankColour.Darken(0.8f));
 
             triangles.Colour = colour;
 
-            countText.Text = Item.NestedItemCount.ToLocalisableString(@"N0");
+            string formattedCount = PanelGroupFormatting.FormatCount(Item.NestedItemCount);
+            if (!countText.Text.Equals(formattedCount))
+                countText.Text = formattedCount;
 
-            onExpanded();
+            onExpanded(animated: false);
         }
 
-        private void onExpanded()
+        private void onExpanded(bool animated = true)
         {
+            float targetWidth = Expanded.Value ? 20f : 5f;
+            float targetAlpha = Expanded.Value ? 1f : 0f;
+            float targetGlowAlpha = Expanded.Value ? 0.4f : 0f;
+
+            if (!animated)
+            {
+                iconContainer.FinishTransforms();
+                iconContainer.Width = targetWidth;
+                iconContainer.Alpha = targetAlpha;
+
+                glow.FinishTransforms();
+                glow.Alpha = targetGlowAlpha;
+                return;
+            }
+
             const float duration = 500;
 
-            iconContainer.ResizeWidthTo(Expanded.Value ? 20f : 5f, duration, Easing.OutQuint);
-            iconContainer.FadeTo(Expanded.Value ? 1f : 0f, duration, Easing.OutQuint);
+            if (iconContainer.Width != targetWidth)
+                iconContainer.ResizeWidthTo(targetWidth, duration, Easing.OutQuint);
 
-            glow.FadeTo(Expanded.Value ? 0.4f : 0, duration, Easing.OutQuint);
+            if (iconContainer.Alpha != targetAlpha)
+                iconContainer.FadeTo(targetAlpha, duration, Easing.OutQuint);
+
+            if (glow.Alpha != targetGlowAlpha)
+                glow.FadeTo(targetGlowAlpha, duration, Easing.OutQuint);
+        }
+
+        protected override void FreeAfterUse()
+        {
+            base.FreeAfterUse();
+
+            iconContainer.FinishTransforms();
+            glow.FinishTransforms();
         }
 
         protected override void Update()
@@ -220,7 +252,7 @@ namespace osu.Game.Screens.Select
 
                 return new MenuItem[]
                 {
-                    new OsuMenuItem(Expanded.Value ? WebCommonStrings.ButtonsCollapse.ToSentence() : WebCommonStrings.ButtonsExpand.ToSentence(), MenuItemType.Highlighted, () => TriggerClick())
+                    new OsuMenuItem(Expanded.Value ? WebCommonStrings.ButtonsCollapse.ToSentence() : WebCommonStrings.ButtonsExpand.ToSentence(), MenuItemType.Highlighted, triggerClickAction ??= () => TriggerClick())
                 };
             }
         }
