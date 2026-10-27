@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using osu.Framework.Extensions;
+using osu.Framework.Input.Bindings;
 using osu.Framework.Localisation;
 using osu.Game.Input.Bindings;
 using osu.Game.Localisation;
@@ -41,6 +42,33 @@ namespace osu.Game.Tests.Editing
             GlobalAction.EditorSeekToStart,
             GlobalAction.EditorSeekToEnd,
         };
+
+        [Test]
+        public void TestGlobalActionEnumValuesDoNotShiftBaseClient()
+        {
+            Assert.That((int)GlobalAction.EditorSelectTool, Is.EqualTo(99));
+            Assert.That((int)GlobalAction.EditorTogglePause, Is.EqualTo(118));
+            Assert.That((int)GlobalAction.TakeAndUploadScreeshot, Is.EqualTo(120));
+            Assert.That((int)GlobalAction.EditorReverseSelection, Is.EqualTo(121));
+            Assert.That((int)GlobalAction.EditorRotateClockwise, Is.EqualTo(122));
+            Assert.That((int)GlobalAction.EditorRotateCounterClockwise, Is.EqualTo(123));
+            Assert.That((int)GlobalAction.EditorMergeSelection, Is.EqualTo(124));
+            Assert.That((int)GlobalAction.EditorIncreaseSliderVelocity, Is.EqualTo(125));
+            Assert.That((int)GlobalAction.EditorDecreaseSliderVelocity, Is.EqualTo(126));
+        }
+
+        [Test]
+        public void TestCustomEditorActionsDefaultToNoKey()
+        {
+            var defaultBindings = GlobalActionContainer.GetDefaultBindingsFor(GlobalActionCategory.Editor).ToArray();
+
+            foreach (var action in custom_mapping_actions)
+            {
+                var binding = defaultBindings.FirstOrDefault(b => (GlobalAction)b.Action == action);
+                Assert.That(binding, Is.Not.Null, $"Action {action} should exist in defaultBindings");
+                Assert.That(binding!.KeyCombination.Keys, Is.EquivalentTo(new[] { InputKey.None }), $"Action {action} should default to InputKey.None");
+            }
+        }
 
         [Test]
         public void TestNewEditorActionsPresentInEditorCategory()

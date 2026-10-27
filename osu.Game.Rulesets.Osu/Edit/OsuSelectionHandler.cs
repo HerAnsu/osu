@@ -211,6 +211,15 @@ namespace osu.Game.Rulesets.Osu.Edit
 
         protected override bool OnKeyDown(KeyDownEvent e)
         {
+            if (e.Key == Key.M && e.ControlPressed && e.ShiftPressed)
+            {
+                if (canMerge(selectedMergeableObjects))
+                {
+                    mergeSelection();
+                    return true;
+                }
+            }
+
             // Until the keys below are global actions, this will prevent conflicts with "seek between sample points"
             // which has a default of ctrl+shift+arrows.
             if (e.ShiftPressed)

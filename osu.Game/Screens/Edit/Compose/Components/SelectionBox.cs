@@ -9,12 +9,14 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
 using osu.Framework.Utils;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Localisation;
 using osuTK;
+using osuTK.Input;
 
 namespace osu.Game.Screens.Edit.Compose.Components
 {
@@ -47,6 +49,10 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         public Action? OperationStarted;
         public Action? OperationEnded;
+
+        private SelectionBoxButton? reverseButton;
+        private SelectionBoxButton? rotateClockwiseButton;
+        private SelectionBoxButton? rotateCounterClockwiseButton;
 
         /// <summary>
         /// Invoked when buttons are recreated, allowing rulesets or tools to append custom action buttons.
@@ -226,6 +232,38 @@ namespace osu.Game.Screens.Edit.Compose.Components
             }, true);
         }
 
+        protected override bool OnKeyDown(KeyDownEvent e)
+        {
+            if (e.Repeat || !e.ControlPressed)
+                return false;
+
+            switch (e.Key)
+            {
+                case Key.G:
+                    if (!CanReverse || reverseButton == null)
+                        return false;
+
+                    reverseButton.TriggerAction();
+                    return true;
+
+                case Key.Comma:
+                    if (!canRotate.Value || rotateCounterClockwiseButton == null)
+                        return false;
+
+                    rotateCounterClockwiseButton.TriggerAction();
+                    return true;
+
+                case Key.Period:
+                    if (!canRotate.Value || rotateClockwiseButton == null)
+                        return false;
+
+                    rotateClockwiseButton.TriggerAction();
+                    return true;
+            }
+
+            return base.OnKeyDown(e);
+        }
+
         protected override void Update()
         {
             base.Update();
@@ -313,8 +351,8 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
             if (canRotate.Value)
             {
-                AddButton(FontAwesome.Solid.Undo, GlobalActionKeyBindingStrings.EditorRotateCounterClockwise, () => rotationHandler?.Rotate(-90));
-                AddButton(FontAwesome.Solid.Redo, GlobalActionKeyBindingStrings.EditorRotateClockwise, () => rotationHandler?.Rotate(90));
+                rotateCounterClockwiseButton = AddButton(FontAwesome.Solid.Undo, GlobalActionKeyBindingStrings.EditorRotateCounterClockwise, () => rotationHandler?.Rotate(-90));
+                rotateClockwiseButton = AddButton(FontAwesome.Solid.Redo, GlobalActionKeyBindingStrings.EditorRotateClockwise, () => rotationHandler?.Rotate(90));
             }
 
             if (CanFlipX)
@@ -324,7 +362,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 AddButton(FontAwesome.Solid.ArrowsAltV, GlobalActionKeyBindingStrings.EditorFlipVertically, () => OnFlip?.Invoke(Direction.Vertical, false));
 
             if (CanReverse)
-                AddButton(FontAwesome.Solid.Backward, GlobalActionKeyBindingStrings.EditorReverseSelection, () => OnReverse?.Invoke());
+                reverseButton = AddButton(FontAwesome.Solid.Backward, GlobalActionKeyBindingStrings.EditorReverseSelection, () => OnReverse?.Invoke());
 
             ExtraButtonsRequested?.Invoke(this);
         }
@@ -349,6 +387,9 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         private void clearButtons()
         {
+            reverseButton = null;
+            rotateClockwiseButton = null;
+            rotateCounterClockwiseButton = null;
             for (int i = 0; i < buttons.Count; i++)
             {
                 var button = buttons[i];

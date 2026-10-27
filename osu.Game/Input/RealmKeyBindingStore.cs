@@ -121,35 +121,31 @@ namespace osu.Game.Input
 
         private void remediateMisalignedEditorBindings(Realm realm, List<RealmKeyBinding> existingBindings)
         {
-            // Detect historical enum insertion shift where EditorSeekBackwards was mapped to Space
-            // or EditorSeekForwards was mapped to V or EditorToggleAdditionSoftBank was mapped to Z.
-            bool isShifted = existingBindings.Any(b => string.IsNullOrEmpty(b.RulesetName)
+            // Detect historical enum insertion shift where editor actions were offset by +6,
+            // or where actions >= 99 have shifted keys (e.g. ActionInt 99 having Ctrl+G, or 105 having Number1,
+            // or 118 having Left, or 124 having Space, or 125 having V).
+            bool isShifted = existingBindings.Any(b => string.IsNullOrEmpty(b.RulesetName) && b.Variant == null
                 && ((b.ActionInt == (int)GlobalAction.EditorSeekBackwards && b.KeyCombination.Keys.Contains(InputKey.Space))
                     || (b.ActionInt == (int)GlobalAction.EditorSeekForwards && b.KeyCombination.Keys.Contains(InputKey.V))
-                    || (b.ActionInt == (int)GlobalAction.EditorToggleAdditionSoftBank && b.KeyCombination.Keys.Contains(InputKey.Z))));
+                    || (b.ActionInt == (int)GlobalAction.EditorToggleAdditionSoftBank && b.KeyCombination.Keys.Contains(InputKey.Z))
+                    || (b.ActionInt == 99 && b.KeyCombination.Keys.Contains(InputKey.G))
+                    || (b.ActionInt == 100 && b.KeyCombination.Keys.Contains(InputKey.Period))
+                    || (b.ActionInt == 101 && b.KeyCombination.Keys.Contains(InputKey.Comma))
+                    || (b.ActionInt == 102 && b.KeyCombination.Keys.Contains(InputKey.M))
+                    || (b.ActionInt == 105 && b.KeyCombination.Keys.Contains(InputKey.Number1))
+                    || (b.ActionInt == 118 && b.KeyCombination.Keys.Contains(InputKey.Left))
+                    || (b.ActionInt == 119 && b.KeyCombination.Keys.Contains(InputKey.Right))
+                    || (b.ActionInt == 124 && b.KeyCombination.Keys.Contains(InputKey.Space))
+                    || (b.ActionInt == 125 && b.KeyCombination.Keys.Contains(InputKey.V))));
 
             if (!isShifted)
                 return;
 
-            var affectedActions = new HashSet<int>
-            {
-                (int)GlobalAction.EditorToggleNormalSoftBank,
-                (int)GlobalAction.EditorToggleNormalDrumBank,
-                (int)GlobalAction.EditorToggleAdditionAutoBank,
-                (int)GlobalAction.EditorToggleAdditionNormalBank,
-                (int)GlobalAction.EditorToggleAdditionSoftBank,
-                (int)GlobalAction.EditorToggleAdditionDrumBank,
-                (int)GlobalAction.EditorSeekBackwards,
-                (int)GlobalAction.EditorSeekForwards,
-                (int)GlobalAction.EditorSeekToPreviousTimingPoint,
-                (int)GlobalAction.EditorSeekToNextTimingPoint,
-                (int)GlobalAction.EditorSeekToStart,
-                (int)GlobalAction.EditorPlayFromStart,
-                (int)GlobalAction.EditorTogglePause,
-                (int)GlobalAction.EditorSeekToEnd,
-            };
+            // When shifted, all editor actions in the shifted range (99 through 126) must be wiped
+            // so insertDefaults can repopulate the clean, unshifted defaults identical to the base client.
+            var shiftedBindings = existingBindings.Where(k => string.IsNullOrEmpty(k.RulesetName) && k.Variant == null && k.ActionInt >= 99 && k.ActionInt <= 126).ToArray();
 
-            foreach (var b in existingBindings.Where(k => string.IsNullOrEmpty(k.RulesetName) && k.Variant == null && affectedActions.Contains(k.ActionInt)).ToArray())
+            foreach (var b in shiftedBindings)
             {
                 realm.Remove(b);
                 existingBindings.Remove(b);

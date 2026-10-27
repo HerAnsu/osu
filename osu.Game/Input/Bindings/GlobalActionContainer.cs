@@ -153,21 +153,14 @@ namespace osu.Game.Input.Bindings
             new KeyBinding(new[] { InputKey.T }, GlobalAction.EditorTapForBPM),
             new KeyBinding(new[] { InputKey.Control, InputKey.H }, GlobalAction.EditorFlipHorizontally),
             new KeyBinding(new[] { InputKey.Control, InputKey.J }, GlobalAction.EditorFlipVertically),
-            new KeyBinding(new[] { InputKey.Control, InputKey.G }, GlobalAction.EditorReverseSelection),
-            new KeyBinding(new[] { InputKey.Control, InputKey.Period }, GlobalAction.EditorRotateClockwise),
-            new KeyBinding(new[] { InputKey.Control, InputKey.Comma }, GlobalAction.EditorRotateCounterClockwise),
-            new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.M }, GlobalAction.EditorMergeSelection),
             new KeyBinding(new[] { InputKey.Control, InputKey.Alt, InputKey.MouseWheelDown }, GlobalAction.EditorDecreaseDistanceSpacing),
             new KeyBinding(new[] { InputKey.Control, InputKey.Alt, InputKey.MouseWheelUp }, GlobalAction.EditorIncreaseDistanceSpacing),
-            new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.MouseWheelDown }, GlobalAction.EditorDecreaseSliderVelocity),
-            new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.MouseWheelUp }, GlobalAction.EditorIncreaseSliderVelocity),
-            new KeyBinding(new[] { InputKey.Control, InputKey.Alt, InputKey.Down }, GlobalAction.EditorDecreaseSliderVelocity),
-            new KeyBinding(new[] { InputKey.Control, InputKey.Alt, InputKey.Up }, GlobalAction.EditorIncreaseSliderVelocity),
             new KeyBinding(new[] { InputKey.Control, InputKey.MouseWheelDown }, GlobalAction.EditorCyclePreviousBeatSnapDivisor),
             new KeyBinding(new[] { InputKey.Control, InputKey.MouseWheelUp }, GlobalAction.EditorCycleNextBeatSnapDivisor),
             new KeyBinding(InputKey.None, GlobalAction.EditorToggleMoveControl),
             new KeyBinding(new[] { InputKey.Control, InputKey.R }, GlobalAction.EditorToggleRotateControl),
             new KeyBinding(new[] { InputKey.Control, InputKey.E }, GlobalAction.EditorToggleScaleControl),
+
             new KeyBinding(new[] { InputKey.Left }, GlobalAction.EditorSeekBackwards),
             new KeyBinding(new[] { InputKey.Right }, GlobalAction.EditorSeekForwards),
 
@@ -175,7 +168,6 @@ namespace osu.Game.Input.Bindings
             new KeyBinding(new[] { InputKey.Up }, GlobalAction.EditorSeekToPreviousTimingPoint),
             new KeyBinding(new[] { InputKey.Down }, GlobalAction.EditorSeekToNextTimingPoint),
 
-            new KeyBinding(new[] { InputKey.C }, GlobalAction.EditorTogglePause),
             new KeyBinding(new[] { InputKey.Control, InputKey.Left }, GlobalAction.EditorSeekToPreviousHitObject),
             new KeyBinding(new[] { InputKey.Control, InputKey.Right }, GlobalAction.EditorSeekToNextHitObject),
             new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.Left }, GlobalAction.EditorSeekToPreviousSamplePoint),
@@ -194,6 +186,14 @@ namespace osu.Game.Input.Bindings
             new KeyBinding(new[] { InputKey.Control, InputKey.L }, GlobalAction.EditorDiscardUnsavedChanges),
             new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.U }, GlobalAction.EditorSubmitBeatmap),
             new KeyBinding(new[] { InputKey.Control, InputKey.Shift, InputKey.O }, GlobalAction.EditorEditExternally),
+
+            // New possible editor actions without assigned keys (can be configured by user in Settings)
+            new KeyBinding(InputKey.None, GlobalAction.EditorReverseSelection),
+            new KeyBinding(InputKey.None, GlobalAction.EditorRotateClockwise),
+            new KeyBinding(InputKey.None, GlobalAction.EditorRotateCounterClockwise),
+            new KeyBinding(InputKey.None, GlobalAction.EditorMergeSelection),
+            new KeyBinding(InputKey.None, GlobalAction.EditorIncreaseSliderVelocity),
+            new KeyBinding(InputKey.None, GlobalAction.EditorDecreaseSliderVelocity),
         };
 
         private static IEnumerable<KeyBinding> editorTestPlayKeyBindings => new[]
@@ -578,24 +578,6 @@ namespace osu.Game.Input.Bindings
         [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.FastForwardReplay))]
         FastForwardReplay,
 
-        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorReverseSelection))]
-        EditorReverseSelection,
-
-        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorRotateClockwise))]
-        EditorRotateClockwise,
-
-        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorRotateCounterClockwise))]
-        EditorRotateCounterClockwise,
-
-        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorMergeSelection))]
-        EditorMergeSelection,
-
-        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorIncreaseSliderVelocity))]
-        EditorIncreaseSliderVelocity,
-
-        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorDecreaseSliderVelocity))]
-        EditorDecreaseSliderVelocity,
-
         [LocalisableDescription(typeof(EditorStrings), nameof(EditorStrings.SelectTool))]
         EditorSelectTool,
 
@@ -661,6 +643,24 @@ namespace osu.Game.Input.Bindings
 
         [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.TakeAndUploadScreenshot))]
         TakeAndUploadScreeshot,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorReverseSelection))]
+        EditorReverseSelection,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorRotateClockwise))]
+        EditorRotateClockwise,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorRotateCounterClockwise))]
+        EditorRotateCounterClockwise,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorMergeSelection))]
+        EditorMergeSelection,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorIncreaseSliderVelocity))]
+        EditorIncreaseSliderVelocity,
+
+        [LocalisableDescription(typeof(GlobalActionKeyBindingStrings), nameof(GlobalActionKeyBindingStrings.EditorDecreaseSliderVelocity))]
+        EditorDecreaseSliderVelocity,
     }
 
     public enum GlobalActionCategory
