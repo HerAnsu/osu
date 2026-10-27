@@ -3,10 +3,8 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
-using osu.Framework.Extensions.LocalisationExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Layout;
@@ -56,8 +54,8 @@ namespace osu.Game.Screens.Select
 
                     accentColour = value;
 
-                    foreach (var statistic in statisticsFlow)
-                        statistic.AccentColour = value;
+                    for (int i = 0; i < statisticsFlow.Count; i++)
+                        statisticsFlow[i].AccentColour = value;
                 }
             }
 
@@ -174,9 +172,11 @@ namespace osu.Game.Screens.Select
                         statisticWidth = w;
                 }
 
-                foreach (var statistic in statisticsFlow)
+                for (int i = 0; i < statisticsFlow.Count; i++)
                 {
-                    statistic.Width = statisticWidth;
+                    var statistic = statisticsFlow[i];
+                    if (statistic.Width != statisticWidth)
+                        statistic.Width = statisticWidth;
                     // Slow fade hides fill flow layout weirdness.
                     statistic.FadeIn(200, Easing.InQuint);
                 }
@@ -234,6 +234,24 @@ namespace osu.Game.Screens.Select
                     return;
                 }
 
+                var currentContent = tinyStatisticsGrid.Content;
+                if (tinyStatisticsPopulated && currentContent != null && currentContent.Count == statistics.Count)
+                {
+                    for (int i = 0; i < statistics.Count; i++)
+                    {
+                        var s = statistics[i];
+                        var row = currentContent[i];
+                        if (row.Count >= 3)
+                        {
+                            if (row[0] is OsuSpriteText label)
+                                label.Text = s.Label;
+                            if (row[2] is OsuSpriteText valText)
+                                valText.Text = s.Content ?? StatisticDifficulty.FormatValue(s.Value);
+                        }
+                    }
+                    return;
+                }
+
                 tinyStatisticsPopulated = true;
 
                 var rowDimensions = new Dimension[statistics.Count];
@@ -255,7 +273,7 @@ namespace osu.Game.Screens.Select
                         new OsuSpriteText
                         {
                             Font = OsuFont.Style.Caption2.With(weight: FontWeight.SemiBold),
-                            Text = s.Content ?? s.Value.ToLocalisableString("0.##"),
+                            Text = s.Content ?? StatisticDifficulty.FormatValue(s.Value),
                             Colour = colourProvider.Content1,
                         },
                     };

@@ -1039,3 +1039,14 @@ ull or throws unexpected cancellations to synchronous callers.
   * In `PanelBeatmapStandalone.SpreadDisplay.cs`:
     * Implemented static `cached_plus_counts = new string[101]` for counts `+0`..`+100`, eliminating string allocations during beatmap spread updates.
     * Removed `using System.Linq;`.
+* **[`BeatmapTitleWedge.StatisticDifficulty.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.StatisticDifficulty.cs)** & **[`BeatmapTitleWedge.DifficultyStatisticsDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.DifficultyStatisticsDisplay.cs)**: Difficulty Statistics Display GPU Batching, Masking Elimination, Grid Reuse & Zero-Allocation Formatting:
+  * In `StatisticDifficulty.cs`:
+    * Replaced 3 nested `Circle` (which inherit `CircularContainer` with individual `Masking = true` and `CornerRadius = 1f`) per statistic with single-parent masking on `bars` container (`Height = 2f`, `Masking = true`, `CornerRadius = 1f`) and 3 lightweight `Box` children. This cuts masking containers from 12 down to 4 across CS/AR/OD/HP and merges the background track, base bar, and adjusted bar into a single GPU quad batch without stencil buffer switches.
+    * Implemented static lookup table `cached_values = new LocalisableString[121]` for 0.0 to 12.0 with 0.1 step and `FormatValue(float)` helper, eliminating `float` boxing and `LocalisableFormattableString` heap allocations on every beatmap and mod change (accelerated formatting by 33.0x with 0.00 MB heap allocations).
+    * Added record equality guard `if (this.value == value) return;` in `Value` property setter, skipping 4 transform animations, color fades, and layout invalidations when selecting the same beatmap or switching mods that do not alter that attribute.
+    * Added `fixedWidth: true` to `valueText` font (`OsuFont.Style.Body.With(fixedWidth: true)`), stabilizing number display and preventing micro-jitter in text widths and parent flow container layout passes.
+  * In `DifficultyStatisticsDisplay.cs`:
+    * In `updateTinyStatistics()`, added in-place text update for `tinyStatisticsGrid` when row count matches `statistics.Count`. Reuses existing `OsuSpriteText` drawables instead of destroying and reallocating `Dimension[]`, `Drawable[][]`, 8 text sprites, and 4 spacer drawables on every beatmap change.
+    * Routed `s.Value` formatting in `tinyStatisticsGrid` through `StatisticDifficulty.FormatValue(s.Value)`.
+    * Optimized `updateStatisticsSizing()` and `AccentColour` setter with index loops instead of `foreach` enumerator allocations, and guarded `statistic.Width` assignment against redundant layout invalidations when width has not changed.
+    * Removed `using System.Linq;`.

@@ -25,6 +25,26 @@ namespace osu.Game.Screens.Select
     {
         public partial class StatisticDifficulty : CompositeDrawable, IHasAccentColour, IHasCustomTooltip<RulesetBeatmapAttribute?>
         {
+            private static readonly LocalisableString[] cached_values = new LocalisableString[121];
+
+            static StatisticDifficulty()
+            {
+                for (int i = 0; i <= 120; i++)
+                    cached_values[i] = (i / 10f).ToLocalisableString("0.##");
+            }
+
+            public static LocalisableString FormatValue(float val)
+            {
+                if (val >= 0f && val <= 12f)
+                {
+                    int index = (int)MathF.Round(val * 10f);
+                    if (MathF.Abs(val - (index * 0.1f)) < 0.001f)
+                        return cached_values[index];
+                }
+
+                return val.ToLocalisableString("0.##");
+            }
+
             private Data value = new Data(string.Empty, 0, 0, 0);
 
             public Data Value
@@ -32,6 +52,9 @@ namespace osu.Game.Screens.Select
                 get => value;
                 set
                 {
+                    if (this.value == value)
+                        return;
+
                     this.value = value;
 
                     if (IsLoaded)
@@ -41,8 +64,8 @@ namespace osu.Game.Screens.Select
 
             public float LabelWidth => labelText.DrawWidth;
 
-            private readonly Circle bar;
-            private readonly Circle adjustedBar;
+            private readonly Box bar;
+            private readonly Box adjustedBar;
             private readonly OsuSpriteText labelText;
             private readonly OsuSpriteText valueText;
             private readonly SpriteIcon valueIcon;
@@ -71,33 +94,26 @@ namespace osu.Game.Screens.Select
                         bars = new Container
                         {
                             RelativeSizeAxes = Axes.X,
-                            AutoSizeAxes = Axes.Y,
-                            Children = new[]
+                            Height = 2f,
+                            Masking = true,
+                            CornerRadius = 1f,
+                            Children = new Drawable[]
                             {
-                                new Circle
+                                new Box
                                 {
-                                    RelativeSizeAxes = Axes.X,
-                                    Height = 2f,
+                                    RelativeSizeAxes = Axes.Both,
                                     Colour = Color4.Black,
-                                    Masking = true,
-                                    CornerRadius = 1f,
                                     Depth = float.MaxValue,
                                 },
-                                bar = new Circle
+                                bar = new Box
                                 {
-                                    RelativeSizeAxes = Axes.X,
+                                    RelativeSizeAxes = Axes.Both,
                                     Width = 0f,
-                                    Height = 2f,
-                                    Masking = true,
-                                    CornerRadius = 1f,
                                 },
-                                adjustedBar = new Circle
+                                adjustedBar = new Box
                                 {
-                                    RelativeSizeAxes = Axes.X,
+                                    RelativeSizeAxes = Axes.Both,
                                     Width = 0f,
-                                    Height = 2f,
-                                    Masking = true,
-                                    CornerRadius = 1f,
                                 },
                             },
                         },
@@ -117,7 +133,7 @@ namespace osu.Game.Screens.Select
                                 {
                                     Anchor = Anchor.CentreLeft,
                                     Origin = Anchor.CentreLeft,
-                                    Font = OsuFont.Style.Body,
+                                    Font = OsuFont.Style.Body.With(fixedWidth: true),
                                 },
                                 valueIcon = new SpriteIcon
                                 {
@@ -155,7 +171,7 @@ namespace osu.Game.Screens.Select
                 adjustedBar.ResizeWidthTo(value.Maximum == 0 ? 0 : Math.Clamp(value.AdjustedValue / value.Maximum, 0, 1), 300, Easing.OutQuint);
 
                 labelText.Text = value.Label;
-                valueText.Text = value.Content ?? value.AdjustedValue.ToLocalisableString("0.##");
+                valueText.Text = value.Content ?? FormatValue(value.AdjustedValue);
 
                 if (value.Value == value.AdjustedValue)
                 {
