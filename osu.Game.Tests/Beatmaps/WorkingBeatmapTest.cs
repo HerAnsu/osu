@@ -79,6 +79,52 @@ namespace osu.Game.Tests.Beatmaps
             Assert.Throws<RulesetLoadException>(() => working.GetPlayableBeatmap(ruleset.Object));
         }
 
+        [Test]
+        public void TestDisposedTrackNotConsideredLoadedAndReloadedOnAccess()
+        {
+            var working = new TestWorkingBeatmap(new Beatmap());
+
+            ClassicAssert.False(working.TrackLoaded);
+
+            var track = working.LoadTrack();
+            ClassicAssert.NotNull(track);
+            ClassicAssert.True(working.TrackLoaded);
+
+            track.Dispose();
+            track.Update();
+            ClassicAssert.True(track.IsDisposed);
+            ClassicAssert.False(working.TrackLoaded);
+
+            var newTrack = working.Track;
+            ClassicAssert.NotNull(newTrack);
+            ClassicAssert.AreNotSame(track, newTrack);
+            ClassicAssert.False(newTrack.IsDisposed);
+            ClassicAssert.True(working.TrackLoaded);
+        }
+
+        [Test]
+        public void TestTryTransferTrackFailsWhenTrackDisposed()
+        {
+            var beatmap = new Beatmap();
+            var working1 = new TestWorkingBeatmap(beatmap);
+            var working2 = new TestWorkingBeatmap(beatmap);
+
+            var track = working1.LoadTrack();
+            track.Dispose();
+            track.Update();
+
+            ClassicAssert.False(working1.TryTransferTrack(working2));
+        }
+
+        [Test]
+        public void TestBeatmapAccessInsideAsyncOperation()
+        {
+            var working = new TestWorkingBeatmap(new Beatmap());
+
+            var loadedBeatmap = Task.Run(() => working.Beatmap).GetAwaiter().GetResult();
+            ClassicAssert.NotNull(loadedBeatmap);
+        }
+
         public class TestNeverLoadsWorkingBeatmap : TestWorkingBeatmap
         {
             public ManualResetEventSlim ResetEvent = new ManualResetEventSlim();

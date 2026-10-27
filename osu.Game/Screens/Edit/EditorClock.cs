@@ -30,7 +30,7 @@ namespace osu.Game.Screens.Edit
 
         private readonly Bindable<Track> track = new Bindable<Track>();
 
-        public double TrackLength => track.Value?.IsLoaded == true && double.IsFinite(track.Value.Length) && track.Value.Length > 0 ? track.Value.Length : 60000;
+        public double TrackLength => track.Value is { IsDisposed: false, IsLoaded: true } && double.IsFinite(track.Value.Length) && track.Value.Length > 0 ? track.Value.Length : 60000;
 
         public AudioAdjustments AudioAdjustments { get; } = new AudioAdjustments();
 
@@ -213,7 +213,14 @@ namespace osu.Game.Screens.Edit
         {
             ClearTransforms();
             currentSeekTarget = null;
-            underlyingClock.Reset();
+
+            try
+            {
+                underlyingClock.Reset();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
         public void Start()
@@ -221,16 +228,29 @@ namespace osu.Game.Screens.Edit
             ClearTransforms();
             currentSeekTarget = null;
 
-            if (playbackFinished)
-                underlyingClock.Seek(0);
+            try
+            {
+                if (playbackFinished)
+                    underlyingClock.Seek(0);
 
-            underlyingClock.Start();
+                underlyingClock.Start();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
         public void Stop()
         {
             seekingOrStopped.Value = true;
-            underlyingClock.Stop();
+
+            try
+            {
+                underlyingClock.Stop();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
         public bool Seek(double position)
@@ -245,7 +265,15 @@ namespace osu.Game.Screens.Edit
 
             // Ensure the sought point is within the boundaries
             position = Math.Clamp(position, 0, Math.Max(0, TrackLength));
-            return underlyingClock.Seek(position);
+
+            try
+            {
+                return underlyingClock.Seek(position);
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -330,11 +358,17 @@ namespace osu.Game.Screens.Edit
 
             if (playbackFinished)
             {
-                if (IsRunning)
-                    underlyingClock.Stop();
+                try
+                {
+                    if (IsRunning)
+                        underlyingClock.Stop();
 
-                if (CurrentTime > TrackLength)
-                    underlyingClock.Seek(TrackLength);
+                    if (CurrentTime > TrackLength)
+                        underlyingClock.Seek(TrackLength);
+                }
+                catch (ObjectDisposedException)
+                {
+                }
             }
 
             updateSeekingState();

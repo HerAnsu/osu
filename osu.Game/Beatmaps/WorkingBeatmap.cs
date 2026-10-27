@@ -133,9 +133,9 @@ namespace osu.Game.Beatmaps
         {
             lock (trackFetchLock)
             {
-                if (track != null)
+                if (track is { IsDisposed: false })
                 {
-                    if (trackLoadTask != null && trackLoadTask.IsCompletedSuccessfully && trackLoadTask.GetResultSafely() == track)
+                    if (trackLoadTask != null && trackLoadTask.IsCompletedSuccessfully && trackLoadTask.GetAwaiter().GetResult() == track)
                         return trackLoadTask;
 
                     return trackLoadTask = Task.FromResult(track);
@@ -209,7 +209,7 @@ namespace osu.Game.Beatmaps
 
         #region Track
 
-        public virtual bool TrackLoaded => track != null;
+        public virtual bool TrackLoaded => track is { IsDisposed: false };
 
         public Track LoadTrack()
         {
@@ -221,7 +221,10 @@ namespace osu.Game.Beatmaps
                 {
                     try
                     {
-                        loadedTrack = trackLoadTask.GetResultSafely();
+                        if (trackLoadTask.IsCompletedSuccessfully)
+                            loadedTrack = trackLoadTask.GetAwaiter().GetResult();
+                        else
+                            loadedTrack = trackLoadTask.GetResultSafely();
                     }
                     catch
                     {
@@ -229,6 +232,9 @@ namespace osu.Game.Beatmaps
 
                     trackLoadTask = null;
                 }
+
+                if (loadedTrack is { IsDisposed: true })
+                    loadedTrack = null;
 
                 track = loadedTrack ?? GetBeatmapTrack() ?? GetVirtualTrack(1000);
 
@@ -267,7 +273,7 @@ namespace osu.Game.Beatmaps
         /// <returns>Whether the track has been transferred to the <paramref name="target"/>.</returns>
         public virtual bool TryTransferTrack([NotNull] WorkingBeatmap target)
         {
-            if (!TrackLoaded || BeatmapInfo?.AudioEquals(target.BeatmapInfo) != true || track.IsDummyDevice)
+            if (!TrackLoaded || track.IsDisposed || BeatmapInfo?.AudioEquals(target.BeatmapInfo) != true || track.IsDummyDevice)
                 return false;
 
             target.CancelTrackAsyncLoad();
@@ -284,6 +290,9 @@ namespace osu.Game.Beatmaps
         {
             get
             {
+                if (track is { IsDisposed: true })
+                    return LoadTrack();
+
                 if (!TrackLoaded)
                     throw new InvalidOperationException($"Cannot access {nameof(Track)} without first calling {nameof(LoadTrack)}.");
 
@@ -297,7 +306,7 @@ namespace osu.Game.Beatmaps
 
             double length = (BeatmapInfo?.Length + excess_length) ?? emptyLength;
 
-            return audioManager.Tracks.GetVirtual(length);
+            return audioManager?.Tracks.GetVirtual(length) ?? new TrackVirtual(length);
         }
 
         #endregion
@@ -331,9 +340,18 @@ namespace osu.Game.Beatmaps
                 if (cachedBeatmap != null)
                     return cachedBeatmap;
 
+                var task = loadBeatmapAsync();
+
+                if (task.IsCompletedSuccessfully)
+                    return task.GetAwaiter().GetResult();
+
                 try
                 {
-                    return loadBeatmapAsync().GetResultSafely();
+                    return task.GetResultSafely();
+                }
+                catch (InvalidOperationException)
+                {
+                    return loadBeatmapDirect();
                 }
                 catch (AggregateException ae) when (ae.InnerExceptions.FirstOrDefault() is TaskCanceledException or OperationCanceledException)
                 {
@@ -390,7 +408,7 @@ namespace osu.Game.Beatmaps
             {
                 if (cachedBeatmap != null)
                 {
-                    if (beatmapLoadTask != null && beatmapLoadTask.IsCompletedSuccessfully && beatmapLoadTask.GetResultSafely() == cachedBeatmap)
+                    if (beatmapLoadTask != null && beatmapLoadTask.IsCompletedSuccessfully && beatmapLoadTask.GetAwaiter().GetResult() == cachedBeatmap)
                         return beatmapLoadTask;
 
                     return beatmapLoadTask = Task.FromResult(cachedBeatmap);

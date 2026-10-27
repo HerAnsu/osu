@@ -194,20 +194,38 @@ namespace osu.Game.Beatmaps
 
         public void Reset()
         {
-            decoupledTrack.Reset();
-            finalClockSource.ProcessFrame();
+            try
+            {
+                decoupledTrack.Reset();
+                finalClockSource.ProcessFrame();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
         public void Start()
         {
-            decoupledTrack.Start();
-            finalClockSource.ProcessFrame();
+            try
+            {
+                decoupledTrack.Start();
+                finalClockSource.ProcessFrame();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
         public void Stop()
         {
-            decoupledTrack.Stop();
-            finalClockSource.ProcessFrame();
+            try
+            {
+                decoupledTrack.Stop();
+                finalClockSource.ProcessFrame();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
         public bool Seek(double position)
@@ -219,10 +237,17 @@ namespace osu.Game.Beatmaps
                 return true;
             }
 
-            bool success = decoupledTrack.Seek(position - TotalAppliedOffset);
-            finalClockSource.ProcessFrame();
+            try
+            {
+                bool success = decoupledTrack.Seek(position - TotalAppliedOffset);
+                finalClockSource.ProcessFrame();
 
-            return success;
+                return success;
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
         }
 
         public void ResetSpeedAdjustments() => decoupledTrack.ResetSpeedAdjustments();

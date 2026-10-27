@@ -4,6 +4,7 @@
 using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
+using osu.Framework.Audio.Track;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Testing;
@@ -144,6 +145,22 @@ namespace osu.Game.Tests.Visual.Editing
 
             AddStep("dispose playback control", () => Clear(disposeChildren: true));
             AddUntilStep("track has 1x tempo", () => Beatmap.Value.Track.AggregateTempo.Value, () => Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TestOperationsWithDisposedTrackDoNotThrow()
+        {
+            AddStep("change source to disposed track", () =>
+            {
+                var track = new TrackVirtual(10000);
+                track.Dispose();
+                EditorClock.ChangeSource(track);
+            });
+
+            AddStep("start clock", () => Assert.DoesNotThrow(() => EditorClock.Start()));
+            AddStep("stop clock", () => Assert.DoesNotThrow(() => EditorClock.Stop()));
+            AddStep("seek clock", () => Assert.DoesNotThrow(() => EditorClock.Seek(1000)));
+            AddStep("reset clock", () => Assert.DoesNotThrow(() => EditorClock.Reset()));
         }
 
         protected override void Dispose(bool isDisposing)
