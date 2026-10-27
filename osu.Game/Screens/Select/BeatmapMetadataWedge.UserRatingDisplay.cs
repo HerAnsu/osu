@@ -20,13 +20,20 @@ namespace osu.Game.Screens.Select
         {
             private readonly OsuSpriteText negativeText;
             private readonly OsuSpriteText positiveText;
-            private readonly Circle backgroundBar;
-            private readonly Circle positiveBar;
+            private readonly Box backgroundBar;
+            private readonly Box positiveBar;
+
+            private int[]? lastData;
 
             public int[] Data
             {
                 set
                 {
+                    if (ReferenceEquals(lastData, value))
+                        return;
+
+                    lastData = value;
+
                     const int rating_range = 10;
 
                     if (value == null || value.Length <= 1)
@@ -88,34 +95,34 @@ namespace osu.Game.Screens.Select
                                     {
                                         Anchor = Anchor.TopLeft,
                                         Origin = Anchor.TopLeft,
-                                        Font = OsuFont.Style.Caption1,
+                                        Font = OsuFont.Style.Caption1.With(fixedWidth: true),
                                     },
                                     positiveText = new OsuSpriteText
                                     {
                                         Anchor = Anchor.TopRight,
                                         Origin = Anchor.TopRight,
-                                        Font = OsuFont.Style.Caption1,
+                                        Font = OsuFont.Style.Caption1.With(fixedWidth: true),
                                     },
                                 },
                             },
                             new Container
                             {
                                 RelativeSizeAxes = Axes.X,
-                                AutoSizeAxes = Axes.Y,
-                                Children = new[]
+                                Height = 4f,
+                                Masking = true,
+                                CornerRadius = 2f,
+                                Children = new Drawable[]
                                 {
-                                    backgroundBar = new Circle
+                                    backgroundBar = new Box
                                     {
-                                        RelativeSizeAxes = Axes.X,
-                                        Height = 4f,
+                                        RelativeSizeAxes = Axes.Both,
                                     },
-                                    positiveBar = new Circle
+                                    positiveBar = new Box
                                     {
                                         Anchor = Anchor.TopRight,
                                         Origin = Anchor.TopRight,
-                                        RelativeSizeAxes = Axes.X,
+                                        RelativeSizeAxes = Axes.Both,
                                         Width = 0f,
-                                        Height = 4f,
                                     },
                                 },
                             }

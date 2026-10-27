@@ -65,6 +65,7 @@ namespace osu.Game.Screens.Select
                     new Box
                     {
                         RelativeSizeAxes = Axes.Both,
+                        BypassAutoSizeAxes = Axes.Both,
                         Colour = Color4.Black,
                         Alpha = background ? 0.2f : 0f,
                     },
@@ -120,7 +121,7 @@ namespace osu.Game.Screens.Select
                                                 {
                                                     Anchor = Anchor.Centre,
                                                     Origin = Anchor.Centre,
-                                                    Font = OsuFont.Style.Heading2,
+                                                    Font = OsuFont.Style.Heading2.With(fixedWidth: true),
                                                     Colour = colourProvider.Content2,
                                                     Margin = new MarginPadding { Bottom = 2f },
                                                     AlwaysPresent = true,

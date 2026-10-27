@@ -105,6 +105,7 @@ namespace osu.Game.Beatmaps.Drawables
                     background = new Box
                     {
                         RelativeSizeAxes = Axes.Both,
+                        BypassAutoSizeAxes = Axes.Both,
                     },
                     new GridContainer
                     {

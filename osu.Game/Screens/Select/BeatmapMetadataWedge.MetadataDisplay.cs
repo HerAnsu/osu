@@ -34,6 +34,9 @@ namespace osu.Game.Screens.Select
                 get => data;
                 set
                 {
+                    if (data == value)
+                        return;
+
                     data = value;
 
                     if (value?.linkAction != null)
@@ -126,7 +129,8 @@ namespace osu.Game.Screens.Select
             protected override void Update()
             {
                 base.Update();
-                contentLinkText.MaxWidth = ChildSize.X;
+                if (contentLinkText.MaxWidth != ChildSize.X)
+                    contentLinkText.MaxWidth = ChildSize.X;
             }
 
             private void clear()

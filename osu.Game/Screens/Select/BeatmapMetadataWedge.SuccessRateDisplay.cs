@@ -22,8 +22,8 @@ namespace osu.Game.Screens.Select
         public partial class SuccessRateDisplay : CompositeDrawable, IHasTooltip
         {
             private readonly OsuSpriteText valueText;
-            private readonly Circle backgroundBar;
-            private readonly Circle valueBar;
+            private readonly Box backgroundBar;
+            private readonly Box valueBar;
 
             private (int passes, int plays) data;
 
@@ -32,6 +32,9 @@ namespace osu.Game.Screens.Select
                 get => data;
                 set
                 {
+                    if (data == value)
+                        return;
+
                     data = value;
 
                     float ratio = value.plays == 0 ? 0 : (float)value.passes / value.plays;
@@ -73,25 +76,25 @@ namespace osu.Game.Screens.Select
                                 {
                                     Origin = Anchor.TopCentre,
                                     RelativePositionAxes = Axes.X,
-                                    Font = OsuFont.Style.Caption1,
+                                    Font = OsuFont.Style.Caption1.With(fixedWidth: true),
                                 }
                             },
                             new Container
                             {
                                 RelativeSizeAxes = Axes.X,
-                                AutoSizeAxes = Axes.Y,
-                                Children = new[]
+                                Height = 4f,
+                                Masking = true,
+                                CornerRadius = 2f,
+                                Children = new Drawable[]
                                 {
-                                    backgroundBar = new Circle
+                                    backgroundBar = new Box
                                     {
-                                        RelativeSizeAxes = Axes.X,
-                                        Height = 4f,
+                                        RelativeSizeAxes = Axes.Both,
                                     },
-                                    valueBar = new Circle
+                                    valueBar = new Box
                                     {
-                                        RelativeSizeAxes = Axes.X,
+                                        RelativeSizeAxes = Axes.Both,
                                         Width = 0f,
-                                        Height = 4f,
                                     },
                                 },
                             }

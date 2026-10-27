@@ -25,11 +25,17 @@ namespace osu.Game.Screens.Select
             private const int rating_range = 10;
 
             private readonly GraphBar[] graph;
+            private int[]? lastData;
 
             public int[] Data
             {
                 set
                 {
+                    if (ReferenceEquals(lastData, value))
+                        return;
+
+                    lastData = value;
+
                     if (value == null || value.Length <= 1)
                     {
                         for (int i = 0; i < graph.Length; i++)
@@ -101,7 +107,7 @@ namespace osu.Game.Screens.Select
                             new GridContainer
                             {
                                 RelativeSizeAxes = Axes.X,
-                                AutoSizeAxes = Axes.Y,
+                                Height = max_height,
                                 RowDimensions = new[] { new Dimension(GridSizeMode.Absolute, max_height) },
                                 ColumnDimensions = columnDimensions,
                                 Content = new[] { rowContent },

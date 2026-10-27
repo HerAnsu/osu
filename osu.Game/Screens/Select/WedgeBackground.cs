@@ -24,6 +24,7 @@ namespace osu.Game.Screens.Select
             : base(cachedFrameBuffer: true)
         {
             RelativeSizeAxes = Axes.Both;
+            BypassAutoSizeAxes = Axes.Both;
         }
 
         protected override bool OnHover(HoverEvent e) => true;

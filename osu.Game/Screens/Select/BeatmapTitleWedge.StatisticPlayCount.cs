@@ -83,6 +83,7 @@ namespace osu.Game.Screens.Select
                         new Box
                         {
                             RelativeSizeAxes = Axes.Both,
+                            BypassAutoSizeAxes = Axes.Both,
                             Colour = colourProvider.Background4,
                         },
                         new FillFlowContainer
@@ -108,7 +109,7 @@ namespace osu.Game.Screens.Select
                                         totalPlaysText = new OsuSpriteText
                                         {
                                             Colour = colourProvider.Content1,
-                                            Font = OsuFont.Style.Heading1.With(weight: FontWeight.Regular),
+                                            Font = OsuFont.Style.Heading1.With(weight: FontWeight.Regular, fixedWidth: true),
                                         },
                                     }
                                 },
@@ -127,7 +128,7 @@ namespace osu.Game.Screens.Select
                                         personalPlaysText = new OsuSpriteText
                                         {
                                             Colour = colourProvider.Content1,
-                                            Font = OsuFont.Style.Heading1.With(weight: FontWeight.Regular),
+                                            Font = OsuFont.Style.Heading1.With(weight: FontWeight.Regular, fixedWidth: true),
                                         },
                                     }
                                 },

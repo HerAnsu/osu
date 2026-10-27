@@ -819,7 +819,7 @@ namespace osu.Game.Screens.Select
                             // since the accuracy is sometimes longer than its name.
                             BypassAutoSizeAxes = Axes.X,
                             Text = value,
-                            Font = OsuFont.Style.Body,
+                            Font = OsuFont.Style.Body.With(fixedWidth: true),
                             Colour = perfect ? colours.Lime1 : Color4.White,
                         },
                         new Container { Width = minWidth },

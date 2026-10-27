@@ -74,6 +74,7 @@ namespace osu.Game.Screens.Select
                     background = new Box
                     {
                         RelativeSizeAxes = Axes.Both,
+                        BypassAutoSizeAxes = Axes.Both,
                         Colour = Color4.Black.Opacity(0.2f),
                     },
                     new FillFlowContainer
@@ -126,7 +127,7 @@ namespace osu.Game.Screens.Select
                                                 {
                                                     Anchor = Anchor.Centre,
                                                     Origin = Anchor.Centre,
-                                                    Font = OsuFont.Style.Heading2,
+                                                    Font = OsuFont.Style.Heading2.With(fixedWidth: true),
                                                     Colour = colourProvider.Content2,
                                                     Margin = new MarginPadding { Bottom = 2f },
                                                     AlwaysPresent = true,
@@ -141,6 +142,7 @@ namespace osu.Game.Screens.Select
                     hoverLayer = new Box
                     {
                         RelativeSizeAxes = Axes.Both,
+                        BypassAutoSizeAxes = Axes.Both,
                         Alpha = 0,
                         Colour = Colour4.White.Opacity(0.1f),
                         Blending = BlendingParameters.Additive,

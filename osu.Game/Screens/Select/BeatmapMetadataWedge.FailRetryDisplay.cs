@@ -26,10 +26,16 @@ namespace osu.Game.Screens.Select
             private readonly GraphDrawable retriesGraph;
             private readonly GraphDrawable failsGraph;
 
+            private APIFailTimes? lastData;
+
             public APIFailTimes Data
             {
                 set
                 {
+                    if (ReferenceEquals(lastData, value))
+                        return;
+
+                    lastData = value;
                     int[]? retries = value.Retries;
                     int[]? fails = value.Fails;
 
