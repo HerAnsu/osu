@@ -5,13 +5,14 @@ using osu.Framework.Allocation;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
+using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
-using osu.Game.Graphics;
+using osu.Framework.Input.Events;
 using osu.Game.Overlays;
 
 namespace osu.Game.Screens.Select
 {
-    internal sealed partial class WedgeBackground : InputBlockingContainer
+    internal sealed partial class WedgeBackground : BufferedContainer
     {
         public float StartAlpha { get; init; } = 0.9f;
 
@@ -19,11 +20,21 @@ namespace osu.Game.Screens.Select
 
         public float WidthForGradient { get; init; } = 0.3f;
 
+        public WedgeBackground()
+            : base(cachedFrameBuffer: true)
+        {
+            RelativeSizeAxes = Axes.Both;
+        }
+
+        protected override bool OnHover(HoverEvent e) => true;
+
+        protected override bool OnMouseDown(MouseDownEvent e) => true;
+
+        protected override bool OnClick(ClickEvent e) => true;
+
         [BackgroundDependencyLoader]
         private void load(OverlayColourProvider colourProvider)
         {
-            RelativeSizeAxes = Axes.Both;
-
             InternalChildren = new Drawable[]
             {
                 new Box

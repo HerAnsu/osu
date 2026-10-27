@@ -1050,3 +1050,7 @@ ull or throws unexpected cancellations to synchronous callers.
     * Routed `s.Value` formatting in `tinyStatisticsGrid` through `StatisticDifficulty.FormatValue(s.Value)`.
     * Optimized `updateStatisticsSizing()` and `AccentColour` setter with index loops instead of `foreach` enumerator allocations, and guarded `statistic.Width` assignment against redundant layout invalidations when width has not changed.
     * Removed `using System.Linq;`.
+* **[`WedgeBackground.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/WedgeBackground.cs)**: Song Select Wedge Background Framebuffer Caching & GPU Batching:
+  * Refactored `WedgeBackground` to inherit `BufferedContainer(cachedFrameBuffer: true)` directly while preserving all input blocking contracts (`OnHover`, `OnMouseDown`, `OnClick`).
+  * The complex multi-layered background (consisting of an additive blend box `BlendingParameters.Additive`, an opaque background box, and a horizontal gradient box) is now rendered offscreen once into an FBO texture.
+  * In subsequent frames, the GPU renders the entire background as a single textured quad, eliminating multiple GPU blend state switches, scissor changes, and redundant batch flushes across all wedge instances on screen (`BeatmapLeaderboardWedge`, `BeatmapMetadataWedge`, `BeatmapTitleWedge`, `FilterControl`, and ranked matchmaking).
