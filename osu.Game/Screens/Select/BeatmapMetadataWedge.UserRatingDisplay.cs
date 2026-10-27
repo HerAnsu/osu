@@ -95,13 +95,13 @@ namespace osu.Game.Screens.Select
                                     {
                                         Anchor = Anchor.TopLeft,
                                         Origin = Anchor.TopLeft,
-                                        Font = OsuFont.Style.Caption1.With(fixedWidth: true),
+                                        Font = OsuFont.Style.Caption1,
                                     },
                                     positiveText = new OsuSpriteText
                                     {
                                         Anchor = Anchor.TopRight,
                                         Origin = Anchor.TopRight,
-                                        Font = OsuFont.Style.Caption1.With(fixedWidth: true),
+                                        Font = OsuFont.Style.Caption1,
                                     },
                                 },
                             },

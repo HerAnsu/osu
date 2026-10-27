@@ -272,7 +272,7 @@ namespace osu.Game.Screens.Select
                         Empty(),
                         new OsuSpriteText
                         {
-                            Font = OsuFont.Style.Caption2.With(weight: FontWeight.SemiBold, fixedWidth: true),
+                            Font = OsuFont.Style.Caption2.With(weight: FontWeight.SemiBold),
                             Text = s.Content ?? StatisticDifficulty.FormatValue(s.Value),
                             Colour = colourProvider.Content1,
                         },

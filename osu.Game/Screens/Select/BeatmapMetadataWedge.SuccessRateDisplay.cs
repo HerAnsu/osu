@@ -76,7 +76,7 @@ namespace osu.Game.Screens.Select
                                 {
                                     Origin = Anchor.TopCentre,
                                     RelativePositionAxes = Axes.X,
-                                    Font = OsuFont.Style.Caption1.With(fixedWidth: true),
+                                    Font = OsuFont.Style.Caption1,
                                 }
                             },
                             new Container

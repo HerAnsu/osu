@@ -133,7 +133,7 @@ namespace osu.Game.Screens.Select
                                 {
                                     Anchor = Anchor.CentreLeft,
                                     Origin = Anchor.CentreLeft,
-                                    Font = OsuFont.Style.Body.With(fixedWidth: true),
+                                    Font = OsuFont.Style.Body,
                                 },
                                 valueIcon = new SpriteIcon
                                 {

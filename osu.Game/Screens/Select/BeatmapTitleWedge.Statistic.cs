@@ -121,7 +121,7 @@ namespace osu.Game.Screens.Select
                                                 {
                                                     Anchor = Anchor.Centre,
                                                     Origin = Anchor.Centre,
-                                                    Font = OsuFont.Style.Heading2.With(fixedWidth: true),
+                                                    Font = OsuFont.Style.Heading2,
                                                     Colour = colourProvider.Content2,
                                                     Margin = new MarginPadding { Bottom = 2f },
                                                     AlwaysPresent = true,

@@ -109,7 +109,7 @@ namespace osu.Game.Screens.Select
                                         totalPlaysText = new OsuSpriteText
                                         {
                                             Colour = colourProvider.Content1,
-                                            Font = OsuFont.Style.Heading1.With(weight: FontWeight.Regular, fixedWidth: true),
+                                            Font = OsuFont.Style.Heading1.With(weight: FontWeight.Regular),
                                         },
                                     }
                                 },
@@ -128,7 +128,7 @@ namespace osu.Game.Screens.Select
                                         personalPlaysText = new OsuSpriteText
                                         {
                                             Colour = colourProvider.Content1,
-                                            Font = OsuFont.Style.Heading1.With(weight: FontWeight.Regular, fixedWidth: true),
+                                            Font = OsuFont.Style.Heading1.With(weight: FontWeight.Regular),
                                         },
                                     }
                                 },
