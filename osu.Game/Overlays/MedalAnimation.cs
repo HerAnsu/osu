@@ -181,11 +181,23 @@ namespace osu.Game.Overlays
             });
         }
 
+        private double timeSinceLastParticle;
+        private const double time_between_particles = 16.0;
+
         protected override void Update()
         {
             base.Update();
 
-            particleContainer.Add(new MedalParticle(RNG.Next(0, 359)));
+            if (State.Value == Visibility.Visible && (drawableMedal == null || drawableMedal.State != DisplayState.Full))
+            {
+                timeSinceLastParticle += Time.Elapsed;
+
+                while (timeSinceLastParticle >= time_between_particles)
+                {
+                    timeSinceLastParticle -= time_between_particles;
+                    particleContainer.Add(new MedalParticle(RNG.Next(0, 359)));
+                }
+            }
         }
 
         private const double initial_duration = 400;

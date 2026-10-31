@@ -22,8 +22,10 @@ namespace osu.Game.Graphics
         private readonly int particleCount;
         private readonly double duration;
         private double startTime;
+        private bool hasCompleted;
+        private ulong partsVersion;
 
-        private readonly List<ParticlePart> parts = new List<ParticlePart>();
+        private readonly ParticlePart[] parts;
 
         public ParticleExplosion(Texture texture, int particleCount, double duration)
         {
@@ -31,6 +33,7 @@ namespace osu.Game.Graphics
             this.particleCount = particleCount;
             this.duration = duration;
             Blending = BlendingParameters.Additive;
+            parts = new ParticlePart[particleCount];
         }
 
         protected override void LoadComplete()
@@ -46,28 +49,43 @@ namespace osu.Game.Graphics
         public void Restart()
         {
             startTime = TransformStartTime;
+            hasCompleted = false;
             this.FadeOutFromOne(duration);
 
-            parts.Clear();
             for (int i = 0; i < particleCount; i++)
-                parts.Add(new ParticlePart(duration));
+                parts[i] = new ParticlePart(duration);
+
+            partsVersion++;
+            Invalidate(Invalidation.DrawNode);
         }
 
         protected override void Update()
         {
             base.Update();
-            Invalidate(Invalidation.DrawNode);
+
+            if (Time.Current <= startTime + duration)
+            {
+                hasCompleted = false;
+                Invalidate(Invalidation.DrawNode);
+            }
+            else if (!hasCompleted)
+            {
+                hasCompleted = true;
+                Invalidate(Invalidation.DrawNode);
+            }
         }
 
         protected override DrawNode CreateDrawNode() => new ParticleExplosionDrawNode(this);
 
         private class ParticleExplosionDrawNode : SpriteDrawNode
         {
-            private readonly List<ParticlePart> parts = new List<ParticlePart>();
+            private ParticlePart[] parts = Array.Empty<ParticlePart>();
+            private ulong lastPartsVersion;
 
             private ParticleExplosion source => (ParticleExplosion)Source;
 
             private double startTime;
+            private double duration;
             private double currentTime;
             private Vector2 sourceSize;
 
@@ -80,28 +98,39 @@ namespace osu.Game.Graphics
             {
                 base.ApplyState();
 
-                parts.Clear();
-                parts.AddRange(source.parts);
+                if (parts.Length != source.particleCount)
+                    parts = new ParticlePart[source.particleCount];
+
+                if (lastPartsVersion != source.partsVersion)
+                {
+                    Array.Copy(source.parts, parts, source.particleCount);
+                    lastPartsVersion = source.partsVersion;
+                }
 
                 sourceSize = source.Size;
                 startTime = source.startTime;
+                duration = source.duration;
                 currentTime = source.Time.Current;
             }
 
             protected override void Blit(IRenderer renderer)
             {
                 double time = currentTime - startTime;
+                if (time < 0 || time >= duration)
+                    return;
 
                 float halfWidth = Texture.DisplayWidth * 0.5f;
                 float halfHeight = Texture.DisplayHeight * 0.5f;
-                float width = Texture.DisplayWidth;
-                float height = Texture.DisplayHeight;
                 float srcX = sourceSize.X;
                 float srcY = sourceSize.Y;
                 var baseColour = DrawColourInfo.Colour;
                 var inflation = new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / DrawRectangle.Height);
+                var matrix = DrawInfo.Matrix;
 
-                ReadOnlySpan<ParticlePart> partsSpan = CollectionsMarshal.AsSpan(parts);
+                Vector2 deltaX = new Vector2(halfWidth * matrix.Row0.X, halfWidth * matrix.Row0.Y);
+                Vector2 deltaY = new Vector2(halfHeight * matrix.Row1.X, halfHeight * matrix.Row1.Y);
+
+                ReadOnlySpan<ParticlePart> partsSpan = parts.AsSpan();
 
                 for (int i = 0; i < partsSpan.Length; i++)
                 {
@@ -111,19 +140,13 @@ namespace osu.Game.Graphics
                         continue;
 
                     Vector2 pos = p.PositionAtTime(time);
+                    Vector2 screenCenter = Vector2Extensions.Transform(new Vector2(pos.X * srcX, pos.Y * srcY), matrix);
 
-                    var rect = new RectangleF(
-                        pos.X * srcX - halfWidth,
-                        pos.Y * srcY - halfHeight,
-                        width,
-                        height);
-
-                    // convert to screen space.
                     var quad = new Quad(
-                        Vector2Extensions.Transform(rect.TopLeft, DrawInfo.Matrix),
-                        Vector2Extensions.Transform(rect.TopRight, DrawInfo.Matrix),
-                        Vector2Extensions.Transform(rect.BottomLeft, DrawInfo.Matrix),
-                        Vector2Extensions.Transform(rect.BottomRight, DrawInfo.Matrix)
+                        screenCenter - deltaX - deltaY,
+                        screenCenter + deltaX - deltaY,
+                        screenCenter - deltaX + deltaY,
+                        screenCenter + deltaX + deltaY
                     );
 
                     renderer.DrawQuad(Texture, quad, baseColour.MultiplyAlpha(alpha),

@@ -21,6 +21,8 @@ namespace osu.Game.Graphics
         private readonly FallingParticle[] particles;
         private int currentIndex;
         private double? lastParticleAdded;
+        private bool wasActiveOrHasParticles;
+        private ulong particlesVersion;
 
         private readonly double timeBetweenSpawns;
         private readonly double maxDuration;
@@ -64,7 +66,18 @@ namespace osu.Game.Graphics
         {
             base.Update();
 
-            Invalidate(Invalidation.DrawNode);
+            bool active = hasActiveParticles;
+
+            if (active)
+            {
+                wasActiveOrHasParticles = true;
+                Invalidate(Invalidation.DrawNode);
+            }
+            else if (wasActiveOrHasParticles)
+            {
+                wasActiveOrHasParticles = false;
+                Invalidate(Invalidation.DrawNode);
+            }
 
             if (!Active.Value || !CanSpawnParticles)
                 return;
@@ -106,6 +119,7 @@ namespace osu.Game.Graphics
             particles[currentIndex] = newParticle;
 
             currentIndex = (currentIndex + 1) % particles.Length;
+            particlesVersion++;
         }
 
         /// <summary>
@@ -120,6 +134,7 @@ namespace osu.Game.Graphics
         private class ParticleSpewerDrawNode : SpriteDrawNode
         {
             private readonly FallingParticle[] particles;
+            private ulong lastParticlesVersion;
 
             protected new ParticleSpewer Source => (ParticleSpewer)base.Source;
 
@@ -141,7 +156,11 @@ namespace osu.Game.Graphics
             {
                 base.ApplyState();
 
-                Source.particles.CopyTo(particles, 0);
+                if (lastParticlesVersion != Source.particlesVersion)
+                {
+                    Array.Copy(Source.particles, particles, particles.Length);
+                    lastParticlesVersion = Source.particlesVersion;
+                }
 
                 currentTime = (float)Source.Time.Current;
                 gravity = Source.ParticleGravity;
@@ -192,12 +211,16 @@ namespace osu.Game.Graphics
                     float dyCos = hh * cos;
                     float dySin = hh * sin;
 
-                    Vector2 tl = Vector2Extensions.Transform(new Vector2(pos.X - dxCos - dySin, pos.Y - dyCos + dxSin), matrix);
-                    Vector2 tr = Vector2Extensions.Transform(new Vector2(pos.X + dxCos - dySin, pos.Y - dyCos - dxSin), matrix);
-                    Vector2 bl = Vector2Extensions.Transform(new Vector2(pos.X - dxCos + dySin, pos.Y + dyCos + dxSin), matrix);
-                    Vector2 br = Vector2Extensions.Transform(new Vector2(pos.X + dxCos + dySin, pos.Y + dyCos - dxSin), matrix);
+                    Vector2 rx = new Vector2(dxCos * matrix.Row0.X - dxSin * matrix.Row1.X, dxCos * matrix.Row0.Y - dxSin * matrix.Row1.Y);
+                    Vector2 ry = new Vector2(dySin * matrix.Row0.X + dyCos * matrix.Row1.X, dySin * matrix.Row0.Y + dyCos * matrix.Row1.Y);
+                    Vector2 screenCenter = Vector2Extensions.Transform(pos, matrix);
 
-                    var quad = new Quad(tl, tr, bl, br);
+                    var quad = new Quad(
+                        screenCenter - rx - ry,
+                        screenCenter + rx - ry,
+                        screenCenter - rx + ry,
+                        screenCenter + rx + ry
+                    );
 
                     renderer.DrawQuad(Texture, quad, baseColour.MultiplyAlpha(alpha),
                         inflationPercentage: inflation,

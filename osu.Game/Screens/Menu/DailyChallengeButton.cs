@@ -72,7 +72,7 @@ namespace osu.Game.Screens.Menu
             });
         }
 
-        protected override Drawable CreateBackground(Colour4 accentColour) => new BufferedContainer
+        protected override Drawable CreateBackground(Colour4 accentColour) => new Container
         {
             Children = new Drawable[]
             {

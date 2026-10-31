@@ -37,7 +37,8 @@ namespace osu.Game.Graphics
         {
             base.Update();
 
-            Invalidate(Invalidation.DrawNode);
+            if (IsPresent)
+                Invalidate(Invalidation.DrawNode);
         }
 
         protected override DrawNode CreateDrawNode() => new GhostIconDrawNode(this);
@@ -93,10 +94,9 @@ namespace osu.Game.Graphics
                 shader.Bind();
                 shader.BindUniformBlock("m_GhostParameters", ghostParametersBuffer);
 
-                var vertexAction = quadBatch.AddAction;
                 var colour = DrawColourInfo.Colour;
 
-                vertexAction(new TexturedVertex2D(renderer)
+                quadBatch.Add(new TexturedVertex2D(renderer)
                 {
                     Position = screenSpaceDrawQuad.BottomLeft,
                     TexturePosition = new Vector2(0, 1),
@@ -104,7 +104,7 @@ namespace osu.Game.Graphics
                     BlendRange = blend,
                     Colour = colour.BottomLeft.SRGB,
                 });
-                vertexAction(new TexturedVertex2D(renderer)
+                quadBatch.Add(new TexturedVertex2D(renderer)
                 {
                     Position = screenSpaceDrawQuad.BottomRight,
                     TexturePosition = new Vector2(1, 1),
@@ -112,7 +112,7 @@ namespace osu.Game.Graphics
                     BlendRange = blend,
                     Colour = colour.BottomRight.SRGB,
                 });
-                vertexAction(new TexturedVertex2D(renderer)
+                quadBatch.Add(new TexturedVertex2D(renderer)
                 {
                     Position = screenSpaceDrawQuad.TopRight,
                     TexturePosition = new Vector2(1, 0),
@@ -120,7 +120,7 @@ namespace osu.Game.Graphics
                     BlendRange = blend,
                     Colour = colour.TopRight.SRGB,
                 });
-                vertexAction(new TexturedVertex2D(renderer)
+                quadBatch.Add(new TexturedVertex2D(renderer)
                 {
                     Position = screenSpaceDrawQuad.TopLeft,
                     TexturePosition = Vector2.Zero,
