@@ -283,6 +283,7 @@ namespace osu.Game.Screens.Select
             starDifficultyCancellationSource?.Cancel();
             starDifficultyCancellationSource = null;
 
+            triangles.Paused = false;
             lastHasRank = null;
             starCounter.StopAnimation();
         }
@@ -326,6 +327,8 @@ namespace osu.Game.Screens.Select
                 float targetLeft = hasRank ? 0 : -3f / starRatingDisplay.Scale.X;
                 mainFill.Margin = new MarginPadding { Left = targetLeft };
             }
+
+            triangles.Paused = carousel?.IsScrollingFast == true;
 
             var diffColour = starRatingDisplay.DisplayedDifficultyColour;
 

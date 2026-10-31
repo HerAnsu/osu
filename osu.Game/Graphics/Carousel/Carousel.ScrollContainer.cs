@@ -106,7 +106,9 @@ namespace osu.Game.Graphics.Carousel
                 for (int i = 0; i < count; i++)
                 {
                     var d = panels[i];
-                    d.Y = (float)(((ICarouselPanel)d).DrawYPosition + scrollableExtent);
+                    float targetY = (float)(((ICarouselPanel)d).DrawYPosition + scrollableExtent);
+                    if (d.Y != targetY)
+                        d.Y = targetY;
                 }
             }
 

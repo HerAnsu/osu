@@ -196,9 +196,16 @@ namespace osu.Game.Screens.Select
         {
             base.FreeAfterUse();
 
+            triangles.Paused = false;
             iconContainer.FinishTransforms();
             triangles.FinishTransforms();
             glow.FinishTransforms();
+        }
+
+        protected override void Update()
+        {
+            base.Update();
+            triangles.Paused = carousel?.IsScrollingFast == true;
         }
 
         protected override void UpdateAfterChildren()

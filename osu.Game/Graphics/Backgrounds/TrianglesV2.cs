@@ -31,6 +31,11 @@ namespace osu.Game.Graphics.Backgrounds
         public float ScaleAdjust { get; set; } = 1;
 
         /// <summary>
+        /// Whether particle animation is paused. When paused, particle positions are not updated and draw node is not invalidated.
+        /// </summary>
+        public bool Paused { get; set; }
+
+        /// <summary>
         /// Whether we should create new triangles as others expire.
         /// </summary>
         protected virtual bool CreateNewTriangles => true;
@@ -91,6 +96,9 @@ namespace osu.Game.Graphics.Backgrounds
         protected override void Update()
         {
             base.Update();
+
+            if (Paused)
+                return;
 
             if (CreateNewTriangles)
                 addTriangles(false);

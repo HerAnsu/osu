@@ -1068,16 +1068,33 @@ namespace osu.Game.Graphics.Carousel
                     continue;
 
                 float normalisedDepth = (float)(Math.Abs(selectedYPos - c.Item.CarouselYPosition) / drawHeight);
-                Scroll.Panels.ChangeChildDepth(panel, c.Item.DepthLayer + normalisedDepth);
+                float targetDepth = c.Item.DepthLayer + normalisedDepth;
+                if (panel.Depth != targetDepth)
+                    Scroll.Panels.ChangeChildDepth(panel, targetDepth);
 
                 if (c.DrawYPosition != c.Item.CarouselYPosition)
-                    c.DrawYPosition = Interpolation.DampContinuously(c.DrawYPosition, c.Item.CarouselYPosition, 50, elapsed);
+                {
+                    if (Math.Abs(c.DrawYPosition - c.Item.CarouselYPosition) < 0.001)
+                        c.DrawYPosition = c.Item.CarouselYPosition;
+                    else
+                        c.DrawYPosition = Interpolation.DampContinuously(c.DrawYPosition, c.Item.CarouselYPosition, 50, elapsed);
+                }
 
-                panel.X = GetPanelXOffset(panel);
+                float targetX = GetPanelXOffset(panel);
+                if (panel.X != targetX)
+                    panel.X = targetX;
 
-                c.Selected.Value = c.Item == currentSelectionItem;
-                c.KeyboardSelected.Value = c.Item == currentKeyboardSelectionItem;
-                c.Expanded.Value = c.Item.IsExpanded;
+                bool isSelected = c.Item == currentSelectionItem;
+                if (c.Selected.Value != isSelected)
+                    c.Selected.Value = isSelected;
+
+                bool isKeyboardSelected = c.Item == currentKeyboardSelectionItem;
+                if (c.KeyboardSelected.Value != isKeyboardSelected)
+                    c.KeyboardSelected.Value = isKeyboardSelected;
+
+                bool isExpanded = c.Item.IsExpanded;
+                if (c.Expanded.Value != isExpanded)
+                    c.Expanded.Value = isExpanded;
             }
 
             if (!filterAfterItemsChanged.IsValid && !IsFiltering)
