@@ -42,6 +42,14 @@ namespace osu.Game.Screens.Play.HUD.ArgonHealthDisplayParts
                 size = Source.DrawSize;
             }
 
+            protected override void Draw(IRenderer renderer)
+            {
+                if (size.X <= 0 || size.Y <= 0)
+                    return;
+
+                base.Draw(renderer);
+            }
+
             protected override void BindUniformResources(IShader shader, IRenderer renderer)
             {
                 base.BindUniformResources(shader, renderer);

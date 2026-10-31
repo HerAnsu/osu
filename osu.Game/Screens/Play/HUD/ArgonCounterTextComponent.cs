@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -21,6 +22,43 @@ namespace osu.Game.Screens.Play.HUD
 {
     public partial class ArgonCounterTextComponent : CompositeDrawable, IHasText
     {
+        private static readonly string[] wireframe_cache = Enumerable.Range(0, 32).Select(i => new string('#', i)).ToArray();
+        private static readonly string[] digit_lookups = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+
+        public static string GetWireframe(int digits)
+        {
+            if (digits <= 0)
+                return string.Empty;
+
+            if (digits < wireframe_cache.Length)
+                return wireframe_cache[digits];
+
+            return new string('#', digits);
+        }
+
+        public static int GetDigitsRequired(long value)
+        {
+            if (value <= 0) return 1;
+            if (value < 10) return 1;
+            if (value < 100) return 2;
+            if (value < 1000) return 3;
+            if (value < 10000) return 4;
+            if (value < 100000) return 5;
+            if (value < 1000000) return 6;
+            if (value < 10000000) return 7;
+            if (value < 100000000) return 8;
+            if (value < 1000000000) return 9;
+
+            int digits = 10;
+            long v = value / 10000000000L;
+            while (v > 0)
+            {
+                digits++;
+                v /= 10;
+            }
+            return digits;
+        }
+
         private readonly ArgonCounterSpriteText wireframesPart;
         private readonly ArgonCounterSpriteText textPart;
         private readonly OsuSpriteText labelText;
@@ -45,7 +83,13 @@ namespace osu.Game.Screens.Play.HUD
         public string WireframeTemplate
         {
             get => wireframeTemplate;
-            set => wireframesPart.Text = wireframeTemplate = value;
+            set
+            {
+                if (wireframeTemplate == value)
+                    return;
+
+                wireframesPart.Text = wireframeTemplate = value;
+            }
         }
 
         private string wireframeTemplate = string.Empty;
@@ -87,7 +131,7 @@ namespace osu.Game.Screens.Play.HUD
             };
         }
 
-        private string textLookup(char c)
+        private static string textLookup(char c)
         {
             switch (c)
             {
@@ -97,12 +141,15 @@ namespace osu.Game.Screens.Play.HUD
                 case '%':
                     return @"percentage";
 
+                case >= '0' and <= '9':
+                    return digit_lookups[c - '0'];
+
                 default:
                     return c.ToString();
             }
         }
 
-        private string wireframesLookup(char c)
+        private static string wireframesLookup(char c)
         {
             if (c == '.') return @"dot";
 

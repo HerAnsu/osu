@@ -42,7 +42,8 @@ namespace osu.Game.Skinning.Components
 
         private void updateWireframe()
         {
-            textComponent.WireframeTemplate = new string('#', WireframeDigits.Value ?? Math.Max(2, textComponent.Text.ToString().Length));
+            int digits = WireframeDigits.Value ?? Math.Max(2, ArgonCounterTextComponent.GetDigitsRequired(displayedValue.Value));
+            textComponent.WireframeTemplate = ArgonCounterTextComponent.GetWireframe(digits);
         }
 
         protected override void LoadComplete()

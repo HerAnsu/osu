@@ -135,10 +135,9 @@ namespace osu.Game.Screens.Play.HUD
             playfieldBar.Length = (float)Interpolation.Lerp(playfieldBar.Length, Progress, Math.Clamp(Time.Elapsed / 40, 0, 1));
             audioBar.Length = (float)Interpolation.Lerp(audioBar.Length, AudioProgress, Math.Clamp(Time.Elapsed / 40, 0, 1));
 
-            if (trackTime > AudioTime)
-                ChangeInternalChildDepth(audioBar, -1);
-            else
-                ChangeInternalChildDepth(audioBar, 1);
+            float targetDepth = trackTime > AudioTime ? -1 : 1;
+            if (audioBar.Depth != targetDepth)
+                ChangeInternalChildDepth(audioBar, targetDepth);
 
             float timeDelta = (float)Math.Abs(AudioTime - trackTime);
 
@@ -173,6 +172,9 @@ namespace osu.Game.Screens.Play.HUD
                 get => length;
                 set
                 {
+                    if (length == value)
+                        return;
+
                     length = value;
                     Width = value;
                 }

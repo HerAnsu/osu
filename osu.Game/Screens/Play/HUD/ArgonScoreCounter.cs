@@ -16,6 +16,8 @@ namespace osu.Game.Screens.Play.HUD
 {
     public partial class ArgonScoreCounter : GameplayScoreCounter, ISerialisableDrawable
     {
+        private static readonly string zero_string = "0";
+
         private ArgonScoreTextComponent scoreText = null!;
 
         protected override double RollingDuration => 250;
@@ -33,7 +35,13 @@ namespace osu.Game.Screens.Play.HUD
 
         public bool UsesFixedAnchor { get; set; }
 
-        protected override LocalisableString FormatCount(long count) => count.ToString();
+        protected override LocalisableString FormatCount(long count)
+        {
+            if (count == 0)
+                return zero_string;
+
+            return count.ToString();
+        }
 
         protected override IHasText CreateText() => scoreText = new ArgonScoreTextComponent(Anchor.TopRight, BeatmapsetsStrings.ShowScoreboardHeadersScore.ToUpper())
         {
@@ -58,19 +66,10 @@ namespace osu.Game.Screens.Play.HUD
 
         private void updateWireframe()
         {
-            int digitsRequiredForDisplayCount = Math.Max(RequiredDisplayDigits.Value, getDigitsRequiredForDisplayCount());
+            int digitsRequiredForDisplayCount = Math.Max(RequiredDisplayDigits.Value, ArgonCounterTextComponent.GetDigitsRequired(DisplayedCount));
 
             if (digitsRequiredForDisplayCount != scoreText.WireframeTemplate.Length)
-                scoreText.WireframeTemplate = new string('#', digitsRequiredForDisplayCount);
-        }
-
-        private int getDigitsRequiredForDisplayCount()
-        {
-            int digitsRequired = 1;
-            long c = DisplayedCount;
-            while ((c /= 10) > 0)
-                digitsRequired++;
-            return digitsRequired;
+                scoreText.WireframeTemplate = ArgonCounterTextComponent.GetWireframe(digitsRequiredForDisplayCount);
         }
 
         private partial class ArgonScoreTextComponent : ArgonCounterTextComponent

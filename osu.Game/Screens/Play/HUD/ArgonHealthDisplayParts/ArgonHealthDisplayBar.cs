@@ -133,7 +133,7 @@ namespace osu.Game.Screens.Play.HUD.ArgonHealthDisplayParts
 
             protected override void Draw(IRenderer renderer)
             {
-                if (pathRadius == 0)
+                if (pathRadius <= 0 || progressRange.X >= progressRange.Y || (barColour.A <= 0 && glowColour.A <= 0))
                     return;
 
                 base.Draw(renderer);

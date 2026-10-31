@@ -1,6 +1,8 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
+using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -18,6 +20,8 @@ namespace osu.Game.Screens.Play.HUD
 {
     public partial class BPMCounter : RollingCounter<double>, ISerialisableDrawable
     {
+        private static readonly string[] bpm_strings = Enumerable.Range(0, 1001).Select(i => i.ToString()).ToArray();
+
         protected override double RollingDuration => 375;
 
         [Resolved]
@@ -46,6 +50,10 @@ namespace osu.Game.Screens.Play.HUD
 
         protected override LocalisableString FormatCount(double count)
         {
+            int rounded = (int)Math.Round(count);
+            if (rounded >= 0 && rounded < bpm_strings.Length)
+                return bpm_strings[rounded];
+
             return $@"{count:0}";
         }
 

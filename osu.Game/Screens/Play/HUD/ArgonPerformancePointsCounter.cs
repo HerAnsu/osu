@@ -57,19 +57,10 @@ namespace osu.Game.Screens.Play.HUD
 
         private void updateWireframe()
         {
-            int digitsRequiredForDisplayCount = Math.Max(3, getDigitsRequiredForDisplayCount());
+            int digitsRequiredForDisplayCount = Math.Max(3, ArgonCounterTextComponent.GetDigitsRequired(DisplayedCount));
 
             if (digitsRequiredForDisplayCount != text.WireframeTemplate.Length)
-                text.WireframeTemplate = new string('#', digitsRequiredForDisplayCount);
-        }
-
-        private int getDigitsRequiredForDisplayCount()
-        {
-            int digitsRequired = 1;
-            long c = DisplayedCount;
-            while ((c /= 10) > 0)
-                digitsRequired++;
-            return digitsRequired;
+                text.WireframeTemplate = ArgonCounterTextComponent.GetWireframe(digitsRequiredForDisplayCount);
         }
 
         protected override IHasText CreateText() => text = new ArgonCounterTextComponent(Anchor.TopRight, BeatmapsetsStrings.ShowScoreboardHeaderspp.ToUpper())

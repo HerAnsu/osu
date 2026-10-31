@@ -1,6 +1,9 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
+using System.Globalization;
+using System.Linq;
 using osu.Framework.Bindables;
 using osu.Framework.Extensions.LocalisationExtensions;
 using osu.Framework.Graphics;
@@ -11,12 +14,15 @@ using osu.Game.Configuration;
 using osu.Game.Localisation.SkinComponents;
 using osu.Game.Resources.Localisation.Web;
 using osu.Game.Skinning;
+using osu.Game.Utils;
 using osuTK;
 
 namespace osu.Game.Screens.Play.HUD
 {
     public partial class ArgonAccuracyCounter : GameplayAccuracyCounter, ISerialisableDrawable
     {
+        private static readonly string[] accuracy_strings = Enumerable.Range(0, 10001).Select(i => ((double)i / 10000).ToString("0.00%", CultureInfo.InvariantCulture)).ToArray();
+
         protected override double RollingDuration => 250;
 
         [SettingSource("Wireframe opacity", "Controls the opacity of the wireframes behind the digits.")]
@@ -32,17 +38,34 @@ namespace osu.Game.Screens.Play.HUD
 
         public bool UsesFixedAnchor { get; set; }
 
+        protected override LocalisableString FormatCount(double count)
+        {
+            double floored = count.FloorToDecimalDigits(4);
+            int basisPoints = (int)Math.Round(floored * 10000);
+
+            if (basisPoints >= 0 && basisPoints < accuracy_strings.Length)
+                return accuracy_strings[basisPoints];
+
+            return count.FormatAccuracy();
+        }
+
         protected override IHasText CreateText() => new ArgonAccuracyTextComponent
         {
             WireframeOpacity = { BindTarget = WireframeOpacity },
             ShowLabel = { BindTarget = ShowLabel },
         };
 
-        private partial class ArgonAccuracyTextComponent : CompositeDrawable, IHasText
+        internal partial class ArgonAccuracyTextComponent : CompositeDrawable, IHasText
         {
+            private static readonly string[] whole_cache = Enumerable.Range(0, 1001).Select(i => i.ToString()).ToArray();
+            private static readonly string[] fraction_cache = Enumerable.Range(0, 100).Select(i => $".{i:D2}").ToArray();
+
             private readonly ArgonCounterTextComponent wholePart;
             private readonly ArgonCounterTextComponent fractionPart;
             private readonly ArgonCounterTextComponent percentText;
+
+            internal ArgonCounterTextComponent WholePart => wholePart;
+            internal ArgonCounterTextComponent FractionPart => fractionPart;
 
             public IBindable<float> WireframeOpacity { get; } = new BindableFloat();
 
@@ -53,10 +76,45 @@ namespace osu.Game.Screens.Play.HUD
                 get => wholePart.Text;
                 set
                 {
-                    string[] split = value.ToString().Replace("%", string.Empty).Split(".");
+                    string str = value.ToString();
+                    if (string.IsNullOrEmpty(str))
+                    {
+                        wholePart.Text = string.Empty;
+                        fractionPart.Text = string.Empty;
+                        return;
+                    }
 
-                    wholePart.Text = split[0];
-                    fractionPart.Text = "." + split[1];
+                    ReadOnlySpan<char> span = str.AsSpan().Trim();
+                    if (span.EndsWith('%'))
+                        span = span[..^1].Trim();
+
+                    int dotIndex = span.IndexOfAny('.', ',');
+                    if (dotIndex >= 0)
+                    {
+                        var wholeSpan = span[..dotIndex];
+                        var fracSpan = span[(dotIndex + 1)..];
+
+                        if (uint.TryParse(wholeSpan, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint whole) && whole < whole_cache.Length)
+                            wholePart.Text = whole_cache[whole];
+                        else
+                            wholePart.Text = wholeSpan.ToString();
+
+                        if (fracSpan.Length == 2 && uint.TryParse(fracSpan, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint frac) && frac < fraction_cache.Length)
+                            fractionPart.Text = fraction_cache[frac];
+                        else if (fracSpan.Length == 1 && uint.TryParse(fracSpan, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint single) && single < 10)
+                            fractionPart.Text = fraction_cache[single * 10];
+                        else
+                            fractionPart.Text = '.' + fracSpan.ToString();
+                    }
+                    else
+                    {
+                        if (uint.TryParse(span, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint whole) && whole < whole_cache.Length)
+                            wholePart.Text = whole_cache[whole];
+                        else
+                            wholePart.Text = span.ToString();
+
+                        fractionPart.Text = fraction_cache[0];
+                    }
                 }
             }
 

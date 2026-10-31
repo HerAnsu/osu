@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Extensions.LocalisationExtensions;
@@ -19,6 +20,9 @@ namespace osu.Game.Screens.Play.HUD
 {
     public partial class ArgonComboCounter : ComboCounter
     {
+        private static readonly string[] combo_with_x = Enumerable.Range(0, 2049).Select(i => $"{i}x").ToArray();
+        private static readonly string[] combo_without_x = Enumerable.Range(0, 2049).Select(i => i.ToString()).ToArray();
+
         protected ArgonCounterTextComponent Text = null!;
 
         protected override double RollingDuration => 250;
@@ -73,20 +77,22 @@ namespace osu.Game.Screens.Play.HUD
             int digitsRequiredForDisplayCount = getDigitsRequiredForDisplayCount();
 
             if (digitsRequiredForDisplayCount != Text.WireframeTemplate.Length)
-                Text.WireframeTemplate = new string('#', digitsRequiredForDisplayCount);
+                Text.WireframeTemplate = ArgonCounterTextComponent.GetWireframe(digitsRequiredForDisplayCount);
         }
 
         private int getDigitsRequiredForDisplayCount()
         {
             // one for the single presumed starting digit, one for the "x" at the end (unless disabled).
-            int digitsRequired = DisplayXSymbol ? 2 : 1;
-            long c = DisplayedCount;
-            while ((c /= 10) > 0)
-                digitsRequired++;
-            return digitsRequired;
+            return ArgonCounterTextComponent.GetDigitsRequired(DisplayedCount) + (DisplayXSymbol ? 1 : 0);
         }
 
-        protected override LocalisableString FormatCount(int count) => DisplayXSymbol ? $@"{count}x" : count.ToString();
+        protected override LocalisableString FormatCount(int count)
+        {
+            if (count >= 0 && count < combo_with_x.Length)
+                return DisplayXSymbol ? combo_with_x[count] : combo_without_x[count];
+
+            return DisplayXSymbol ? $@"{count}x" : count.ToString();
+        }
 
         protected override IHasText CreateText() => Text = new ArgonCounterTextComponent(Anchor.TopLeft, MatchesStrings.MatchScoreStatsCombo.ToUpper())
         {
