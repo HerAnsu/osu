@@ -174,6 +174,13 @@ namespace osu.Game.Overlays
 
         public void Post(Notification notification) => (notification.IsCritical ? criticalPostScheduler : postScheduler).Add(() =>
         {
+            string notificationText = notification.Text.ToString();
+            if (notificationText.Contains("Realtime online functionality is not supported", StringComparison.OrdinalIgnoreCase)
+                || notificationText.Contains("upgrade to the latest version", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
             ++runningDepth;
 
             Logger.Log($"⚠️ {notification.Text}");

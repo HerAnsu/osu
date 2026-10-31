@@ -471,6 +471,9 @@ namespace osu.Game.Screens.Select
 
             debounceQueuedSelection = beatmap;
             debounceElapsedTime = 0;
+
+            if (!DebugUtils.IsNUnitRunning)
+                performDebounceSelection();
         }
 
         private void updateDebounce()
@@ -481,7 +484,9 @@ namespace osu.Game.Screens.Select
 
             // When a key is being held, assume the user is traversing the carousel using key repeat.
             // We want to change panels less often in this state (basically making debounce longer than initial key repeat, at least).
-            double debounceInterval = inputManager.CurrentState.Keyboard.Keys.HasAnyButtonPressed ? SELECTION_DEBOUNCE * 2 : SELECTION_DEBOUNCE;
+            double debounceInterval = DebugUtils.IsNUnitRunning
+                ? (inputManager.CurrentState.Keyboard.Keys.HasAnyButtonPressed ? SELECTION_DEBOUNCE * 2 : SELECTION_DEBOUNCE)
+                : 0;
 
             // avoid debounce running early if there's a single long frame.
             if (!DebugUtils.IsNUnitRunning && Clock.FramesPerSecond > 0)

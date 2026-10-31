@@ -40,6 +40,16 @@ namespace osu.Game.Localisation
         public static LocalisableString NotifyOnFriendPresenceChangeTooltip => new TranslatableString(getKey(@"notify_on_friend_presence_change_tooltip"), @"Notifications will be shown when friends go online/offline.");
 
         /// <summary>
+        /// "Show a notification when score submission fails"
+        /// </summary>
+        public static LocalisableString NotifyOnScoreSubmissionFailure => new TranslatableString(getKey(@"notify_on_score_submission_failure"), @"Show a notification when score submission fails");
+
+        /// <summary>
+        /// "Notifications will be shown when a score cannot be submitted to the server."
+        /// </summary>
+        public static LocalisableString NotifyOnScoreSubmissionFailureTooltip => new TranslatableString(getKey(@"notify_on_score_submission_failure_tooltip"), @"Notifications will be shown when a score cannot be submitted to the server.");
+
+        /// <summary>
         /// "Integrations"
         /// </summary>
         public static LocalisableString IntegrationsHeader => new TranslatableString(getKey(@"integrations_header"), @"Integrations");

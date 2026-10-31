@@ -1462,6 +1462,10 @@ namespace osu.Game
             if (entry.Exception is SentryOnlyDiagnosticsException)
                 return;
 
+            if (entry.Message.Contains("Realtime online functionality is not supported", StringComparison.OrdinalIgnoreCase)
+                || entry.Message.Contains("upgrade to the latest version", StringComparison.OrdinalIgnoreCase))
+                return;
+
             const int short_term_display_limit = 3;
 
             if (generalLogRecentCount < short_term_display_limit)

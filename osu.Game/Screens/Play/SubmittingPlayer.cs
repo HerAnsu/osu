@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
 using osu.Framework.Allocation;
+using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Logging;
 using osu.Framework.Screens;
@@ -55,6 +56,8 @@ namespace osu.Game.Screens.Play
         [CanBeNull]
         private INotificationOverlay notifications { get; set; }
 
+        private IBindable<bool> notifyOnScoreSubmissionFailure;
+
         private readonly Lock scoreSubmissionLock = new Lock();
         private TaskCompletionSource<bool> scoreSubmissionSource;
 
@@ -63,9 +66,10 @@ namespace osu.Game.Screens.Play
         {
         }
 
-        [BackgroundDependencyLoader]
-        private void load()
+        [BackgroundDependencyLoader(permitNulls: true)]
+        private void load(OsuConfigManager config)
         {
+            notifyOnScoreSubmissionFailure = config?.GetBindable<bool>(OsuSetting.NotifyOnScoreSubmissionFailure);
             if (DrawableRuleset == null)
             {
                 // base load must have failed (e.g. due to an unknown mod); bail.
@@ -142,7 +146,9 @@ namespace osu.Game.Screens.Play
 
                 bool shouldExit = ShouldExitOnTokenRetrievalFailure(exception);
 
-                if (displayNotification || shouldExit)
+                bool shouldNotify = (displayNotification || shouldExit) && (notifyOnScoreSubmissionFailure?.Value ?? true);
+
+                if (shouldNotify)
                 {
                     string whatWillHappen = shouldExit
                         ? "Cannot start play"
@@ -331,7 +337,11 @@ namespace osu.Game.Screens.Play
 
             request.Failure += e =>
             {
-                Logger.Error(e, $"{getUserFacingAPIError(e)}\n\nScore was not submitted (id: {token.Value})");
+                if (notifyOnScoreSubmissionFailure?.Value ?? true)
+                    Logger.Error(e, $"{getUserFacingAPIError(e)}\n\nScore was not submitted (id: {token.Value})");
+                else
+                    Logger.Log($"Score submission failed (id: {token.Value}): {e.Message}", LoggingTarget.Network);
+
                 scoreSubmissionSource.SetResult(false);
             };
 

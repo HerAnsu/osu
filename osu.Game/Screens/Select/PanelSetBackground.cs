@@ -104,16 +104,6 @@ namespace osu.Game.Screens.Select
         {
             base.Update();
 
-            if (beatmapCarousel?.IsScrollingFast == true)
-            {
-                if (loadCancellation != null && sprite == null)
-                {
-                    loadCancellation.Cancel();
-                    loadCancellation = null;
-                }
-                return;
-            }
-
             loadContentIfRequired();
         }
 
@@ -166,9 +156,6 @@ namespace osu.Game.Screens.Select
         {
             // A load is already in progress if the cancellation token is non-null, or already loaded.
             if (sprite != null || loadCancellation != null || working == null)
-                return;
-
-            if (beatmapCarousel?.IsScrollingFast == true)
                 return;
 
             loadCancellation = new CancellationTokenSource();

@@ -43,6 +43,12 @@ namespace osu.Game.Overlays.Settings.Sections.Online
                 }),
                 new SettingsItemV2(new FormCheckBox
                 {
+                    Caption = OnlineSettingsStrings.NotifyOnScoreSubmissionFailure,
+                    HintText = OnlineSettingsStrings.NotifyOnScoreSubmissionFailureTooltip,
+                    Current = config.GetBindable<bool>(OsuSetting.NotifyOnScoreSubmissionFailure),
+                }),
+                new SettingsItemV2(new FormCheckBox
+                {
                     Caption = AccountsStrings.PrivacyFriendsOnly.ToSentence(),
                     HintText = AccountsStrings.PrivacyFriendsOnlyInfo.ToSentence(),
                     Current = config.GetBindable<bool>(OsuSetting.PMFriendsOnly),

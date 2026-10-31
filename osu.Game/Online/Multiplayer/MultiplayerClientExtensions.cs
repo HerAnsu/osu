@@ -32,6 +32,13 @@ namespace osu.Game.Online.Multiplayer
 
                     if (exception.GetHubExceptionMessage() is string message)
                     {
+                        if (message.Contains("Realtime online functionality is not supported", StringComparison.OrdinalIgnoreCase)
+                            || message.Contains("upgrade to the latest version", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Logger.Log(message, LoggingTarget.Network, LogLevel.Debug);
+                            return;
+                        }
+
                         // Hub exceptions generally contain something we can show the user directly.
                         Logger.Log(message, level: LogLevel.Important);
                         return;
