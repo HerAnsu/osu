@@ -250,7 +250,7 @@ namespace osu.Game.Graphics.Backgrounds
             {
                 base.Draw(renderer);
 
-                if (Source.AimCount == 0 || thickness == 0)
+                if (Source.AimCount == 0 || thickness == 0 || parts.Count == 0 || size.X <= 0 || size.Y <= 0)
                     return;
 
                 borderDataBuffer ??= renderer.CreateUniformBuffer<TriangleBorderData>();
@@ -280,12 +280,19 @@ namespace osu.Game.Graphics.Backgrounds
                     Vector2 topLeft = particle.Position - new Vector2(halfRelX, 0f);
 
                     Quad triangleQuad = getClampedQuad(clampAxes, topLeft, relativeSize);
+                    if (triangleQuad.Width <= 0f || triangleQuad.Height <= 0f)
+                        continue;
+
+                    float x0 = triangleQuad.TopLeft.X * size.X;
+                    float x1 = (triangleQuad.TopLeft.X + triangleQuad.Width) * size.X;
+                    float y0 = triangleQuad.TopLeft.Y * size.Y;
+                    float y1 = (triangleQuad.TopLeft.Y + triangleQuad.Height) * size.Y;
 
                     var drawQuad = new Quad(
-                        Vector2Extensions.Transform(triangleQuad.TopLeft * size, matrix),
-                        Vector2Extensions.Transform(triangleQuad.TopRight * size, matrix),
-                        Vector2Extensions.Transform(triangleQuad.BottomLeft * size, matrix),
-                        Vector2Extensions.Transform(triangleQuad.BottomRight * size, matrix)
+                        Vector2Extensions.Transform(new Vector2(x0, y0), matrix),
+                        Vector2Extensions.Transform(new Vector2(x1, y0), matrix),
+                        Vector2Extensions.Transform(new Vector2(x0, y1), matrix),
+                        Vector2Extensions.Transform(new Vector2(x1, y1), matrix)
                     );
 
                     RectangleF textureCoords = new RectangleF(

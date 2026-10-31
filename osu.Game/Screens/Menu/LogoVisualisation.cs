@@ -62,6 +62,28 @@ namespace osu.Game.Screens.Menu
 
         private static readonly float bar_width_factor = MathF.Sqrt(2 * (1 - MathF.Cos(float.DegreesToRadians(360f / bars_per_visualiser)))) / 2f;
 
+        private static readonly (Vector2 UnitBarPosition, Vector2 DirectionCosSin)[] precomputed_bar_geometry;
+
+        static LogoVisualisation()
+        {
+            const int total = (int)visualiser_rounds * bars_per_visualiser;
+            precomputed_bar_geometry = new (Vector2, Vector2)[total];
+
+            for (int j = 0; j < (int)visualiser_rounds; j++)
+            {
+                for (int i = 0; i < bars_per_visualiser; i++)
+                {
+                    float rotation = float.DegreesToRadians(i / (float)bars_per_visualiser * 360f + j * 360f / visualiser_rounds);
+                    (float rotationSin, float rotationCos) = MathF.SinCos(rotation);
+
+                    var unitBarPos = new Vector2(rotationCos * 0.5f + 0.5f, rotationSin * 0.5f + 0.5f);
+                    var dirCosSin = new Vector2(rotationCos, rotationSin);
+
+                    precomputed_bar_geometry[j * bars_per_visualiser + i] = (unitBarPos, dirCosSin);
+                }
+            }
+        }
+
         private int indexOffset;
 
         /// <summary>
@@ -197,7 +219,23 @@ namespace osu.Game.Screens.Menu
             {
                 base.Draw(renderer);
 
-                vertexBatch ??= renderer.CreateQuadBatch<TexturedVertex2D>(100, 10);
+                if (size <= 0)
+                    return;
+
+                bool hasActiveBars = false;
+                for (int i = 0; i < bars_per_visualiser; i++)
+                {
+                    if (audioData[i] >= amplitude_dead_zone)
+                    {
+                        hasActiveBars = true;
+                        break;
+                    }
+                }
+
+                if (!hasActiveBars)
+                    return;
+
+                vertexBatch ??= renderer.CreateQuadBatch<TexturedVertex2D>(bars_per_visualiser * (int)visualiser_rounds, 1);
 
                 shader.Bind();
 
@@ -208,31 +246,34 @@ namespace osu.Game.Screens.Menu
 
                 float barWidth = size * bar_width_factor;
                 float halfBarWidth = barWidth * 0.5f;
+                var matrix = DrawInfo.Matrix;
+                var addAction = vertexBatch.AddAction;
 
-                for (int j = 0; j < visualiser_rounds; j++)
+                int geomIndex = 0;
+
+                for (int j = 0; j < (int)visualiser_rounds; j++)
                 {
-                    for (int i = 0; i < bars_per_visualiser; i++)
+                    for (int i = 0; i < bars_per_visualiser; i++, geomIndex++)
                     {
-                        if (audioData[i] < amplitude_dead_zone)
+                        float amp = audioData[i];
+                        if (amp < amplitude_dead_zone)
                             continue;
 
-                        float rotation = float.DegreesToRadians(i / (float)bars_per_visualiser * 360 + j * 360 / visualiser_rounds);
-                        (float rotationSin, float rotationCos) = MathF.SinCos(rotation);
-                        // taking the cos and sin to the 0..1 range
-                        var barPosition = new Vector2(rotationCos * 0.5f + 0.5f, rotationSin * 0.5f + 0.5f) * size;
+                        ref readonly var geom = ref precomputed_bar_geometry[geomIndex];
+                        var barPosition = geom.UnitBarPosition * size;
 
-                        float barHeight = bar_length * audioData[i];
+                        float barHeight = bar_length * amp;
                         var barSize = new Vector2(barWidth, barHeight);
                         // The distance between the position and the sides of the bar.
-                        var bottomOffset = new Vector2(-rotationSin * halfBarWidth, rotationCos * halfBarWidth);
+                        var bottomOffset = new Vector2(-geom.DirectionCosSin.Y * halfBarWidth, geom.DirectionCosSin.X * halfBarWidth);
                         // The distance between the bottom side of the bar and the top side.
-                        var amplitudeOffset = new Vector2(rotationCos * barHeight, rotationSin * barHeight);
+                        var amplitudeOffset = geom.DirectionCosSin * barHeight;
 
                         var rectangle = new Quad(
-                            Vector2Extensions.Transform(barPosition - bottomOffset, DrawInfo.Matrix),
-                            Vector2Extensions.Transform(barPosition - bottomOffset + amplitudeOffset, DrawInfo.Matrix),
-                            Vector2Extensions.Transform(barPosition + bottomOffset, DrawInfo.Matrix),
-                            Vector2Extensions.Transform(barPosition + bottomOffset + amplitudeOffset, DrawInfo.Matrix)
+                            Vector2Extensions.Transform(barPosition - bottomOffset, matrix),
+                            Vector2Extensions.Transform(barPosition - bottomOffset + amplitudeOffset, matrix),
+                            Vector2Extensions.Transform(barPosition + bottomOffset, matrix),
+                            Vector2Extensions.Transform(barPosition + bottomOffset + amplitudeOffset, matrix)
                         );
 
                         renderer.DrawQuad(
@@ -240,7 +281,7 @@ namespace osu.Game.Screens.Menu
                             rectangle,
                             colourInfo,
                             null,
-                            vertexBatch.AddAction,
+                            addAction,
                             // barSize by itself will make it smooth more in the X axis than in the Y axis, this reverts that.
                             Vector2.Divide(inflation, barSize.Yx));
                     }

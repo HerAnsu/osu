@@ -214,6 +214,9 @@ namespace osu.Game.Screens.Select
                     {
                         base.Draw(renderer);
 
+                        if (drawSize.X <= 0 || drawSize.Y <= 0 || displayedData == null || displayedData.Length <= 1)
+                            return;
+
                         const float spacing_constant = 1.5f;
 
                         float position = 0;

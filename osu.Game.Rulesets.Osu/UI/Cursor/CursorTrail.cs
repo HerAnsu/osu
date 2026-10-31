@@ -289,14 +289,30 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
             {
                 base.Draw(renderer);
 
+                bool hasActiveParts = false;
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    ref readonly var part = ref parts[i];
+                    if (part.InvalidationID != -1 && time - part.Time < 1)
+                    {
+                        hasActiveParts = true;
+                        break;
+                    }
+                }
+
+                if (!hasActiveParts)
+                    return;
+
                 vertexBatch ??= renderer.CreateQuadBatch<TexturedTrailVertex>(max_sprites, 1);
 
                 cursorTrailParameters ??= renderer.CreateUniformBuffer<CursorTrailParameters>();
-                cursorTrailParameters.Data = cursorTrailParameters.Data with
+                var newParams = new CursorTrailParameters
                 {
                     FadeClock = time,
                     FadeExponent = fadeExponent
                 };
+                if (!cursorTrailParameters.Data.Equals(newParams))
+                    cursorTrailParameters.Data = newParams;
 
                 shader.Bind();
                 shader.BindUniformBlock("m_CursorTrailParameters", cursorTrailParameters);

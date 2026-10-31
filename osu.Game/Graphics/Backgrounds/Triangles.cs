@@ -310,6 +310,9 @@ namespace osu.Game.Graphics.Backgrounds
             {
                 base.Draw(renderer);
 
+                if (parts.Count == 0 || fill == 0 || size.X <= 0 || size.Y <= 0)
+                    return;
+
                 borderDataBuffer ??= renderer.CreateUniformBuffer<TriangleBorderData>();
                 var newBorderData = new TriangleBorderData
                 {
@@ -337,23 +340,33 @@ namespace osu.Game.Graphics.Backgrounds
                     Vector2 topLeft = particle.Position - new Vector2(relativeSize.X * 0.5f, 0f);
 
                     Quad triangleQuad = getClampedQuad(clampAxes, topLeft, relativeSize);
+                    if (triangleQuad.Width <= 0f || triangleQuad.Height <= 0f)
+                        continue;
+
+                    float x0 = triangleQuad.TopLeft.X * size.X;
+                    float x1 = (triangleQuad.TopLeft.X + triangleQuad.Width) * size.X;
+                    float y0 = triangleQuad.TopLeft.Y * size.Y;
+                    float y1 = (triangleQuad.TopLeft.Y + triangleQuad.Height) * size.Y;
 
                     var drawQuad = new Quad(
-                        Vector2Extensions.Transform(triangleQuad.TopLeft * size, matrix),
-                        Vector2Extensions.Transform(triangleQuad.TopRight * size, matrix),
-                        Vector2Extensions.Transform(triangleQuad.BottomLeft * size, matrix),
-                        Vector2Extensions.Transform(triangleQuad.BottomRight * size, matrix)
+                        Vector2Extensions.Transform(new Vector2(x0, y0), matrix),
+                        Vector2Extensions.Transform(new Vector2(x1, y0), matrix),
+                        Vector2Extensions.Transform(new Vector2(x0, y1), matrix),
+                        Vector2Extensions.Transform(new Vector2(x1, y1), matrix)
                     );
 
                     ColourInfo colourInfo = baseColour;
                     colourInfo.ApplyChild(particle.Colour);
 
+                    float invRelX = 1f / relativeSize.X;
+                    float invRelY = 1f / relativeSize.Y;
+
                     RectangleF textureCoords = new RectangleF(
-                        triangleQuad.TopLeft.X - topLeft.X,
-                        triangleQuad.TopLeft.Y - topLeft.Y,
-                        triangleQuad.Width,
-                        triangleQuad.Height
-                    ) / relativeSize;
+                        (triangleQuad.TopLeft.X - topLeft.X) * invRelX,
+                        (triangleQuad.TopLeft.Y - topLeft.Y) * invRelY,
+                        triangleQuad.Width * invRelX,
+                        triangleQuad.Height * invRelY
+                    );
 
                     renderer.DrawQuad(texture, drawQuad, colourInfo, new RectangleF(0, 0, 1, 1), textureCoords: textureCoords);
                 }

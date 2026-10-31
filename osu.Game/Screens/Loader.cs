@@ -141,9 +141,24 @@ namespace osu.Game.Screens
                 // Ruleset local shader usage (should probably move somewhere else).
                 loadTargets.Add(manager.Load(VertexShaderDescriptor.TEXTURE_2, @"SpinnerGlow"));
                 loadTargets.Add(manager.Load(@"CursorTrail", FragmentShaderDescriptor.TEXTURE));
+                loadTargets.Add(manager.Load(VertexShaderDescriptor.TEXTURE_2, @"Ghost"));
+                loadTargets.Add(manager.Load(VertexShaderDescriptor.TEXTURE_2, @"CircularFlashlight"));
+                loadTargets.Add(manager.Load(VertexShaderDescriptor.TEXTURE_2, @"RectangularFlashlight"));
             }
 
-            protected virtual bool AllLoaded => loadTargets.All(s => s.IsLoaded);
+            protected virtual bool AllLoaded
+            {
+                get
+                {
+                    for (int i = 0; i < loadTargets.Count; i++)
+                    {
+                        if (!loadTargets[i].IsLoaded)
+                            return false;
+                    }
+
+                    return true;
+                }
+            }
 
             protected override void Update()
             {

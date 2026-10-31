@@ -94,25 +94,47 @@ namespace osu.Game.Graphics.UserInterface
                 return;
             }
 
-            float[] floatValues = arr.Select(v => Convert.ToSingle(v)).ToArray();
+            int length = arr.Length;
+            float[] floatValues = new float[length];
+            float min = float.MaxValue;
+            float max = float.MinValue;
 
-            // Shift values to eliminate negative ones
-            float min = floatValues.Min();
+            for (int i = 0; i < length; i++)
+            {
+                float val = Convert.ToSingle(arr[i]);
+                floatValues[i] = val;
+                if (val < min) min = val;
+            }
 
             if (min < 0)
             {
-                for (int i = 0; i < floatValues.Length; i++)
-                    floatValues[i] += Math.Abs(min);
+                float absMin = Math.Abs(min);
+                for (int i = 0; i < length; i++)
+                {
+                    floatValues[i] += absMin;
+                    if (floatValues[i] > max) max = floatValues[i];
+                }
+            }
+            else
+            {
+                for (int i = 0; i < length; i++)
+                {
+                    if (floatValues[i] > max) max = floatValues[i];
+                }
             }
 
-            // Normalize values
-            float max = floatValues.Max();
+            if (max > 0)
+            {
+                float invMax = 1f / max;
+                for (int i = 0; i < length; i++)
+                    floatValues[i] *= invMax;
+            }
 
-            for (int i = 0; i < floatValues.Length; i++)
-                floatValues[i] /= max;
+            if (tiers.Length != length)
+                tiers = new int[length];
 
-            // Deduce tiers from values
-            tiers = floatValues.Select(v => (int)Math.Floor(v * tierCount)).ToArray();
+            for (int i = 0; i < length; i++)
+                tiers[i] = (int)Math.Floor(floatValues[i] * tierCount);
         }
 
         private void recalculateSegments()
@@ -230,13 +252,17 @@ namespace osu.Game.Graphics.UserInterface
                 base.Draw(renderer);
 
                 var segmentsSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(segments);
-                if (segmentsSpan.IsEmpty)
+                if (segmentsSpan.IsEmpty || drawSize.X <= 0 || drawSize.Y <= 0)
                     return;
 
                 shader.Bind();
 
                 var matrix = DrawInfo.Matrix;
                 var baseColour = DrawColourInfo.Colour;
+
+                float prevEndX = float.NaN;
+                Vector2 tPrevTR = Vector2.Zero;
+                Vector2 tPrevBR = Vector2.Zero;
 
                 for (int i = 0; i < segmentsSpan.Length; i++)
                 {
@@ -245,18 +271,30 @@ namespace osu.Game.Graphics.UserInterface
                     float startX = segment.Start * drawSize.X;
                     float endX = segment.End * drawSize.X;
 
-                    Vector2 topLeft = new Vector2(startX, 0);
-                    Vector2 topRight = new Vector2(endX, 0);
-                    Vector2 bottomLeft = new Vector2(startX, drawSize.Y);
-                    Vector2 bottomRight = new Vector2(endX, drawSize.Y);
+                    Vector2 tTL;
+                    Vector2 tBL;
+
+                    if (startX == prevEndX)
+                    {
+                        tTL = tPrevTR;
+                        tBL = tPrevBR;
+                    }
+                    else
+                    {
+                        tTL = Vector2Extensions.Transform(new Vector2(startX, 0), matrix);
+                        tBL = Vector2Extensions.Transform(new Vector2(startX, drawSize.Y), matrix);
+                    }
+
+                    Vector2 tTR = Vector2Extensions.Transform(new Vector2(endX, 0), matrix);
+                    Vector2 tBR = Vector2Extensions.Transform(new Vector2(endX, drawSize.Y), matrix);
+
+                    tPrevTR = tTR;
+                    tPrevBR = tBR;
+                    prevEndX = endX;
 
                     renderer.DrawQuad(
                         texture,
-                        new Quad(
-                            Vector2Extensions.Transform(topLeft, matrix),
-                            Vector2Extensions.Transform(topRight, matrix),
-                            Vector2Extensions.Transform(bottomLeft, matrix),
-                            Vector2Extensions.Transform(bottomRight, matrix)),
+                        new Quad(tTL, tTR, tBL, tBR),
                         getSegmentColour(in segment, in baseColour));
                 }
 
