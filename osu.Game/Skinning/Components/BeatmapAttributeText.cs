@@ -59,7 +59,6 @@ namespace osu.Game.Skinning.Components
         private Ruleset? cachedRuleset;
         private string compiledFormat = string.Empty;
         private CompiledToken[] compiledTokens = Array.Empty<CompiledToken>();
-        private object?[] tokenValues = Array.Empty<object?>();
         private bool isLoaded;
 
         public BeatmapAttributeText()
@@ -280,7 +279,6 @@ namespace osu.Game.Skinning.Components
 
             compiledFormat = sb.ToString();
             compiledTokens = tokensList.ToArray();
-            tokenValues = new object?[compiledTokens.Length];
         }
 
         private void updateText()
@@ -292,10 +290,18 @@ namespace osu.Game.Skinning.Components
             }
 
             var currentBeatmap = beatmap.Value;
+            if (currentBeatmap?.BeatmapInfo == null)
+            {
+                text.Text = string.Empty;
+                return;
+            }
+
             var beatmapInfo = currentBeatmap.BeatmapInfo;
 
             BeatmapDifficulty? difficulty = null;
             double? modRate = null;
+
+            var values = new object?[compiledTokens.Length];
 
             for (int i = 0; i < compiledTokens.Length; i++)
             {
@@ -304,20 +310,20 @@ namespace osu.Game.Skinning.Components
                 switch (token.Kind)
                 {
                     case TokenKind.Label:
-                        tokenValues[i] = getLabelString(Attribute.Value);
+                        values[i] = getLabelString(Attribute.Value);
                         break;
 
                     case TokenKind.Value:
-                        tokenValues[i] = getValueString(Attribute.Value, beatmapInfo, ref difficulty, ref modRate);
+                        values[i] = getValueString(Attribute.Value, beatmapInfo, ref difficulty, ref modRate);
                         break;
 
                     case TokenKind.Attribute:
-                        tokenValues[i] = getValueString(token.Attribute, beatmapInfo, ref difficulty, ref modRate);
+                        values[i] = getValueString(token.Attribute, beatmapInfo, ref difficulty, ref modRate);
                         break;
                 }
             }
 
-            text.Text = LocalisableString.Format(compiledFormat, tokenValues);
+            text.Text = LocalisableString.Format(compiledFormat, values);
         }
 
         private LocalisableString getLabelString(BeatmapAttribute attribute)

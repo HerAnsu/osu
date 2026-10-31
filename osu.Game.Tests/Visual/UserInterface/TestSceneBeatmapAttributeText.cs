@@ -247,6 +247,38 @@ namespace osu.Game.Tests.Visual.UserInterface
             AddUntilStep("check text updated without crash", getText, () => Is.EqualTo("Max PP: 10"));
         }
 
+        [Test]
+        public void TestBeatmapChangeUpdatesAllAttributesDynamically()
+        {
+            AddStep("set custom multi-attribute template", () => text.Template.Value = "{Title} | CS: {cs} | PP: {pp}");
+
+            AddStep("set beatmap 1", () =>
+            {
+                Beatmap.Value = CreateWorkingBeatmap(new TestBeatmap(new TestRuleset().RulesetInfo)
+                {
+                    BeatmapInfo =
+                    {
+                        Metadata = { Title = "Map One" },
+                        Difficulty = { CircleSize = 3 }
+                    }
+                });
+            });
+            AddUntilStep("check text for beatmap 1", getText, () => Is.EqualTo("Map One | CS: 3 | PP: 0"));
+
+            AddStep("set beatmap 2", () =>
+            {
+                Beatmap.Value = CreateWorkingBeatmap(new TestBeatmap(new TestRuleset().RulesetInfo)
+                {
+                    BeatmapInfo =
+                    {
+                        Metadata = { Title = "Map Two" },
+                        Difficulty = { CircleSize = 5 }
+                    }
+                });
+            });
+            AddUntilStep("check text for beatmap 2", getText, () => Is.EqualTo("Map Two | CS: 5 | PP: 0"));
+        }
+
         private string getText() => text.ChildrenOfType<SpriteText>().Single().Text.ToString();
 
         private class TestRuleset : Ruleset
