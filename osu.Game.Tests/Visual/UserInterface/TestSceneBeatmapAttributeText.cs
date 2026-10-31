@@ -44,6 +44,8 @@ namespace osu.Game.Tests.Visual.UserInterface
         [SetUp]
         public void Setup() => Schedule(() =>
         {
+            text.Attribute.SetDefault();
+            text.Template.SetDefault();
             SelectedMods.SetDefault();
             Ruleset.Value = new OsuRuleset().RulesetInfo;
             Beatmap.Value = CreateWorkingBeatmap(new TestBeatmap(new OsuRuleset().RulesetInfo)
@@ -174,6 +176,41 @@ namespace osu.Game.Tests.Visual.UserInterface
             // Changing mod setting
             AddStep("change mod pp to 2", () => mod.Performance.Value = 2);
             AddUntilStep("check max pp is 2", getText, () => Is.EqualTo("Max PP: 2"));
+        }
+
+        [Test]
+        public void TestChangeBeatmapWithStarRatingAndDifficulty()
+        {
+            AddStep("set test ruleset", () => Ruleset.Value = new TestRuleset().RulesetInfo);
+            AddStep("set star rating attribute", () => text.Attribute.Value = BeatmapAttribute.StarRating);
+
+            TestMod mod = null!;
+            AddStep("set beatmap 1 with mod diff 3.5", () =>
+            {
+                SelectedMods.Value = new[] { mod = new TestMod { Difficulty = { Value = 3.5 } } };
+                Beatmap.Value = CreateWorkingBeatmap(new TestBeatmap(new TestRuleset().RulesetInfo)
+                {
+                    BeatmapInfo = { DifficultyName = "Normal" }
+                });
+            });
+            AddUntilStep("check star rating is 3.50", getText, () => Is.EqualTo("Star Rating: 3.50"));
+
+            AddStep("change to beatmap 2 with mod diff 5.2", () =>
+            {
+                mod.Difficulty.Value = 5.2;
+                Beatmap.Value = CreateWorkingBeatmap(new TestBeatmap(new TestRuleset().RulesetInfo)
+                {
+                    BeatmapInfo = { DifficultyName = "Insane" }
+                });
+            });
+            AddUntilStep("check star rating is 5.20", getText, () => Is.EqualTo("Star Rating: 5.20"));
+        }
+
+        [Test]
+        public void TestComplexTemplateWithMultipleAttributes()
+        {
+            AddStep("set custom template", () => text.Template.Value = "{Artist} - {Title} [{DifficultyName}] (AR{ApproachRate} CS{CircleSize})");
+            AddAssert("check multi-attribute template text", getText, () => Is.EqualTo("_Artist - _Title [_Difficulty] (AR4 CS1)"));
         }
 
         private string getText() => text.ChildrenOfType<SpriteText>().Single().Text.ToString();

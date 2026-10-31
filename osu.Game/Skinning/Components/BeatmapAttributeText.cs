@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading;
 using JetBrains.Annotations;
 using osu.Framework.Allocation;
@@ -52,6 +53,12 @@ namespace osu.Game.Skinning.Components
         private ModSettingChangeTracker? modSettingTracker;
         private StarDifficulty? starDifficulty;
 
+        private Ruleset? cachedRuleset;
+        private string compiledFormat = string.Empty;
+        private CompiledToken[] compiledTokens = Array.Empty<CompiledToken>();
+        private object?[] tokenValues = Array.Empty<object?>();
+        private bool isLoaded;
+
         public BeatmapAttributeText()
         {
             AutoSizeAxes = Axes.Both;
@@ -70,8 +77,38 @@ namespace osu.Game.Skinning.Components
         {
             base.LoadComplete();
 
-            Attribute.BindValueChanged(_ => updateText());
-            Template.BindValueChanged(_ => updateText());
+            compileTemplate();
+
+            Attribute.BindValueChanged(_ =>
+            {
+                compileTemplate();
+                updateText();
+            });
+
+            Template.BindValueChanged(_ =>
+            {
+                compileTemplate();
+                updateText();
+            });
+
+            ruleset.BindValueChanged(r =>
+            {
+                cachedRuleset = r.NewValue?.CreateInstance();
+                if (isLoaded)
+                    updateText();
+            }, true);
+
+            mods.BindValueChanged(m =>
+            {
+                modSettingTracker?.Dispose();
+                modSettingTracker = new ModSettingChangeTracker(m.NewValue)
+                {
+                    SettingChanged = _ => updateText()
+                };
+
+                if (isLoaded)
+                    updateText();
+            }, true);
 
             beatmap.BindValueChanged(b =>
             {
@@ -84,53 +121,131 @@ namespace osu.Game.Skinning.Components
                 {
                     starDifficulty = d.NewValue;
                     updateText();
-                });
-
-                updateText();
+                }, true);
             }, true);
 
-            mods.BindValueChanged(m =>
+            isLoaded = true;
+        }
+
+        private void compileTemplate()
+        {
+            string template = Template.Value ?? string.Empty;
+            var tokensList = new List<CompiledToken>();
+            var sb = new StringBuilder();
+
+            int i = 0;
+            int n = template.Length;
+
+            while (i < n)
             {
-                modSettingTracker?.Dispose();
-                modSettingTracker = new ModSettingChangeTracker(m.NewValue)
+                char c = template[i];
+
+                if (c == '{')
                 {
-                    SettingChanged = _ => updateText()
-                };
+                    int j = template.IndexOf('}', i + 1);
 
-                updateText();
-            }, true);
+                    if (j != -1)
+                    {
+                        string tokenName = template.Substring(i + 1, j - i - 1);
+                        CompiledToken token;
+                        bool recognized = false;
 
-            ruleset.BindValueChanged(_ => updateText());
+                        if (tokenName == "Label")
+                        {
+                            token = new CompiledToken(TokenKind.Label, Attribute.Value);
+                            recognized = true;
+                        }
+                        else if (tokenName == "Value")
+                        {
+                            token = new CompiledToken(TokenKind.Value, Attribute.Value);
+                            recognized = true;
+                        }
+                        else if (Enum.TryParse(tokenName, out BeatmapAttribute attr))
+                        {
+                            token = new CompiledToken(TokenKind.Attribute, attr);
+                            recognized = true;
+                        }
+                        else
+                        {
+                            token = default;
+                        }
 
-            updateText();
+                        if (recognized)
+                        {
+                            int index = tokensList.IndexOf(token);
+
+                            if (index == -1)
+                            {
+                                index = tokensList.Count;
+                                tokensList.Add(token);
+                            }
+
+                            sb.Append('{').Append(index).Append('}');
+                            i = j + 1;
+                            continue;
+                        }
+
+                        sb.Append("{{").Append(tokenName).Append("}}");
+                        i = j + 1;
+                        continue;
+                    }
+
+                    sb.Append("{{");
+                    i++;
+                    continue;
+                }
+
+                if (c == '}')
+                {
+                    sb.Append("}}");
+                    i++;
+                    continue;
+                }
+
+                sb.Append(c);
+                i++;
+            }
+
+            compiledFormat = sb.ToString();
+            compiledTokens = tokensList.ToArray();
+            tokenValues = new object?[compiledTokens.Length];
         }
 
         private void updateText()
         {
-            string numberedTemplate = Template.Value
-                                              .Replace("{", "{{")
-                                              .Replace("}", "}}")
-                                              .Replace(@"{{Label}}", "{0}")
-                                              .Replace(@"{{Value}}", "{1}");
-
-            List<object?> values = new List<object?>
+            if (compiledTokens.Length == 0)
             {
-                getLabelString(Attribute.Value),
-                getValueString(Attribute.Value)
-            };
+                text.Text = compiledFormat;
+                return;
+            }
 
-            foreach (var type in Enum.GetValues<BeatmapAttribute>())
+            var currentBeatmap = beatmap.Value;
+            var beatmapInfo = currentBeatmap.BeatmapInfo;
+
+            BeatmapDifficulty? difficulty = null;
+            double? modRate = null;
+
+            for (int i = 0; i < compiledTokens.Length; i++)
             {
-                string replaced = numberedTemplate.Replace($@"{{{{{type}}}}}", $@"{{{values.Count}}}");
+                var token = compiledTokens[i];
 
-                if (numberedTemplate != replaced)
+                switch (token.Kind)
                 {
-                    numberedTemplate = replaced;
-                    values.Add(getValueString(type));
+                    case TokenKind.Label:
+                        tokenValues[i] = getLabelString(Attribute.Value);
+                        break;
+
+                    case TokenKind.Value:
+                        tokenValues[i] = getValueString(Attribute.Value, beatmapInfo, ref difficulty, ref modRate);
+                        break;
+
+                    case TokenKind.Attribute:
+                        tokenValues[i] = getValueString(token.Attribute, beatmapInfo, ref difficulty, ref modRate);
+                        break;
                 }
             }
 
-            text.Text = LocalisableString.Format(numberedTemplate, values.ToArray());
+            text.Text = LocalisableString.Format(compiledFormat, tokenValues);
         }
 
         private LocalisableString getLabelString(BeatmapAttribute attribute)
@@ -184,45 +299,45 @@ namespace osu.Game.Skinning.Components
             }
         }
 
-        private LocalisableString getValueString(BeatmapAttribute attribute)
+        private LocalisableString getValueString(BeatmapAttribute attribute, BeatmapInfo beatmapInfo, ref BeatmapDifficulty? difficulty, ref double? modRate)
         {
             switch (attribute)
             {
                 case BeatmapAttribute.Title:
-                    return new RomanisableString(beatmap.Value.BeatmapInfo.Metadata.TitleUnicode, beatmap.Value.BeatmapInfo.Metadata.Title);
+                    return new RomanisableString(beatmapInfo.Metadata.TitleUnicode, beatmapInfo.Metadata.Title);
 
                 case BeatmapAttribute.Artist:
-                    return new RomanisableString(beatmap.Value.BeatmapInfo.Metadata.ArtistUnicode, beatmap.Value.BeatmapInfo.Metadata.Artist);
+                    return new RomanisableString(beatmapInfo.Metadata.ArtistUnicode, beatmapInfo.Metadata.Artist);
 
                 case BeatmapAttribute.DifficultyName:
-                    return beatmap.Value.BeatmapInfo.DifficultyName;
+                    return beatmapInfo.DifficultyName;
 
                 case BeatmapAttribute.Creator:
-                    return beatmap.Value.BeatmapInfo.Metadata.Author.Username;
+                    return beatmapInfo.Metadata.Author?.Username ?? string.Empty;
 
                 case BeatmapAttribute.Source:
-                    return beatmap.Value.BeatmapInfo.Metadata.Source;
+                    return beatmapInfo.Metadata.Source;
 
                 case BeatmapAttribute.Length:
-                    return Math.Round(beatmap.Value.BeatmapInfo.Length / ModUtils.CalculateRateWithMods(mods.Value)).ToFormattedDuration();
+                    return Math.Round(beatmapInfo.Length / getRate(ref modRate)).ToFormattedDuration();
 
                 case BeatmapAttribute.RankedStatus:
-                    return beatmap.Value.BeatmapInfo.Status.GetLocalisableDescription();
+                    return beatmapInfo.Status.GetLocalisableDescription();
 
                 case BeatmapAttribute.BPM:
-                    return FormatUtils.RoundBPM(beatmap.Value.BeatmapInfo.BPM, ModUtils.CalculateRateWithMods(mods.Value)).ToLocalisableString(@"0.##");
+                    return FormatUtils.RoundBPM(beatmapInfo.BPM, getRate(ref modRate)).ToLocalisableString(@"0.##");
 
                 case BeatmapAttribute.CircleSize:
-                    return computeDifficulty().CircleSize.ToLocalisableString(@"0.##");
+                    return getDifficulty(beatmapInfo, ref difficulty).CircleSize.ToLocalisableString(@"0.##");
 
                 case BeatmapAttribute.HPDrain:
-                    return computeDifficulty().DrainRate.ToLocalisableString(@"0.##");
+                    return getDifficulty(beatmapInfo, ref difficulty).DrainRate.ToLocalisableString(@"0.##");
 
                 case BeatmapAttribute.Accuracy:
-                    return computeDifficulty().OverallDifficulty.ToLocalisableString(@"0.##");
+                    return getDifficulty(beatmapInfo, ref difficulty).OverallDifficulty.ToLocalisableString(@"0.##");
 
                 case BeatmapAttribute.ApproachRate:
-                    return computeDifficulty().ApproachRate.ToLocalisableString(@"0.##");
+                    return getDifficulty(beatmapInfo, ref difficulty).ApproachRate.ToLocalisableString(@"0.##");
 
                 case BeatmapAttribute.StarRating:
                     return (starDifficulty?.Stars ?? 0).FormatStarRating();
@@ -233,13 +348,27 @@ namespace osu.Game.Skinning.Components
                 default:
                     return string.Empty;
             }
+        }
 
-            BeatmapDifficulty computeDifficulty()
-            {
-                return ruleset.Value is RulesetInfo rulesetInfo
-                    ? rulesetInfo.CreateInstance().GetAdjustedDisplayDifficulty(beatmap.Value.BeatmapInfo, mods.Value)
-                    : new BeatmapDifficulty(beatmap.Value.BeatmapInfo.Difficulty);
-            }
+        private double getRate(ref double? modRate)
+        {
+            if (modRate.HasValue)
+                return modRate.Value;
+
+            modRate = mods.Value.Count == 0 ? 1.0 : ModUtils.CalculateRateWithMods(mods.Value);
+            return modRate.Value;
+        }
+
+        private BeatmapDifficulty getDifficulty(BeatmapInfo beatmapInfo, ref BeatmapDifficulty? difficulty)
+        {
+            if (difficulty != null)
+                return difficulty;
+
+            difficulty = cachedRuleset != null
+                ? cachedRuleset.GetAdjustedDisplayDifficulty(beatmapInfo, mods.Value)
+                : new BeatmapDifficulty(beatmapInfo.Difficulty);
+
+            return difficulty;
         }
 
         protected override void SetFont(FontUsage font) => text.Font = font.With(size: 40);
@@ -254,7 +383,20 @@ namespace osu.Game.Skinning.Components
             difficultyCancellationSource?.Dispose();
             difficultyCancellationSource = null;
 
+            difficultyBindable?.UnbindAll();
+            difficultyBindable = null;
+
             modSettingTracker?.Dispose();
+            modSettingTracker = null;
+        }
+
+        private readonly record struct CompiledToken(TokenKind Kind, BeatmapAttribute Attribute);
+
+        private enum TokenKind : byte
+        {
+            Label,
+            Value,
+            Attribute
         }
     }
 
