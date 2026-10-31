@@ -129,7 +129,6 @@ namespace osu.Game.Screens.Select
                             Origin = Anchor.CentreRight,
                             RelativeSizeAxes = Axes.Both,
                             Width = 1f - mod_display_portion,
-                            Masking = true,
                             Child = multiplierText = new OsuSpriteText
                             {
                                 Anchor = Anchor.Centre,

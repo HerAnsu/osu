@@ -40,18 +40,13 @@ namespace osu.Game.Users
             Origin = Anchor.Centre,
             Children = new Drawable[]
             {
-                new CircularContainer
+                new Circle
                 {
                     Anchor = Anchor.CentreLeft,
                     Origin = Anchor.CentreLeft,
-                    Masking = true,
                     Width = 4,
                     Height = 13,
-                    Child = new Box
-                    {
-                        RelativeSizeAxes = Axes.Both,
-                        Colour = string.IsNullOrEmpty(User.Colour) ? Color4Extensions.FromHex("0087ca") : Color4Extensions.FromHex(User.Colour)
-                    }
+                    Colour = string.IsNullOrEmpty(User.Colour) ? Color4Extensions.FromHex("0087ca") : Color4Extensions.FromHex(User.Colour)
                 },
                 CreateUsername().With(u =>
                 {

@@ -69,8 +69,7 @@ namespace osu.Game.Graphics.UserInterface
         private Colour4? lighterColour;
         private Colour4? textColour;
 
-        private readonly Container backgroundLayer;
-        private readonly Box flashLayer;
+                private readonly Box flashLayer;
 
         protected readonly Container ButtonContent;
 
@@ -90,19 +89,13 @@ namespace osu.Game.Graphics.UserInterface
             Content.Anchor = Content.Origin = Anchor.Centre;
             Content.CornerRadius = CORNER_RADIUS;
             Content.Masking = true;
+            Content.BorderThickness = BORDER_THICKNESS;
 
             Children = new Drawable[]
             {
-                backgroundLayer = new Container
+                background = new Box
                 {
                     RelativeSizeAxes = Axes.Both,
-                    CornerRadius = CORNER_RADIUS,
-                    Masking = true,
-                    BorderThickness = BORDER_THICKNESS,
-                    Child = background = new Box
-                    {
-                        RelativeSizeAxes = Axes.Both,
-                    },
                 },
                 ButtonContent = new Container
                 {
@@ -188,7 +181,7 @@ namespace osu.Game.Graphics.UserInterface
             }
 
             background.FadeColour(colourDark, 150, Easing.OutQuint);
-            backgroundLayer.TransformTo(nameof(BorderColour), ColourInfo.GradientVertical(colourDark, colourLight), 150, Easing.OutQuint);
+            Content.TransformTo(nameof(BorderColour), ColourInfo.GradientVertical(colourDark, colourLight), 150, Easing.OutQuint);
 
             if (!Enabled.Value)
                 colourContent = colourContent.Opacity(0.6f);

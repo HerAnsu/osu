@@ -83,22 +83,11 @@ namespace osu.Game.Beatmaps.Drawables
         {
             iconContainer.Children = new Drawable[]
             {
-                new CircularContainer
+                background = new FastCircle
                 {
                     RelativeSizeAxes = Axes.Both,
                     Anchor = Anchor.Centre,
                     Origin = Anchor.Centre,
-                    Masking = true,
-                    EdgeEffect = new EdgeEffectParameters
-                    {
-                        Colour = Color4.Black.Opacity(0.06f),
-                        Type = EdgeEffectType.Shadow,
-                        Radius = 3,
-                    },
-                    Child = background = new Box
-                    {
-                        RelativeSizeAxes = Axes.Both,
-                    },
                 },
                 new ConstrainedIconContainer
                 {

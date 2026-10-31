@@ -155,25 +155,16 @@ namespace osu.Game.Screens.Play.HUD
         private partial class RoundedBar : Container
         {
             private readonly Box fill;
-            private readonly Container mask;
             private float length;
 
             public RoundedBar()
             {
                 Masking = true;
-                Children = new[]
+                RelativeSizeAxes = Axes.Both;
+                Child = fill = new Box
                 {
-                    mask = new Container
-                    {
-                        Masking = true,
-                        RelativeSizeAxes = Axes.Y,
-                        Size = new Vector2(1),
-                        Child = fill = new Box
-                        {
-                            RelativeSizeAxes = Axes.Both,
-                            Colour = Colour4.White
-                        }
-                    }
+                    RelativeSizeAxes = Axes.Both,
+                    Colour = Colour4.White
                 };
             }
 
@@ -183,17 +174,7 @@ namespace osu.Game.Screens.Play.HUD
                 set
                 {
                     length = value;
-                    mask.Width = value * DrawWidth;
-                }
-            }
-
-            public new float CornerRadius
-            {
-                get => base.CornerRadius;
-                set
-                {
-                    base.CornerRadius = value;
-                    mask.CornerRadius = value;
+                    Width = value;
                 }
             }
 
