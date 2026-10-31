@@ -95,7 +95,10 @@ namespace osu.Game.Skinning.Components
             {
                 cachedRuleset = r.NewValue?.CreateInstance();
                 if (isLoaded)
+                {
+                    updateDifficulty();
                     updateText();
+                }
             }, true);
 
             mods.BindValueChanged(m =>
@@ -103,28 +106,84 @@ namespace osu.Game.Skinning.Components
                 modSettingTracker?.Dispose();
                 modSettingTracker = new ModSettingChangeTracker(m.NewValue)
                 {
-                    SettingChanged = _ => updateText()
+                    SettingChanged = _ =>
+                    {
+                        updateDifficulty();
+                        updateText();
+                    }
                 };
 
                 if (isLoaded)
+                {
+                    updateDifficulty();
                     updateText();
+                }
             }, true);
 
-            beatmap.BindValueChanged(b =>
+            beatmap.BindValueChanged(_ =>
             {
-                difficultyCancellationSource?.Cancel();
-                difficultyCancellationSource = new CancellationTokenSource();
-
-                difficultyBindable?.UnbindAll();
-                difficultyBindable = difficultyCache.GetBindableDifficulty(b.NewValue.BeatmapInfo, difficultyCancellationSource.Token);
-                difficultyBindable.BindValueChanged(d =>
-                {
-                    starDifficulty = d.NewValue;
-                    updateText();
-                }, true);
+                updateDifficulty();
+                updateText();
             }, true);
 
             isLoaded = true;
+        }
+
+        private void updateDifficulty()
+        {
+            difficultyCancellationSource?.Cancel();
+            difficultyCancellationSource?.Dispose();
+            difficultyCancellationSource = new CancellationTokenSource();
+
+            var currentBeatmap = beatmap.Value;
+            if (currentBeatmap?.BeatmapInfo == null)
+                return;
+
+            var beatmapInfo = currentBeatmap.BeatmapInfo;
+            var cancellationToken = difficultyCancellationSource.Token;
+
+            difficultyBindable?.UnbindAll();
+            difficultyBindable = difficultyCache.GetBindableDifficulty(beatmapInfo, cancellationToken);
+            difficultyBindable.BindValueChanged(d =>
+            {
+                if (d.NewValue.PerformanceAttributes != null || starDifficulty?.PerformanceAttributes == null)
+                {
+                    starDifficulty = d.NewValue;
+                    updateText();
+                }
+            }, true);
+
+            var task = difficultyCache.GetDifficultyAsync(beatmapInfo, ruleset.Value, mods.Value, cancellationToken);
+            if (task.IsCompletedSuccessfully)
+            {
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    var sd = task.GetResultSafely();
+                    if (sd?.PerformanceAttributes != null)
+                    {
+                        starDifficulty = sd;
+                        updateText();
+                    }
+                }
+
+                return;
+            }
+
+            task.ContinueWith(t =>
+            {
+                Schedule(() =>
+                {
+                    if (!cancellationToken.IsCancellationRequested)
+                    {
+                        var sd = t.GetResultSafely();
+                        if (sd?.PerformanceAttributes != null)
+                        {
+                            starDifficulty = sd;
+                            updateText();
+                        }
+                    }
+                });
+            }, CancellationToken.None);
         }
 
         private void compileTemplate()
@@ -160,7 +219,8 @@ namespace osu.Game.Skinning.Components
                             token = new CompiledToken(TokenKind.Value, Attribute.Value);
                             recognized = true;
                         }
-                        else if (Enum.TryParse(tokenName, out BeatmapAttribute attr))
+                        else if (Enum.TryParse(tokenName, true, out BeatmapAttribute attr)
+                                 || tryParseAttributeAlias(tokenName, out attr))
                         {
                             token = new CompiledToken(TokenKind.Attribute, attr);
                             recognized = true;
@@ -340,10 +400,13 @@ namespace osu.Game.Skinning.Components
                     return getDifficulty(beatmapInfo, ref difficulty).ApproachRate.ToLocalisableString(@"0.##");
 
                 case BeatmapAttribute.StarRating:
-                    return (starDifficulty?.Stars ?? 0).FormatStarRating();
+                    return (starDifficulty?.Stars ?? difficultyBindable?.Value.Stars ?? 0).FormatStarRating();
 
                 case BeatmapAttribute.MaxPP:
-                    return Math.Round(starDifficulty?.PerformanceAttributes?.Total ?? 0, MidpointRounding.AwayFromZero).ToLocalisableString();
+                {
+                    var perf = starDifficulty?.PerformanceAttributes ?? difficultyBindable?.Value.PerformanceAttributes;
+                    return Math.Round(perf?.Total ?? 0, MidpointRounding.AwayFromZero).ToLocalisableString();
+                }
 
                 default:
                     return string.Empty;
@@ -388,6 +451,49 @@ namespace osu.Game.Skinning.Components
 
             modSettingTracker?.Dispose();
             modSettingTracker = null;
+        }
+
+        private static bool tryParseAttributeAlias(string tokenName, out BeatmapAttribute attribute)
+        {
+            if (string.Equals(tokenName, "PP", StringComparison.OrdinalIgnoreCase))
+            {
+                attribute = BeatmapAttribute.MaxPP;
+                return true;
+            }
+
+            if (string.Equals(tokenName, "CS", StringComparison.OrdinalIgnoreCase))
+            {
+                attribute = BeatmapAttribute.CircleSize;
+                return true;
+            }
+
+            if (string.Equals(tokenName, "AR", StringComparison.OrdinalIgnoreCase))
+            {
+                attribute = BeatmapAttribute.ApproachRate;
+                return true;
+            }
+
+            if (string.Equals(tokenName, "OD", StringComparison.OrdinalIgnoreCase))
+            {
+                attribute = BeatmapAttribute.Accuracy;
+                return true;
+            }
+
+            if (string.Equals(tokenName, "HP", StringComparison.OrdinalIgnoreCase))
+            {
+                attribute = BeatmapAttribute.HPDrain;
+                return true;
+            }
+
+            if (string.Equals(tokenName, "SR", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(tokenName, "Stars", StringComparison.OrdinalIgnoreCase))
+            {
+                attribute = BeatmapAttribute.StarRating;
+                return true;
+            }
+
+            attribute = default;
+            return false;
         }
 
         private readonly record struct CompiledToken(TokenKind Kind, BeatmapAttribute Attribute);

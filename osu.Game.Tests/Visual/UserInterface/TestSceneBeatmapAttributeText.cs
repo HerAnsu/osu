@@ -213,6 +213,16 @@ namespace osu.Game.Tests.Visual.UserInterface
             AddAssert("check multi-attribute template text", getText, () => Is.EqualTo("_Artist - _Title [_Difficulty] (AR4 CS1)"));
         }
 
+        [Test]
+        public void TestAttributeAliases()
+        {
+            AddStep("set test ruleset", () => Ruleset.Value = new TestRuleset().RulesetInfo);
+            TestMod mod = null!;
+            AddStep("add mod with pp 5 and diff 4", () => SelectedMods.Value = new[] { mod = new TestMod { Performance = { Value = 5 }, Difficulty = { Value = 4 } } });
+            AddStep("set template with aliases", () => text.Template.Value = "PP: {pp} | AR: {ar} | CS: {cs} | SR: {sr}");
+            AddUntilStep("check text with aliases", getText, () => Is.EqualTo("PP: 5 | AR: 4 | CS: 1 | SR: 4.00"));
+        }
+
         private string getText() => text.ChildrenOfType<SpriteText>().Single().Text.ToString();
 
         private class TestRuleset : Ruleset

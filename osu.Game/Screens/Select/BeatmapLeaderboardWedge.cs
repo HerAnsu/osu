@@ -511,6 +511,9 @@ namespace osu.Game.Screens.Select
             IsScrollingFast = currentlyFast || (Time.Current - lastFastScrollTime < 75);
         }
 
+        private static readonly ColourInfo transparent_colour = ColourInfo.SingleColour(Color4.Transparent);
+        private static readonly ColourInfo white_colour = ColourInfo.SingleColour(Color4.White);
+
         #region Fade handling
 
         protected override void UpdateAfterChildren()
@@ -543,8 +546,8 @@ namespace osu.Game.Screens.Select
                 if (isOffScreen)
                 {
                     c.Paused = true;
-                    if (c.Colour != Color4.Transparent)
-                        c.Colour = Color4.Transparent;
+                    if (!c.Colour.Equals(transparent_colour))
+                        c.Colour = transparent_colour;
                     continue;
                 }
 
@@ -555,8 +558,8 @@ namespace osu.Game.Screens.Select
 
                 if (!requireBottomFade && !requireTopFade)
                 {
-                    if (c.Colour != Color4.White)
-                        c.Colour = Color4.White;
+                    if (!c.Colour.Equals(white_colour))
+                        c.Colour = white_colour;
                     continue;
                 }
 
