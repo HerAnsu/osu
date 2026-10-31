@@ -145,10 +145,25 @@ namespace osu.Game.Screens.Select
         private Container highlightGradient = null!;
         private Container rankLabelStandalone = null!;
         private Container rankLabelOverlay = null!;
+        private TrianglesV2 triangles = null!;
 
         private readonly bool sheared;
         private readonly Vector2 invertedShear;
         private bool modsLoaded;
+        private bool isPaused;
+
+        public bool Paused
+        {
+            get => isPaused;
+            set
+            {
+                if (isPaused == value) return;
+
+                isPaused = value;
+                if (triangles != null)
+                    triangles.Paused = value;
+            }
+        }
 
         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos)
         {
@@ -415,7 +430,7 @@ namespace osu.Game.Screens.Select
                                     Origin = Anchor.TopRight,
                                     Colour = rankColour,
                                 },
-                                new TrianglesV2
+                                triangles = new TrianglesV2
                                 {
                                     Shear = invertedShear,
                                     RelativeSizeAxes = Axes.Both,
@@ -614,8 +629,13 @@ namespace osu.Game.Screens.Select
         {
             base.Update();
 
+            if (isPaused)
+                return;
+
             float drawWidth = DrawWidth;
-            if (drawWidth != lastDrawWidth)
+            bool widthChanged = drawWidth != lastDrawWidth;
+
+            if (widthChanged)
             {
                 lastDrawWidth = drawWidth;
                 DisplayMode mode = getCurrentDisplayMode(drawWidth);
@@ -624,19 +644,22 @@ namespace osu.Game.Screens.Select
                     updateDisplayMode(mode);
             }
 
-            float leftPadding = rankLabelStandalone.DrawWidth;
-            float rightPadding = rightContent.DrawWidth;
-
-            if (lastLeftPadding != leftPadding || lastRightPadding != rightPadding)
+            if (widthChanged || rankLabelStandalone.LatestTransformEndTime > Time.Current || rightContent.LatestTransformEndTime > Time.Current)
             {
-                lastLeftPadding = leftPadding;
-                lastRightPadding = rightPadding;
+                float leftPadding = rankLabelStandalone.DrawWidth;
+                float rightPadding = rightContent.DrawWidth;
 
-                centreContent.Padding = new MarginPadding
+                if (lastLeftPadding != leftPadding || lastRightPadding != rightPadding)
                 {
-                    Left = leftPadding,
-                    Right = rightPadding,
-                };
+                    lastLeftPadding = leftPadding;
+                    lastRightPadding = rightPadding;
+
+                    centreContent.Padding = new MarginPadding
+                    {
+                        Left = leftPadding,
+                        Right = rightPadding,
+                    };
+                }
             }
         }
 

@@ -73,7 +73,7 @@ namespace osu.Game.Screens.Select
         private Container<Placeholder> placeholderContainer = null!;
         private Placeholder? placeholder;
 
-        private Container scoresContainer = null!;
+        private Container<BeatmapLeaderboardScore> scoresContainer = null!;
 
         private OsuScrollContainer scoresScroll = null!;
         private Container personalBestDisplay = null!;
@@ -87,6 +87,11 @@ namespace osu.Game.Screens.Select
         private readonly IBindable<LeaderboardScores?> fetchedScores = new Bindable<LeaderboardScores?>();
 
         private const float personal_best_height = 112;
+
+        private double lastScrollCurrent = double.NaN;
+        private double lastFastScrollTime;
+
+        public bool IsScrollingFast { get; private set; }
 
         // Blocking mouse down is required to avoid song select's background reveal logic happening while hovering scores.
         // Our horizontal alignment doesn't really align with the rest of the sheared components (protrudes a touch to the right) which makes
@@ -114,7 +119,7 @@ namespace osu.Game.Screens.Select
                         RelativeSizeAxes = Axes.Both,
                         ScrollbarVisible = false,
                         Shear = OsuGame.SHEAR,
-                        Child = scoresContainer = new Container
+                        Child = scoresContainer = new Container<BeatmapLeaderboardScore>
                         {
                             RelativeSizeAxes = Axes.X,
                             AutoSizeAxes = Axes.Y,
@@ -414,12 +419,16 @@ namespace osu.Game.Screens.Select
         private void clearScores()
         {
             float delay = 0;
+            float scrollCurrent = (float)scoresScroll.Current;
+            float scrollHeight = scoresScroll.DrawHeight;
 
             foreach (var d in scoresContainer)
             {
                 // Avoid applying animations a second time to drawables which are already fading out.
                 if (d.LifetimeEnd != double.MaxValue)
                     continue;
+
+                d.Paused = true;
 
                 d.Delay(delay)
                  .MoveToX(-10f, 120, Easing.Out)
@@ -428,13 +437,18 @@ namespace osu.Game.Screens.Select
 
                 // If the user is scrolled down in the list, start delaying only from the current visible range to
                 // avoid the perceived transition from taking longer than expected.
-                if (d.ScreenSpaceDrawQuad.Intersects(scoresScroll.ScreenSpaceDrawQuad))
+                if (d.Y + BeatmapLeaderboardScore.HEIGHT >= scrollCurrent && d.Y <= scrollCurrent + scrollHeight)
                     delay += 20;
             }
 
-            personalBestDisplay.MoveToX(-100, 300, Easing.OutQuint);
-            personalBestDisplay.FadeOut(300, Easing.OutQuint);
-            scoresScroll.TransformTo(nameof(scoresScroll.Padding), new MarginPadding(), 300, Easing.OutQuint);
+            if (personalBestDisplay.Alpha > 0)
+            {
+                personalBestDisplay.MoveToX(-100, 300, Easing.OutQuint);
+                personalBestDisplay.FadeOut(300, Easing.OutQuint);
+            }
+
+            if (scoresScroll.Padding.Bottom > 0)
+                scoresScroll.TransformTo(nameof(scoresScroll.Padding), new MarginPadding(), 300, Easing.OutQuint);
 
             for (int i = 0; i < scoreSfxDelegates.Count; i++)
                 scoreSfxDelegates[i].Cancel();
@@ -481,11 +495,31 @@ namespace osu.Game.Screens.Select
             placeholder.FadeInFromZero(300, Easing.OutQuint);
         }
 
+        protected override void Update()
+        {
+            base.Update();
+
+            double current = scoresScroll.Current;
+            double scrollDelta = double.IsNaN(lastScrollCurrent) ? 0 : Math.Abs(current - lastScrollCurrent);
+            double velocity = Time.Elapsed > 0 ? (scrollDelta / Time.Elapsed) * 1000 : 0;
+            lastScrollCurrent = current;
+
+            bool currentlyFast = velocity > 300 || Math.Abs(current - scoresScroll.Target) > 100;
+            if (currentlyFast)
+                lastFastScrollTime = Time.Current;
+
+            IsScrollingFast = currentlyFast || (Time.Current - lastFastScrollTime < 75);
+        }
+
         #region Fade handling
 
         protected override void UpdateAfterChildren()
         {
             base.UpdateAfterChildren();
+
+            bool isHidden = State.Value == Visibility.Hidden;
+            if (personalBestScoreContainer.Children.Count > 0)
+                personalBestScoreContainer.Children[0].Paused = isHidden;
 
             const int height = BeatmapLeaderboardScore.HEIGHT;
 
@@ -496,6 +530,7 @@ namespace osu.Game.Screens.Select
 
             var scores = scoresContainer;
             int count = scores.Count;
+            bool isScrollingFast = IsScrollingFast;
 
             for (int i = 0; i < count; i++)
             {
@@ -503,34 +538,47 @@ namespace osu.Game.Screens.Select
                 float topY = c.Y;
                 float bottomY = topY + height;
 
+                bool isOffScreen = topY > fadeBottom + height || bottomY < fadeTop - height;
+
+                if (isOffScreen)
+                {
+                    c.Paused = true;
+                    if (c.Colour != Color4.Transparent)
+                        c.Colour = Color4.Transparent;
+                    continue;
+                }
+
+                c.Paused = isHidden || isScrollingFast;
+
                 bool requireBottomFade = bottomY >= fadeBottom;
                 bool requireTopFade = topY < fadeTop;
 
                 if (!requireBottomFade && !requireTopFade)
                 {
-                    c.Colour = Color4.White;
-                    continue;
-                }
-
-                if (topY > fadeBottom + height || bottomY < fadeTop - height)
-                {
-                    c.Colour = Color4.Transparent;
+                    if (c.Colour != Color4.White)
+                        c.Colour = Color4.White;
                     continue;
                 }
 
                 if (requireBottomFade)
                 {
-                    c.Colour = ColourInfo.GradientVertical(
+                    var targetColour = ColourInfo.GradientVertical(
                         Color4.White.Opacity(Math.Min(1 - (topY - fadeBottom) / height, 1)),
                         Color4.White.Opacity(Math.Min(1 - (bottomY - fadeBottom) / height, 1)));
+
+                    if (!c.Colour.Equals(targetColour))
+                        c.Colour = targetColour;
                 }
                 else
                 {
                     Debug.Assert(requireTopFade);
 
-                    c.Colour = ColourInfo.GradientVertical(
+                    var targetColour = ColourInfo.GradientVertical(
                         Color4.White.Opacity(Math.Min(1 - (fadeTop - topY) / height, 1)),
                         Color4.White.Opacity(Math.Min(1 - (fadeTop - bottomY) / height, 1)));
+
+                    if (!c.Colour.Equals(targetColour))
+                        c.Colour = targetColour;
                 }
             }
         }
