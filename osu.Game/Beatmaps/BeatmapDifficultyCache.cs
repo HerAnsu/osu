@@ -221,7 +221,20 @@ namespace osu.Game.Beatmaps
 
                 foreach (var b in trackedBindables)
                 {
-                    var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(trackedUpdateCancellationSource.Token, b.CancellationToken);
+                    if (b.CancellationToken.IsCancellationRequested)
+                        continue;
+
+                    CancellationTokenSource linkedSource;
+
+                    try
+                    {
+                        linkedSource = CancellationTokenSource.CreateLinkedTokenSource(trackedUpdateCancellationSource.Token, b.CancellationToken);
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        continue;
+                    }
+
                     linkedCancellationSources.Add(linkedSource);
 
                     updateBindable(b, currentRuleset.Value, currentMods.Value, linkedSource);

@@ -52,6 +52,9 @@ namespace osu.Game.Skinning.Components
         private CancellationTokenSource? difficultyCancellationSource;
         private ModSettingChangeTracker? modSettingTracker;
         private StarDifficulty? starDifficulty;
+        private WorkingBeatmap? lastWorkingBeatmap;
+        private IBeatmapInfo? lastBeatmapInfo;
+        private int difficultyRequestId;
 
         private Ruleset? cachedRuleset;
         private string compiledFormat = string.Empty;
@@ -95,10 +98,7 @@ namespace osu.Game.Skinning.Components
             {
                 cachedRuleset = r.NewValue?.CreateInstance();
                 if (isLoaded)
-                {
-                    updateDifficulty();
-                    updateText();
-                }
+                    Scheduler.AddOnce(updateDifficultyAndText);
             }, true);
 
             mods.BindValueChanged(m =>
@@ -106,60 +106,72 @@ namespace osu.Game.Skinning.Components
                 modSettingTracker?.Dispose();
                 modSettingTracker = new ModSettingChangeTracker(m.NewValue)
                 {
-                    SettingChanged = _ =>
-                    {
-                        updateDifficulty();
-                        updateText();
-                    }
+                    SettingChanged = _ => Scheduler.AddOnce(updateDifficultyAndText)
                 };
 
                 if (isLoaded)
-                {
-                    updateDifficulty();
-                    updateText();
-                }
+                    Scheduler.AddOnce(updateDifficultyAndText);
             }, true);
 
-            beatmap.BindValueChanged(_ =>
-            {
-                updateDifficulty();
-                updateText();
-            }, true);
+            beatmap.BindValueChanged(_ => Scheduler.AddOnce(updateDifficultyAndText), true);
 
             isLoaded = true;
         }
 
+        private void updateDifficultyAndText()
+        {
+            updateDifficulty();
+            updateText();
+        }
+
         private void updateDifficulty()
         {
+            int requestId = ++difficultyRequestId;
+
             difficultyCancellationSource?.Cancel();
-            difficultyCancellationSource?.Dispose();
             difficultyCancellationSource = new CancellationTokenSource();
+            var cancellationToken = difficultyCancellationSource.Token;
 
             var currentBeatmap = beatmap.Value;
             if (currentBeatmap?.BeatmapInfo == null)
+            {
+                starDifficulty = null;
+                lastWorkingBeatmap = null;
+                lastBeatmapInfo = null;
                 return;
+            }
 
             var beatmapInfo = currentBeatmap.BeatmapInfo;
-            var cancellationToken = difficultyCancellationSource.Token;
 
-            difficultyBindable?.UnbindAll();
-            difficultyBindable = difficultyCache.GetBindableDifficulty(beatmapInfo, cancellationToken);
-            difficultyBindable.BindValueChanged(d =>
+            bool beatmapChanged = difficultyBindable == null
+                                  || !ReferenceEquals(currentBeatmap, lastWorkingBeatmap)
+                                  || !beatmapInfo.Equals(lastBeatmapInfo);
+
+            if (beatmapChanged)
             {
-                if (d.NewValue.PerformanceAttributes != null || starDifficulty?.PerformanceAttributes == null)
+                lastWorkingBeatmap = currentBeatmap;
+                lastBeatmapInfo = beatmapInfo;
+                starDifficulty = null;
+
+                difficultyBindable?.UnbindAll();
+                difficultyBindable = difficultyCache.GetBindableDifficulty(beatmapInfo);
+                difficultyBindable.BindValueChanged(d =>
                 {
-                    starDifficulty = d.NewValue;
-                    updateText();
-                }
-            }, true);
+                    if (d.NewValue.PerformanceAttributes != null || starDifficulty == null)
+                    {
+                        starDifficulty = d.NewValue;
+                        updateText();
+                    }
+                }, true);
+            }
 
             var task = difficultyCache.GetDifficultyAsync(beatmapInfo, ruleset.Value, mods.Value, cancellationToken);
             if (task.IsCompletedSuccessfully)
             {
-                if (!cancellationToken.IsCancellationRequested)
+                if (!cancellationToken.IsCancellationRequested && requestId == difficultyRequestId)
                 {
                     var sd = task.GetResultSafely();
-                    if (sd?.PerformanceAttributes != null)
+                    if (sd != null)
                     {
                         starDifficulty = sd;
                         updateText();
@@ -173,10 +185,10 @@ namespace osu.Game.Skinning.Components
             {
                 Schedule(() =>
                 {
-                    if (!cancellationToken.IsCancellationRequested)
+                    if (!cancellationToken.IsCancellationRequested && requestId == difficultyRequestId)
                     {
                         var sd = t.GetResultSafely();
-                        if (sd?.PerformanceAttributes != null)
+                        if (sd != null)
                         {
                             starDifficulty = sd;
                             updateText();

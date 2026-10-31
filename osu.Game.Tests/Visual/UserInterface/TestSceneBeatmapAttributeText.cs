@@ -223,6 +223,30 @@ namespace osu.Game.Tests.Visual.UserInterface
             AddUntilStep("check text with aliases", getText, () => Is.EqualTo("PP: 5 | AR: 4 | CS: 1 | SR: 4.00"));
         }
 
+        [Test]
+        public void TestDisposedCancellationDoesNotCrashDifficultyCache()
+        {
+            AddStep("create and dispose temporary component", () =>
+            {
+                var temp = new BeatmapAttributeText();
+                Add(temp);
+                Remove(temp, true);
+            });
+
+            AddStep("change ruleset to trigger tracked bindables update", () =>
+            {
+                Ruleset.Value = new TestRuleset().RulesetInfo;
+            });
+
+            AddStep("change mods to trigger tracked bindables update", () =>
+            {
+                SelectedMods.Value = new[] { new TestMod { Performance = { Value = 10 } } };
+            });
+
+            AddStep("set max pp attribute", () => text.Attribute.Value = BeatmapAttribute.MaxPP);
+            AddUntilStep("check text updated without crash", getText, () => Is.EqualTo("Max PP: 10"));
+        }
+
         private string getText() => text.ChildrenOfType<SpriteText>().Single().Text.ToString();
 
         private class TestRuleset : Ruleset
