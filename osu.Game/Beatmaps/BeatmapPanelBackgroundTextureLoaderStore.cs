@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using osu.Framework.Graphics.Textures;
 using osu.Framework.IO.Stores;
 using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 
 namespace osu.Game.Beatmaps
@@ -20,10 +19,6 @@ namespace osu.Game.Beatmaps
     {
         // The aspect ratio of SetPanelBackground at its maximum size (very tall window).
         private const float minimum_display_ratio = 512 / 80f;
-
-        // The maximum width for beatmap carousel panel textures. Panels are displayed at ~500-1000px width;
-        // downscaling to 1024px preserves full retina fidelity while cutting VRAM usage and PCIe transfer by up to 93%.
-        public const int MAX_PANEL_WIDTH = 1024;
 
         private readonly IResourceStore<TextureUpload>? textureStore;
 
@@ -67,9 +62,6 @@ namespace osu.Game.Beatmaps
             int width = textureUpload.Width;
             int height = textureUpload.Height;
 
-            if (width <= 0 || height <= 0)
-                return textureUpload;
-
             // Assume that panel backgrounds are always displayed using `FillMode.Fill`.
             // Also assume that all backgrounds are wider than they are tall, so the
             // fill is always going to be based on width.
@@ -77,35 +69,15 @@ namespace osu.Game.Beatmaps
             // We need to include enough height to make this work for all ratio panels are displayed at.
             int usableHeight = (int)Math.Ceiling(width / minimum_display_ratio);
 
-            bool needsCrop = usableHeight < height;
-            bool needsResize = width > MAX_PANEL_WIDTH;
-
-            if (!needsCrop && !needsResize)
+            if (usableHeight >= height)
                 return textureUpload;
 
-            Image<Rgba32> image;
-
-            if (needsCrop)
-            {
-                int cropY = (height - usableHeight) / 2;
-                var croppedData = textureUpload.Data.Slice(cropY * width, usableHeight * width);
-                image = Image.LoadPixelData<Rgba32>(croppedData, width, usableHeight);
-            }
-            else
-            {
-                image = Image.LoadPixelData<Rgba32>(textureUpload.Data, width, height);
-                usableHeight = height;
-            }
+            int cropY = (height - usableHeight) / 2;
+            var croppedData = textureUpload.Data.Slice(cropY * width, usableHeight * width);
+            var image = Image.LoadPixelData(croppedData, width, usableHeight);
 
             // The original texture upload will no longer be returned or used.
             textureUpload.Dispose();
-
-            if (needsResize)
-            {
-                int targetWidth = MAX_PANEL_WIDTH;
-                int targetHeight = Math.Max(1, (int)Math.Round((double)usableHeight * MAX_PANEL_WIDTH / width));
-                image.Mutate(i => i.Resize(targetWidth, targetHeight, KnownResamplers.Bicubic));
-            }
 
             return new TextureUpload(image);
         }

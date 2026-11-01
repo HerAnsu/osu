@@ -60,8 +60,6 @@ namespace osu.Game.Beatmaps
         /// <summary>
         /// A default representation of a WorkingBeatmap to use when no beatmap is available.
         /// </summary>
-        public const int MAX_BACKGROUND_DIMENSION = 2560;
-
         public readonly WorkingBeatmap DefaultBeatmap;
 
         private readonly AudioManager audioManager;
@@ -84,7 +82,7 @@ namespace osu.Game.Beatmaps
             this.resources = resources;
             this.host = host;
             this.files = files;
-            largeTextureStore = new LargeTextureStore(host?.Renderer ?? new DummyRenderer(), new MaxDimensionLimitedTextureLoaderStore(host?.CreateTextureLoaderStore(files), MAX_BACKGROUND_DIMENSION));
+            largeTextureStore = new LargeTextureStore(host?.Renderer ?? new DummyRenderer(), host?.CreateTextureLoaderStore(files));
             beatmapPanelTextureStore = new LargeTextureStore(host?.Renderer ?? new DummyRenderer(), new BeatmapPanelBackgroundTextureLoaderStore(host?.CreateTextureLoaderStore(files)));
             this.trackStore = trackStore;
             this.realm = realm;
