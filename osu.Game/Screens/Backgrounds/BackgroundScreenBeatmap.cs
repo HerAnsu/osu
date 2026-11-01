@@ -182,8 +182,16 @@ namespace osu.Game.Screens.Backgrounds
         {
             base.Dispose(isDisposing);
 
-            cancellationSource?.Cancel();
+            try
+            {
+                cancellationSource?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
             cancellationSource?.Dispose();
+            cancellationSource = null;
         }
 
         public partial class DimmableBackground : UserDimContainer

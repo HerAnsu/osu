@@ -563,6 +563,19 @@ namespace osu.Game.Screens.Select
 
                 updateModDisplay();
             }, true);
+
+            // Pre-initialize padding and display mode so children don't jump on the first frame or when unpaused
+            float initialRightPadding = rightContent.Width > 0 ? rightContent.Width : 170;
+            float initialLeftPadding = rank_label_width;
+            lastLeftPadding = initialLeftPadding;
+            lastRightPadding = initialRightPadding;
+            centreContent.Padding = new MarginPadding
+            {
+                Left = initialLeftPadding,
+                Right = initialRightPadding,
+            };
+
+            updateDisplayMode(DisplayMode.Full);
         }
 
         private void updateModDisplay()

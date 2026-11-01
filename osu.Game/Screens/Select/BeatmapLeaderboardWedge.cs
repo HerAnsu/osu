@@ -258,7 +258,8 @@ namespace osu.Game.Screens.Select
 
             refetchOperation = Scheduler.AddDelayed(() =>
             {
-                SetScores(Array.Empty<ScoreInfo>());
+                cancellationTokenSource?.Cancel();
+                clearScores(keepPersonalBest: true);
                 SetState(LeaderboardState.Retrieving);
                 var fetchBeatmapInfo = beatmap.Value.BeatmapInfo;
                 var fetchRuleset = ruleset.Value ?? fetchBeatmapInfo.Ruleset;
@@ -306,8 +307,51 @@ namespace osu.Game.Screens.Select
             cancellationTokenSource?.Dispose();
             cancellationTokenSource = new CancellationTokenSource();
 
-            clearScores();
+            clearScores(keepPersonalBest: userScore != null);
             SetState(LeaderboardState.Success);
+
+            if (userScore != null)
+            {
+                if (personalBestDisplay.Alpha < 0.1f)
+                {
+                    personalBestDisplay.MoveToX(0, 400, Easing.OutQuint);
+                    personalBestDisplay.FadeIn(400, Easing.OutQuint);
+                    scoresScroll.TransformTo(nameof(scoresScroll.Padding), new MarginPadding { Bottom = personal_best_height }, 300, Easing.OutQuint);
+                }
+                else
+                {
+                    personalBestDisplay.MoveToX(0, 250, Easing.OutQuint);
+                    personalBestDisplay.FadeTo(1f, 250, Easing.OutQuint);
+                    scoresScroll.Padding = new MarginPadding { Bottom = personal_best_height };
+                }
+
+                var newPbScore = new BeatmapLeaderboardScore(userScore)
+                {
+                    Highlight = BeatmapLeaderboardScore.HighlightType.Own,
+                    Rank = userScore.Position,
+                    SelectedMods = { BindTarget = mods },
+                    Action = () => onLeaderboardScoreClicked(userScore),
+                };
+                newPbScore.Alpha = 0;
+                personalBestScoreContainer.Child = newPbScore;
+                newPbScore.FadeInFromZero(250, Easing.OutQuint);
+
+                if (totalCount != null && userScore.Position != null)
+                    personalBestText.Text = BeatmapLeaderboardWedgeStrings.PersonalBestWithPosition(userScore.Position.Value, totalCount.Value);
+                else
+                    personalBestText.Text = BeatmapLeaderboardWedgeStrings.PersonalBest;
+            }
+            else
+            {
+                if (personalBestDisplay.Alpha > 0)
+                {
+                    personalBestDisplay.MoveToX(-100, 300, Easing.OutQuint);
+                    personalBestDisplay.FadeOut(300, Easing.OutQuint);
+                }
+
+                if (scoresScroll.Padding.Bottom > 0)
+                    scoresScroll.TransformTo(nameof(scoresScroll.Padding), new MarginPadding(), 300, Easing.OutQuint);
+            }
 
             bool hasScores = scores is ICollection<ScoreInfo> col ? col.Count > 0 : scores.Any();
             if (!hasScores)
@@ -354,7 +398,8 @@ namespace osu.Game.Screens.Select
 
             LoadComponentsAsync(componentsToLoad, loadedScores =>
             {
-                int delay = 200;
+                scoresScroll.ScrollToStart(false);
+
                 int i = 0;
 
                 foreach (var d in loadedScores)
@@ -364,18 +409,18 @@ namespace osu.Game.Screens.Select
                     // This is a bit of a weird one. We're already in a sheared state and don't want top-level
                     // shear applied, but still need the `BeatmapLeaderboardScore` to be in "sheared" mode (see ctor).
                     d.Shear = Vector2.Zero;
+                    d.Alpha = 0;
+                    d.X = -30f;
 
                     scoresContainer.Add(d);
 
-                    d.FadeOut()
-                     .MoveToX(-20f)
-                     .Delay(delay)
-                     .FadeIn(300, Easing.OutQuint)
-                     .MoveToX(0f, 300, Easing.OutQuint);
+                    double delay = Math.Min(i * 30, 300);
 
-                    bool visible = d.ScreenSpaceDrawQuad.TopLeft.Y < d.Parent!.ChildMaskingBounds.BottomLeft.Y;
+                    d.Delay(delay)
+                     .FadeIn(250, Easing.OutQuint)
+                     .MoveToX(0f, 350, Easing.OutQuint);
 
-                    if (visible)
+                    if (d.Y < scoresScroll.DrawHeight)
                     {
                         var del = Scheduler.AddDelayed(() =>
                         {
@@ -390,33 +435,12 @@ namespace osu.Game.Screens.Select
                         scoreSfxDelegates.Add(del);
                     }
 
-                    delay += 30;
                     i++;
                 }
             }, cancellation: cancellationTokenSource.Token);
-
-            if (userScore != null)
-            {
-                personalBestDisplay.MoveToX(0, 600, Easing.OutQuint);
-                personalBestDisplay.FadeIn(600, Easing.OutQuint);
-                personalBestScoreContainer.Child = new BeatmapLeaderboardScore(userScore)
-                {
-                    Highlight = BeatmapLeaderboardScore.HighlightType.Own,
-                    Rank = userScore.Position,
-                    SelectedMods = { BindTarget = mods },
-                    Action = () => onLeaderboardScoreClicked(userScore),
-                };
-
-                scoresScroll.TransformTo(nameof(scoresScroll.Padding), new MarginPadding { Bottom = personal_best_height }, 300, Easing.OutQuint);
-
-                if (totalCount != null && userScore.Position != null)
-                    personalBestText.Text = BeatmapLeaderboardWedgeStrings.PersonalBestWithPosition(userScore.Position.Value, totalCount.Value);
-                else
-                    personalBestText.Text = BeatmapLeaderboardWedgeStrings.PersonalBest;
-            }
         }
 
-        private void clearScores()
+        private void clearScores(bool keepPersonalBest = false)
         {
             float delay = 0;
             float scrollCurrent = (float)scoresScroll.Current;
@@ -431,24 +455,31 @@ namespace osu.Game.Screens.Select
                 d.Paused = true;
 
                 d.Delay(delay)
-                 .MoveToX(-10f, 120, Easing.Out)
-                 .FadeOut(120, Easing.Out)
+                 .MoveToX(-20f, 180, Easing.OutQuint)
+                 .FadeOut(180, Easing.OutQuint)
                  .Expire();
 
                 // If the user is scrolled down in the list, start delaying only from the current visible range to
                 // avoid the perceived transition from taking longer than expected.
                 if (d.Y + BeatmapLeaderboardScore.HEIGHT >= scrollCurrent && d.Y <= scrollCurrent + scrollHeight)
-                    delay += 20;
+                    delay += 15;
             }
 
-            if (personalBestDisplay.Alpha > 0)
+            if (!keepPersonalBest)
             {
-                personalBestDisplay.MoveToX(-100, 300, Easing.OutQuint);
-                personalBestDisplay.FadeOut(300, Easing.OutQuint);
-            }
+                if (personalBestDisplay.Alpha > 0)
+                {
+                    personalBestDisplay.MoveToX(-100, 300, Easing.OutQuint);
+                    personalBestDisplay.FadeOut(300, Easing.OutQuint);
+                }
 
-            if (scoresScroll.Padding.Bottom > 0)
-                scoresScroll.TransformTo(nameof(scoresScroll.Padding), new MarginPadding(), 300, Easing.OutQuint);
+                if (scoresScroll.Padding.Bottom > 0)
+                    scoresScroll.TransformTo(nameof(scoresScroll.Padding), new MarginPadding(), 300, Easing.OutQuint);
+            }
+            else if (personalBestDisplay.Alpha > 0)
+            {
+                personalBestDisplay.FadeTo(0.4f, 200, Easing.OutQuint);
+            }
 
             for (int i = 0; i < scoreSfxDelegates.Count; i++)
                 scoreSfxDelegates[i].Cancel();
