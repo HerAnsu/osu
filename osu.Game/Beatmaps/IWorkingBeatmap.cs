@@ -50,6 +50,11 @@ namespace osu.Game.Beatmaps
         Texture GetBackground();
 
         /// <summary>
+        /// Retrieves the background for this <see cref="IWorkingBeatmap"/> asynchronously.
+        /// </summary>
+        System.Threading.Tasks.Task<Texture> GetBackgroundAsync(System.Threading.CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Retrieves a cropped background for this <see cref="IWorkingBeatmap"/> used for display on panels.
         /// </summary>
         Texture GetPanelBackground();

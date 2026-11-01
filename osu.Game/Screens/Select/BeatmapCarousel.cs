@@ -98,7 +98,7 @@ namespace osu.Game.Screens.Select
         public BeatmapCarousel()
         {
             DebounceDelay = 100;
-            DistanceOffscreenToPreload = 100;
+            DistanceOffscreenToPreload = 240;
 
             // Account for the osu! logo being in the way.
             Scroll.ScrollbarPaddingBottom = 70;

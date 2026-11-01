@@ -540,6 +540,7 @@ namespace osu.Game.Beatmaps
             bool IWorkingBeatmap.TrackLoaded => working.TrackLoaded;
             IBeatmap IWorkingBeatmap.Beatmap => working.Beatmap;
             Texture IWorkingBeatmap.GetBackground() => working.GetBackground();
+            System.Threading.Tasks.Task<Texture> IWorkingBeatmap.GetBackgroundAsync(System.Threading.CancellationToken cancellationToken) => working.GetBackgroundAsync(cancellationToken);
             Texture IWorkingBeatmap.GetPanelBackground() => working.GetPanelBackground();
             Waveform IWorkingBeatmap.Waveform => working.Waveform;
             Storyboard IWorkingBeatmap.Storyboard => working.Storyboard;

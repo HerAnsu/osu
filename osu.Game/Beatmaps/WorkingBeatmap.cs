@@ -99,6 +99,8 @@ namespace osu.Game.Beatmaps
 
         protected abstract IBeatmap GetBeatmap();
         public abstract Texture GetBackground();
+        public virtual Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
+            => Task.Run(GetBackground, cancellationToken)!;
         public virtual Texture GetPanelBackground() => GetBackground();
         protected abstract Track GetBeatmapTrack();
 
@@ -123,10 +125,39 @@ namespace osu.Game.Beatmaps
         private readonly object trackFetchLock = new object();
         private CancellationTokenSource trackLoadCancellationSource;
 
+        private Task<Texture> backgroundLoadTask;
+        private readonly object backgroundFetchLock = new object();
+        private CancellationTokenSource backgroundLoadCancellationSource;
+
         public void BeginAsyncLoad()
         {
             loadBeatmapAsync();
             loadTrackAsync();
+            loadBackgroundAsync();
+        }
+
+        private Task<Texture> loadBackgroundAsync()
+        {
+            lock (backgroundFetchLock)
+            {
+                if (backgroundLoadTask != null)
+                    return backgroundLoadTask;
+
+                backgroundLoadCancellationSource = new CancellationTokenSource();
+                var token = backgroundLoadCancellationSource.Token;
+
+                return backgroundLoadTask = Task.Run(async () =>
+                {
+                    try
+                    {
+                        return await GetBackgroundAsync(token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return null;
+                    }
+                }, token);
+            }
         }
 
         private Task<Track> loadTrackAsync()
@@ -191,6 +222,17 @@ namespace osu.Game.Beatmaps
                 if (track == null && trackLoadTask?.IsCompletedSuccessfully != true)
                 {
                     trackLoadTask = null;
+                }
+            }
+
+            lock (backgroundFetchLock)
+            {
+                backgroundLoadCancellationSource?.Cancel();
+                backgroundLoadCancellationSource = null;
+
+                if (backgroundLoadTask?.IsCompletedSuccessfully != true)
+                {
+                    backgroundLoadTask = null;
                 }
             }
         }

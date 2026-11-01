@@ -419,6 +419,9 @@ namespace osu.Game.Beatmaps
 
             public override Texture GetBackground() => getBackgroundFromStore(resources.LargeTextureStore);
 
+            public override Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
+                => getBackgroundFromStoreAsync(resources.LargeTextureStore, cancellationToken);
+
             private Texture getBackgroundFromStore(TextureStore store)
             {
                 if (string.IsNullOrEmpty(Metadata?.BackgroundFile))
@@ -439,6 +442,38 @@ namespace osu.Game.Beatmaps
                     }
 
                     return texture;
+                }
+                catch (Exception e)
+                {
+                    Logger.Error(e, "Background failed to load");
+                    return null;
+                }
+            }
+
+            private async Task<Texture> getBackgroundFromStoreAsync(TextureStore store, CancellationToken cancellationToken)
+            {
+                if (string.IsNullOrEmpty(Metadata?.BackgroundFile))
+                    return null;
+
+                try
+                {
+                    string fileStorePath = getBackgroundStoragePath();
+                    if (fileStorePath == null)
+                        return null;
+
+                    var texture = await store.GetAsync(fileStorePath, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+                    if (texture == null)
+                    {
+                        Logger.Log($"Beatmap background failed to load (file {Metadata.BackgroundFile} not found on disk at expected location {fileStorePath}).");
+                        return null;
+                    }
+
+                    return texture;
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
                 }
                 catch (Exception e)
                 {
