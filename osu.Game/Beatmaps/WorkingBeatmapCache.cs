@@ -456,8 +456,25 @@ namespace osu.Game.Beatmaps
 
             public override Texture GetBackground() => getBackgroundFromStore(resources.LargeTextureStore);
 
-            public override Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
-                => getBackgroundFromStoreAsync(resources.LargeTextureStore, cancellationToken);
+            public override async Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
+            {
+                Task<Texture> loadTask = BackgroundLoadTask;
+
+                if (loadTask != null && !loadTask.IsFaulted && !loadTask.IsCanceled)
+                {
+                    try
+                    {
+                        var result = await loadTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+                        if (result != null)
+                            return result;
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                    }
+                }
+
+                return await getBackgroundFromStoreAsync(resources.LargeTextureStore, cancellationToken).ConfigureAwait(false);
+            }
 
             private Texture getBackgroundFromStore(TextureStore store)
             {
@@ -498,7 +515,12 @@ namespace osu.Game.Beatmaps
                     if (string.IsNullOrEmpty(fileStorePath))
                         return null;
 
-                    var texture = await store.GetAsync(fileStorePath, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    Texture texture;
+
+                    if (store is RetainingLargeTextureStore retainingStore)
+                        texture = await retainingStore.GetRetainedAsync(fileStorePath, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    else
+                        texture = await store.GetAsync(fileStorePath, cancellationToken: cancellationToken).ConfigureAwait(false);
 
                     if (texture == null)
                     {

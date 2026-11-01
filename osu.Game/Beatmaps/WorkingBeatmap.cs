@@ -99,8 +99,28 @@ namespace osu.Game.Beatmaps
 
         protected abstract IBeatmap GetBeatmap();
         public abstract Texture GetBackground();
-        public virtual Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
-            => Task.Run(GetBackground, cancellationToken)!;
+        public virtual async Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
+        {
+            Task<Texture> loadTask;
+
+            lock (backgroundFetchLock)
+                loadTask = backgroundLoadTask;
+
+            if (loadTask != null && !loadTask.IsFaulted && !loadTask.IsCanceled)
+            {
+                try
+                {
+                    var result = await loadTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    if (result != null)
+                        return result;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                }
+            }
+
+            return await Task.Run(GetBackground, cancellationToken).ConfigureAwait(false);
+        }
         public virtual Texture GetPanelBackground() => GetBackground();
         protected abstract Track GetBeatmapTrack();
 
@@ -128,6 +148,15 @@ namespace osu.Game.Beatmaps
         private Task<Texture> backgroundLoadTask;
         private readonly object backgroundFetchLock = new object();
         private CancellationTokenSource backgroundLoadCancellationSource;
+
+        protected Task<Texture> BackgroundLoadTask
+        {
+            get
+            {
+                lock (backgroundFetchLock)
+                    return backgroundLoadTask;
+            }
+        }
 
         public virtual bool BackgroundLoaded
         {

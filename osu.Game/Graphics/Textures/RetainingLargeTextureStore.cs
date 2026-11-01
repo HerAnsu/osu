@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using osu.Framework.Graphics.Rendering;
 using osu.Framework.Graphics.Textures;
 using osu.Framework.IO.Stores;
@@ -24,47 +26,223 @@ namespace osu.Game.Graphics.Textures
         private readonly LinkedList<string> lruList = new LinkedList<string>();
         private readonly object lruLock = new object();
 
+        // In-flight lookup deduplication to prevent concurrent base.Get calls for the same key.
+        // This prevents osu.Framework's internal TextureStore.get from calling Task.WaitSafely() on ThreadPool threads.
+        private readonly Dictionary<string, TaskCompletionSource<Texture?>> inFlightLookups = new Dictionary<string, TaskCompletionSource<Texture?>>();
+        private readonly object inFlightLock = new object();
+
         public RetainingLargeTextureStore(IRenderer renderer, IResourceStore<TextureUpload>? store = null, int capacity = 128, TextureFilteringMode filteringMode = TextureFilteringMode.Linear, bool manualMipmaps = true)
             : base(renderer, store, filteringMode, manualMipmaps)
         {
             this.capacity = capacity;
         }
 
-        public override Texture? Get(string name, WrapMode wrapModeS, WrapMode wrapModeT)
+        private bool tryGetRetained(string key, out Texture? texture)
         {
-            var texture = base.Get(name, wrapModeS, wrapModeT);
-
-            if (texture != null && capacity > 0 && !string.IsNullOrEmpty(name))
-                retain(name, wrapModeS, wrapModeT);
-
-            return texture;
-        }
-
-        private void retain(string name, WrapMode wrapModeS, WrapMode wrapModeT)
-        {
-            string key = $"{name}:wrap-{(int)wrapModeS}-{(int)wrapModeT}";
-            bool needsRetain;
-
             lock (lruLock)
             {
                 if (retainedTextures.TryGetValue(key, out var existing))
                 {
-                    lruList.Remove(existing.node);
-                    lruList.AddFirst(existing.node);
-                    needsRetain = false;
-                }
-                else
-                {
-                    needsRetain = true;
+                    if (existing.texture.Available)
+                    {
+                        lruList.Remove(existing.node);
+                        lruList.AddFirst(existing.node);
+
+                        if (TryGetCached(key, out var cached))
+                        {
+                            texture = cached;
+                            return true;
+                        }
+                    }
+                    else
+                    {
+                        retainedTextures.Remove(key);
+                        lruList.Remove(existing.node);
+                    }
                 }
             }
 
-            if (!needsRetain)
-                return;
+            texture = null;
+            return false;
+        }
 
-            // Acquire retention reference outside lruLock to prevent any possibility of lock inversion.
-            var retentionRef = base.Get(name, wrapModeS, wrapModeT);
-            if (retentionRef == null)
+        public override Texture? Get(string name, WrapMode wrapModeS, WrapMode wrapModeT)
+        {
+            if (string.IsNullOrEmpty(name))
+                return null;
+
+            string key = $"{name}:wrap-{(int)wrapModeS}-{(int)wrapModeT}";
+
+            if (tryGetRetained(key, out var cached))
+                return cached;
+
+            if (TryGetCached(key, out cached))
+            {
+                if (capacity > 0)
+                    retain(key);
+                return cached;
+            }
+
+            TaskCompletionSource<Texture?>? tcs;
+            Task<Texture?>? taskToWait = null;
+
+            lock (inFlightLock)
+            {
+                if (tryGetRetained(key, out cached) || TryGetCached(key, out cached))
+                {
+                    if (capacity > 0)
+                        retain(key);
+                    return cached;
+                }
+
+                if (inFlightLookups.TryGetValue(key, out tcs))
+                {
+                    taskToWait = tcs.Task;
+                }
+                else
+                {
+                    tcs = new TaskCompletionSource<Texture?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    inFlightLookups[key] = tcs;
+                }
+            }
+
+            if (taskToWait != null)
+            {
+                // Wait for the leader thread to complete loading the texture.
+                // Standard Task wait avoids calling osu-framework's TaskExtensions.WaitSafely(),
+                // preventing InvalidOperationException on ThreadPool threads.
+                taskToWait.GetAwaiter().GetResult();
+
+                if (TryGetCached(key, out var result))
+                    return result;
+
+                return null;
+            }
+
+            Texture? texture = null;
+            try
+            {
+                texture = base.Get(name, wrapModeS, wrapModeT);
+
+                if (texture != null && capacity > 0)
+                    retain(key);
+
+                return texture;
+            }
+            finally
+            {
+                lock (inFlightLock)
+                {
+                    inFlightLookups.Remove(key);
+                }
+                tcs.TrySetResult(texture);
+            }
+        }
+
+        /// <summary>
+        /// Retrieves a texture asynchronously from the store and retains an LRU cache reference to prevent immediate disposal.
+        /// </summary>
+        public async Task<Texture?> GetRetainedAsync(string name, WrapMode wrapModeS = WrapMode.None, WrapMode wrapModeT = WrapMode.None, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(name))
+                return null;
+
+            string key = $"{name}:wrap-{(int)wrapModeS}-{(int)wrapModeT}";
+
+            if (tryGetRetained(key, out var cached))
+                return cached;
+
+            if (TryGetCached(key, out cached))
+            {
+                if (capacity > 0)
+                    retain(key);
+                return cached;
+            }
+
+            TaskCompletionSource<Texture?>? tcs;
+            Task<Texture?>? taskToWait = null;
+
+            lock (inFlightLock)
+            {
+                if (tryGetRetained(key, out cached) || TryGetCached(key, out cached))
+                {
+                    if (capacity > 0)
+                        retain(key);
+                    return cached;
+                }
+
+                if (inFlightLookups.TryGetValue(key, out tcs))
+                {
+                    taskToWait = tcs.Task;
+                }
+                else
+                {
+                    tcs = new TaskCompletionSource<Texture?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    inFlightLookups[key] = tcs;
+                }
+            }
+
+            if (taskToWait != null)
+            {
+                try
+                {
+                    await taskToWait.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+
+                if (TryGetCached(key, out var result))
+                    return result;
+
+                return null;
+            }
+
+            Texture? texture = null;
+            try
+            {
+                texture = await Task.Run(() => base.Get(name, wrapModeS, wrapModeT), cancellationToken).ConfigureAwait(false);
+
+                if (texture != null && capacity > 0)
+                    retain(key);
+
+                return texture;
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            finally
+            {
+                lock (inFlightLock)
+                {
+                    inFlightLookups.Remove(key);
+                }
+                tcs.TrySetResult(texture);
+            }
+        }
+
+        private void retain(string key)
+        {
+            lock (lruLock)
+            {
+                if (retainedTextures.TryGetValue(key, out var existing))
+                {
+                    if (existing.texture.Available)
+                    {
+                        lruList.Remove(existing.node);
+                        lruList.AddFirst(existing.node);
+                        return;
+                    }
+
+                    retainedTextures.Remove(key);
+                    lruList.Remove(existing.node);
+                }
+            }
+
+            // Acquire retention reference using TryGetCached (increments ref count safely without re-entering TextureStore.get)
+            if (!TryGetCached(key, out var retentionRef) || retentionRef == null)
                 return;
 
             Texture? toDispose = null;
@@ -73,10 +251,19 @@ namespace osu.Game.Graphics.Textures
             {
                 if (retainedTextures.TryGetValue(key, out var existing))
                 {
-                    // Concurrent lookup already retained this texture.
-                    lruList.Remove(existing.node);
-                    lruList.AddFirst(existing.node);
-                    toDispose = retentionRef;
+                    if (existing.texture.Available)
+                    {
+                        lruList.Remove(existing.node);
+                        lruList.AddFirst(existing.node);
+                        toDispose = retentionRef;
+                    }
+                    else
+                    {
+                        retainedTextures.Remove(key);
+                        lruList.Remove(existing.node);
+                        var node = lruList.AddFirst(key);
+                        retainedTextures[key] = (retentionRef, node);
+                    }
                 }
                 else
                 {
@@ -136,6 +323,11 @@ namespace osu.Game.Graphics.Textures
                 toDispose = retainedTextures.Values.Select(v => v.texture).ToList();
                 retainedTextures.Clear();
                 lruList.Clear();
+            }
+
+            lock (inFlightLock)
+            {
+                inFlightLookups.Clear();
             }
 
             foreach (var tex in toDispose)

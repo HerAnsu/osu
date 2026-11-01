@@ -92,8 +92,14 @@ namespace osu.Game.Graphics.Carousel
         /// </summary>
         public bool IsKeyboardTraversal { get; private set; }
 
+        /// <summary>
+        /// Whether a large keyboard traversal (e.g. PageUp/PageDown, Home/End) was initiated recently.
+        /// </summary>
+        public bool IsLargeKeyboardTraversal => Time.Current - lastLargeJumpTime < 250;
+
         private double lastScrollCurrent;
         private double lastFastScrollTime = -10000;
+        private double lastLargeJumpTime = -10000;
 
         /// <summary>
         /// The number of times filter operations have been triggered.
@@ -591,6 +597,9 @@ namespace osu.Game.Graphics.Carousel
 
         private void traverseFromKey(TraversalOperation traversal)
         {
+            if (traversal.Type == TraversalType.Page || traversal.Type == TraversalType.Edge)
+                lastLargeJumpTime = Time.Current;
+
             IsKeyboardTraversal = true;
             try
             {

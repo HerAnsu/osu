@@ -108,6 +108,58 @@ namespace osu.Game.Tests.NonVisual.Textures
             Assert.That(mockSource.GetLookupCount("beatmaps/12345/bg.jpg"), Is.EqualTo(2), "Invalidated texture should reload from store");
         }
 
+        [Test]
+        public async Task TestConcurrentLookupsForSameTextureDoNotThrow()
+        {
+            var mockSource = new MockTextureUploadStore();
+            using var store = new RetainingLargeTextureStore(new DummyRenderer(), mockSource, capacity: 4);
+
+            const int task_count = 10;
+            var tasks = new Task<Texture?>[task_count];
+
+            for (int i = 0; i < task_count; i++)
+            {
+                tasks[i] = Task.Run(() => store.Get("concurrent_test"));
+            }
+
+            var results = await Task.WhenAll(tasks);
+
+            foreach (var tex in results)
+            {
+                Assert.That(tex, Is.Not.Null);
+                Assert.That(tex!.Available, Is.True);
+                tex.Dispose();
+            }
+
+            Assert.That(mockSource.GetLookupCount("concurrent_test"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task TestConcurrentGetRetainedAsyncDoNotThrow()
+        {
+            var mockSource = new MockTextureUploadStore();
+            using var store = new RetainingLargeTextureStore(new DummyRenderer(), mockSource, capacity: 4);
+
+            const int task_count = 10;
+            var tasks = new Task<Texture?>[task_count];
+
+            for (int i = 0; i < task_count; i++)
+            {
+                tasks[i] = store.GetRetainedAsync("concurrent_async_test");
+            }
+
+            var results = await Task.WhenAll(tasks);
+
+            foreach (var texture in results)
+            {
+                Assert.That(texture, Is.Not.Null);
+                Assert.That(texture!.Available, Is.True);
+                texture.Dispose();
+            }
+
+            Assert.That(mockSource.GetLookupCount("concurrent_async_test"), Is.EqualTo(1));
+        }
+
         private class MockTextureUploadStore : IResourceStore<TextureUpload>
         {
             private readonly Dictionary<string, int> lookupCounts = new Dictionary<string, int>();

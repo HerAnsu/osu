@@ -475,6 +475,22 @@ namespace osu.Game.Screens.Select
 
             double elapsed = Clock.ElapsedFrameTime;
 
+            // Check if the user is navigating fast (e.g. RMB carousel dragging, scrollbar drag, PageDown/PageUp jump, high velocity scroll).
+            bool isFastNavigation = carousel.IsScrollingFast || carousel.AbsoluteScrolling || carousel.IsLargeKeyboardTraversal;
+
+            if (isFastNavigation)
+            {
+                // While moving fast, suppress background preloading and defer debounce until velocity drops / motion settles.
+                if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
+                {
+                    preloadedBeatmap.CancelAsyncLoad();
+                    preloadedBeatmap = null;
+                }
+
+                debounceElapsedTime = 0;
+                return;
+            }
+
             // When a key is being held, assume the user is traversing the carousel using key repeat.
             // We want to change panels less often in this state (basically making debounce longer than initial key repeat, at least).
             double debounceInterval = inputManager.CurrentState.Keyboard.Keys.HasAnyButtonPressed ? SELECTION_DEBOUNCE * 2 : SELECTION_DEBOUNCE;
