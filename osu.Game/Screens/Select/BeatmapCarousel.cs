@@ -73,22 +73,30 @@ namespace osu.Game.Screens.Select
             object? topModel = top.Model;
             object? bottomModel = bottom.Model;
 
+            bool topIsGroup = topModel is GroupDefinition;
+            bool bottomIsGroup = bottomModel is GroupDefinition;
+
             // Group panels do not overlap with any other panel but should overlap with themselves.
-            if ((topModel is GroupDefinition) ^ (bottomModel is GroupDefinition))
+            if (topIsGroup ^ bottomIsGroup)
                 return SPACING * 2;
+
+            if (topIsGroup)
+                return -SPACING;
 
             if (grouping.BeatmapSetsGroupedTogether)
             {
                 // Give some space around the expanded beatmap set, at the top..
-                if (bottomModel is GroupedBeatmapSet && bottom.IsExpanded)
+                if (bottom.IsExpanded && bottomModel is GroupedBeatmapSet)
                     return SPACING * 2;
 
+                bool topIsBeatmap = topModel is GroupedBeatmap;
+
                 // ..and the bottom.
-                if (topModel is GroupedBeatmap && bottomModel is GroupedBeatmapSet)
+                if (topIsBeatmap && bottomModel is GroupedBeatmapSet)
                     return SPACING * 2;
 
                 // Beatmap difficulty panels do not overlap with themselves or any other panel.
-                if (topModel is GroupedBeatmap || bottomModel is GroupedBeatmap)
+                if (topIsBeatmap || bottomModel is GroupedBeatmap)
                     return SPACING;
             }
             else

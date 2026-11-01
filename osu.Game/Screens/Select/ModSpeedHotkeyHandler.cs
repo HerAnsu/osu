@@ -35,8 +35,11 @@ namespace osu.Game.Screens.Select
                 storeLastActiveRateAdjustMod();
 
                 settingChangeTracker?.Dispose();
-                settingChangeTracker = new ModSettingChangeTracker(val.NewValue);
-                settingChangeTracker.SettingChanged += _ => storeLastActiveRateAdjustMod();
+                if (val.NewValue.Count > 0)
+                {
+                    settingChangeTracker = new ModSettingChangeTracker(val.NewValue);
+                    settingChangeTracker.SettingChanged += _ => storeLastActiveRateAdjustMod();
+                }
             }, true);
         }
 

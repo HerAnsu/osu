@@ -32,8 +32,12 @@ namespace osu.Game.Rulesets.Mods
             };
         }
 
-        public static IEnumerable<Mod> AsOrdered(this IEnumerable<Mod> mods) => mods
-                                                                                .OrderBy(m => m.Type)
-                                                                                .ThenBy(m => m.Acronym);
+        public static IEnumerable<Mod> AsOrdered(this IEnumerable<Mod> mods)
+        {
+            if (mods is IReadOnlyCollection<Mod> coll && coll.Count <= 1)
+                return mods;
+
+            return mods.OrderBy(m => m.Type).ThenBy(m => m.Acronym);
+        }
     }
 }

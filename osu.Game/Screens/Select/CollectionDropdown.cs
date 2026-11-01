@@ -84,7 +84,8 @@ namespace osu.Game.Screens.Select
                 if (ShowManageCollectionsItem)
                     filters.Add(new ManageCollectionsFilterMenuItem());
 
-                Current.Value = filters.SingleOrDefault(item => item.Collection?.PerformRead(c => c.ID.ToString()) == configCollectionFilter.Value) ?? allBeatmapsItem;
+                Guid? targetGuid = Guid.TryParse(configCollectionFilter.Value, out var parsedGuid) ? parsedGuid : null;
+                Current.Value = (targetGuid != null ? filters.FirstOrDefault(item => item.Collection?.ID == targetGuid) : null) ?? allBeatmapsItem;
             }
             else
             {

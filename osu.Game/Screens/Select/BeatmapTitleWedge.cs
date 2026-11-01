@@ -195,8 +195,11 @@ namespace osu.Game.Screens.Select
 
                 updateLengthAndBpmStatistics();
 
-                settingChangeTracker = new ModSettingChangeTracker(m.NewValue);
-                settingChangeTracker.SettingChanged += _ => updateLengthAndBpmStatistics();
+                if (m.NewValue.Count > 0)
+                {
+                    settingChangeTracker = new ModSettingChangeTracker(m.NewValue);
+                    settingChangeTracker.SettingChanged += _ => updateLengthAndBpmStatistics();
+                }
             });
 
             updateDisplay();
@@ -363,7 +366,7 @@ namespace osu.Game.Screens.Select
                     }
                 }
 
-                playCount.Value = new StatisticPlayCount.Data(onlineBeatmap?.PlayCount ?? -1, onlineBeatmap?.UserPlayCount ?? -1);
+                playCount.Value = onlineBeatmap == null ? StatisticPlayCount.Data.Empty : new StatisticPlayCount.Data(onlineBeatmap.PlayCount, onlineBeatmap.UserPlayCount);
                 favouriteButton.SetBeatmapSet(onlineLookupResult.Value.Result);
 
                 onlineDisplayCancellationSource = new CancellationTokenSource();

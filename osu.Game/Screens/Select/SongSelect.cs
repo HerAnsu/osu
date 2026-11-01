@@ -1182,8 +1182,6 @@ namespace osu.Game.Screens.Select
             if (game == null)
                 return false;
 
-            var flattenedMods = ModUtils.FlattenMods(game.AvailableMods.Value.SelectMany(kv => kv.Value));
-
             switch (e.Action)
             {
                 case GlobalAction.Select:
@@ -1196,10 +1194,16 @@ namespace osu.Game.Screens.Select
                     return true;
 
                 case GlobalAction.IncreaseModSpeed:
+                {
+                    var flattenedMods = ModUtils.FlattenMods(game.AvailableMods.Value.SelectMany(kv => kv.Value));
                     return modSpeedHotkeyHandler.ChangeSpeed(0.05, flattenedMods);
+                }
 
                 case GlobalAction.DecreaseModSpeed:
+                {
+                    var flattenedMods = ModUtils.FlattenMods(game.AvailableMods.Value.SelectMany(kv => kv.Value));
                     return modSpeedHotkeyHandler.ChangeSpeed(-0.05, flattenedMods);
+                }
             }
 
             return false;
@@ -1250,8 +1254,11 @@ namespace osu.Game.Screens.Select
                 Result = result;
             }
 
-            public static BeatmapSetLookupResult InProgress() => new BeatmapSetLookupResult(BeatmapSetLookupStatus.InProgress, null);
-            public static BeatmapSetLookupResult Completed(APIBeatmapSet? beatmapSet) => new BeatmapSetLookupResult(BeatmapSetLookupStatus.Completed, beatmapSet);
+            private static readonly BeatmapSetLookupResult in_progress_instance = new BeatmapSetLookupResult(BeatmapSetLookupStatus.InProgress, null);
+            private static readonly BeatmapSetLookupResult completed_null_instance = new BeatmapSetLookupResult(BeatmapSetLookupStatus.Completed, null);
+
+            public static BeatmapSetLookupResult InProgress() => in_progress_instance;
+            public static BeatmapSetLookupResult Completed(APIBeatmapSet? beatmapSet) => beatmapSet == null ? completed_null_instance : new BeatmapSetLookupResult(BeatmapSetLookupStatus.Completed, beatmapSet);
         }
 
         /// <summary>

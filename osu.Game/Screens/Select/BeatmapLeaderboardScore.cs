@@ -589,7 +589,7 @@ namespace osu.Game.Screens.Select
             if (mods.Length > 0)
             {
                 modsContainer.Padding = new MarginPadding { Top = 4f };
-                var orderedMods = mods.AsOrdered();
+                var orderedMods = mods.Length == 1 ? mods : mods.AsOrdered();
                 var icons = new List<ModIcon>(mods.Length);
                 foreach (var mod in orderedMods)
                 {
