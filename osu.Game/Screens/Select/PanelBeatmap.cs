@@ -230,7 +230,32 @@ namespace osu.Game.Screens.Select
             var initialInstance = ruleset.Value?.GetCachedInstance();
             currentRulesetHasMultipleVariants = initialInstance != null && hasMultipleVariants(initialInstance);
 
-            mods.BindValueChanged(_ => updateKeyCount(), true);
+            mods.BindValueChanged(_ =>
+            {
+                updateKeyCount();
+                if (Item != null)
+                {
+                    if (needsDifficultyCalculation && carousel?.IsScrollingFast != true)
+                    {
+                        computeStarRating();
+                    }
+                    else if (!needsDifficultyCalculation)
+                    {
+                        starDifficultyBindable?.UnbindAll();
+                        starDifficultyBindable = null;
+
+                        if (starDifficultyCancellationSource != null)
+                        {
+                            starDifficultyCancellationSource.Cancel();
+                            starDifficultyCancellationSource.Dispose();
+                            starDifficultyCancellationSource = null;
+                        }
+
+                        starRatingDisplay.Current.Value = new StarDifficulty(beatmap.StarRating, 0);
+                        starCounter.Current = (float)beatmap.StarRating;
+                    }
+                }
+            }, true);
         }
 
         protected override void PrepareForUse()
@@ -246,7 +271,7 @@ namespace osu.Game.Screens.Select
             starRatingDisplay.Current.Value = new StarDifficulty(beatmap.StarRating, 0);
             starCounter.Current = (float)beatmap.StarRating;
 
-            if (carousel?.IsScrollingFast != true)
+            if (needsDifficultyCalculation && carousel?.IsScrollingFast != true)
                 computeStarRating();
 
             updateKeyCount();
@@ -278,24 +303,42 @@ namespace osu.Game.Screens.Select
             base.FreeAfterUse();
 
             localRank.Beatmap = null;
+
+            starDifficultyBindable?.UnbindAll();
             starDifficultyBindable = null;
 
-            starDifficultyCancellationSource?.Cancel();
-            starDifficultyCancellationSource = null;
+            if (starDifficultyCancellationSource != null)
+            {
+                starDifficultyCancellationSource.Cancel();
+                starDifficultyCancellationSource.Dispose();
+                starDifficultyCancellationSource = null;
+            }
 
             triangles.Paused = false;
             lastHasRank = null;
             starCounter.StopAnimation();
         }
 
+        private bool needsDifficultyCalculation =>
+            beatmap.StarRating <= 0
+            || mods.Value.Count > 0
+            || (ruleset.Value != null && beatmap.Ruleset.OnlineID != ruleset.Value.OnlineID);
+
         private void computeStarRating()
         {
-            starDifficultyCancellationSource?.Cancel();
-            starDifficultyCancellationSource = new CancellationTokenSource();
+            if (starDifficultyCancellationSource != null)
+            {
+                starDifficultyCancellationSource.Cancel();
+                starDifficultyCancellationSource.Dispose();
+                starDifficultyCancellationSource = null;
+            }
 
             if (Item == null)
                 return;
 
+            starDifficultyCancellationSource = new CancellationTokenSource();
+
+            starDifficultyBindable?.UnbindAll();
             starDifficultyBindable = difficultyCache.GetBindableDifficulty(beatmap, starDifficultyCancellationSource.Token, SongSelect.DIFFICULTY_CALCULATION_DEBOUNCE);
             starDifficultyBindable.BindValueChanged(starDifficulty =>
             {
@@ -310,10 +353,14 @@ namespace osu.Game.Screens.Select
 
             if (Item?.IsVisible != true)
             {
-                starDifficultyCancellationSource?.Cancel();
-                starDifficultyCancellationSource = null;
+                if (starDifficultyCancellationSource != null)
+                {
+                    starDifficultyCancellationSource.Cancel();
+                    starDifficultyCancellationSource.Dispose();
+                    starDifficultyCancellationSource = null;
+                }
             }
-            else if (starDifficultyBindable == null && carousel?.IsScrollingFast != true)
+            else if (needsDifficultyCalculation && starDifficultyBindable == null && carousel?.IsScrollingFast != true)
             {
                 computeStarRating();
             }

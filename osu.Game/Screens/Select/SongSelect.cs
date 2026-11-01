@@ -548,10 +548,7 @@ namespace osu.Game.Screens.Select
                     : beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
 
                 if (!checkBeatmapValidForSelection(workingBeatmap.BeatmapInfo))
-                {
-                    ensureGlobalBeatmapValid();
                     return;
-                }
 
                 Beatmap.Value = workingBeatmap;
             }

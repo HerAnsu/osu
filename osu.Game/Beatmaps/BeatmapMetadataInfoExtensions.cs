@@ -25,9 +25,9 @@ namespace osu.Game.Beatmaps
         {
             if (filter.Matches(metadataInfo.Author.Username)) return true;
             if (filter.Matches(metadataInfo.Artist)) return true;
-            if (filter.Matches(metadataInfo.ArtistUnicode)) return true;
+            if (!string.IsNullOrEmpty(metadataInfo.ArtistUnicode) && !ReferenceEquals(metadataInfo.ArtistUnicode, metadataInfo.Artist) && filter.Matches(metadataInfo.ArtistUnicode)) return true;
             if (filter.Matches(metadataInfo.Title)) return true;
-            if (filter.Matches(metadataInfo.TitleUnicode)) return true;
+            if (!string.IsNullOrEmpty(metadataInfo.TitleUnicode) && !ReferenceEquals(metadataInfo.TitleUnicode, metadataInfo.Title) && filter.Matches(metadataInfo.TitleUnicode)) return true;
             if (filter.Matches(metadataInfo.Source)) return true;
             if (filter.Matches(metadataInfo.Tags)) return true;
 

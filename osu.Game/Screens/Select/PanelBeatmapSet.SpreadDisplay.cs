@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
@@ -52,6 +53,7 @@ namespace osu.Game.Screens.Select
             private RulesetStore rulesets { get; set; } = null!;
 
             private FillFlowContainer flow = null!;
+            private readonly List<BeatmapInfo> beatmaps = new List<BeatmapInfo>();
             private SpriteIcon icon = null!;
 
             public SpreadDisplay()
@@ -127,7 +129,8 @@ namespace osu.Game.Screens.Select
                 var currentRuleset = ruleset.Value;
                 bool showConverted = showConvertedBeatmaps.Value;
 
-                var beatmaps = new List<BeatmapInfo>(setBeatmaps.Count);
+                beatmaps.Clear();
+                beatmaps.Capacity = Math.Max(beatmaps.Capacity, setBeatmaps.Count);
                 for (int i = 0; i < setBeatmaps.Count; i++)
                 {
                     var b = setBeatmaps[i];

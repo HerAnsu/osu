@@ -116,7 +116,7 @@ namespace osu.Game.Screens.Select
                         var beatmap = (BeatmapInfo)item.Model;
 
                         bool newBeatmapSet = lastBeatmap?.BeatmapSet!.ID != beatmap.BeatmapSet!.ID;
-                        var groupedBeatmapSet = new GroupedBeatmapSet(group, beatmap.BeatmapSet!);
+                        var groupedBeatmapSet = GroupedBeatmapSet.Create(group, beatmap.BeatmapSet!);
 
                         if (newBeatmapSet)
                         {
@@ -148,7 +148,7 @@ namespace osu.Game.Screens.Select
                         }
 
                         currentVisibleBeatmaps?.Add(beatmap);
-                        var groupedBeatmap = new GroupedBeatmap(group, beatmap);
+                        var groupedBeatmap = GroupedBeatmap.Create(group, beatmap);
                         newBeatmapList.Add(groupedBeatmap);
 
                         addItem(new CarouselItem(groupedBeatmap)

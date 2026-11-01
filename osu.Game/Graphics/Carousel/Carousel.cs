@@ -367,9 +367,75 @@ namespace osu.Game.Graphics.Carousel
 
             Items.BindCollectionChanged((_, args) =>
             {
+                syncBaselineItems(args);
+
                 if (HandleItemsChanged(args))
                     filterAfterItemsChanged.Invalidate();
             });
+        }
+
+        private readonly List<CarouselItem> baselineItems = new List<CarouselItem>();
+
+        private void syncBaselineItems(NotifyCollectionChangedEventArgs args)
+        {
+            switch (args.Action)
+            {
+                case NotifyCollectionChangedAction.Add:
+                    if (args.NewItems != null)
+                    {
+                        for (int i = 0; i < args.NewItems.Count; i++)
+                        {
+                            var model = args.NewItems[i];
+                            if (model != null)
+                                baselineItems.Insert(args.NewStartingIndex + i, new CarouselItem(model));
+                        }
+                    }
+                    break;
+
+                case NotifyCollectionChangedAction.Remove:
+                    if (args.OldItems != null)
+                    {
+                        for (int i = 0; i < args.OldItems.Count; i++)
+                        {
+                            if (args.OldStartingIndex >= 0 && args.OldStartingIndex < baselineItems.Count)
+                                baselineItems.RemoveAt(args.OldStartingIndex);
+                        }
+                    }
+                    break;
+
+                case NotifyCollectionChangedAction.Replace:
+                    if (args.NewItems != null)
+                    {
+                        for (int i = 0; i < args.NewItems.Count; i++)
+                        {
+                            var model = args.NewItems[i];
+                            if (model != null)
+                            {
+                                int idx = args.NewStartingIndex + i;
+                                if (idx >= 0 && idx < baselineItems.Count)
+                                    baselineItems[idx] = new CarouselItem(model);
+                            }
+                        }
+                    }
+                    break;
+
+                case NotifyCollectionChangedAction.Move:
+                    if (args.OldStartingIndex >= 0 && args.NewStartingIndex >= 0 && args.OldStartingIndex < baselineItems.Count)
+                    {
+                        var item = baselineItems[args.OldStartingIndex];
+                        baselineItems.RemoveAt(args.OldStartingIndex);
+                        baselineItems.Insert(args.NewStartingIndex, item);
+                    }
+                    break;
+
+                case NotifyCollectionChangedAction.Reset:
+                default:
+                    baselineItems.Clear();
+                    baselineItems.Capacity = Math.Max(baselineItems.Capacity, Items.Count);
+                    for (int i = 0; i < Items.Count; i++)
+                        baselineItems.Add(new CarouselItem(Items[i]));
+                    break;
+            }
         }
 
         [BackgroundDependencyLoader]
@@ -413,11 +479,17 @@ namespace osu.Game.Graphics.Carousel
             }
 
             // Copy must be performed on update thread for now (see ConfigureAwait above).
-            // Could potentially be optimised in the future if it becomes an issue.
+            // Reuses pre-created baseline CarouselItem models to eliminate allocating tens of thousands of items on every search keystroke.
             Debug.Assert(ThreadSafety.IsUpdateThread);
-            var items = new List<CarouselItem>(Items.Count);
-            for (int i = 0; i < Items.Count; i++)
-                items.Add(new CarouselItem(Items[i]));
+            if (baselineItems.Count != Items.Count)
+            {
+                baselineItems.Clear();
+                baselineItems.Capacity = Math.Max(baselineItems.Capacity, Items.Count);
+                for (int i = 0; i < Items.Count; i++)
+                    baselineItems.Add(new CarouselItem(Items[i]));
+            }
+
+            var items = new List<CarouselItem>(baselineItems);
 
             await Task.Run(async () =>
             {

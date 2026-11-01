@@ -66,6 +66,7 @@ namespace osu.Game.Screens.Select
 
             private OsuSpriteText countText = null!;
             private SpriteIcon icon = null!;
+            private readonly List<double> otherStarDifficulties = new List<double>();
 
             public SpreadDisplay()
             {
@@ -176,7 +177,9 @@ namespace osu.Game.Screens.Select
                 var currentRuleset = ruleset.Value;
                 bool showConverted = showConvertedBeatmaps.Value;
 
-                var otherStarDifficulties = new List<double>(set?.Beatmaps.Count ?? 0);
+                otherStarDifficulties.Clear();
+                if (set != null)
+                    otherStarDifficulties.Capacity = Math.Max(otherStarDifficulties.Capacity, set.Beatmaps.Count);
 
                 if (set != null)
                 {

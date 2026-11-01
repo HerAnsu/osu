@@ -345,7 +345,7 @@ namespace osu.Game.Screens.Select
                                     // we don't know in which group the matching new beatmap is, but that's fine - we can keep the previous one for now.
                                     // we are about to modify `Items`, which - if required - will trigger a re-filter,
                                     // which will pick a correct group - if one is present - via `HandleFilterCompleted()`.
-                                    requestSelection(new GroupedBeatmap(CurrentGroupedBeatmap?.Group, matchingNewBeatmap), instant: false);
+                                    requestSelection(GroupedBeatmap.Create(CurrentGroupedBeatmap?.Group, matchingNewBeatmap), instant: false);
                                 }
                             }
 
@@ -450,7 +450,7 @@ namespace osu.Game.Screens.Select
                     }
                 }
 
-                CurrentGroupedBeatmap = new GroupedBeatmap(null, value);
+                CurrentGroupedBeatmap = GroupedBeatmap.Create(null, value);
             }
         }
 
@@ -511,7 +511,7 @@ namespace osu.Game.Screens.Select
                 case GroupedBeatmap groupedBeatmap:
                     setExpandedGroup(groupedBeatmap.Group);
 
-                    setExpandedSet(new GroupedBeatmapSet(groupedBeatmap.Group, groupedBeatmap.Beatmap.BeatmapSet!));
+                    setExpandedSet(GroupedBeatmapSet.Create(groupedBeatmap.Group, groupedBeatmap.Beatmap.BeatmapSet!));
                     break;
             }
         }
@@ -1603,6 +1603,17 @@ namespace osu.Game.Screens.Select
     /// </summary>
     public record GroupedBeatmapSet([UsedImplicitly] GroupDefinition? Group, BeatmapSetInfo BeatmapSet)
     {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BeatmapSetInfo, GroupedBeatmapSet> ungrouped_cache =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<BeatmapSetInfo, GroupedBeatmapSet>();
+
+        public static GroupedBeatmapSet Create(GroupDefinition? group, BeatmapSetInfo set)
+        {
+            if (group == null)
+                return ungrouped_cache.GetValue(set, static s => new GroupedBeatmapSet(null, s));
+
+            return new GroupedBeatmapSet(group, set);
+        }
+
         public virtual bool Equals(GroupedBeatmapSet? other)
         {
             if (ReferenceEquals(this, other)) return true;
@@ -1620,6 +1631,17 @@ namespace osu.Game.Screens.Select
     /// </summary>
     public record GroupedBeatmap(GroupDefinition? Group, BeatmapInfo Beatmap)
     {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BeatmapInfo, GroupedBeatmap> ungrouped_cache =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<BeatmapInfo, GroupedBeatmap>();
+
+        public static GroupedBeatmap Create(GroupDefinition? group, BeatmapInfo beatmap)
+        {
+            if (group == null)
+                return ungrouped_cache.GetValue(beatmap, static b => new GroupedBeatmap(null, b));
+
+            return new GroupedBeatmap(group, beatmap);
+        }
+
         public virtual bool Equals(GroupedBeatmap? other)
         {
             if (ReferenceEquals(this, other)) return true;

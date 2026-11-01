@@ -131,28 +131,30 @@ namespace osu.Game.Screens.Select
 
             if (criteria.Artist.HasFilter)
             {
+                bool hasArtistUnicode = !string.IsNullOrEmpty(beatmap.Metadata.ArtistUnicode) && !ReferenceEquals(beatmap.Metadata.ArtistUnicode, beatmap.Metadata.Artist);
                 if (criteria.Artist.ExcludeTerm)
                 {
-                    if (!criteria.Artist.Matches(beatmap.Metadata.Artist) || !criteria.Artist.Matches(beatmap.Metadata.ArtistUnicode))
+                    if (!criteria.Artist.Matches(beatmap.Metadata.Artist) || (hasArtistUnicode && !criteria.Artist.Matches(beatmap.Metadata.ArtistUnicode)))
                         return false;
                 }
                 else
                 {
-                    if (!criteria.Artist.Matches(beatmap.Metadata.Artist) && !criteria.Artist.Matches(beatmap.Metadata.ArtistUnicode))
+                    if (!criteria.Artist.Matches(beatmap.Metadata.Artist) && (!hasArtistUnicode || !criteria.Artist.Matches(beatmap.Metadata.ArtistUnicode)))
                         return false;
                 }
             }
 
             if (criteria.Title.HasFilter)
             {
+                bool hasTitleUnicode = !string.IsNullOrEmpty(beatmap.Metadata.TitleUnicode) && !ReferenceEquals(beatmap.Metadata.TitleUnicode, beatmap.Metadata.Title);
                 if (criteria.Title.ExcludeTerm)
                 {
-                    if (!criteria.Title.Matches(beatmap.Metadata.Title) || !criteria.Title.Matches(beatmap.Metadata.TitleUnicode))
+                    if (!criteria.Title.Matches(beatmap.Metadata.Title) || (hasTitleUnicode && !criteria.Title.Matches(beatmap.Metadata.TitleUnicode)))
                         return false;
                 }
                 else
                 {
-                    if (!criteria.Title.Matches(beatmap.Metadata.Title) && !criteria.Title.Matches(beatmap.Metadata.TitleUnicode))
+                    if (!criteria.Title.Matches(beatmap.Metadata.Title) && (!hasTitleUnicode || !criteria.Title.Matches(beatmap.Metadata.TitleUnicode)))
                         return false;
                 }
             }
