@@ -5,10 +5,13 @@
 
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using osu.Framework.Allocation;
 using osu.Framework.Development;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
+using osu.Framework.Graphics.Textures;
+using osu.Framework.Logging;
 using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Graphics.Backgrounds;
@@ -25,9 +28,13 @@ namespace osu.Game.Screens.Backgrounds
         /// </summary>
         public const float USER_BLUR_FACTOR = 25;
 
-        protected Background Background;
+        protected Background Background => dimmable.CurrentBackground;
 
         private WorkingBeatmap beatmap;
+        private WorkingBeatmap currentBeatmap;
+        private WorkingBeatmap loadingBeatmap;
+        private CancellationTokenSource cancellationSource;
+        private LargeTextureStore textures;
 
         /// <summary>
         /// Whether or not user-configured settings relating to brightness of elements should be ignored.
@@ -60,7 +67,7 @@ namespace osu.Game.Screens.Backgrounds
 
         public BackgroundScreenBeatmap(WorkingBeatmap beatmap = null)
         {
-            Beatmap = beatmap;
+            this.beatmap = beatmap;
 
             InternalChild = dimmable = CreateFadeContainer();
 
@@ -72,15 +79,21 @@ namespace osu.Game.Screens.Backgrounds
         }
 
         [BackgroundDependencyLoader]
-        private void load()
+        private void load(LargeTextureStore textures)
         {
-            var background = new BeatmapBackground(beatmap);
-            LoadComponent(background);
-            switchBackground(background);
-        }
+            this.textures = textures;
 
-        private CancellationTokenSource cancellationSource;
-        private WorkingBeatmap loadingBeatmap;
+            if (beatmap != null)
+            {
+                var initialTexture = beatmap.GetBackground() ?? textures.Get(@"Backgrounds/bg1");
+                dimmable.CrossFade(initialTexture, duration: 500);
+                currentBeatmap = beatmap;
+            }
+            else
+            {
+                dimmable.CrossFade(textures.Get(@"Backgrounds/bg1"), duration: 500);
+            }
+        }
 
         public WorkingBeatmap Beatmap
         {
@@ -90,9 +103,10 @@ namespace osu.Game.Screens.Backgrounds
                 if (beatmap == value && beatmap != null)
                     return;
 
-                if (beatmap != null && value != null && (Background as BeatmapBackground)?.Beatmap.BeatmapInfo.BackgroundEquals(value.BeatmapInfo) == true)
+                if (beatmap != null && value != null && (currentBeatmap ?? beatmap).BeatmapInfo.BackgroundEquals(value.BeatmapInfo))
                 {
                     beatmap = value;
+                    currentBeatmap = value;
                     return;
                 }
 
@@ -100,7 +114,7 @@ namespace osu.Game.Screens.Backgrounds
 
                 void triggerLoad()
                 {
-                    if ((Background as BeatmapBackground)?.Beatmap.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) ?? false)
+                    if (currentBeatmap?.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) ?? false)
                         return;
 
                     if ((loadingBeatmap?.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) ?? false) && cancellationSource?.IsCancellationRequested == false)
@@ -108,9 +122,44 @@ namespace osu.Game.Screens.Backgrounds
 
                     cancellationSource?.Cancel();
                     cancellationSource = new CancellationTokenSource();
-                    loadingBeatmap = beatmap;
 
-                    LoadComponentAsync(new BeatmapBackground(beatmap, cancellationToken: cancellationSource.Token), switchBackground, cancellationSource.Token);
+                    var targetBeatmap = loadingBeatmap = beatmap;
+                    var token = cancellationSource.Token;
+
+                    Task.Run(async () =>
+                    {
+                        Texture texture = null;
+
+                        try
+                        {
+                            if (targetBeatmap != null)
+                                texture = await targetBeatmap.GetBackgroundAsync(token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            return;
+                        }
+                        catch (Exception e)
+                        {
+                            Logger.Error(e, "Failed to load beatmap background asynchronously.");
+                        }
+
+                        if (token.IsCancellationRequested)
+                            return;
+
+                        texture ??= textures?.Get(@"Backgrounds/bg1");
+
+                        Schedule(() =>
+                        {
+                            if (token.IsCancellationRequested)
+                                return;
+
+                            loadingBeatmap = null;
+                            currentBeatmap = targetBeatmap;
+
+                            dimmable.CrossFade(texture);
+                        });
+                    }, token);
                 }
 
                 if (!IsLoaded)
@@ -122,29 +171,19 @@ namespace osu.Game.Screens.Backgrounds
             }
         }
 
-        private void switchBackground(BeatmapBackground b)
-        {
-            loadingBeatmap = null;
-
-            float newDepth = 0;
-
-            if (Background != null)
-            {
-                newDepth = Background.Depth + 1;
-                Background.FadeOut(250);
-                Background.Expire();
-            }
-
-            b.Depth = newDepth;
-            b.FadeInFromZero(500, Easing.OutQuint);
-            dimmable.Background = Background = b;
-        }
-
         public override bool Equals(BackgroundScreen other)
         {
             if (!(other is BackgroundScreenBeatmap otherBeatmapBackground)) return false;
 
             return base.Equals(other) && beatmap == otherBeatmapBackground.Beatmap;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            cancellationSource?.Cancel();
+            cancellationSource?.Dispose();
         }
 
         public partial class DimmableBackground : UserDimContainer
@@ -159,21 +198,58 @@ namespace osu.Game.Screens.Backgrounds
 
             public readonly Bindable<bool> StoryboardReplacesBackground = new Bindable<bool>();
 
+            private readonly Background backgroundA;
+            private readonly Background backgroundB;
+            private Background currentBackground;
+
+            public Background CurrentBackground => currentBackground ?? backgroundA;
+
             public Background Background
             {
-                get => background;
+                get => CurrentBackground;
                 set
                 {
-                    background?.Expire();
+                    if (value == null) return;
 
-                    base.Add(background = value);
-                    background.BlurTo(blurTarget, 0, Easing.OutQuint);
+                    currentBackground?.FadeOut(250);
+                    base.Add(currentBackground = value);
+                    currentBackground.BlurTo(blurTarget, 0, Easing.OutQuint);
+                    currentBackground.FadeInFromZero(500, Easing.OutQuint);
                 }
             }
 
-            private Bindable<double> userBlurLevel { get; set; }
+            public DimmableBackground()
+            {
+                base.Add(backgroundA = new Background { RelativeSizeAxes = Axes.Both, Alpha = 0 });
+                base.Add(backgroundB = new Background { RelativeSizeAxes = Axes.Both, Alpha = 0 });
+                currentBackground = backgroundA;
+            }
 
-            private Background background;
+            internal void CrossFade(Texture texture, double duration = 500)
+            {
+                var next = ReferenceEquals(currentBackground, backgroundA) ? backgroundB : backgroundA;
+                var previous = currentBackground;
+
+                next.Sprite.Texture = texture;
+                next.ForceRedraw();
+                next.BlurTo(blurTarget, 0);
+
+                if (previous != null)
+                {
+                    base.ChangeChildDepth(next, -1);
+                    base.ChangeChildDepth(previous, 0);
+                    previous.FadeOut(250);
+                }
+
+                if (duration > 0)
+                    next.FadeInFromZero(duration, Easing.OutQuint);
+                else
+                    next.FadeIn();
+
+                currentBackground = next;
+            }
+
+            private Bindable<double> userBlurLevel { get; set; }
 
             public override void Add(Drawable drawable)
             {
@@ -189,7 +265,7 @@ namespace osu.Game.Screens.Backgrounds
             /// As an optimisation, we add the two blur portions to be applied rather than actually applying two separate blurs.
             /// </summary>
             private Vector2 blurTarget => !IgnoreUserSettings.Value
-                ? new Vector2(BlurAmount.Value + (float)userBlurLevel.Value * USER_BLUR_FACTOR)
+                ? new Vector2(BlurAmount.Value + (float)(userBlurLevel?.Value ?? 0) * USER_BLUR_FACTOR)
                 : new Vector2(BlurAmount.Value);
 
             [BackgroundDependencyLoader]
@@ -222,7 +298,10 @@ namespace osu.Game.Screens.Backgrounds
             {
                 base.UpdateVisuals();
 
-                Background?.BlurTo(blurTarget, BACKGROUND_FADE_DURATION, Easing.OutQuint);
+                backgroundA?.BlurTo(blurTarget, BACKGROUND_FADE_DURATION, Easing.OutQuint);
+                backgroundB?.BlurTo(blurTarget, BACKGROUND_FADE_DURATION, Easing.OutQuint);
+                if (currentBackground != backgroundA && currentBackground != backgroundB)
+                    currentBackground?.BlurTo(blurTarget, BACKGROUND_FADE_DURATION, Easing.OutQuint);
             }
         }
     }
