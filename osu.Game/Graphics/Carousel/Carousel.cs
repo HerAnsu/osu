@@ -545,6 +545,14 @@ namespace osu.Game.Graphics.Carousel
         {
             CarouselItem? previousVisible = null;
 
+            if (carouselItems is List<CarouselItem> list)
+            {
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+                for (int i = 0; i < span.Length; i++)
+                    updateItemYPosition(span[i], ref previousVisible, ref offset);
+                return;
+            }
+
             foreach (var item in carouselItems)
                 updateItemYPosition(item, ref previousVisible, ref offset);
         }
@@ -1038,10 +1046,19 @@ namespace osu.Game.Graphics.Carousel
             // - Link selected models to CarouselItems. If a selection changed, this is where we find the relevant CarouselItems for further use.
             FindCarouselItemsForSelection(ref currentKeyboardSelection, ref currentSelection, carouselItems);
 
-            for (int i = 0; i < count; i++)
+            if (carouselItems is List<CarouselItem> itemList)
             {
-                var item = carouselItems[i];
-                updateItemYPosition(item, ref lastVisible, ref yPos);
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(itemList);
+                for (int i = 0; i < span.Length; i++)
+                    updateItemYPosition(span[i], ref lastVisible, ref yPos);
+            }
+            else
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var item = carouselItems[i];
+                    updateItemYPosition(item, ref lastVisible, ref yPos);
+                }
             }
 
             if (currentKeyboardSelection.CarouselItem is CarouselItem currentKeyboardSelectionItem)
@@ -1062,22 +1079,56 @@ namespace osu.Game.Graphics.Carousel
 
         protected virtual void FindCarouselItemsForSelection(ref Selection keyboardSelection, ref Selection selection, IList<CarouselItem> items)
         {
-            for (int i = 0; i < items.Count; i++)
+            bool sameModel = keyboardSelection.Model != null && CheckModelEquality(keyboardSelection.Model, selection.Model!);
+
+            if (items is List<CarouselItem> list)
             {
-                var item = items[i];
+                var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+                for (int i = 0; i < span.Length; i++)
+                {
+                    var item = span[i];
 
-                bool isKeyboardSelection = CheckModelEquality(item.Model, keyboardSelection.Model!);
-                bool isSelection = CheckModelEquality(item.Model, selection.Model!);
+                    if (sameModel)
+                    {
+                        if (CheckModelEquality(item.Model, keyboardSelection.Model!))
+                        {
+                            keyboardSelection = new Selection(keyboardSelection.Model, item, null, i);
+                            selection = new Selection(selection.Model, item, null, i);
+                        }
+                    }
+                    else
+                    {
+                        if (CheckModelEquality(item.Model, keyboardSelection.Model!))
+                            keyboardSelection = new Selection(keyboardSelection.Model, item, null, i);
 
-                // while we don't know the Y position of the item yet, as it's about to be updated,
-                // consumers (specifically `BeatmapCarousel.GetSpacingBetweenPanels()`) benefit from `CurrentSelectionItem` already pointing
-                // at the correct item to avoid redundant local equality checks.
-                // the Y positions will be filled in after they're computed.
-                if (isKeyboardSelection)
-                    keyboardSelection = new Selection(keyboardSelection.Model, item, null, i);
+                        if (CheckModelEquality(item.Model, selection.Model!))
+                            selection = new Selection(selection.Model, item, null, i);
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var item = items[i];
 
-                if (isSelection)
-                    selection = new Selection(selection.Model, item, null, i);
+                    if (sameModel)
+                    {
+                        if (CheckModelEquality(item.Model, keyboardSelection.Model!))
+                        {
+                            keyboardSelection = new Selection(keyboardSelection.Model, item, null, i);
+                            selection = new Selection(selection.Model, item, null, i);
+                        }
+                    }
+                    else
+                    {
+                        if (CheckModelEquality(item.Model, keyboardSelection.Model!))
+                            keyboardSelection = new Selection(keyboardSelection.Model, item, null, i);
+
+                        if (CheckModelEquality(item.Model, selection.Model!))
+                            selection = new Selection(selection.Model, item, null, i);
+                    }
+                }
             }
         }
 
@@ -1155,6 +1206,7 @@ namespace osu.Game.Graphics.Carousel
             var currentKeyboardSelectionItem = currentKeyboardSelection.CarouselItem;
             double selectedYPos = currentSelectionItem?.CarouselYPosition ?? 0;
             float drawHeight = DrawHeight;
+            float invDrawHeight = drawHeight > 0 ? 1f / drawHeight : 0f;
             double elapsed = Time.Elapsed;
 
             var panels = Scroll.Panels;
@@ -1169,7 +1221,7 @@ namespace osu.Game.Graphics.Carousel
                 if (c.Item == null)
                     continue;
 
-                float normalisedDepth = (float)(Math.Abs(selectedYPos - c.Item.CarouselYPosition) / drawHeight);
+                float normalisedDepth = (float)(Math.Abs(selectedYPos - c.Item.CarouselYPosition) * invDrawHeight);
                 float targetDepth = c.Item.DepthLayer + normalisedDepth;
                 if (panel.Depth != targetDepth)
                     Scroll.Panels.ChangeChildDepth(panel, targetDepth);
@@ -1242,7 +1294,8 @@ namespace osu.Game.Graphics.Carousel
         protected virtual float GetPanelXOffset(Drawable panel)
         {
             float panelCentreY = panel.Y + panel.DrawHeight * 0.5f;
-            float dist = Math.Abs(1f - (panelCentreY + BleedTop) / visibleHalfHeight);
+            float invHalfHeight = visibleHalfHeight > 0 ? 1f / visibleHalfHeight : 0f;
+            float dist = Math.Abs(1f - (panelCentreY + BleedTop) * invHalfHeight);
 
             return offsetX(dist, visibleHalfHeight);
         }
@@ -1294,9 +1347,10 @@ namespace osu.Game.Graphics.Carousel
             if (range != DisplayRange.EMPTY)
             {
                 int count = range.Last - range.First + 1;
+                var itemsSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(carouselItems);
                 for (int i = 0; i < count; i++)
                 {
-                    var item = carouselItems[range.First + i];
+                    var item = itemsSpan[range.First + i];
                     if (item.IsVisible)
                         toDisplayBuffer.Add(item);
                 }
@@ -1319,9 +1373,10 @@ namespace osu.Game.Graphics.Carousel
 
                 int existingIndex = -1;
                 object? panelModel = carouselPanel.Item.Model;
-                for (int i = 0; i < toDisplayBuffer.Count; i++)
+                var displaySpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(toDisplayBuffer);
+                for (int i = 0; i < displaySpan.Length; i++)
                 {
-                    if (CheckModelEquality(toDisplayBuffer[i].Model, panelModel))
+                    if (CheckModelEquality(displaySpan[i].Model, panelModel))
                     {
                         existingIndex = i;
                         break;

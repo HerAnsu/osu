@@ -107,6 +107,42 @@ namespace osu.Game.Beatmaps
         {
             var rulesetsArray = orderedRulesets;
 
+            if (beatmaps is IReadOnlyList<BeatmapInfo> list)
+            {
+                int count = list.Count;
+                for (int i = 0; i < rulesetsArray.Length; i++)
+                {
+                    string r = rulesetsArray[i];
+
+                    if (!recommendedDifficultyMapping.TryGetValue(r, out double recommendation))
+                        continue;
+
+                    BeatmapInfo? beatmapInfo = null;
+                    double minScore = double.MaxValue;
+
+                    for (int j = 0; j < count; j++)
+                    {
+                        var b = list[j];
+                        if (!b.Ruleset.ShortName.Equals(r, StringComparison.Ordinal))
+                            continue;
+
+                        double difference = b.StarRating - recommendation;
+                        double score = difference >= 0 ? difference * 2 : difference * -1; // prefer easier over harder
+
+                        if (beatmapInfo == null || score < minScore)
+                        {
+                            beatmapInfo = b;
+                            minScore = score;
+                        }
+                    }
+
+                    if (beatmapInfo != null)
+                        return beatmapInfo;
+                }
+
+                return null;
+            }
+
             for (int i = 0; i < rulesetsArray.Length; i++)
             {
                 string r = rulesetsArray[i];

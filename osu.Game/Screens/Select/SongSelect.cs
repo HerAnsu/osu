@@ -348,10 +348,18 @@ namespace osu.Game.Screens.Select
             BeatmapInfo? recommendedBeatmap = null;
             if (difficultyRecommender != null)
             {
-                var beatmapInfos = new BeatmapInfo[list.Count];
-                for (int i = 0; i < list.Count; i++)
-                    beatmapInfos[i] = list[i].Beatmap;
-                recommendedBeatmap = difficultyRecommender.GetRecommendedBeatmap(beatmapInfos);
+                var pool = System.Buffers.ArrayPool<BeatmapInfo>.Shared;
+                var rented = pool.Rent(list.Count);
+                try
+                {
+                    for (int i = 0; i < list.Count; i++)
+                        rented[i] = list[i].Beatmap;
+                    recommendedBeatmap = difficultyRecommender.GetRecommendedBeatmap(new ArraySegment<BeatmapInfo>(rented, 0, list.Count));
+                }
+                finally
+                {
+                    pool.Return(rented, clearArray: true);
+                }
             }
 
             recommendedBeatmap ??= list[0].Beatmap;

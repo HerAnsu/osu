@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using osu.Game.Beatmaps;
@@ -32,12 +33,13 @@ namespace osu.Game.Screens.Select
 
             if (items is List<CarouselItem> list)
             {
-                for (int i = 0; i < list.Count; i++)
+                var span = CollectionsMarshal.AsSpan(list);
+                for (int i = 0; i < span.Length; i++)
                 {
                     if ((i & 255) == 0)
                         cancellationToken.ThrowIfCancellationRequested();
 
-                    var item = list[i];
+                    var item = span[i];
                     var beatmap = (BeatmapInfo)item.Model;
 
                     if (beatmap.Hidden)

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using osu.Game.Beatmaps;
@@ -56,10 +57,10 @@ namespace osu.Game.Screens.Select
 
         private Dictionary<object, (CarouselItem, int)> itemMap = new Dictionary<object, (CarouselItem, int)>();
         private Dictionary<GroupedBeatmapSet, HashSet<CarouselItem>> setMap = new Dictionary<GroupedBeatmapSet, HashSet<CarouselItem>>();
-        private GroupedBeatmapSet[] setList = Array.Empty<GroupedBeatmapSet>();
+        private IReadOnlyList<GroupedBeatmapSet> setList = Array.Empty<GroupedBeatmapSet>();
         private Dictionary<GroupDefinition, HashSet<CarouselItem>> groupMap = new Dictionary<GroupDefinition, HashSet<CarouselItem>>();
         private Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>> visibleBeatmapMap = new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>();
-        private GroupedBeatmap[] beatmapList = Array.Empty<GroupedBeatmap>();
+        private IReadOnlyList<GroupedBeatmap> beatmapList = Array.Empty<GroupedBeatmap>();
 
         public required Func<FilterCriteria> GetCriteria { get; init; }
         public required Func<List<BeatmapCollection>> GetCollections { get; init; }
@@ -175,10 +176,10 @@ namespace osu.Game.Screens.Select
 
                 Interlocked.Exchange(ref itemMap, newItemMap);
                 Interlocked.Exchange(ref setMap, newSetMap);
-                Interlocked.Exchange(ref setList, newSetMap.Keys.ToArray());
+                Interlocked.Exchange(ref setList, new List<GroupedBeatmapSet>(newSetMap.Keys));
                 Interlocked.Exchange(ref groupMap, newGroupMap);
                 Interlocked.Exchange(ref visibleBeatmapMap, newVisibleBeatmapMap);
-                Interlocked.Exchange(ref beatmapList, newBeatmapList.ToArray());
+                Interlocked.Exchange(ref beatmapList, newBeatmapList);
                 BeatmapItemsCount = displayedBeatmapsCount;
                 return newItems;
             }, cancellationToken).ConfigureAwait(false);
@@ -287,9 +288,10 @@ namespace osu.Game.Screens.Select
         {
             var groups = new Dictionary<GroupDefinition, GroupMapping>();
 
-            for (int i = 0; i < items.Count; i++)
+            var span = CollectionsMarshal.AsSpan(items);
+            for (int i = 0; i < span.Length; i++)
             {
-                var item = items[i];
+                var item = span[i];
                 var groupDefinition = defineGroup((BeatmapInfo)item.Model);
                 if (groupDefinition == null)
                     continue;

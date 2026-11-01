@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using osu.Game.Beatmaps;
@@ -184,6 +185,23 @@ namespace osu.Game.Screens.Select
         {
             max = double.NegativeInfinity;
             bool any = false;
+
+            if (beatmaps is List<BeatmapInfo> list)
+            {
+                var span = CollectionsMarshal.AsSpan(list);
+                for (int i = 0; i < span.Length; i++)
+                {
+                    var b = span[i];
+                    if (b.Hidden) continue;
+
+                    double val = func(b);
+                    if (!any || val > max)
+                        max = val;
+                    any = true;
+                }
+
+                return any;
+            }
 
             for (int i = 0; i < beatmaps.Count; i++)
             {

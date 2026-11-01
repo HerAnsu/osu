@@ -83,13 +83,59 @@ namespace osu.Game.Screens.Select
                 // Fast-path: if there are no brackets '[' and no quotes '"', bypass both regex passes completely
                 if (value.IndexOf('[') == -1 && value.IndexOf('"') == -1)
                 {
-                    string[] rawParts = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    var rawTerms = new OptionalTextFilter[rawParts.Length];
-                    for (int i = 0; i < rawParts.Length; i++)
+                    ReadOnlySpan<char> span = value.AsSpan();
+                    int count = 0;
+                    bool inWord = false;
+
+                    for (int i = 0; i < span.Length; i++)
                     {
-                        rawTerms[i] = new OptionalTextFilter
+                        if (!char.IsWhiteSpace(span[i]))
                         {
-                            SearchTerm = rawParts[i]
+                            if (!inWord)
+                            {
+                                inWord = true;
+                                count++;
+                            }
+                        }
+                        else
+                        {
+                            inWord = false;
+                        }
+                    }
+
+                    if (count == 0)
+                    {
+                        SearchTerms = Array.Empty<OptionalTextFilter>();
+                        SearchNumber = null;
+                        return;
+                    }
+
+                    var rawTerms = new OptionalTextFilter[count];
+                    int termIdx = 0;
+                    int start = -1;
+
+                    for (int i = 0; i < span.Length; i++)
+                    {
+                        if (!char.IsWhiteSpace(span[i]))
+                        {
+                            if (start < 0)
+                                start = i;
+                        }
+                        else if (start >= 0)
+                        {
+                            rawTerms[termIdx++] = new OptionalTextFilter
+                            {
+                                SearchTerm = value.Substring(start, i - start)
+                            };
+                            start = -1;
+                        }
+                    }
+
+                    if (start >= 0)
+                    {
+                        rawTerms[termIdx] = new OptionalTextFilter
+                        {
+                            SearchTerm = value.Substring(start)
                         };
                     }
 
@@ -270,7 +316,7 @@ namespace osu.Game.Screens.Select
                         break;
 
                     case MatchMode.FullPhrase:
-                        result = CultureInfo.InvariantCulture.CompareInfo.Compare(value, searchTerm, CompareOptions.OrdinalIgnoreCase) == 0;
+                        result = string.Equals(value, searchTerm, StringComparison.OrdinalIgnoreCase);
                         break;
                 }
 

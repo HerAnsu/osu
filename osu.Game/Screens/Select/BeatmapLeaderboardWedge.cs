@@ -259,7 +259,7 @@ namespace osu.Game.Screens.Select
             refetchOperation = Scheduler.AddDelayed(() =>
             {
                 cancellationTokenSource?.Cancel();
-                clearScores(keepPersonalBest: true);
+                scoresContainer.FadeTo(0.4f, 200, Easing.OutQuint);
                 SetState(LeaderboardState.Retrieving);
                 var fetchBeatmapInfo = beatmap.Value.BeatmapInfo;
                 var fetchRuleset = ruleset.Value ?? fetchBeatmapInfo.Ruleset;
@@ -268,7 +268,7 @@ namespace osu.Game.Screens.Select
                 // For now, we forcefully refresh to keep things simple.
                 // In the future, removing this requirement may be deemed useful, but will need ample testing of edge case scenarios
                 // (like returning from gameplay after setting a new score, returning to song select after main menu).
-                leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, FilterBySelectedMods.Value ? (mods.Value.Count == 0 ? Array.Empty<Mod>() : mods.Value.ToArray()) : null, fetchSorting),
+                leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, FilterBySelectedMods.Value ? (mods.Value.Count == 0 ? Array.Empty<Mod>() : (mods.Value as Mod[] ?? mods.Value.ToArray())) : null, fetchSorting),
                     forceRefresh: true);
 
                 if (!initialFetchComplete)
@@ -307,7 +307,6 @@ namespace osu.Game.Screens.Select
             cancellationTokenSource?.Dispose();
             cancellationTokenSource = new CancellationTokenSource();
 
-            clearScores(keepPersonalBest: userScore != null);
             SetState(LeaderboardState.Success);
 
             if (userScore != null)
@@ -356,6 +355,8 @@ namespace osu.Game.Screens.Select
             bool hasScores = scores is ICollection<ScoreInfo> col ? col.Count > 0 : scores.Any();
             if (!hasScores)
             {
+                clearScores(keepPersonalBest: userScore != null);
+                scoresContainer.FadeTo(1f);
                 SetState(LeaderboardState.NoScores);
                 return;
             }
@@ -398,6 +399,9 @@ namespace osu.Game.Screens.Select
 
             LoadComponentsAsync(componentsToLoad, loadedScores =>
             {
+                clearScores(keepPersonalBest: userScore != null);
+                scoresContainer.FadeTo(1f);
+
                 scoresScroll.ScrollToStart(false);
 
                 int i = 0;
@@ -509,6 +513,9 @@ namespace osu.Game.Screens.Select
                 loadingShowDelegate?.Cancel();
                 loadingShowDelegate = null;
             }
+
+            if (state != LeaderboardState.Success && state != LeaderboardState.Retrieving)
+                clearScores();
 
             displayedState = state;
 

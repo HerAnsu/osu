@@ -572,8 +572,17 @@ namespace osu.Game.Screens.Select
 
         protected override void FindCarouselItemsForSelection(ref Selection keyboardSelection, ref Selection selection, IList<CarouselItem> items)
         {
+            bool sameModel = ReferenceEquals(keyboardSelection.Model, selection.Model);
+
             if (keyboardSelection.Model != null && grouping.ItemMap.TryGetValue(keyboardSelection.Model, out var keyboardSelectionItem))
+            {
                 keyboardSelection = keyboardSelection with { CarouselItem = keyboardSelectionItem.item, Index = keyboardSelectionItem.index };
+                if (sameModel)
+                {
+                    selection = keyboardSelection;
+                    return;
+                }
+            }
 
             if (selection.Model != null && grouping.ItemMap.TryGetValue(selection.Model, out var selectionItem))
                 selection = selection with { CarouselItem = selectionItem.item, Index = selectionItem.index };

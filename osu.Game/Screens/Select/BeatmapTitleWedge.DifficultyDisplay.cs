@@ -61,6 +61,7 @@ namespace osu.Game.Screens.Select
             private DifficultyStatisticsDisplay countStatisticsDisplay = null!;
             private DifficultyStatisticsDisplay difficultyStatisticsDisplay = null!;
 
+            private readonly Bindable<StarDifficulty> cachedStarRating = new Bindable<StarDifficulty>();
             private CancellationTokenSource? cancellationSource;
             private Color4? lastDifficultyColour;
 
@@ -222,6 +223,7 @@ namespace osu.Game.Screens.Select
                     settingChangeTracker?.Dispose();
 
                     updateDifficultyStatistics();
+                    updateStarRating();
 
                     if (m.NewValue.Count > 0)
                     {
@@ -255,10 +257,28 @@ namespace osu.Game.Screens.Select
                     mapperText.Text = beatmap.Value.Metadata.Author.Username;
                 }
 
-                starRatingDisplay.Current = (Bindable<StarDifficulty>)difficultyCache.GetBindableDifficulty(beatmap.Value.BeatmapInfo, cancellationSource.Token, SongSelect.DIFFICULTY_CALCULATION_DEBOUNCE);
+                updateStarRating();
 
                 updateCountStatistics(cancellationSource.Token);
                 updateDifficultyStatistics();
+            }
+
+            private void updateStarRating()
+            {
+                if (beatmap.IsDefault)
+                    return;
+
+                var currentBeatmap = beatmap.Value.BeatmapInfo;
+                if (mods.Value.Count == 0 && currentBeatmap.Ruleset.Equals(ruleset.Value) && currentBeatmap.StarRating > 0)
+                {
+                    cachedStarRating.Value = new StarDifficulty(currentBeatmap.StarRating, 0);
+                    if (starRatingDisplay.Current != cachedStarRating)
+                        starRatingDisplay.Current = cachedStarRating;
+                }
+                else if (cancellationSource != null)
+                {
+                    starRatingDisplay.Current = (Bindable<StarDifficulty>)difficultyCache.GetBindableDifficulty(currentBeatmap, cancellationSource.Token, SongSelect.DIFFICULTY_CALCULATION_DEBOUNCE);
+                }
             }
 
             private ScheduledDelegate? countStatisticsScheduledDelegate;

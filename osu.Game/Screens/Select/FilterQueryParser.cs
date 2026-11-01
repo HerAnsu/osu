@@ -57,14 +57,18 @@ namespace osu.Game.Screens.Select
                 }
 
                 List<(int index, int length)>? consumedRanges = null;
+                Span<char> lowerKeyBuffer = stackalloc char[64];
 
                 foreach (Match match in matches)
                 {
-                    string key = match.Groups["key"].Value.ToLowerInvariant();
-                    var op = parseOperator(match.Groups["op"].Value);
+                    ReadOnlySpan<char> keySpan = match.Groups["key"].ValueSpan;
+                    Span<char> lowerKey = keySpan.Length <= lowerKeyBuffer.Length ? lowerKeyBuffer[..keySpan.Length] : new char[keySpan.Length];
+                    keySpan.ToLowerInvariant(lowerKey);
+
+                    var op = parseOperator(match.Groups["op"].ValueSpan);
                     string value = match.Groups["value"].Value;
 
-                    if (tryParseKeywordCriteria(criteria, key, value, op))
+                    if (tryParseKeywordCriteria(criteria, lowerKey, value, op))
                     {
                         consumedRanges ??= new List<(int, int)>(matches.Count);
                         consumedRanges.Add((match.Index, match.Length));
@@ -90,20 +94,17 @@ namespace osu.Game.Screens.Select
             criteria.SearchText = query;
         }
 
-        private static bool tryParseKeywordCriteria(FilterCriteria criteria, string key, string value, Operator op)
+        private static bool tryParseKeywordCriteria(FilterCriteria criteria, ReadOnlySpan<char> key, string value, Operator op)
         {
             switch (key)
             {
-                case "star":
-                case "stars":
-                case "sr":
+                case "star" or "stars" or "sr":
                     return TryUpdateCriteriaRange(ref criteria.StarDifficulty, op, value, 0);
 
                 case "ar":
                     return TryUpdateCriteriaRange(ref criteria.ApproachRate, op, value);
 
-                case "dr":
-                case "hp":
+                case "dr" or "hp":
                     return TryUpdateCriteriaRange(ref criteria.DrainRate, op, value);
 
                 case "cs":
@@ -124,8 +125,7 @@ namespace osu.Game.Screens.Select
                 case "ranked":
                     return tryUpdateRankedDateRange(ref criteria.DateRanked, op, value);
 
-                case "created":
-                case "submitted":
+                case "created" or "submitted":
                     return tryUpdateRankedDateRange(ref criteria.DateSubmitted, op, value);
 
                 case "played":
@@ -158,9 +158,7 @@ namespace osu.Game.Screens.Select
                 case "status":
                     return TryUpdateCriteriaSet(ref criteria.OnlineStatus, op, value);
 
-                case "creator":
-                case "author":
-                case "mapper":
+                case "creator" or "author" or "mapper":
                     return TryUpdateCriteriaText(ref criteria.Creator, op, value);
 
                 case "artist":
@@ -182,38 +180,34 @@ namespace osu.Game.Screens.Select
                     return true;
 
                 default:
-                    return criteria.RulesetCriteria?.TryParseCustomKeywordCriteria(key, op, value) ?? false;
+                    return criteria.RulesetCriteria?.TryParseCustomKeywordCriteria(key.ToString(), op, value) ?? false;
             }
         }
 
-        private static Operator parseOperator(string value)
+        private static Operator parseOperator(ReadOnlySpan<char> value)
         {
             switch (value)
             {
-                case "=":
-                case ":":
+                case "=" or ":":
                     return Operator.Equal;
 
-                case "!=":
-                case "!:":
+                case "!=" or "!:":
                     return Operator.NotEqual;
 
                 case "<":
                     return Operator.Less;
 
-                case "<=":
-                case "<:":
+                case "<=" or "<:":
                     return Operator.LessOrEqual;
 
                 case ">":
                     return Operator.Greater;
 
-                case ">=":
-                case ">:":
+                case ">=" or ">:":
                     return Operator.GreaterOrEqual;
 
                 default:
-                    throw new ArgumentOutOfRangeException(nameof(value), $"Unsupported operator {value}");
+                    throw new ArgumentOutOfRangeException(nameof(value), $"Unsupported operator {value.ToString()}");
             }
         }
 
