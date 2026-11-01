@@ -234,11 +234,6 @@ namespace osu.Game.Beatmaps
             [CanBeNull]
             private byte[] rawBeatmapBytes;
 
-            private Texture cachedBackground;
-            private Texture cachedPanelBackground;
-
-            public override bool BackgroundLoaded => (cachedBackground is { Available: true }) || base.BackgroundLoaded;
-
             private string backgroundStoragePath;
             private bool backgroundStoragePathResolved;
 
@@ -441,56 +436,12 @@ namespace osu.Game.Beatmaps
                 }
             }
 
-            public override Texture GetPanelBackground()
-            {
-                if (cachedPanelBackground is { Available: true })
-                    return cachedPanelBackground;
+            public override Texture GetPanelBackground() => getBackgroundFromStore(resources.BeatmapPanelTextureStore);
 
-                return cachedPanelBackground = getBackgroundFromStore(resources.BeatmapPanelTextureStore);
-            }
+            public override Texture GetBackground() => getBackgroundFromStore(resources.LargeTextureStore);
 
-            public override Texture GetBackground()
-            {
-                if (cachedBackground is { Available: true })
-                    return cachedBackground;
-
-                var preloadedTask = BackgroundLoadTask;
-                if (preloadedTask != null)
-                {
-                    if (preloadedTask.IsCompletedSuccessfully)
-                    {
-                        var preloaded = preloadedTask.GetAwaiter().GetResult();
-                        if (preloaded is { Available: true })
-                            return cachedBackground = preloaded;
-                    }
-                    else if (!ThreadSafety.IsUpdateThread)
-                    {
-                        try
-                        {
-                            var preloaded = preloadedTask.GetResultSafely();
-                            if (preloaded is { Available: true })
-                                return cachedBackground = preloaded;
-                        }
-                        catch
-                        {
-                        }
-                    }
-                }
-
-                return cachedBackground = getBackgroundFromStore(resources.LargeTextureStore);
-            }
-
-            public override async Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
-            {
-                if (cachedBackground is { Available: true })
-                    return cachedBackground;
-
-                var texture = await getBackgroundFromStoreAsync(resources.LargeTextureStore, cancellationToken).ConfigureAwait(false);
-                if (texture is { Available: true })
-                    cachedBackground = texture;
-
-                return texture;
-            }
+            public override Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
+                => getBackgroundFromStoreAsync(resources.LargeTextureStore, cancellationToken);
 
             private Texture getBackgroundFromStore(TextureStore store)
             {
