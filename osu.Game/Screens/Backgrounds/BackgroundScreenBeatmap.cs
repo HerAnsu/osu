@@ -103,10 +103,9 @@ namespace osu.Game.Screens.Backgrounds
                 if (beatmap == value && beatmap != null)
                     return;
 
-                if (beatmap != null && value != null && (currentBeatmap ?? beatmap).BeatmapInfo.BackgroundEquals(value.BeatmapInfo))
+                if (beatmap != null && value != null && currentBeatmap?.BeatmapInfo.BackgroundEquals(value.BeatmapInfo) == true)
                 {
                     beatmap = value;
-                    currentBeatmap = value;
                     return;
                 }
 
@@ -114,10 +113,10 @@ namespace osu.Game.Screens.Backgrounds
 
                 void triggerLoad()
                 {
-                    if (currentBeatmap?.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) ?? false)
+                    if (currentBeatmap?.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) == true)
                         return;
 
-                    if ((loadingBeatmap?.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) ?? false) && cancellationSource?.IsCancellationRequested == false)
+                    if (loadingBeatmap?.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) == true && cancellationSource?.IsCancellationRequested == false)
                         return;
 
                     cancellationSource?.Cancel();

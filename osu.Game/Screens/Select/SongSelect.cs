@@ -69,6 +69,12 @@ namespace osu.Game.Screens.Select
         public const int SELECTION_DEBOUNCE = 150;
 
         /// <summary>
+        /// An adaptive debounce for normal/single-step traversal to allow song select visuals to update quickly (~30ms)
+        /// while maintaining responsiveness.
+        /// </summary>
+        public const int ADAPTIVE_SELECTION_DEBOUNCE = 30;
+
+        /// <summary>
         /// A general "global" debounce to be applied to anything aggressive difficulty calculation at song select,
         /// either after selection or after a panel comes on screen. Value should be low enough that users don't complain,
         /// but otherwise as high as possible to reduce overheads.
@@ -456,7 +462,7 @@ namespace osu.Game.Screens.Select
         private double debounceElapsedTime;
         private WorkingBeatmap? preloadedBeatmap;
 
-        private void debounceQueueSelection(BeatmapInfo beatmap)
+        private void debounceQueueSelection(BeatmapInfo beatmap, bool instant = false)
         {
             if (debounceQueuedSelection != null && debounceQueuedSelection.Equals(beatmap))
                 return;
@@ -467,11 +473,11 @@ namespace osu.Game.Screens.Select
             debounceQueuedSelection = beatmap;
             debounceElapsedTime = 0;
 
-            bool isFastNavigation = carousel.IsScrollingFast || carousel.AbsoluteScrolling || carousel.IsLargeKeyboardTraversal;
+            bool isFastNavigation = !instant && (carousel.IsScrollingFast || carousel.AbsoluteScrolling || carousel.IsLargeKeyboardTraversal);
 
             if (!isFastNavigation)
             {
-                // On arrow keys and low velocity, load the beatmap background asynchronously as you go
+                // On arrow keys, low velocity, or direct click, load the beatmap background asynchronously
                 // without waiting for the stop debounce ("по мере возможности").
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(beatmap);
                 preloadedBeatmap.BeginAsyncLoad();
@@ -508,7 +514,7 @@ namespace osu.Game.Screens.Select
 
             // When a key is being held, assume the user is traversing the carousel using key repeat.
             // We want to change panels less often in this state (basically making debounce longer than initial key repeat, at least).
-            double debounceInterval = inputManager.CurrentState.Keyboard.Keys.HasAnyButtonPressed ? SELECTION_DEBOUNCE * 2 : SELECTION_DEBOUNCE;
+            double debounceInterval = inputManager.CurrentState.Keyboard.Keys.HasAnyButtonPressed ? SELECTION_DEBOUNCE : ADAPTIVE_SELECTION_DEBOUNCE;
 
             // avoid debounce running early if there's a single long frame.
             if (!DebugUtils.IsNUnitRunning && Clock.FramesPerSecond > 0)
@@ -677,7 +683,7 @@ namespace osu.Game.Screens.Select
 
             carousel.CurrentGroupedBeatmap = groupedBeatmap;
 
-            debounceQueueSelection(groupedBeatmap.Beatmap);
+            debounceQueueSelection(groupedBeatmap.Beatmap, instant);
 
             if (instant)
                 performDebounceSelection();

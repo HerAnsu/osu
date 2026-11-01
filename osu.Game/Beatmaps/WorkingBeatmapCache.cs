@@ -460,7 +460,7 @@ namespace osu.Game.Beatmaps
             {
                 Task<Texture> loadTask = BackgroundLoadTask;
 
-                if (loadTask != null && !loadTask.IsFaulted && !loadTask.IsCanceled)
+                if (loadTask != null && (!Task.CurrentId.HasValue || loadTask.Id != Task.CurrentId.Value) && !loadTask.IsFaulted && !loadTask.IsCanceled)
                 {
                     try
                     {

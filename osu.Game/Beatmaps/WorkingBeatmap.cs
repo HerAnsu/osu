@@ -106,7 +106,7 @@ namespace osu.Game.Beatmaps
             lock (backgroundFetchLock)
                 loadTask = backgroundLoadTask;
 
-            if (loadTask != null && !loadTask.IsFaulted && !loadTask.IsCanceled)
+            if (loadTask != null && (!Task.CurrentId.HasValue || loadTask.Id != Task.CurrentId.Value) && !loadTask.IsFaulted && !loadTask.IsCanceled)
             {
                 try
                 {
@@ -184,17 +184,7 @@ namespace osu.Game.Beatmaps
                 backgroundLoadCancellationSource = new CancellationTokenSource();
                 var token = backgroundLoadCancellationSource.Token;
 
-                return backgroundLoadTask = Task.Run(async () =>
-                {
-                    try
-                    {
-                        return await GetBackgroundAsync(token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        return null;
-                    }
-                }, token);
+                return backgroundLoadTask = Task.Run(GetBackground, token);
             }
         }
 
