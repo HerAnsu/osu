@@ -42,13 +42,18 @@ namespace osu.Game.Screens.Select
 
         /// <summary>
         /// From the provided beatmaps, select the most appropriate one for the user's skill.
+        /// The second parameter indicates whether the selection should be applied immediately without debounce.
         /// </summary>
-        public required Action<IEnumerable<GroupedBeatmap>> RequestRecommendedSelection { private get; init; }
+        public required Action<IEnumerable<GroupedBeatmap>, bool> RequestRecommendedSelection { private get; init; }
 
         /// <summary>
         /// Selection requested for the provided beatmap.
+        /// The second parameter indicates whether the selection should be applied immediately without debounce.
         /// </summary>
-        public required Action<GroupedBeatmap> RequestSelection { private get; init; }
+        public required Action<GroupedBeatmap, bool> RequestSelection { private get; init; }
+
+        private void requestSelection(GroupedBeatmap beatmap, bool instant = false) => RequestSelection?.Invoke(beatmap, instant);
+        private void requestRecommendedSelection(IEnumerable<GroupedBeatmap> beatmaps, bool instant = false) => RequestRecommendedSelection?.Invoke(beatmaps, instant);
 
         public const float SPACING = 3f;
 
@@ -246,7 +251,7 @@ namespace osu.Game.Screens.Select
                                         if (deletedIds.Contains(groupedBeatmap.Beatmap.ID))
                                             return false;
 
-                                        RequestSelection(groupedBeatmap);
+                                        requestSelection(groupedBeatmap, instant: false);
                                         return true;
                                     }
 
@@ -340,7 +345,7 @@ namespace osu.Game.Screens.Select
                                     // we don't know in which group the matching new beatmap is, but that's fine - we can keep the previous one for now.
                                     // we are about to modify `Items`, which - if required - will trigger a re-filter,
                                     // which will pick a correct group - if one is present - via `HandleFilterCompleted()`.
-                                    RequestSelection(new GroupedBeatmap(CurrentGroupedBeatmap?.Group, matchingNewBeatmap));
+                                    requestSelection(new GroupedBeatmap(CurrentGroupedBeatmap?.Group, matchingNewBeatmap), instant: false);
                                 }
                             }
 
@@ -468,12 +473,12 @@ namespace osu.Game.Screens.Select
 
                         // If the active selection is within this group, it should get keyboard focus immediately.
                         if (CurrentSelectionItem?.IsVisible == true && CurrentSelection is GroupedBeatmap gb)
-                            RequestSelection(gb);
+                            requestSelection(gb, instant: !IsKeyboardTraversal);
 
                         return;
 
                     case GroupedBeatmapSet groupedSet:
-                        selectRecommendedDifficultyForBeatmapSet(groupedSet);
+                        selectRecommendedDifficultyForBeatmapSet(groupedSet, instant: !IsKeyboardTraversal);
                         return;
 
                     case GroupedBeatmap groupedBeatmap:
@@ -483,7 +488,7 @@ namespace osu.Game.Screens.Select
                             return;
                         }
 
-                        RequestSelection(groupedBeatmap);
+                        requestSelection(groupedBeatmap, instant: !IsKeyboardTraversal);
                         return;
                 }
             }
@@ -636,7 +641,7 @@ namespace osu.Game.Screens.Select
             }
         }
 
-        private void selectRecommendedDifficultyForBeatmapSet(GroupedBeatmapSet set)
+        private void selectRecommendedDifficultyForBeatmapSet(GroupedBeatmapSet set, bool instant = false)
         {
             // Selecting a set isn't valid – let's re-select the first visible difficulty.
             if (grouping.SetItems.TryGetValue(set, out var items))
@@ -647,7 +652,7 @@ namespace osu.Game.Screens.Select
                     if (item.Model is GroupedBeatmap gb)
                         beatmaps.Add(gb);
                 }
-                RequestRecommendedSelection(beatmaps);
+                requestRecommendedSelection(beatmaps, instant);
             }
         }
 
@@ -705,7 +710,7 @@ namespace osu.Game.Screens.Select
                     // the selection might not have an item associated with it, if it was fully filtered away previously
                     // in this case, request to reselect it
                     if (CurrentSelectionItem == null)
-                        RequestSelection(preexistingSelection);
+                        requestSelection(preexistingSelection, instant: false);
 
                     return;
                 }
@@ -716,7 +721,7 @@ namespace osu.Game.Screens.Select
                     if (span[i].Model is GroupedBeatmap gb)
                         beatmaps.Add(gb);
                 }
-                RequestRecommendedSelection(beatmaps);
+                requestRecommendedSelection(beatmaps, instant: false);
             }
             else
             {
@@ -755,7 +760,7 @@ namespace osu.Game.Screens.Select
                 if (preexistingSelection != null)
                 {
                     if (CurrentSelectionItem == null)
-                        RequestSelection(preexistingSelection);
+                        requestSelection(preexistingSelection, instant: false);
 
                     return;
                 }
@@ -766,7 +771,7 @@ namespace osu.Game.Screens.Select
                     if (items[i].Model is GroupedBeatmap gb)
                         beatmaps.Add(gb);
                 }
-                RequestRecommendedSelection(beatmaps);
+                requestRecommendedSelection(beatmaps, instant: false);
             }
         }
 
@@ -1350,7 +1355,7 @@ namespace osu.Game.Screens.Select
                     throw new ArgumentOutOfRangeException();
             }
 
-            RequestSelection(beatmap);
+            requestSelection(beatmap, instant: false);
             return true;
         }
 
@@ -1523,7 +1528,7 @@ namespace osu.Game.Screens.Select
                 }
 
                 IsRandomNavigation = true;
-                RequestSelection((GroupedBeatmap)previousBeatmapItem.Model);
+                requestSelection((GroupedBeatmap)previousBeatmapItem.Model, instant: false);
                 return true;
             }
 

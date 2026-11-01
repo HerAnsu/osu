@@ -87,6 +87,11 @@ namespace osu.Game.Graphics.Carousel
         /// </summary>
         public bool IsRandomNavigation { get; set; }
 
+        /// <summary>
+        /// Whether carousel selection or activation is currently being performed via keyboard traversal (arrows, paging, group jumping).
+        /// </summary>
+        public bool IsKeyboardTraversal { get; private set; }
+
         private double lastScrollCurrent;
         private double lastFastScrollTime = -10000;
 
@@ -550,24 +555,32 @@ namespace osu.Game.Graphics.Carousel
                     if (currentKeyboardSelection.CarouselItem == null || currentKeyboardSelection.Index == null)
                         return true;
 
-                    if (CheckValidForGroupSelection(currentKeyboardSelection.CarouselItem))
+                    IsKeyboardTraversal = true;
+                    try
                     {
-                        // If keyboard selection is a group, toggle group and then change keyboard selection to actual selection.
-                        Activate(currentKeyboardSelection.CarouselItem);
-                    }
-                    else
-                    {
-                        // If current keyboard selection is not a group, toggle the closest group and move keyboard selection to that group.
-                        for (int i = currentKeyboardSelection.Index.Value; i >= 0; i--)
+                        if (CheckValidForGroupSelection(currentKeyboardSelection.CarouselItem))
                         {
-                            var newItem = carouselItems[i];
-
-                            if (CheckValidForGroupSelection(newItem))
+                            // If keyboard selection is a group, toggle group and then change keyboard selection to actual selection.
+                            Activate(currentKeyboardSelection.CarouselItem);
+                        }
+                        else
+                        {
+                            // If current keyboard selection is not a group, toggle the closest group and move keyboard selection to that group.
+                            for (int i = currentKeyboardSelection.Index.Value; i >= 0; i--)
                             {
-                                Activate(newItem);
-                                return true;
+                                var newItem = carouselItems[i];
+
+                                if (CheckValidForGroupSelection(newItem))
+                                {
+                                    Activate(newItem);
+                                    return true;
+                                }
                             }
                         }
+                    }
+                    finally
+                    {
+                        IsKeyboardTraversal = false;
                     }
 
                     return true;
@@ -578,30 +591,38 @@ namespace osu.Game.Graphics.Carousel
 
         private void traverseFromKey(TraversalOperation traversal)
         {
-            switch (traversal.Type)
+            IsKeyboardTraversal = true;
+            try
             {
-                case TraversalType.Keyboard:
-                    traverseKeyboardSelection(traversal.Direction);
-                    break;
+                switch (traversal.Type)
+                {
+                    case TraversalType.Keyboard:
+                        traverseKeyboardSelection(traversal.Direction);
+                        break;
 
-                case TraversalType.Page:
-                    traverseKeyboardPage(traversal.Direction);
-                    break;
+                    case TraversalType.Page:
+                        traverseKeyboardPage(traversal.Direction);
+                        break;
 
-                case TraversalType.Edge:
-                    traverseKeyboardEdge(traversal.Direction);
-                    break;
+                    case TraversalType.Edge:
+                        traverseKeyboardEdge(traversal.Direction);
+                        break;
 
-                case TraversalType.Set:
-                    traverseSetSelection(traversal.Direction);
-                    break;
+                    case TraversalType.Set:
+                        traverseSetSelection(traversal.Direction);
+                        break;
 
-                case TraversalType.Group:
-                    traverseGroupSelection(traversal.Direction);
-                    break;
+                    case TraversalType.Group:
+                        traverseGroupSelection(traversal.Direction);
+                        break;
 
-                default:
-                    throw new ArgumentOutOfRangeException();
+                    default:
+                        throw new ArgumentOutOfRangeException();
+                }
+            }
+            finally
+            {
+                IsKeyboardTraversal = false;
             }
         }
 

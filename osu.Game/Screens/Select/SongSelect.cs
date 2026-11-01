@@ -333,7 +333,7 @@ namespace osu.Game.Screens.Select
             ShowPresets = true,
         };
 
-        private void requestRecommendedSelection(IEnumerable<GroupedBeatmap> groupedBeatmaps)
+        private void requestRecommendedSelection(IEnumerable<GroupedBeatmap> groupedBeatmaps, bool instant = false)
         {
             var list = groupedBeatmaps as IReadOnlyList<GroupedBeatmap> ?? groupedBeatmaps.ToList();
             if (list.Count == 0)
@@ -354,12 +354,12 @@ namespace osu.Game.Screens.Select
             {
                 if (list[i].Beatmap.Equals(recommendedBeatmap))
                 {
-                    queueBeatmapSelection(list[i]);
+                    queueBeatmapSelection(list[i], instant);
                     return;
                 }
             }
 
-            queueBeatmapSelection(list[0]);
+            queueBeatmapSelection(list[0], instant);
         }
 
         /// <summary>
@@ -458,17 +458,13 @@ namespace osu.Game.Screens.Select
 
         private void debounceQueueSelection(BeatmapInfo beatmap)
         {
-            if (ReferenceEquals(debounceQueuedSelection, beatmap))
+            if (debounceQueuedSelection != null && debounceQueuedSelection.Equals(beatmap))
                 return;
 
-            if (!EqualityComparer<BeatmapInfo>.Default.Equals(debounceQueuedSelection, beatmap))
-            {
-                if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
-                    preloadedBeatmap.CancelAsyncLoad();
+            if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
+                preloadedBeatmap.CancelAsyncLoad();
 
-                preloadedBeatmap = null;
-            }
-
+            preloadedBeatmap = null;
             debounceQueuedSelection = beatmap;
             debounceElapsedTime = 0;
         }
@@ -493,7 +489,7 @@ namespace osu.Game.Screens.Select
             {
                 performDebounceSelection();
             }
-            else if (preloadedBeatmap == null)
+            else if (preloadedBeatmap == null && debounceElapsedTime >= Math.Min(50, debounceInterval / 2))
             {
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
                 preloadedBeatmap.BeginAsyncLoad();
@@ -504,14 +500,26 @@ namespace osu.Game.Screens.Select
         {
             if (debounceQueuedSelection == null) return;
 
+            if (!this.IsCurrentScreen())
+            {
+                cancelDebounceSelection();
+                return;
+            }
+
             try
             {
                 if (Beatmap.Value.BeatmapInfo.Equals(debounceQueuedSelection))
                     return;
 
-                var workingBeatmap = preloadedBeatmap ?? beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
+                var workingBeatmap = (preloadedBeatmap != null && preloadedBeatmap.BeatmapInfo.Equals(debounceQueuedSelection))
+                    ? preloadedBeatmap
+                    : beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
+
                 if (!checkBeatmapValidForSelection(workingBeatmap.BeatmapInfo))
+                {
+                    ensureGlobalBeatmapValid();
                     return;
+                }
 
                 Beatmap.Value = workingBeatmap;
             }
@@ -632,15 +640,18 @@ namespace osu.Game.Screens.Select
         ///   This debounce is intended to avoid high overheads from churning lookups while a user is changing selection via rapid keyboard operations.
         /// </remarks>
         /// <param name="groupedBeatmap">The beatmap to be selected.</param>
-        private void queueBeatmapSelection(GroupedBeatmap groupedBeatmap)
+        /// <param name="instant">Whether the selection should be applied immediately without debounce.</param>
+        private void queueBeatmapSelection(GroupedBeatmap groupedBeatmap, bool instant = false)
         {
             if (!this.IsCurrentScreen())
                 return;
 
             carousel.CurrentGroupedBeatmap = groupedBeatmap;
 
-            // Debounce consideration is to avoid beatmap churn on key repeat selection.
             debounceQueueSelection(groupedBeatmap.Beatmap);
+
+            if (instant)
+                performDebounceSelection();
         }
 
         private bool ensureGlobalBeatmapValid(bool forceRefetch = false)
@@ -832,6 +843,9 @@ namespace osu.Game.Screens.Select
 
         private void onLeavingScreen()
         {
+            cancelDebounceSelection();
+            filterDebounce?.Cancel();
+
             restoreBackground();
 
             Beatmap.ValueChanged -= updateVariousState;
@@ -1381,7 +1395,7 @@ namespace osu.Game.Screens.Select
                 return;
 
             if (beforeScopedSelection != null && restorePreviousSelection)
-                queueBeatmapSelection(beforeScopedSelection);
+                queueBeatmapSelection(beforeScopedSelection, instant: true);
 
             scopedBeatmapSet.Value = null;
             beforeScopedSelection = null;
@@ -1392,6 +1406,8 @@ namespace osu.Game.Screens.Select
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+            cancelDebounceSelection();
+            filterDebounce?.Cancel();
             modSelectOverlayRegistration?.Dispose();
         }
     }

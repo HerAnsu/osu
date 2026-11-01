@@ -52,6 +52,30 @@ namespace osu.Game.Tests.Visual.SongSelect
         }
 
         [Test]
+        public void TestDynamicDebounce()
+        {
+            CreateCarousel();
+            AddBeatmaps(5);
+
+            WaitForFiltering();
+
+            AddStep("activate item directly (e.g. mouse click)", () =>
+            {
+                LastSelectionWasInstant = null;
+                var item = Carousel.GetCarouselItems().First(i => i.Model is GroupedBeatmap);
+                Carousel.Activate(item);
+            });
+            AddAssert("direct activation requested instant selection", () => LastSelectionWasInstant == true);
+
+            AddStep("traverse via keyboard key", () =>
+            {
+                LastSelectionWasInstant = null;
+                Carousel.OnPressed(new osu.Framework.Input.Events.KeyBindingPressEvent<osu.Game.Input.Bindings.GlobalAction>(GetContainingInputManager().CurrentState, osu.Game.Input.Bindings.GlobalAction.SelectNext));
+            });
+            AddUntilStep("keyboard traversal requested debounced selection", () => LastSelectionWasInstant == false);
+        }
+
+        [Test]
         [Explicit]
         public void TestLoadingDisplay()
         {

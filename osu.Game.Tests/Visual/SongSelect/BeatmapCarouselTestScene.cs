@@ -37,6 +37,7 @@ namespace osu.Game.Tests.Visual.SongSelect
     {
         protected readonly Stack<BeatmapSetInfo> BeatmapSetRequestedSelections = new Stack<BeatmapSetInfo>();
         protected readonly Stack<BeatmapInfo> BeatmapRequestedSelections = new Stack<BeatmapInfo>();
+        public bool? LastSelectionWasInstant { get; set; }
 
         protected readonly BindableList<BeatmapSetInfo> BeatmapSets = new BindableList<BeatmapSetInfo>();
 
@@ -124,13 +125,15 @@ namespace osu.Game.Tests.Visual.SongSelect
                                 {
                                     CurrentGroupedBeatmap = previousSelection,
                                     NewItemsPresented = _ => NewItemsPresentedInvocationCount++,
-                                    RequestSelection = b =>
+                                    RequestSelection = (b, instant) =>
                                     {
+                                        LastSelectionWasInstant = instant;
                                         BeatmapRequestedSelections.Push(b.Beatmap);
                                         Carousel.CurrentGroupedBeatmap = b;
                                     },
-                                    RequestRecommendedSelection = groupedBeatmaps =>
+                                    RequestRecommendedSelection = (groupedBeatmaps, instant) =>
                                     {
+                                        LastSelectionWasInstant = instant;
                                         var recommendedBeatmap = BeatmapRecommendationFunction?.Invoke(groupedBeatmaps.Select(gb => gb.Beatmap)) ?? groupedBeatmaps.First().Beatmap;
                                         var recommendedGroupedBeatmap = groupedBeatmaps.First(gb => gb.Beatmap.Equals(recommendedBeatmap));
                                         BeatmapSetRequestedSelections.Push(recommendedBeatmap.BeatmapSet!);

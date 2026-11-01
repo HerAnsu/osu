@@ -730,6 +730,57 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddUntilStep("wait for return to song select", () => SongSelect.IsCurrentScreen());
         }
 
+        [Test]
+        public void TestInstantSelectionOnPanelClick()
+        {
+            ImportBeatmapForRuleset(0);
+            LoadSongSelect();
+
+            AddUntilStep("wait for first beatmap selected", () => !Beatmap.IsDefault);
+
+            BeatmapInfo? initialBeatmap = null;
+            PanelBeatmap? targetPanel = null;
+
+            AddStep("find alternative panel", () =>
+            {
+                initialBeatmap = Beatmap.Value.BeatmapInfo;
+                targetPanel = this.ChildrenOfType<PanelBeatmap>().FirstOrDefault(p => p.Item?.Model is GroupedBeatmap gb && !gb.Beatmap.Equals(initialBeatmap));
+            });
+
+            AddStep("click panel directly", () =>
+            {
+                targetPanel?.TriggerClick();
+            });
+
+            AddAssert("beatmap changed instantly on click", () =>
+                Beatmap.Value.BeatmapInfo.ID != initialBeatmap!.ID &&
+                Beatmap.Value.BeatmapInfo.Equals(((GroupedBeatmap)targetPanel!.Item!.Model).Beatmap));
+        }
+
+        [Test]
+        [Explicit]
+        public void TestDebouncedSelectionOnKeyTraversal()
+        {
+            ImportBeatmapForRuleset(0);
+            LoadSongSelect();
+
+            AddUntilStep("wait for first beatmap selected", () => !Beatmap.IsDefault);
+
+            BeatmapInfo? initialBeatmap = null;
+
+            AddStep("store initial beatmap and press down", () =>
+            {
+                initialBeatmap = Beatmap.Value.BeatmapInfo;
+                InputManager.Key(Key.Down);
+            });
+
+            AddAssert("beatmap NOT changed immediately on key press", () =>
+                Beatmap.Value.BeatmapInfo.Equals(initialBeatmap!));
+
+            AddUntilStep("beatmap changed after debounce interval", () =>
+                !Beatmap.Value.BeatmapInfo.Equals(initialBeatmap!));
+        }
+
         #endregion
     }
 }
