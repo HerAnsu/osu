@@ -121,6 +121,7 @@ namespace osu.Game.Screens.Backgrounds
                         return;
 
                     cancellationSource?.Cancel();
+                    cancellationSource?.Dispose();
                     cancellationSource = new CancellationTokenSource();
 
                     var targetBeatmap = loadingBeatmap = beatmap;
@@ -238,6 +239,9 @@ namespace osu.Game.Screens.Backgrounds
                 var next = ReferenceEquals(currentBackground, backgroundA) ? backgroundB : backgroundA;
                 var previous = currentBackground;
 
+                if (ReferenceEquals(previous?.Sprite.Texture, texture))
+                    return;
+
                 next.Sprite.Texture = texture;
                 next.ForceRedraw();
                 next.BlurTo(blurTarget, 0);
@@ -246,7 +250,7 @@ namespace osu.Game.Screens.Backgrounds
                 {
                     base.ChangeChildDepth(next, -1);
                     base.ChangeChildDepth(previous, 0);
-                    previous.FadeOut(250);
+                    previous.FadeOut(duration > 0 ? duration : 250, Easing.OutQuint);
                 }
 
                 if (duration > 0)

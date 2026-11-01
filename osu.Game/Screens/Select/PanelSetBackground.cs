@@ -43,10 +43,14 @@ namespace osu.Game.Screens.Select
                     working = null;
 
                     loadCancellation?.Cancel();
+                    loadCancellation?.Dispose();
                     loadCancellation = null;
 
-                    sprite?.Expire();
-                    sprite = null;
+                    if (sprite != null)
+                    {
+                        sprite.Texture = null;
+                        sprite.Alpha = 0;
+                    }
 
                     return;
                 }
@@ -77,11 +81,14 @@ namespace osu.Game.Screens.Select
                 working = value;
 
                 loadCancellation?.Cancel();
+                loadCancellation?.Dispose();
                 loadCancellation = null;
 
-                sprite?.Expire();
-                sprite = null;
-
+                if (sprite != null)
+                {
+                    sprite.Texture = null;
+                    sprite.Alpha = 0;
+                }
 
                 loadContentIfRequired();
             }
@@ -106,9 +113,10 @@ namespace osu.Game.Screens.Select
 
             if (beatmapCarousel?.IsScrollingFast == true)
             {
-                if (loadCancellation != null && sprite == null)
+                if (loadCancellation != null && sprite?.Texture == null)
                 {
                     loadCancellation.Cancel();
+                    loadCancellation.Dispose();
                     loadCancellation = null;
                 }
                 return;
@@ -127,6 +135,15 @@ namespace osu.Game.Screens.Select
                     Depth = 1,
                     RelativeSizeAxes = Axes.Both,
                     Colour = ColourInfo.GradientHorizontal(colourProvider.Background3, colourProvider.Background4),
+                },
+                sprite = new Sprite
+                {
+                    Depth = 0,
+                    RelativeSizeAxes = Axes.Both,
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    FillMode = FillMode.Fill,
+                    Alpha = 0,
                 },
                 new FillFlowContainer
                 {
@@ -160,34 +177,63 @@ namespace osu.Game.Screens.Select
                     }
                 },
             };
+
+            loadContentIfRequired();
         }
 
         private void loadContentIfRequired()
         {
             // A load is already in progress if the cancellation token is non-null, or already loaded.
-            if (sprite != null || loadCancellation != null || working == null)
+            if (sprite == null || sprite.Texture != null || loadCancellation != null || working == null)
                 return;
 
             if (beatmapCarousel?.IsScrollingFast == true)
                 return;
 
             var cts = loadCancellation = new CancellationTokenSource();
+            var target = working;
 
-            LoadComponentAsync(new PanelBeatmapBackground(working, cts.Token)
+            System.Threading.Tasks.Task.Run(() =>
             {
-                RelativeSizeAxes = Axes.Both,
-                Anchor = Anchor.Centre,
-                Origin = Anchor.Centre,
-                FillMode = FillMode.Fill,
-            }, s =>
-            {
-                if (cts.IsCancellationRequested)
+                osu.Framework.Graphics.Textures.Texture? texture = null;
+
+                try
+                {
+                    texture = target.GetPanelBackground();
+                }
+                catch
+                {
+                }
+
+                if (cts.IsCancellationRequested || texture == null)
                     return;
 
-                AddInternal(sprite = s);
-                bool spriteOnScreen = beatmapCarousel?.ScreenSpaceDrawQuad.Intersects(sprite.ScreenSpaceDrawQuad) != false;
-                sprite.FadeInFromZero(spriteOnScreen ? 400 : 0, Easing.OutQuint);
+                Schedule(() =>
+                {
+                    if (cts.IsCancellationRequested || target != working || sprite == null)
+                        return;
+
+                    sprite.Texture = texture;
+                    bool spriteOnScreen = beatmapCarousel?.ScreenSpaceDrawQuad.Intersects(sprite.ScreenSpaceDrawQuad) != false;
+                    sprite.FadeInFromZero(spriteOnScreen ? 400 : 0, Easing.OutQuint);
+                });
             }, cts.Token);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            try
+            {
+                loadCancellation?.Cancel();
+                loadCancellation?.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            loadCancellation = null;
         }
 
         public partial class PanelBeatmapBackground : Sprite

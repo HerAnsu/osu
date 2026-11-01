@@ -1180,3 +1180,10 @@ ameLine, 	inyStatisticsGrid).
     * In `BeatmapMetadataInfoExtensions.cs` and `BeatmapCarouselFilterMatching.cs`, added `ReferenceEquals` guards on `ArtistUnicode == Artist` and `TitleUnicode == Title`. Because imported beatmaps often reference the same string for Unicode and ASCII metadata, redundant regex and substring matches are completely skipped across large beatmap libraries.
   * **SongSelect Debounce Recursion & Cleanup Guard**:
     * In `SongSelect.cs`, eliminated cyclic re-entry in `performDebounceSelection()` and ensured `debounceQueuedSelection` cancellation executes reliably in `finally`.
+* **[`PanelSetBackground.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/PanelSetBackground.cs)** & **[`BackgroundScreenBeatmap.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Backgrounds/BackgroundScreenBeatmap.cs)**: Background Sprite Double-Buffering & Zero-Allocation Texture Updating:
+  * **Persistent Reusable Sprite in Carousel Set Panels**:
+    * In `PanelSetBackground.cs`, eliminated repeated dynamic creation of `PanelBeatmapBackground : Sprite`, `LoadComponentAsync`, and `sprite?.Expire()`. Panels in the carousel pool now reuse a single persistent `Sprite` added once to `InternalChildren`.
+    * Panel backgrounds now load textures asynchronously via `target.GetPanelBackground()` and update `sprite.Texture` directly in `Schedule()`, resetting texture and alpha on pooling (`FreeAfterUse()`) without destroying or re-allocating drawables. Completely eliminates thousands of component allocations and `AsyncLoadExecutor` queue load during carousel scrolling.
+  * **Symmetric Cross-Fade & Redundant Transition Elimination in Beatmap Background Screen**:
+    * In `BackgroundScreenBeatmap.cs`, synchronized `previous.FadeOut` with `duration` and `Easing.OutQuint` to prevent mid-transition brightness dips, and added a texture reference guard skipping redundant cross-fade triggers when the texture is unchanged.
+    * Ensured immediate disposal of cancelled `cancellationSource` instances in `triggerLoad()`.
