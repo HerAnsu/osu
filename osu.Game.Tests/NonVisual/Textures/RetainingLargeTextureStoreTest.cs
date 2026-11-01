@@ -1,0 +1,139 @@
+// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
+// See the LICENCE file in the repository root for full licence text.
+
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using osu.Framework.Graphics.Rendering.Dummy;
+using osu.Framework.Graphics.Textures;
+using osu.Framework.IO.Stores;
+using osu.Game.Graphics.Textures;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
+
+namespace osu.Game.Tests.NonVisual.Textures
+{
+    [TestFixture]
+    public class RetainingLargeTextureStoreTest
+    {
+        [Test]
+        public void TestTextureRetainedAfterConsumerDispose()
+        {
+            var mockSource = new MockTextureUploadStore();
+            using var store = new RetainingLargeTextureStore(new DummyRenderer(), mockSource, capacity: 4);
+
+            var tex1 = store.Get("test1");
+            Assert.That(tex1, Is.Not.Null);
+            Assert.That(mockSource.GetLookupCount("test1"), Is.EqualTo(1));
+
+            // Consumer disposes their reference
+            tex1.Dispose();
+
+            // Store should still retain the underlying texture in VRAM cache
+            var tex2 = store.Get("test1");
+            Assert.That(tex2, Is.Not.Null);
+            Assert.That(mockSource.GetLookupCount("test1"), Is.EqualTo(1), "Texture should have been retrieved from cache without querying underlying store");
+
+            tex2.Dispose();
+        }
+
+        [Test]
+        public void TestLruEvictionWhenCapacityExceeded()
+        {
+            var mockSource = new MockTextureUploadStore();
+            using var store = new RetainingLargeTextureStore(new DummyRenderer(), mockSource, capacity: 2);
+
+            // Load and release test1
+            using (store.Get("test1")) { }
+            Assert.That(mockSource.GetLookupCount("test1"), Is.EqualTo(1));
+
+            // Load and release test2
+            using (store.Get("test2")) { }
+            Assert.That(mockSource.GetLookupCount("test2"), Is.EqualTo(1));
+
+            // Load test3 -> exceeds capacity 2, test1 should be evicted from LRU
+            using (store.Get("test3")) { }
+            Assert.That(mockSource.GetLookupCount("test3"), Is.EqualTo(1));
+
+            // test1 was evicted and had no active consumers, so it should reload from source
+            using (store.Get("test1")) { }
+            Assert.That(mockSource.GetLookupCount("test1"), Is.EqualTo(2), "test1 was evicted and should have re-queried the store");
+
+            // test3 should still be in cache
+            using (store.Get("test3")) { }
+            Assert.That(mockSource.GetLookupCount("test3"), Is.EqualTo(1), "test3 should still be retained");
+        }
+
+        [Test]
+        public void TestConsumerRetainsTextureEvenWhenEvictedFromStore()
+        {
+            var mockSource = new MockTextureUploadStore();
+            using var store = new RetainingLargeTextureStore(new DummyRenderer(), mockSource, capacity: 1);
+
+            // Consumer holds reference to test1
+            var tex1 = store.Get("test1");
+            Assert.That(tex1, Is.Not.Null);
+
+            // Load test2 to evict test1 from store's retention queue
+            using (store.Get("test2")) { }
+
+            // tex1 should still be completely valid because consumer holds a ref count
+            Assert.That(tex1.Available, Is.True);
+            Assert.DoesNotThrow(() =>
+            {
+                var rect = tex1.GetTextureRect();
+                Assert.That(rect.Width, Is.GreaterThan(0));
+            });
+
+            // Releasing consumer reference cleans it up safely
+            tex1.Dispose();
+        }
+
+        [Test]
+        public void TestInvalidatePurgesRetainedTexture()
+        {
+            var mockSource = new MockTextureUploadStore();
+            using var store = new RetainingLargeTextureStore(new DummyRenderer(), mockSource, capacity: 4);
+
+            using (store.Get("beatmaps/12345/bg.jpg")) { }
+            Assert.That(mockSource.GetLookupCount("beatmaps/12345/bg.jpg"), Is.EqualTo(1));
+
+            // Invalidate the path
+            store.Invalidate("beatmaps/12345/bg.jpg");
+
+            // Getting it again should reload from source
+            using (store.Get("beatmaps/12345/bg.jpg")) { }
+            Assert.That(mockSource.GetLookupCount("beatmaps/12345/bg.jpg"), Is.EqualTo(2), "Invalidated texture should reload from store");
+        }
+
+        private class MockTextureUploadStore : IResourceStore<TextureUpload>
+        {
+            private readonly Dictionary<string, int> lookupCounts = new Dictionary<string, int>();
+
+            public int GetLookupCount(string name)
+            {
+                lock (lookupCounts)
+                    return lookupCounts.GetValueOrDefault(name, 0);
+            }
+
+            public TextureUpload Get(string name)
+            {
+                lock (lookupCounts)
+                    lookupCounts[name] = lookupCounts.GetValueOrDefault(name, 0) + 1;
+
+                return new TextureUpload(new Image<Rgba32>(16, 16));
+            }
+
+            public Task<TextureUpload> GetAsync(string name, CancellationToken cancellationToken = default)
+                => Task.FromResult(Get(name));
+
+            public Stream GetStream(string name) => new MemoryStream();
+
+            public IEnumerable<string> GetAvailableResources() => lookupCounts.Keys;
+
+            public void Dispose() { }
+        }
+    }
+}

@@ -26,6 +26,7 @@ using osu.Framework.Statistics;
 using osu.Game.Beatmaps.Formats;
 using osu.Game.Database;
 using osu.Game.Extensions;
+using osu.Game.Graphics.Textures;
 using osu.Game.IO;
 using osu.Game.Skinning;
 using osu.Game.Storyboards;
@@ -65,8 +66,8 @@ namespace osu.Game.Beatmaps
 
         private readonly AudioManager audioManager;
         private readonly IResourceStore<byte[]> resources;
-        private readonly LargeTextureStore largeTextureStore;
-        private readonly LargeTextureStore beatmapPanelTextureStore;
+        private readonly RetainingLargeTextureStore largeTextureStore;
+        private readonly RetainingLargeTextureStore beatmapPanelTextureStore;
         private readonly ITrackStore trackStore;
         private readonly IResourceStore<byte[]> files;
         private readonly RealmAccess realm;
@@ -83,8 +84,8 @@ namespace osu.Game.Beatmaps
             this.resources = resources;
             this.host = host;
             this.files = files;
-            largeTextureStore = new LargeTextureStore(host?.Renderer ?? new DummyRenderer(), host?.CreateTextureLoaderStore(files));
-            beatmapPanelTextureStore = new LargeTextureStore(host?.Renderer ?? new DummyRenderer(), new BeatmapPanelBackgroundTextureLoaderStore(host?.CreateTextureLoaderStore(files)));
+            largeTextureStore = new RetainingLargeTextureStore(host?.Renderer ?? new DummyRenderer(), host?.CreateTextureLoaderStore(files), capacity: 16);
+            beatmapPanelTextureStore = new RetainingLargeTextureStore(host?.Renderer ?? new DummyRenderer(), new BeatmapPanelBackgroundTextureLoaderStore(host?.CreateTextureLoaderStore(files)), capacity: 128);
             this.trackStore = trackStore;
             this.realm = realm;
         }
@@ -124,6 +125,21 @@ namespace osu.Game.Beatmaps
                 else
                 {
                     strongCache.RemoveAll(w => info.Equals(w.BeatmapInfo));
+                }
+            }
+
+            string backgroundFile = info.Metadata?.BackgroundFile;
+            if (!string.IsNullOrEmpty(backgroundFile))
+            {
+                var file = info.BeatmapSet?.Files?.FirstOrDefault(f => string.Equals(f.Filename, backgroundFile, StringComparison.OrdinalIgnoreCase));
+                if (file != null)
+                {
+                    string storagePath = ModelExtensions.GetStoragePathFromHash(file.File?.Hash);
+                    if (!string.IsNullOrEmpty(storagePath))
+                    {
+                        beatmapPanelTextureStore.Invalidate(storagePath);
+                        largeTextureStore.Invalidate(storagePath);
+                    }
                 }
             }
         }
