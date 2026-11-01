@@ -6,6 +6,7 @@
 using System;
 using System.Threading;
 using osu.Framework.Allocation;
+using osu.Framework.Development;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Game.Beatmaps;
@@ -97,7 +98,7 @@ namespace osu.Game.Screens.Backgrounds
 
                 beatmap = value;
 
-                Schedule(() =>
+                void triggerLoad()
                 {
                     if ((Background as BeatmapBackground)?.Beatmap.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) ?? false)
                         return;
@@ -110,7 +111,12 @@ namespace osu.Game.Screens.Backgrounds
                     loadingBeatmap = beatmap;
 
                     LoadComponentAsync(new BeatmapBackground(beatmap, cancellationToken: cancellationSource.Token), switchBackground, cancellationSource.Token);
-                });
+                }
+
+                if (ThreadSafety.IsUpdateThread)
+                    triggerLoad();
+                else
+                    Schedule(triggerLoad);
             }
         }
 

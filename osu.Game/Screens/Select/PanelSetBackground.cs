@@ -173,7 +173,7 @@ namespace osu.Game.Screens.Select
 
             loadCancellation = new CancellationTokenSource();
 
-            LoadComponentAsync(new PanelBeatmapBackground(working)
+            LoadComponentAsync(new PanelBeatmapBackground(working, loadCancellation.Token)
             {
                 RelativeSizeAxes = Axes.Both,
                 Anchor = Anchor.Centre,
@@ -181,6 +181,9 @@ namespace osu.Game.Screens.Select
                 FillMode = FillMode.Fill,
             }, s =>
             {
+                if (loadCancellation?.IsCancellationRequested == true)
+                    return;
+
                 AddInternal(sprite = s);
                 bool spriteOnScreen = beatmapCarousel?.ScreenSpaceDrawQuad.Intersects(sprite.ScreenSpaceDrawQuad) != false;
                 sprite.FadeInFromZero(spriteOnScreen ? 400 : 0, Easing.OutQuint);
@@ -190,17 +193,22 @@ namespace osu.Game.Screens.Select
         public partial class PanelBeatmapBackground : Sprite
         {
             private readonly IWorkingBeatmap working;
+            private readonly CancellationToken cancellationToken;
 
-            public PanelBeatmapBackground(IWorkingBeatmap working)
+            public PanelBeatmapBackground(IWorkingBeatmap working, CancellationToken cancellationToken = default)
             {
                 ArgumentNullException.ThrowIfNull(working);
 
                 this.working = working;
+                this.cancellationToken = cancellationToken;
             }
 
             [BackgroundDependencyLoader]
             private void load()
             {
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+
                 Texture = working.GetPanelBackground();
             }
         }

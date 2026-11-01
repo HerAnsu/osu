@@ -21,6 +21,7 @@ using osu.Framework.IO.Stores;
 using osu.Framework.Lists;
 using osu.Framework.Logging;
 using osu.Framework.Platform;
+using osu.Framework.Development;
 using osu.Framework.Statistics;
 using osu.Game.Beatmaps.Formats;
 using osu.Game.Database;
@@ -233,6 +234,11 @@ namespace osu.Game.Beatmaps
             [CanBeNull]
             private byte[] rawBeatmapBytes;
 
+            private Texture cachedBackground;
+            private Texture cachedPanelBackground;
+
+            public override bool BackgroundLoaded => (cachedBackground is { Available: true }) || base.BackgroundLoaded;
+
             private string backgroundStoragePath;
             private bool backgroundStoragePathResolved;
 
@@ -255,9 +261,16 @@ namespace osu.Game.Beatmaps
             {
                 if (!backgroundStoragePathResolved)
                 {
-                    backgroundStoragePath = !string.IsNullOrEmpty(Metadata?.BackgroundFile)
-                        ? BeatmapSetInfo.GetPathForFile(Metadata.BackgroundFile)
-                        : null;
+                    string hash = BackgroundFileHash;
+                    if (!string.IsNullOrEmpty(hash))
+                        backgroundStoragePath = ModelExtensions.GetStoragePathFromHash(hash);
+                    else
+                    {
+                        backgroundStoragePath = !string.IsNullOrEmpty(Metadata?.BackgroundFile)
+                            ? BeatmapSetInfo.GetPathForFile(Metadata.BackgroundFile)
+                            : null;
+                    }
+
                     backgroundStoragePathResolved = true;
                 }
                 return backgroundStoragePath;
@@ -279,9 +292,16 @@ namespace osu.Game.Beatmaps
             {
                 if (!beatmapFileStorePathResolved)
                 {
-                    beatmapFileStorePath = BeatmapInfo.Path != null
-                        ? BeatmapSetInfo.GetPathForFile(BeatmapInfo.Path)
-                        : null;
+                    string hash = BeatmapInfo.File?.File?.Hash;
+                    if (!string.IsNullOrEmpty(hash))
+                        beatmapFileStorePath = ModelExtensions.GetStoragePathFromHash(hash);
+                    else
+                    {
+                        beatmapFileStorePath = BeatmapInfo.Path != null
+                            ? BeatmapSetInfo.GetPathForFile(BeatmapInfo.Path)
+                            : null;
+                    }
+
                     beatmapFileStorePathResolved = true;
                 }
                 return beatmapFileStorePath;
@@ -415,12 +435,56 @@ namespace osu.Game.Beatmaps
                 }
             }
 
-            public override Texture GetPanelBackground() => getBackgroundFromStore(resources.BeatmapPanelTextureStore);
+            public override Texture GetPanelBackground()
+            {
+                if (cachedPanelBackground is { Available: true })
+                    return cachedPanelBackground;
 
-            public override Texture GetBackground() => getBackgroundFromStore(resources.LargeTextureStore);
+                return cachedPanelBackground = getBackgroundFromStore(resources.BeatmapPanelTextureStore);
+            }
 
-            public override Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
-                => getBackgroundFromStoreAsync(resources.LargeTextureStore, cancellationToken);
+            public override Texture GetBackground()
+            {
+                if (cachedBackground is { Available: true })
+                    return cachedBackground;
+
+                var preloadedTask = BackgroundLoadTask;
+                if (preloadedTask != null)
+                {
+                    if (preloadedTask.IsCompletedSuccessfully)
+                    {
+                        var preloaded = preloadedTask.GetAwaiter().GetResult();
+                        if (preloaded is { Available: true })
+                            return cachedBackground = preloaded;
+                    }
+                    else if (!ThreadSafety.IsUpdateThread)
+                    {
+                        try
+                        {
+                            var preloaded = preloadedTask.GetResultSafely();
+                            if (preloaded is { Available: true })
+                                return cachedBackground = preloaded;
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+
+                return cachedBackground = getBackgroundFromStore(resources.LargeTextureStore);
+            }
+
+            public override async Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
+            {
+                if (cachedBackground is { Available: true })
+                    return cachedBackground;
+
+                var texture = await getBackgroundFromStoreAsync(resources.LargeTextureStore, cancellationToken).ConfigureAwait(false);
+                if (texture is { Available: true })
+                    cachedBackground = texture;
+
+                return texture;
+            }
 
             private Texture getBackgroundFromStore(TextureStore store)
             {

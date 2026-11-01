@@ -538,6 +538,7 @@ namespace osu.Game.Beatmaps
             IBeatmapInfo IWorkingBeatmap.BeatmapInfo => working.BeatmapInfo;
             bool IWorkingBeatmap.BeatmapLoaded => working.BeatmapLoaded;
             bool IWorkingBeatmap.TrackLoaded => working.TrackLoaded;
+            bool IWorkingBeatmap.BackgroundLoaded => working.BackgroundLoaded;
             IBeatmap IWorkingBeatmap.Beatmap => working.Beatmap;
             Texture IWorkingBeatmap.GetBackground() => working.GetBackground();
             System.Threading.Tasks.Task<Texture> IWorkingBeatmap.GetBackgroundAsync(System.Threading.CancellationToken cancellationToken) => working.GetBackgroundAsync(cancellationToken);

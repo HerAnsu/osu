@@ -40,6 +40,11 @@ namespace osu.Game.Beatmaps
         bool TrackLoaded { get; }
 
         /// <summary>
+        /// Whether the background texture has finished loading.
+        /// </summary>
+        bool BackgroundLoaded { get; }
+
+        /// <summary>
         /// Retrieves the <see cref="IBeatmap"/> which this <see cref="IWorkingBeatmap"/> represents.
         /// </summary>
         IBeatmap Beatmap { get; }

@@ -129,6 +129,24 @@ namespace osu.Game.Beatmaps
         private readonly object backgroundFetchLock = new object();
         private CancellationTokenSource backgroundLoadCancellationSource;
 
+        protected Task<Texture> BackgroundLoadTask
+        {
+            get
+            {
+                lock (backgroundFetchLock)
+                    return backgroundLoadTask;
+            }
+        }
+
+        public virtual bool BackgroundLoaded
+        {
+            get
+            {
+                lock (backgroundFetchLock)
+                    return backgroundLoadTask?.IsCompletedSuccessfully == true;
+            }
+        }
+
         public void BeginAsyncLoad()
         {
             loadBeatmapAsync();
@@ -140,6 +158,16 @@ namespace osu.Game.Beatmaps
         {
             lock (backgroundFetchLock)
             {
+                if (BackgroundLoaded)
+                {
+                    if (backgroundLoadTask != null && backgroundLoadTask.IsCompletedSuccessfully)
+                        return backgroundLoadTask;
+
+                    var bg = GetBackground();
+                    if (bg is { Available: true })
+                        return backgroundLoadTask = Task.FromResult(bg);
+                }
+
                 if (backgroundLoadTask != null)
                     return backgroundLoadTask;
 

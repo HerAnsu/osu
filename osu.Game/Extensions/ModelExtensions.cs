@@ -21,9 +21,15 @@ namespace osu.Game.Extensions
         /// </summary>
         /// <param name="fileInfo">The file info.</param>
         /// <returns>A relative file path.</returns>
-        public static string GetStoragePath(this IFileInfo fileInfo)
+        public static string GetStoragePath(this IFileInfo fileInfo) => GetStoragePathFromHash(fileInfo.Hash);
+
+        /// <summary>
+        /// Get the relative path in osu! storage for a file with the given SHA-256 hash.
+        /// </summary>
+        /// <param name="hash">The file hash.</param>
+        /// <returns>A relative file path.</returns>
+        public static string GetStoragePathFromHash(string? hash)
         {
-            string hash = fileInfo.Hash;
             if (string.IsNullOrEmpty(hash) || hash.Length < 2)
                 return hash ?? string.Empty;
 
