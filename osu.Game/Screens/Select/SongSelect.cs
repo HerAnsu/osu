@@ -464,9 +464,24 @@ namespace osu.Game.Screens.Select
             if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
                 preloadedBeatmap.CancelAsyncLoad();
 
-            preloadedBeatmap = null;
             debounceQueuedSelection = beatmap;
             debounceElapsedTime = 0;
+
+            bool isFastNavigation = carousel.IsScrollingFast || carousel.AbsoluteScrolling || carousel.IsLargeKeyboardTraversal;
+
+            if (!isFastNavigation)
+            {
+                // On arrow keys and low velocity, load the beatmap background asynchronously as you go
+                // without waiting for the stop debounce ("по мере возможности").
+                preloadedBeatmap = beatmaps.GetWorkingBeatmap(beatmap);
+                preloadedBeatmap.BeginAsyncLoad();
+
+                updateBackground(preloadedBeatmap);
+            }
+            else
+            {
+                preloadedBeatmap = null;
+            }
         }
 
         private void updateDebounce()
@@ -505,10 +520,11 @@ namespace osu.Game.Screens.Select
             {
                 performDebounceSelection();
             }
-            else if (preloadedBeatmap == null && debounceElapsedTime >= Math.Min(50, debounceInterval / 2))
+            else if (preloadedBeatmap == null)
             {
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
                 preloadedBeatmap.BeginAsyncLoad();
+                updateBackground(preloadedBeatmap);
             }
         }
 
@@ -948,14 +964,14 @@ namespace osu.Game.Screens.Select
             }
         }
 
-        private void updateBackgroundDim()
+        private void updateBackground(WorkingBeatmap beatmap)
         {
             if (!this.IsCurrentScreen())
                 return;
 
             ApplyToBackground(backgroundModeBeatmap =>
             {
-                backgroundModeBeatmap.Beatmap = Beatmap.Value;
+                backgroundModeBeatmap.Beatmap = beatmap;
                 backgroundModeBeatmap.IgnoreUserSettings.Value = true;
 
                 backgroundModeBeatmap.DimWhenUserSettingsIgnored.Value = 0.1f;
@@ -969,6 +985,8 @@ namespace osu.Game.Screens.Select
                 backgroundModeBeatmap.BlurAmount.Value = configBackgroundBlur.Value && !backgroundRevealActive ? 20 : 0f;
             });
         }
+
+        private void updateBackgroundDim() => updateBackground(Beatmap.Value);
 
         #endregion
 
