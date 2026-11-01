@@ -273,7 +273,7 @@ namespace osu.Game.Screens.Select
                 {
                     var rulesetInstance = criteria.Ruleset?.GetCachedInstance();
 
-                    if (rulesetInstance == null || rulesetInstance.GameplayVariants.Count() <= 1)
+                    if (rulesetInstance == null || !hasMultipleVariants(rulesetInstance))
                         goto case GroupMode.None;
 
                     return getGroupsBy(b => defineGroupByVariant(rulesetInstance, b, criteria.Mods), items);
@@ -284,11 +284,23 @@ namespace osu.Game.Screens.Select
             }
         }
 
+        private static bool hasMultipleVariants(Ruleset ruleset)
+        {
+            if (ruleset.GameplayVariants is ICollection<int> col)
+                return col.Count > 1;
+
+            using var enumerator = ruleset.GameplayVariants.GetEnumerator();
+            return enumerator.MoveNext() && enumerator.MoveNext();
+        }
+
         private static List<GroupMapping> getGroupsBy(Func<BeatmapInfo, GroupDefinition?> defineGroup, List<CarouselItem> items)
         {
             var groups = new Dictionary<GroupDefinition, GroupMapping>();
 
             var span = CollectionsMarshal.AsSpan(items);
+            GroupDefinition? lastGroupDef = null;
+            GroupMapping? lastGroup = null;
+
             for (int i = 0; i < span.Length; i++)
             {
                 var item = span[i];
@@ -296,8 +308,19 @@ namespace osu.Game.Screens.Select
                 if (groupDefinition == null)
                     continue;
 
-                if (!groups.TryGetValue(groupDefinition, out var group))
-                    groups[groupDefinition] = group = new GroupMapping(groupDefinition, []);
+                GroupMapping group;
+                if (ReferenceEquals(lastGroupDef, groupDefinition))
+                {
+                    group = lastGroup!;
+                }
+                else
+                {
+                    if (!groups.TryGetValue(groupDefinition, out group!))
+                        groups[groupDefinition] = group = new GroupMapping(groupDefinition, []);
+
+                    lastGroupDef = groupDefinition;
+                    lastGroup = group;
+                }
 
                 group.ItemsInGroup.Add(item);
             }
@@ -308,7 +331,7 @@ namespace osu.Game.Screens.Select
                 int cmp = a.Group!.Order.CompareTo(b.Group!.Order);
                 if (cmp != 0) return cmp;
 
-                return StringComparer.CurrentCulture.Compare(a.Group.Title.ToString(), b.Group.Title.ToString());
+                return StringComparer.CurrentCulture.Compare(a.Group.UncasedTitle, b.Group.UncasedTitle);
             });
 
             return result;
@@ -337,6 +360,7 @@ namespace osu.Game.Screens.Select
         private static readonly GroupDefinition my_maps_group = new GroupDefinition(0, BeatmapCarouselFilterGroupingStrings.MyMaps);
         private static readonly GroupDefinition favourites_group = new GroupDefinition(0, BeatmapCarouselFilterGroupingStrings.Favourites);
         private static readonly GroupDefinition unsourced_group = new GroupDefinition(1, BeatmapCarouselFilterGroupingStrings.Unsourced);
+        private static readonly GroupDefinition not_in_collection_group = new GroupDefinition(int.MaxValue, BeatmapCarouselFilterGroupingStrings.NotInCollection);
 
         private static readonly RankedStatusGroupDefinition status_ranked = new RankedStatusGroupDefinition(0, BeatmapOnlineStatus.Ranked);
         private static readonly RankedStatusGroupDefinition status_qualified = new RankedStatusGroupDefinition(1, BeatmapOnlineStatus.Qualified);
@@ -510,12 +534,17 @@ namespace osu.Game.Screens.Select
             return length_groups[6];
         }
 
+        private static readonly Dictionary<string, GroupDefinition> source_groups = new Dictionary<string, GroupDefinition>();
+
         private static GroupDefinition defineGroupBySource(string? source)
         {
             if (string.IsNullOrEmpty(source))
                 return unsourced_group;
 
-            return new GroupDefinition(0, source);
+            if (!source_groups.TryGetValue(source, out var group))
+                source_groups[source] = group = new GroupDefinition(0, source);
+
+            return group;
         }
 
         private List<GroupMapping> defineGroupsByCollection(List<CarouselItem> carouselItems, List<BeatmapCollection> allCollections)
@@ -544,12 +573,13 @@ namespace osu.Game.Screens.Select
                 }
             }
 
-            var notInCollection = new GroupDefinition(int.MaxValue, BeatmapCarouselFilterGroupingStrings.NotInCollection);
+            var notInCollection = not_in_collection_group;
             groupMappings[notInCollection] = new GroupMapping(notInCollection, []);
 
-            for (int i = 0; i < carouselItems.Count; i++)
+            var itemsSpan = CollectionsMarshal.AsSpan(carouselItems);
+            for (int i = 0; i < itemsSpan.Length; i++)
             {
-                var item = carouselItems[i];
+                var item = itemsSpan[i];
                 var beatmap = (BeatmapInfo)item.Model;
 
                 if (string.IsNullOrEmpty(beatmap.MD5Hash))
@@ -604,11 +634,17 @@ namespace osu.Game.Screens.Select
             return null;
         }
 
+        private static readonly Dictionary<int, GroupDefinition> variant_groups = new Dictionary<int, GroupDefinition>();
+
         private static GroupDefinition defineGroupByVariant(Ruleset rulesetInstance, BeatmapInfo beatmap, IReadOnlyList<Mod>? mods = null)
         {
             int variant = rulesetInstance.GetVariantForBeatmap(beatmap, mods);
-            var name = rulesetInstance.GetVariantName(variant);
-            return new GroupDefinition(variant, name);
+            if (!variant_groups.TryGetValue(variant, out var group))
+            {
+                var name = rulesetInstance.GetVariantName(variant);
+                variant_groups[variant] = group = new GroupDefinition(variant, name);
+            }
+            return group;
         }
 
         private record GroupMapping(GroupDefinition? Group, List<CarouselItem> ItemsInGroup);

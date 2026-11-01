@@ -1587,6 +1587,8 @@ namespace osu.Game.Screens.Select
 
         private readonly string uncasedTitle;
 
+        internal string UncasedTitle => uncasedTitle;
+
         public GroupDefinition(int order, LocalisableString title)
         {
             Order = order;

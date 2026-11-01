@@ -31,6 +31,9 @@ namespace osu.Game.Screens.Select
         public const float HEIGHT = CarouselItem.DEFAULT_HEIGHT * 1.6f;
 
         [Resolved]
+        private IRulesetStore rulesets { get; set; } = null!;
+
+        [Resolved]
         private IBindable<RulesetInfo> ruleset { get; set; } = null!;
 
         [Resolved]
@@ -392,7 +395,8 @@ namespace osu.Game.Screens.Select
             if (currentRulesetShortName == rulesetInfo.ShortName && difficultyIcon.HasIcon)
                 return;
 
-            difficultyIcon.Icon = rulesetInfo.CreateIcon();
+            var r = rulesets.GetRuleset(rulesetInfo.ShortName);
+            difficultyIcon.Icon = r != null ? r.CreateIcon() : rulesetInfo.CreateIcon();
             currentRulesetShortName = rulesetInfo.ShortName;
         }
 

@@ -430,6 +430,7 @@ namespace osu.Game.Screens.Select
             {
                 genre.Data = ("-", null);
                 language.Data = ("-", null);
+                failRetryDisplay.Data = APIFailTimes.Empty;
             }
             else
             {
@@ -446,7 +447,7 @@ namespace osu.Game.Screens.Select
                     userRatingDisplay.Data = onlineBeatmapSet.Ratings;
                     ratingSpreadDisplay.Data = onlineBeatmapSet.Ratings;
                     successRateDisplay.Data = (onlineBeatmap.PassCount, onlineBeatmap.PlayCount);
-                    failRetryDisplay.Data = onlineBeatmap.FailTimes ?? new APIFailTimes();
+                    failRetryDisplay.Data = onlineBeatmap.FailTimes ?? APIFailTimes.Empty;
                 }
             }
 

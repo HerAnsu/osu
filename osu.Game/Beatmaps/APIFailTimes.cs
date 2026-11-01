@@ -11,6 +11,7 @@ namespace osu.Game.Beatmaps
     /// </summary>
     public class APIFailTimes
     {
+        public static readonly APIFailTimes Empty = new APIFailTimes();
         /// <summary>
         /// Points of failure on a relative time scale (usually 0..100).
         /// </summary>
