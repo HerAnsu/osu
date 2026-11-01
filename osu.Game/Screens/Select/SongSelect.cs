@@ -918,21 +918,27 @@ namespace osu.Game.Screens.Select
             }
         }
 
-        private void updateBackgroundDim() => ApplyToBackground(backgroundModeBeatmap =>
+        private void updateBackgroundDim()
         {
-            backgroundModeBeatmap.Beatmap = Beatmap.Value;
-            backgroundModeBeatmap.IgnoreUserSettings.Value = true;
+            if (!this.IsCurrentScreen())
+                return;
 
-            backgroundModeBeatmap.DimWhenUserSettingsIgnored.Value = 0.1f;
+            ApplyToBackground(backgroundModeBeatmap =>
+            {
+                backgroundModeBeatmap.Beatmap = Beatmap.Value;
+                backgroundModeBeatmap.IgnoreUserSettings.Value = true;
 
-            // Required to undo results screen dimming the background.
-            // Probably needs more thought because this needs to be in every `ApplyToBackground` currently to restore sane defaults.
-            if (backgroundModeBeatmap.Colour != Color4.White)
-                backgroundModeBeatmap.FadeColour(Color4.White, 250);
+                backgroundModeBeatmap.DimWhenUserSettingsIgnored.Value = 0.1f;
 
-            bool backgroundRevealActive = revealBackgroundDelegate?.State == ScheduledDelegate.RunState.Running || revealBackgroundDelegate?.State == ScheduledDelegate.RunState.Complete;
-            backgroundModeBeatmap.BlurAmount.Value = configBackgroundBlur.Value && !backgroundRevealActive ? 20 : 0f;
-        });
+                // Required to undo results screen dimming the background.
+                // Probably needs more thought because this needs to be in every `ApplyToBackground` currently to restore sane defaults.
+                if (backgroundModeBeatmap.Colour != Color4.White)
+                    backgroundModeBeatmap.FadeColour(Color4.White, 250);
+
+                bool backgroundRevealActive = revealBackgroundDelegate?.State == ScheduledDelegate.RunState.Running || revealBackgroundDelegate?.State == ScheduledDelegate.RunState.Complete;
+                backgroundModeBeatmap.BlurAmount.Value = configBackgroundBlur.Value && !backgroundRevealActive ? 20 : 0f;
+            });
+        }
 
         #endregion
 
@@ -1033,6 +1039,9 @@ namespace osu.Game.Screens.Select
 
         protected override bool OnMouseDown(MouseDownEvent e)
         {
+            if (!this.IsCurrentScreen())
+                return base.OnMouseDown(e);
+
             var containingInputManager = GetContainingInputManager();
 
             // I don't know why this works, but it does.
@@ -1073,7 +1082,8 @@ namespace osu.Game.Screens.Select
 
         protected override void OnMouseUp(MouseUpEvent e)
         {
-            restoreBackground();
+            if (this.IsCurrentScreen())
+                restoreBackground();
             base.OnMouseUp(e);
         }
 
@@ -1098,7 +1108,8 @@ namespace osu.Game.Screens.Select
             revealBackgroundDelegate.Cancel();
             revealBackgroundDelegate = null;
 
-            updateBackgroundDim();
+            if (this.IsCurrentScreen())
+                updateBackgroundDim();
         }
 
         #endregion

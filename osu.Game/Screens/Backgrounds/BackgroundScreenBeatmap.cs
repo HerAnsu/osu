@@ -113,7 +113,9 @@ namespace osu.Game.Screens.Backgrounds
                     LoadComponentAsync(new BeatmapBackground(beatmap, cancellationToken: cancellationSource.Token), switchBackground, cancellationSource.Token);
                 }
 
-                if (ThreadSafety.IsUpdateThread)
+                if (!IsLoaded)
+                    Schedule(triggerLoad);
+                else if (ThreadSafety.IsUpdateThread)
                     triggerLoad();
                 else
                     Schedule(triggerLoad);

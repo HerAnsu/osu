@@ -261,14 +261,17 @@ namespace osu.Game.Beatmaps
             {
                 if (!backgroundStoragePathResolved)
                 {
-                    string hash = BackgroundFileHash;
-                    if (!string.IsNullOrEmpty(hash))
-                        backgroundStoragePath = ModelExtensions.GetStoragePathFromHash(hash);
+                    if (!string.IsNullOrEmpty(Metadata?.BackgroundFile))
+                    {
+                        string hash = BackgroundFileHash;
+                        if (!string.IsNullOrEmpty(hash) && hash.Length >= 32)
+                            backgroundStoragePath = ModelExtensions.GetStoragePathFromHash(hash);
+                        else
+                            backgroundStoragePath = BeatmapSetInfo.GetPathForFile(Metadata.BackgroundFile);
+                    }
                     else
                     {
-                        backgroundStoragePath = !string.IsNullOrEmpty(Metadata?.BackgroundFile)
-                            ? BeatmapSetInfo.GetPathForFile(Metadata.BackgroundFile)
-                            : null;
+                        backgroundStoragePath = null;
                     }
 
                     backgroundStoragePathResolved = true;
@@ -292,14 +295,17 @@ namespace osu.Game.Beatmaps
             {
                 if (!beatmapFileStorePathResolved)
                 {
-                    string hash = BeatmapInfo.File?.File?.Hash;
-                    if (!string.IsNullOrEmpty(hash))
-                        beatmapFileStorePath = ModelExtensions.GetStoragePathFromHash(hash);
+                    if (BeatmapInfo.Path != null)
+                    {
+                        string hash = BeatmapInfo.File?.File?.Hash;
+                        if (!string.IsNullOrEmpty(hash) && hash.Length >= 32)
+                            beatmapFileStorePath = ModelExtensions.GetStoragePathFromHash(hash);
+                        else
+                            beatmapFileStorePath = BeatmapSetInfo.GetPathForFile(BeatmapInfo.Path);
+                    }
                     else
                     {
-                        beatmapFileStorePath = BeatmapInfo.Path != null
-                            ? BeatmapSetInfo.GetPathForFile(BeatmapInfo.Path)
-                            : null;
+                        beatmapFileStorePath = null;
                     }
 
                     beatmapFileStorePathResolved = true;
@@ -494,7 +500,7 @@ namespace osu.Game.Beatmaps
                 try
                 {
                     string fileStorePath = getBackgroundStoragePath();
-                    if (fileStorePath == null)
+                    if (string.IsNullOrEmpty(fileStorePath))
                         return null;
 
                     var texture = store.Get(fileStorePath);
@@ -522,7 +528,7 @@ namespace osu.Game.Beatmaps
                 try
                 {
                     string fileStorePath = getBackgroundStoragePath();
-                    if (fileStorePath == null)
+                    if (string.IsNullOrEmpty(fileStorePath))
                         return null;
 
                     var texture = await store.GetAsync(fileStorePath, cancellationToken: cancellationToken).ConfigureAwait(false);

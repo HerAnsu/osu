@@ -188,11 +188,8 @@ namespace osu.Game.Screens
         /// <param name="action">The operation to perform.</param>
         public void ApplyToBackground(Action<BackgroundScreen> action)
         {
-            if (backgroundStack == null)
-                throw new InvalidOperationException("Attempted to apply to background without a background stack being available.");
-
-            if (background == null)
-                throw new InvalidOperationException("Attempted to apply to background before screen is pushed.");
+            if (backgroundStack == null || background == null)
+                return;
 
             background.ApplyToBackground(action);
         }

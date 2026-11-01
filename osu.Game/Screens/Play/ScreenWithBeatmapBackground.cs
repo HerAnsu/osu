@@ -14,7 +14,8 @@ namespace osu.Game.Screens.Play
 
         public void ApplyToBackground(Action<BackgroundScreenBeatmap> action)
         {
-            Debug.Assert(this.IsCurrentScreen());
+            if (!this.IsCurrentScreen())
+                return;
 
             base.ApplyToBackground(b => action.Invoke((BackgroundScreenBeatmap)b));
         }
