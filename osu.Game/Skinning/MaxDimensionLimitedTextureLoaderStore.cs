@@ -15,11 +15,15 @@ namespace osu.Game.Skinning
 {
     public class MaxDimensionLimitedTextureLoaderStore : IResourceStore<TextureUpload>
     {
-        private readonly IResourceStore<TextureUpload>? textureStore;
+        public const int DEFAULT_MAX_DIMENSION = 8192;
 
-        public MaxDimensionLimitedTextureLoaderStore(IResourceStore<TextureUpload>? textureStore)
+        private readonly IResourceStore<TextureUpload>? textureStore;
+        private readonly int maxDimension;
+
+        public MaxDimensionLimitedTextureLoaderStore(IResourceStore<TextureUpload>? textureStore, int maxDimension = DEFAULT_MAX_DIMENSION)
         {
             this.textureStore = textureStore;
+            this.maxDimension = maxDimension;
         }
 
         public void Dispose()
@@ -54,22 +58,25 @@ namespace osu.Game.Skinning
 
         private TextureUpload limitTextureUploadSize(TextureUpload textureUpload)
         {
-            // So there's a thing where some users have taken it upon themselves to create skin elements of insane dimensions.
-            // To the point where GPUs cannot load the textures (along with most image editor apps).
-            // To work around this, let's look out for any stupid images and shrink them down into a usable size.
-            const int max_supported_texture_size = 8192;
+            int width = textureUpload.Width;
+            int height = textureUpload.Height;
 
-            if (textureUpload.Height > max_supported_texture_size || textureUpload.Width > max_supported_texture_size)
+            if (width <= 0 || height <= 0)
+                return textureUpload;
+
+            // Constrain oversized images down into a usable size, preserving original aspect ratio proportionally.
+            if (height > maxDimension || width > maxDimension)
             {
-                var image = Image.LoadPixelData(textureUpload.Data, textureUpload.Width, textureUpload.Height);
+                var image = Image.LoadPixelData(textureUpload.Data, width, height);
 
                 // The original texture upload will no longer be returned or used.
                 textureUpload.Dispose();
 
-                image.Mutate(i => i.Resize(new Size(
-                    Math.Min(textureUpload.Width, max_supported_texture_size),
-                    Math.Min(textureUpload.Height, max_supported_texture_size)
-                )));
+                float scale = Math.Min((float)maxDimension / width, (float)maxDimension / height);
+                int targetWidth = Math.Max(1, (int)Math.Round(width * scale));
+                int targetHeight = Math.Max(1, (int)Math.Round(height * scale));
+
+                image.Mutate(i => i.Resize(targetWidth, targetHeight, KnownResamplers.Bicubic));
 
                 return new TextureUpload(image);
             }
