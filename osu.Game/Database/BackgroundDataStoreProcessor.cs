@@ -127,7 +127,7 @@ namespace osu.Game.Database
             foreach (var ruleset in rulesetStore.AvailableRulesets)
             {
                 // beatmap being passed in is arbitrary here. just needs to be non-null.
-                int currentVersion = ruleset.CreateInstance().CreateDifficultyCalculator(gameBeatmap.Value).Version;
+                int currentVersion = (ruleset.GetCachedInstance() ?? ruleset.CreateInstance()).CreateDifficultyCalculator(gameBeatmap.Value).Version;
 
                 if (ruleset.LastAppliedDifficultyVersion < currentVersion)
                 {
@@ -137,13 +137,10 @@ namespace osu.Game.Database
 
                     realmAccess.Write(r =>
                     {
-                        foreach (var b in r.All<BeatmapInfo>())
+                        foreach (var b in r.All<BeatmapInfo>().Filter("Ruleset.ShortName == $0", ruleset.ShortName))
                         {
-                            if (b.Ruleset.ShortName == ruleset.ShortName)
-                            {
-                                b.StarRating = -1;
-                                countReset++;
-                            }
+                            b.StarRating = -1;
+                            countReset++;
                         }
 
                         r.Find<RulesetInfo>(ruleset.ShortName)!.LastAppliedDifficultyVersion = currentVersion;
@@ -186,7 +183,7 @@ namespace osu.Game.Database
             Ruleset getRuleset(RulesetInfo rulesetInfo)
             {
                 if (!rulesetCache.TryGetValue(rulesetInfo.ShortName, out var ruleset))
-                    ruleset = rulesetCache[rulesetInfo.ShortName] = rulesetInfo.CreateInstance();
+                    ruleset = rulesetCache[rulesetInfo.ShortName] = rulesetInfo.GetCachedInstance() ?? rulesetInfo.CreateInstance();
 
                 return ruleset;
             }

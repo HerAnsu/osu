@@ -49,6 +49,14 @@ namespace osu.Game.Collections
             LastModified = DateTimeOffset.UtcNow;
         }
 
+        internal BeatmapCollection(Guid id, string name, DateTimeOffset lastModified)
+            : this()
+        {
+            ID = id;
+            Name = name;
+            LastModified = lastModified;
+        }
+
         [UsedImplicitly]
         private BeatmapCollection()
         {

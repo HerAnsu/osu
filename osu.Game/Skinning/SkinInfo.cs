@@ -71,6 +71,15 @@ namespace osu.Game.Skinning
             ID = Guid.NewGuid();
         }
 
+        internal SkinInfo(Guid id, string name, string creator, string instantiationInfo)
+            : this()
+        {
+            ID = id;
+            Name = name;
+            Creator = creator;
+            InstantiationInfo = instantiationInfo;
+        }
+
         [UsedImplicitly] // Realm
         private SkinInfo()
         {

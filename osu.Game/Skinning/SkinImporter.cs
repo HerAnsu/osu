@@ -36,9 +36,12 @@ namespace osu.Game.Skinning
             modelManager = new ModelManager<SkinInfo>(storage, realm);
         }
 
-        public override IEnumerable<string> HandledExtensions => new[] { ".osk" };
+        private static readonly string[] handled_extensions = [".osk"];
+        private static readonly string[] hashable_file_types = [".ini", ".json"];
 
-        protected override string[] HashableFileTypes => new[] { ".ini", ".json" };
+        public override IEnumerable<string> HandledExtensions => handled_extensions;
+
+        protected override string[] HashableFileTypes => hashable_file_types;
 
         protected override bool ShouldDeleteArchive(string path) => string.Equals(Path.GetExtension(path), @".osk", StringComparison.OrdinalIgnoreCase);
 
@@ -118,15 +121,14 @@ namespace osu.Game.Skinning
             }
 
             // Always rewrite instantiation info (even after parsing in from the skin json) for sanity.
-            model.InstantiationInfo = createInstance(model).GetType().GetInvariantInstantiationInfo();
+            var instance = createInstance(model);
+            model.InstantiationInfo = instance.GetType().GetInvariantInstantiationInfo();
 
-            checkSkinIniMetadata(model, realm);
+            checkSkinIniMetadata(model, realm, instance);
         }
 
-        private void checkSkinIniMetadata(SkinInfo item, Realm realm)
+        private void checkSkinIniMetadata(SkinInfo item, Realm realm, Skin instance)
         {
-            var instance = createInstance(item);
-
             // This function can be run on fresh import or save. The logic here ensures a skin.ini file is in a good state for both operations.
             // `Skin` will parse the skin.ini and populate `Skin.Configuration` during construction above.
             string skinIniSourcedName = instance.Configuration.SkinInfo.Name;
@@ -154,17 +156,20 @@ namespace osu.Game.Skinning
             // Regardless of whether this is an import or not, let's write the skin.ini if non-existing or non-matching.
             // This is (weirdly) done inside ComputeHash to avoid adding a new method to handle this case. After switching to realm it can be moved into another place.
             if (skinIniSourcedName != item.Name)
-                UpdateSkinIniMetadata(item, realm);
+                updateSkinIniMetadata(item, realm, instance);
         }
 
         public void UpdateSkinIniMetadata(SkinInfo item, Realm realm)
         {
-            var existingFile = item.GetFile(@"skin.ini");
-
             // create a working instance of the skin.
             // this implicitly decodes all contents of `skin.ini` into `skin.Configuration` and others.
             // of note, `item` and `skin.Configuration.SkinInfo` are not the same object.
-            var skin = createInstance(item);
+            updateSkinIniMetadata(item, realm, createInstance(item));
+        }
+
+        private void updateSkinIniMetadata(SkinInfo item, Realm realm, Skin skin)
+        {
+            var existingFile = item.GetFile(@"skin.ini");
 
             // `skin.Configuration.SkinInfo` will be in a post-decoding state,
             // which means it will potentially be in a different state than `item`.

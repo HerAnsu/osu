@@ -59,6 +59,16 @@ namespace osu.Game.Beatmaps
             UserSettings = new BeatmapUserSettings();
         }
 
+        internal BeatmapInfo(Guid id, RulesetInfo ruleset, BeatmapDifficulty difficulty, BeatmapMetadata metadata, BeatmapUserSettings userSettings)
+            : this()
+        {
+            ID = id;
+            Ruleset = ruleset;
+            Difficulty = difficulty;
+            Metadata = metadata;
+            UserSettings = userSettings;
+        }
+
         [UsedImplicitly]
         protected BeatmapInfo()
         {

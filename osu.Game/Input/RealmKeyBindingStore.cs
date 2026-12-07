@@ -97,90 +97,164 @@ namespace osu.Game.Input
         {
             realm.Run(r =>
             {
-                using (var transaction = r.BeginWrite())
+                // intentionally flattened to a list rather than querying against the IQueryable, as nullable fields being queried against aren't indexed.
+                // this is much faster as a result.
+                var existingBindings = r.All<RealmKeyBinding>().ToList();
+                var existingLookup = new Dictionary<(string?, int?, int), List<RealmKeyBinding>>(existingBindings.Count);
+
+                for (int i = 0; i < existingBindings.Count; i++)
                 {
-                    // intentionally flattened to a list rather than querying against the IQueryable, as nullable fields being queried against aren't indexed.
-                    // this is much faster as a result.
-                    var existingBindings = r.All<RealmKeyBinding>().ToList();
+                    var binding = existingBindings[i];
+                    var key = (binding.RulesetName, binding.Variant, binding.ActionInt);
 
-                    remediateMisalignedEditorBindings(r, existingBindings);
+                    if (!existingLookup.TryGetValue(key, out var list))
+                        existingLookup[key] = list = new List<RealmKeyBinding>(2);
 
-                    insertDefaults(r, existingBindings, container.DefaultKeyBindings);
+                    list.Add(binding);
+                }
+
+                Transaction? transaction = null;
+
+                void ensureWrite() => transaction ??= r.BeginWrite();
+
+                try
+                {
+                    remediateMisalignedEditorBindings(r, existingBindings, existingLookup, ensureWrite);
+
+                    insertDefaults(r, existingLookup, container.DefaultKeyBindings, ensureWrite);
 
                     foreach (var ruleset in rulesets)
                     {
-                        var instance = ruleset.CreateInstance();
+                        var instance = ruleset.GetCachedInstance() ?? ruleset.CreateInstance();
                         foreach (int variant in instance.AllVariants)
-                            insertDefaults(r, existingBindings, instance.GetDefaultKeyBindings(variant), ruleset.ShortName, variant);
+                            insertDefaults(r, existingLookup, instance.GetDefaultKeyBindings(variant), ensureWrite, ruleset.ShortName, variant);
                     }
 
-                    transaction.Commit();
+                    transaction?.Commit();
+                }
+                finally
+                {
+                    transaction?.Dispose();
                 }
             });
         }
 
-        private void remediateMisalignedEditorBindings(Realm realm, List<RealmKeyBinding> existingBindings)
+        private void remediateMisalignedEditorBindings(Realm realm, List<RealmKeyBinding> existingBindings, Dictionary<(string?, int?, int), List<RealmKeyBinding>> existingLookup, System.Action ensureWrite)
         {
             // Detect historical enum insertion shift where editor actions were offset by +6,
             // or where actions >= 99 have shifted keys (e.g. ActionInt 99 having Ctrl+G, or 105 having Number1,
             // or 118 having Left, or 124 having Space, or 125 having V).
-            bool isShifted = existingBindings.Any(b => string.IsNullOrEmpty(b.RulesetName) && b.Variant == null
-                && ((b.ActionInt == (int)GlobalAction.EditorSeekBackwards && b.KeyCombination.Keys.Contains(InputKey.Space))
-                    || (b.ActionInt == (int)GlobalAction.EditorSeekForwards && b.KeyCombination.Keys.Contains(InputKey.V))
-                    || (b.ActionInt == (int)GlobalAction.EditorToggleAdditionSoftBank && b.KeyCombination.Keys.Contains(InputKey.Z))
-                    || (b.ActionInt == 99 && b.KeyCombination.Keys.Contains(InputKey.G))
-                    || (b.ActionInt == 100 && b.KeyCombination.Keys.Contains(InputKey.Period))
-                    || (b.ActionInt == 101 && b.KeyCombination.Keys.Contains(InputKey.Comma))
-                    || (b.ActionInt == 102 && b.KeyCombination.Keys.Contains(InputKey.M))
-                    || (b.ActionInt == 105 && b.KeyCombination.Keys.Contains(InputKey.Number1))
-                    || (b.ActionInt == 118 && b.KeyCombination.Keys.Contains(InputKey.Left))
-                    || (b.ActionInt == 119 && b.KeyCombination.Keys.Contains(InputKey.Right))
-                    || (b.ActionInt == 124 && b.KeyCombination.Keys.Contains(InputKey.Space))
-                    || (b.ActionInt == 125 && b.KeyCombination.Keys.Contains(InputKey.V))));
+            bool isShifted = false;
+
+            for (int i = 0; i < existingBindings.Count; i++)
+            {
+                var b = existingBindings[i];
+
+                if (!string.IsNullOrEmpty(b.RulesetName) || b.Variant != null)
+                    continue;
+
+                int action = b.ActionInt;
+
+                if (action != (int)GlobalAction.EditorSeekBackwards
+                    && action != (int)GlobalAction.EditorSeekForwards
+                    && action != (int)GlobalAction.EditorToggleAdditionSoftBank
+                    && (action < 99 || action > 125))
+                    continue;
+
+                var keys = b.KeyCombination.Keys;
+
+                if ((action == (int)GlobalAction.EditorSeekBackwards && keys.Contains(InputKey.Space))
+                    || (action == (int)GlobalAction.EditorSeekForwards && keys.Contains(InputKey.V))
+                    || (action == (int)GlobalAction.EditorToggleAdditionSoftBank && keys.Contains(InputKey.Z))
+                    || (action == 99 && keys.Contains(InputKey.G))
+                    || (action == 100 && keys.Contains(InputKey.Period))
+                    || (action == 101 && keys.Contains(InputKey.Comma))
+                    || (action == 102 && keys.Contains(InputKey.M))
+                    || (action == 105 && keys.Contains(InputKey.Number1))
+                    || (action == 118 && keys.Contains(InputKey.Left))
+                    || (action == 119 && keys.Contains(InputKey.Right))
+                    || (action == 124 && keys.Contains(InputKey.Space))
+                    || (action == 125 && keys.Contains(InputKey.V)))
+                {
+                    isShifted = true;
+                    break;
+                }
+            }
 
             if (!isShifted)
                 return;
 
+            ensureWrite();
+
             // When shifted, all editor actions in the shifted range (99 through 126) must be wiped
             // so insertDefaults can repopulate the clean, unshifted defaults identical to the base client.
-            var shiftedBindings = existingBindings.Where(k => string.IsNullOrEmpty(k.RulesetName) && k.Variant == null && k.ActionInt >= 99 && k.ActionInt <= 126).ToArray();
-
-            foreach (var b in shiftedBindings)
+            for (int i = existingBindings.Count - 1; i >= 0; i--)
             {
-                realm.Remove(b);
-                existingBindings.Remove(b);
+                var b = existingBindings[i];
+
+                if (string.IsNullOrEmpty(b.RulesetName) && b.Variant == null && b.ActionInt >= 99 && b.ActionInt <= 126)
+                {
+                    var key = (b.RulesetName, b.Variant, b.ActionInt);
+                    if (existingLookup.TryGetValue(key, out var list))
+                        list.Remove(b);
+
+                    realm.Remove(b);
+                    existingBindings.RemoveAt(i);
+                }
             }
         }
 
-
-        private void insertDefaults(Realm realm, List<RealmKeyBinding> existingBindings, IEnumerable<IKeyBinding> defaults, string? rulesetName = null, int? variant = null)
+        private void insertDefaults(Realm realm, Dictionary<(string?, int?, int), List<RealmKeyBinding>> existingLookup, IEnumerable<IKeyBinding> defaults, System.Action ensureWrite, string? rulesetName = null, int? variant = null)
         {
-            // compare counts in database vs defaults for each action type.
-            foreach (var defaultsForAction in defaults.GroupBy(k => k.Action))
-            {
-                IEnumerable<RealmKeyBinding> existing = existingBindings.Where(k =>
-                    k.RulesetName == rulesetName
-                    && k.Variant == variant
-                    && k.ActionInt == (int)defaultsForAction.Key);
+            var groupedDefaults = new Dictionary<int, List<IKeyBinding>>();
 
-                int defaultsCount = defaultsForAction.Count();
-                int existingCount = existing.Count();
+            foreach (var defaultBinding in defaults)
+            {
+                int actionInt = (int)defaultBinding.Action;
+
+                if (!groupedDefaults.TryGetValue(actionInt, out var list))
+                    groupedDefaults[actionInt] = list = new List<IKeyBinding>(2);
+
+                list.Add(defaultBinding);
+            }
+
+            // compare counts in database vs defaults for each action type.
+            foreach (var (actionInt, defaultsForAction) in groupedDefaults)
+            {
+                var lookupKey = (rulesetName, variant, actionInt);
+                existingLookup.TryGetValue(lookupKey, out var existing);
+
+                int defaultsCount = defaultsForAction.Count;
+                int existingCount = existing?.Count ?? 0;
+
+                if (defaultsCount == existingCount)
+                    continue;
+
+                ensureWrite();
 
                 if (defaultsCount > existingCount)
                 {
+                    if (existing == null)
+                        existingLookup[lookupKey] = existing = new List<RealmKeyBinding>(defaultsCount);
+
                     // insert any defaults which are missing.
-                    realm.Add(defaultsForAction.Skip(existingCount).Select(k => new RealmKeyBinding(k.Action, k.KeyCombination, rulesetName, variant)));
+                    for (int i = existingCount; i < defaultsCount; i++)
+                    {
+                        var k = defaultsForAction[i];
+                        var created = new RealmKeyBinding(k.Action, k.KeyCombination, rulesetName, variant);
+                        realm.Add(created);
+                        existing.Add(created);
+                    }
                 }
-                else if (defaultsCount < existingCount)
+                else
                 {
                     // generally this shouldn't happen, but if the user has more key bindings for an action than we expect,
                     // remove the last entries until the count matches for sanity.
-                    foreach (var k in existing.TakeLast(existingCount - defaultsCount).ToArray())
+                    for (int i = existingCount - 1; i >= defaultsCount; i--)
                     {
+                        var k = existing![i];
                         realm.Remove(k);
-
-                        // Remove from the local flattened/cached list so future lookups don't query now deleted rows.
-                        existingBindings.Remove(k);
+                        existing.RemoveAt(i);
                     }
                 }
             }

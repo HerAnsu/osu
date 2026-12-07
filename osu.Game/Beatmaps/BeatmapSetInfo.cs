@@ -137,6 +137,12 @@ namespace osu.Game.Beatmaps
                 Beatmaps.AddRange(beatmaps);
         }
 
+        internal BeatmapSetInfo(Guid id)
+            : this()
+        {
+            ID = id;
+        }
+
         [UsedImplicitly] // Realm
         private BeatmapSetInfo()
         {

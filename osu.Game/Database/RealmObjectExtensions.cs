@@ -5,9 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Runtime.Serialization;
-using AutoMapper;
-using AutoMapper.Internal;
 using osu.Framework.Logging;
 using osu.Game.Beatmaps;
 using osu.Game.Collections;
@@ -22,168 +19,6 @@ namespace osu.Game.Database
 {
     public static class RealmObjectExtensions
     {
-        private static readonly IMapper write_mapper = new MapperConfiguration(c =>
-        {
-            c.ShouldMapField = _ => false;
-            c.ShouldMapProperty = pi => pi.SetMethod?.IsPublic == true;
-
-            c.CreateMap<BeatmapMetadata, BeatmapMetadata>()
-             .ForMember(s => s.Author, cc => cc.Ignore())
-             .AfterMap((s, d) =>
-             {
-                 copyChangesToRealm(s.Author, d.Author);
-             });
-            c.CreateMap<BeatmapDifficulty, BeatmapDifficulty>();
-            c.CreateMap<RealmUser, RealmUser>();
-            c.CreateMap<RealmFile, RealmFile>();
-            c.CreateMap<RealmNamedFileUsage, RealmNamedFileUsage>();
-            c.CreateMap<BeatmapInfo, BeatmapInfo>()
-             .ForMember(s => s.Ruleset, cc => cc.Ignore())
-             .ForMember(s => s.Metadata, cc => cc.Ignore())
-             .ForMember(s => s.UserSettings, cc => cc.Ignore())
-             .ForMember(s => s.Difficulty, cc => cc.Ignore())
-             .ForMember(s => s.BeatmapSet, cc => cc.Ignore())
-             .AfterMap((s, d) =>
-             {
-                 d.Ruleset = d.Realm!.Find<RulesetInfo>(s.Ruleset.ShortName)!;
-                 copyChangesToRealm(s.Difficulty, d.Difficulty);
-                 copyChangesToRealm(s.Metadata, d.Metadata);
-             });
-            c.CreateMap<BeatmapSetInfo, BeatmapSetInfo>()
-             .ConstructUsing(_ => new BeatmapSetInfo(null))
-             .ForMember(s => s.Beatmaps, cc => cc.Ignore())
-             .AfterMap((s, d) =>
-             {
-                 foreach (var beatmap in s.Beatmaps)
-                 {
-                     // Importantly, search all of realm for the beatmap (not just the set's beatmaps).
-                     // It may have gotten detached, and if that's the case let's use this opportunity to fix
-                     // things up.
-                     var existingBeatmap = d.Realm!.Find<BeatmapInfo>(beatmap.ID);
-
-                     if (existingBeatmap != null)
-                     {
-                         // As above, reattach if it happens to not be in the set's beatmaps.
-                         if (!d.Beatmaps.Contains(existingBeatmap))
-                         {
-                             Debug.Fail("Beatmaps should never become detached under normal circumstances. If this ever triggers, it should be investigated further.");
-                             Logger.Log("WARNING: One of the difficulties in a beatmap was detached from its set. Please save a copy of logs and report this to devs.", LoggingTarget.Database,
-                                 LogLevel.Important);
-                             d.Beatmaps.Add(existingBeatmap);
-                         }
-
-                         copyChangesToRealm(beatmap, existingBeatmap);
-                     }
-                     else
-                     {
-                         var newBeatmap = new BeatmapInfo
-                         {
-                             ID = beatmap.ID,
-                             BeatmapSet = d,
-                             Ruleset = d.Realm.Find<RulesetInfo>(beatmap.Ruleset.ShortName)!
-                         };
-
-                         d.Beatmaps.Add(newBeatmap);
-                         copyChangesToRealm(beatmap, newBeatmap);
-                     }
-                 }
-             });
-
-            c.Internal().ForAllMaps((_, expression) =>
-            {
-                expression.ForAllMembers(m =>
-                {
-                    if (m.DestinationMember.Has<IgnoredAttribute>() || m.DestinationMember.Has<BacklinkAttribute>() || m.DestinationMember.Has<IgnoreDataMemberAttribute>())
-                        m.Ignore();
-                });
-            });
-        }).CreateMapper();
-
-        private static readonly IMapper mapper = new MapperConfiguration(c =>
-        {
-            applyCommonConfiguration(c);
-
-            c.CreateMap<BeatmapSetInfo, BeatmapSetInfo>()
-             .ConstructUsing(_ => new BeatmapSetInfo(null))
-             .MaxDepth(2)
-             .AfterMap((_, d) =>
-             {
-                 foreach (var beatmap in d.Beatmaps)
-                     beatmap.BeatmapSet = d;
-             });
-
-            // This can be further optimised to reduce cyclic retrievals, similar to the optimised set mapper below.
-            // Only hasn't been done yet as we detach at the point of BeatmapInfo less often.
-            c.CreateMap<BeatmapInfo, BeatmapInfo>()
-             .MaxDepth(2)
-             .AfterMap((_, d) =>
-             {
-                 for (int i = 0; i < d.BeatmapSet?.Beatmaps.Count; i++)
-                 {
-                     if (d.BeatmapSet.Beatmaps[i].Equals(d))
-                     {
-                         d.BeatmapSet.Beatmaps[i] = d;
-                         break;
-                     }
-                 }
-             });
-        }).CreateMapper();
-
-        /// <summary>
-        /// A slightly optimised mapper that avoids double-fetches in cyclic reference.
-        /// </summary>
-        private static readonly IMapper beatmap_set_mapper = new MapperConfiguration(c =>
-        {
-            applyCommonConfiguration(c);
-
-            c.CreateMap<BeatmapSetInfo, BeatmapSetInfo>()
-             .ConstructUsing(_ => new BeatmapSetInfo(null))
-             .MaxDepth(2)
-             .ForMember(b => b.Files, cc => cc.Ignore())
-             .AfterMap((_, d) =>
-             {
-                 foreach (var beatmap in d.Beatmaps)
-                     beatmap.BeatmapSet = d;
-             });
-
-            c.CreateMap<BeatmapInfo, BeatmapInfo>()
-             .MaxDepth(1)
-             // This is not required as it will be populated in the `AfterMap` call from the `BeatmapInfo`'s parent.
-             .ForMember(b => b.BeatmapSet, cc => cc.Ignore());
-        }).CreateMapper();
-
-        private static void applyCommonConfiguration(IMapperConfigurationExpression c)
-        {
-            c.ShouldMapField = _ => false;
-
-            // This is specifically to avoid mapping explicit interface implementations.
-            // If we want to limit this further, we can avoid mapping properties with no setter that are not IList<>.
-            // Takes a bit of effort to determine whether this is the case though, see https://stackoverflow.com/questions/951536/how-do-i-tell-whether-a-type-implements-ilist
-            c.ShouldMapProperty = pi => pi.GetMethod?.IsPublic == true;
-
-            c.Internal().ForAllMaps((_, expression) =>
-            {
-                expression.ForAllMembers(m =>
-                {
-                    if (m.DestinationMember.Has<IgnoredAttribute>() || m.DestinationMember.Has<BacklinkAttribute>() || m.DestinationMember.Has<IgnoreDataMemberAttribute>())
-                        m.Ignore();
-                });
-            });
-
-            c.CreateMap<RealmKeyBinding, RealmKeyBinding>();
-            c.CreateMap<BeatmapCollection, BeatmapCollection>();
-            c.CreateMap<BeatmapMetadata, BeatmapMetadata>();
-            c.CreateMap<BeatmapUserSettings, BeatmapUserSettings>();
-            c.CreateMap<BeatmapDifficulty, BeatmapDifficulty>();
-            c.CreateMap<RulesetInfo, RulesetInfo>();
-            c.CreateMap<ScoreInfo, ScoreInfo>();
-            c.CreateMap<RealmUser, RealmUser>();
-            c.CreateMap<RealmFile, RealmFile>();
-            c.CreateMap<RealmNamedFileUsage, RealmNamedFileUsage>();
-            c.CreateMap<RealmOnlineAsset, RealmOnlineAsset>();
-            c.CreateMap<SkinInfo, SkinInfo>();
-        }
-
         /// <summary>
         /// Create a detached copy of the each item in the collection.
         /// </summary>
@@ -219,10 +54,276 @@ namespace osu.Game.Database
             if (!item.IsManaged)
                 return item;
 
-            if (item is BeatmapSetInfo)
-                return beatmap_set_mapper.Map<T>(item);
+            RealmObjectBase detached = item switch
+            {
+                BeatmapSetInfo beatmapSet => detachBeatmapSet(beatmapSet, includeFiles: false, existingBeatmap: null),
+                BeatmapInfo beatmap => detachBeatmap(beatmap, parentSet: null),
+                ScoreInfo score => detachScore(score),
+                SkinInfo skin => detachSkin(skin),
+                BeatmapCollection collection => detachBeatmapCollection(collection),
+                RealmKeyBinding keyBinding => detachKeyBinding(keyBinding),
+                RulesetInfo ruleset => detachRuleset(ruleset),
+                BeatmapMetadata metadata => detachBeatmapMetadata(metadata),
+                BeatmapDifficulty difficulty => detachBeatmapDifficulty(difficulty),
+                BeatmapUserSettings userSettings => detachBeatmapUserSettings(userSettings),
+                RealmUser user => detachRealmUser(user),
+                RealmFile file => detachRealmFile(file),
+                RealmNamedFileUsage fileUsage => detachRealmNamedFileUsage(fileUsage),
+                RealmOnlineAsset onlineAsset => detachRealmOnlineAsset(onlineAsset),
+                _ => throw new NotSupportedException($"Detaching Realm object of type {item.GetType().FullName} is not supported.")
+            };
 
-            return mapper.Map<T>(item);
+            return (T)detached;
+        }
+
+        private static BeatmapSetInfo detachBeatmapSet(BeatmapSetInfo source, bool includeFiles, BeatmapInfo? existingBeatmap)
+        {
+            var detached = new BeatmapSetInfo(source.ID)
+            {
+                OnlineID = source.OnlineID,
+                DateAdded = source.DateAdded,
+                DateSubmitted = source.DateSubmitted,
+                DateRanked = source.DateRanked,
+                StatusInt = source.StatusInt,
+                DeletePending = source.DeletePending,
+                Hash = source.Hash,
+                Protected = source.Protected,
+                OnlineOffset = source.OnlineOffset,
+            };
+
+            var sourceBeatmaps = source.Beatmaps;
+            int beatmapCount = sourceBeatmaps.Count;
+
+            if (detached.Beatmaps is List<BeatmapInfo> detachedBeatmapsList)
+                detachedBeatmapsList.Capacity = beatmapCount;
+
+            for (int i = 0; i < beatmapCount; i++)
+            {
+                var sourceBeatmap = sourceBeatmaps[i];
+
+                if (existingBeatmap != null && sourceBeatmap.ID == existingBeatmap.ID)
+                {
+                    existingBeatmap.BeatmapSet = detached;
+                    detached.Beatmaps.Add(existingBeatmap);
+                }
+                else
+                {
+                    detached.Beatmaps.Add(detachBeatmap(sourceBeatmap, parentSet: detached));
+                }
+            }
+
+            if (includeFiles)
+                copyDetachedFiles(source.Files, detached.Files);
+
+            return detached;
+        }
+
+        private static BeatmapInfo detachBeatmap(BeatmapInfo source, BeatmapSetInfo? parentSet)
+        {
+            var detached = new BeatmapInfo(
+                source.ID,
+                detachRuleset(source.Ruleset),
+                detachBeatmapDifficulty(source.Difficulty),
+                detachBeatmapMetadata(source.Metadata),
+                source.UserSettings != null ? detachBeatmapUserSettings(source.UserSettings) : new BeatmapUserSettings())
+            {
+                DifficultyName = source.DifficultyName,
+                BeatmapSet = parentSet,
+                StatusInt = source.StatusInt,
+                OnlineID = source.OnlineID,
+                Length = source.Length,
+                BPM = source.BPM,
+                Hash = source.Hash,
+                StarRating = source.StarRating,
+                MD5Hash = source.MD5Hash,
+                OnlineMD5Hash = source.OnlineMD5Hash,
+                LastLocalUpdate = source.LastLocalUpdate,
+                LastOnlineUpdate = source.LastOnlineUpdate,
+                Hidden = source.Hidden,
+                EndTimeObjectCount = source.EndTimeObjectCount,
+                TotalObjectCount = source.TotalObjectCount,
+                LastPlayed = source.LastPlayed,
+                BeatDivisor = source.BeatDivisor,
+                EditorTimestamp = source.EditorTimestamp,
+            };
+
+            if (parentSet == null && source.BeatmapSet != null)
+                detached.BeatmapSet = detachBeatmapSet(source.BeatmapSet, includeFiles: true, existingBeatmap: detached);
+
+            return detached;
+        }
+
+        private static ScoreInfo detachScore(ScoreInfo source)
+        {
+            var detached = new ScoreInfo(
+                source.ID,
+                source.BeatmapInfo != null ? detachBeatmap(source.BeatmapInfo, parentSet: null) : null,
+                detachRuleset(source.Ruleset),
+                source.RealmUser != null ? detachRealmUser(source.RealmUser) : new RealmUser())
+            {
+                ClientVersion = source.ClientVersion,
+                BeatmapHash = source.BeatmapHash,
+                Hash = source.Hash,
+                DeletePending = source.DeletePending,
+                TotalScore = source.TotalScore,
+                TotalScoreWithoutMods = source.TotalScoreWithoutMods,
+                TotalScoreVersion = source.TotalScoreVersion,
+                LegacyTotalScore = source.LegacyTotalScore,
+                BackgroundReprocessingFailed = source.BackgroundReprocessingFailed,
+                MaxCombo = source.MaxCombo,
+                Accuracy = source.Accuracy,
+                Date = source.Date,
+                PP = source.PP,
+                OnlineID = source.OnlineID,
+                LegacyOnlineID = source.LegacyOnlineID,
+                ModsJson = source.ModsJson,
+                StatisticsJson = source.StatisticsJson,
+                MaximumStatisticsJson = source.MaximumStatisticsJson,
+                RankInt = source.RankInt,
+                Combo = source.Combo,
+                IsLegacyScore = source.IsLegacyScore,
+            };
+
+            copyDetachedFiles(source.Files, detached.Files);
+
+            var sourcePauses = source.Pauses;
+            int pauseCount = sourcePauses.Count;
+
+            if (pauseCount > 0)
+            {
+                if (detached.Pauses is List<int> detachedPausesList)
+                    detachedPausesList.Capacity = pauseCount;
+
+                for (int i = 0; i < pauseCount; i++)
+                    detached.Pauses.Add(sourcePauses[i]);
+            }
+
+            return detached;
+        }
+
+        private static SkinInfo detachSkin(SkinInfo source)
+        {
+            var detached = new SkinInfo(source.ID, source.Name, source.Creator, source.InstantiationInfo)
+            {
+                Hash = source.Hash,
+                Protected = source.Protected,
+                DeletePending = source.DeletePending,
+            };
+
+            copyDetachedFiles(source.Files, detached.Files);
+
+            return detached;
+        }
+
+        private static BeatmapCollection detachBeatmapCollection(BeatmapCollection source)
+        {
+            var detached = new BeatmapCollection(source.ID, source.Name, source.LastModified);
+
+            var sourceHashes = source.BeatmapMD5Hashes;
+            int hashCount = sourceHashes.Count;
+
+            if (hashCount > 0)
+            {
+                if (detached.BeatmapMD5Hashes is List<string> detachedHashesList)
+                    detachedHashesList.Capacity = hashCount;
+
+                for (int i = 0; i < hashCount; i++)
+                    detached.BeatmapMD5Hashes.Add(sourceHashes[i]);
+            }
+
+            return detached;
+        }
+
+        private static RealmKeyBinding detachKeyBinding(RealmKeyBinding source)
+            => new RealmKeyBinding(source.ID, source.ActionInt, source.KeyCombinationString, source.RulesetName, source.Variant);
+
+        private static RulesetInfo detachRuleset(RulesetInfo source) => new RulesetInfo
+        {
+            ShortName = source.ShortName,
+            OnlineID = source.OnlineID,
+            Name = source.Name,
+            InstantiationInfo = source.InstantiationInfo,
+            LastAppliedDifficultyVersion = source.LastAppliedDifficultyVersion,
+            Available = source.Available,
+        };
+
+        private static BeatmapMetadata detachBeatmapMetadata(BeatmapMetadata source)
+        {
+            var detached = new BeatmapMetadata(source.Author != null ? detachRealmUser(source.Author) : new RealmUser())
+            {
+                Title = source.Title,
+                TitleUnicode = source.TitleUnicode,
+                Artist = source.Artist,
+                ArtistUnicode = source.ArtistUnicode,
+                Source = source.Source,
+                Tags = source.Tags,
+                PreviewTime = source.PreviewTime,
+                AudioFile = source.AudioFile,
+                BackgroundFile = source.BackgroundFile,
+            };
+
+            var sourceTags = source.UserTags;
+            int tagCount = sourceTags.Count;
+
+            if (tagCount > 0)
+            {
+                if (detached.UserTags is List<string> detachedTagsList)
+                    detachedTagsList.Capacity = tagCount;
+
+                for (int i = 0; i < tagCount; i++)
+                    detached.UserTags.Add(sourceTags[i]);
+            }
+
+            return detached;
+        }
+
+        private static BeatmapDifficulty detachBeatmapDifficulty(BeatmapDifficulty source) => new BeatmapDifficulty
+        {
+            DrainRate = source.DrainRate,
+            CircleSize = source.CircleSize,
+            OverallDifficulty = source.OverallDifficulty,
+            ApproachRate = source.ApproachRate,
+            SliderMultiplier = source.SliderMultiplier,
+            SliderTickRate = source.SliderTickRate,
+        };
+
+        private static BeatmapUserSettings detachBeatmapUserSettings(BeatmapUserSettings source) => new BeatmapUserSettings
+        {
+            Offset = source.Offset,
+        };
+
+        private static RealmUser detachRealmUser(RealmUser source) => new RealmUser
+        {
+            OnlineID = source.OnlineID,
+            Username = source.Username,
+            CountryString = source.CountryString,
+        };
+
+        private static RealmFile detachRealmFile(RealmFile source) => new RealmFile
+        {
+            Hash = source.Hash,
+        };
+
+        private static RealmNamedFileUsage detachRealmNamedFileUsage(RealmNamedFileUsage source)
+            => new RealmNamedFileUsage(detachRealmFile(source.File), source.Filename);
+
+        private static RealmOnlineAsset detachRealmOnlineAsset(RealmOnlineAsset source)
+            => new RealmOnlineAsset(detachRealmFile(source.File.File), source.File.Filename)
+            {
+                LastAccessed = source.LastAccessed,
+            };
+
+        private static void copyDetachedFiles(IList<RealmNamedFileUsage> sourceFiles, IList<RealmNamedFileUsage> destinationFiles)
+        {
+            int count = sourceFiles.Count;
+            if (count == 0)
+                return;
+
+            if (destinationFiles is List<RealmNamedFileUsage> list)
+                list.Capacity = count;
+
+            for (int i = 0; i < count; i++)
+                destinationFiles.Add(detachRealmNamedFileUsage(sourceFiles[i]));
         }
 
         /// <summary>
@@ -232,10 +333,112 @@ namespace osu.Game.Database
         /// <param name="source">The detached beatmap to copy from.</param>
         /// <param name="destination">The live beatmap to copy to.</param>
         public static void CopyChangesToRealm(this BeatmapSetInfo source, BeatmapSetInfo destination)
-            => copyChangesToRealm(source, destination);
+        {
+            destination.OnlineID = source.OnlineID;
+            destination.DateAdded = source.DateAdded;
+            destination.DateSubmitted = source.DateSubmitted;
+            destination.DateRanked = source.DateRanked;
+            destination.StatusInt = source.StatusInt;
+            destination.DeletePending = source.DeletePending;
+            destination.Hash = source.Hash;
+            destination.Protected = source.Protected;
+            destination.OnlineOffset = source.OnlineOffset;
 
-        private static void copyChangesToRealm<T>(T source, T destination) where T : RealmObjectBase
-            => write_mapper.Map(source, destination);
+            var realm = destination.Realm!;
+
+            foreach (var beatmap in source.Beatmaps)
+            {
+                // Importantly, search all of realm for the beatmap (not just the set's beatmaps).
+                // It may have gotten detached, and if that's the case let's use this opportunity to fix
+                // things up.
+                var existingBeatmap = realm.Find<BeatmapInfo>(beatmap.ID);
+
+                if (existingBeatmap != null)
+                {
+                    // As above, reattach if it happens to not be in the set's beatmaps.
+                    if (!destination.Beatmaps.Contains(existingBeatmap))
+                    {
+                        Debug.Fail("Beatmaps should never become detached under normal circumstances. If this ever triggers, it should be investigated further.");
+                        Logger.Log("WARNING: One of the difficulties in a beatmap was detached from its set. Please save a copy of logs and report this to devs.", LoggingTarget.Database,
+                            LogLevel.Important);
+                        destination.Beatmaps.Add(existingBeatmap);
+                    }
+
+                    copyBeatmapChangesToRealm(beatmap, existingBeatmap, realm);
+                }
+                else
+                {
+                    var newBeatmap = new BeatmapInfo
+                    {
+                        ID = beatmap.ID,
+                        BeatmapSet = destination,
+                        Ruleset = realm.Find<RulesetInfo>(beatmap.Ruleset.ShortName)!
+                    };
+
+                    destination.Beatmaps.Add(newBeatmap);
+                    copyBeatmapChangesToRealm(beatmap, newBeatmap, realm);
+                }
+            }
+        }
+
+        private static void copyBeatmapChangesToRealm(BeatmapInfo source, BeatmapInfo destination, Realm realm)
+        {
+            destination.DifficultyName = source.DifficultyName;
+            destination.StatusInt = source.StatusInt;
+            destination.OnlineID = source.OnlineID;
+            destination.Length = source.Length;
+            destination.BPM = source.BPM;
+            destination.Hash = source.Hash;
+            destination.StarRating = source.StarRating;
+            destination.MD5Hash = source.MD5Hash;
+            destination.OnlineMD5Hash = source.OnlineMD5Hash;
+            destination.LastLocalUpdate = source.LastLocalUpdate;
+            destination.LastOnlineUpdate = source.LastOnlineUpdate;
+            destination.Hidden = source.Hidden;
+            destination.EndTimeObjectCount = source.EndTimeObjectCount;
+            destination.TotalObjectCount = source.TotalObjectCount;
+            destination.LastPlayed = source.LastPlayed;
+            destination.BeatDivisor = source.BeatDivisor;
+            destination.EditorTimestamp = source.EditorTimestamp;
+
+            if (destination.Ruleset == null || destination.Ruleset.ShortName != source.Ruleset.ShortName)
+                destination.Ruleset = realm.Find<RulesetInfo>(source.Ruleset.ShortName)!;
+
+            copyDifficultyChangesToRealm(source.Difficulty, destination.Difficulty);
+            copyMetadataChangesToRealm(source.Metadata, destination.Metadata);
+        }
+
+        private static void copyDifficultyChangesToRealm(BeatmapDifficulty source, BeatmapDifficulty destination)
+        {
+            destination.DrainRate = source.DrainRate;
+            destination.CircleSize = source.CircleSize;
+            destination.OverallDifficulty = source.OverallDifficulty;
+            destination.ApproachRate = source.ApproachRate;
+            destination.SliderMultiplier = source.SliderMultiplier;
+            destination.SliderTickRate = source.SliderTickRate;
+        }
+
+        private static void copyMetadataChangesToRealm(BeatmapMetadata source, BeatmapMetadata destination)
+        {
+            destination.Title = source.Title;
+            destination.TitleUnicode = source.TitleUnicode;
+            destination.Artist = source.Artist;
+            destination.ArtistUnicode = source.ArtistUnicode;
+            destination.Source = source.Source;
+            destination.Tags = source.Tags;
+            destination.PreviewTime = source.PreviewTime;
+            destination.AudioFile = source.AudioFile;
+            destination.BackgroundFile = source.BackgroundFile;
+
+            copyUserChangesToRealm(source.Author, destination.Author);
+        }
+
+        private static void copyUserChangesToRealm(RealmUser source, RealmUser destination)
+        {
+            destination.OnlineID = source.OnlineID;
+            destination.Username = source.Username;
+            destination.CountryString = source.CountryString;
+        }
 
         public static List<Live<T>> ToLiveUnmanaged<T>(this IEnumerable<T> realmList)
             where T : RealmObject, IHasGuidPrimaryKey

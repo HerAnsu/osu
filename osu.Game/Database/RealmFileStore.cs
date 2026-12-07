@@ -4,6 +4,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using osu.Framework.Extensions;
 using osu.Framework.IO.Stores;
 using osu.Framework.Logging;
@@ -48,9 +49,10 @@ namespace osu.Game.Database
             var existing = realm.Find<RealmFile>(hash);
 
             var file = existing ?? new RealmFile { Hash = hash };
+            string storagePath = file.GetStoragePath();
 
-            if (!checkFileExistsAndMatchesHash(file))
-                copyToStore(file, data, preferHardLinks);
+            if (!checkFileExistsAndMatchesHash(file, storagePath))
+                copyToStore(storagePath, data, preferHardLinks);
 
             if (addToRealm && !file.IsManaged)
                 realm.Add(file);
@@ -58,64 +60,67 @@ namespace osu.Game.Database
             return file;
         }
 
-        private void copyToStore(RealmFile file, Stream data, bool preferHardLinks)
+        private void copyToStore(string storagePath, Stream data, bool preferHardLinks)
         {
             if (data is FileStream fs && preferHardLinks)
             {
                 // attempt to do a fast hard link rather than copy.
-                if (HardLinkHelper.TryCreateHardLink(Storage.GetFullPath(file.GetStoragePath(), true), fs.Name))
+                if (HardLinkHelper.TryCreateHardLink(Storage.GetFullPath(storagePath, true), fs.Name))
                     return;
             }
 
             data.Seek(0, SeekOrigin.Begin);
 
-            using (var output = Storage.CreateFileSafely(file.GetStoragePath()))
+            using (var output = Storage.CreateFileSafely(storagePath))
                 data.CopyTo(output);
 
             data.Seek(0, SeekOrigin.Begin);
         }
 
-        private bool checkFileExistsAndMatchesHash(RealmFile file)
+        private bool checkFileExistsAndMatchesHash(RealmFile file, string storagePath)
         {
-            string path = file.GetStoragePath();
-
             // we may be re-adding a file to fix missing store entries.
-            if (!Storage.Exists(path))
+            if (!Storage.Exists(storagePath))
                 return false;
 
             // even if the file already exists, check the existing checksum for safety.
-            using (var stream = Storage.GetStream(path))
+            using (var stream = Storage.GetStream(storagePath))
                 return stream.ComputeSHA2Hash() == file.Hash;
         }
 
-        public void Cleanup()
+        public void Cleanup() => realm.Run(Cleanup);
+
+        internal void Cleanup(Realm r)
         {
             Logger.Log(@"Beginning realm file store cleanup");
 
             int totalFiles = 0;
             int removedFiles = 0;
 
-            // can potentially be run asynchronously, although we will need to consider operation order for disk deletion vs realm removal.
-            realm.Write(r =>
+            if (r.All<RealmFile>().Filter(@$"{nameof(RealmFile.Usages)}.@count = 0").Any())
             {
-                foreach (var file in r.All<RealmFile>().Filter(@$"{nameof(RealmFile.Usages)}.@count = 0"))
+                // can potentially be run asynchronously, although we will need to consider operation order for disk deletion vs realm removal.
+                r.Write(writeRealm =>
                 {
-                    totalFiles++;
-
-                    Debug.Assert(file.BacklinksCount == 0);
-
-                    try
+                    foreach (var file in writeRealm.All<RealmFile>().Filter(@$"{nameof(RealmFile.Usages)}.@count = 0"))
                     {
-                        removedFiles++;
-                        Storage.Delete(file.GetStoragePath());
-                        r.Remove(file);
+                        totalFiles++;
+
+                        Debug.Assert(file.BacklinksCount == 0);
+
+                        try
+                        {
+                            removedFiles++;
+                            Storage.Delete(file.GetStoragePath());
+                            writeRealm.Remove(file);
+                        }
+                        catch (Exception e)
+                        {
+                            Logger.Error(e, $@"Could not delete databased file {file.Hash}");
+                        }
                     }
-                    catch (Exception e)
-                    {
-                        Logger.Error(e, $@"Could not delete databased file {file.Hash}");
-                    }
-                }
-            });
+                });
+            }
 
             Logger.Log($@"Finished realm file store cleanup ({removedFiles} of {totalFiles} deleted)");
         }

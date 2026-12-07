@@ -168,6 +168,15 @@ namespace osu.Game.Scoring
             ID = Guid.NewGuid();
         }
 
+        internal ScoreInfo(Guid id, BeatmapInfo? beatmap, RulesetInfo ruleset, RealmUser realmUser)
+            : this()
+        {
+            ID = id;
+            BeatmapInfo = beatmap;
+            Ruleset = ruleset;
+            RealmUser = realmUser;
+        }
+
         [UsedImplicitly] // Realm
         protected ScoreInfo()
         {

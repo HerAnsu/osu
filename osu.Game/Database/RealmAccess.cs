@@ -155,6 +155,32 @@ namespace osu.Game.Database
 
         private static readonly GlobalStatistic<int> total_writes_async = GlobalStatistics.Get<int>(@"Realm", @"Writes (Async)");
 
+        private static readonly string fallback_pipe_path = createFallbackPipePath();
+
+        private static string createFallbackPipePath()
+        {
+            string tempPathLocation = Path.Combine(Path.GetTempPath(), @"lazer");
+            if (!Directory.Exists(tempPathLocation))
+                Directory.CreateDirectory(tempPathLocation);
+            return tempPathLocation;
+        }
+
+        private RealmConfiguration? cachedDefaultConfiguration;
+
+        [ThreadStatic]
+        private static (RealmAccess? Access, Realm? Instance) active_thread_realm;
+
+        internal Realm? ActiveThreadRealm
+        {
+            get
+            {
+                var active = active_thread_realm;
+                return ReferenceEquals(active.Access, this) && active.Instance is { IsClosed: false } instance ? instance : null;
+            }
+        }
+
+        internal void IncrementAsyncReadCount() => total_reads_async.Value++;
+
         private Realm? updateRealm;
 
         /// <summary>
@@ -392,48 +418,58 @@ namespace osu.Game.Database
         {
             try
             {
-                using (var transaction = realm.BeginWrite())
+                var onlineAssetAccessCutoff = DateTimeOffset.Now.AddMonths(-1);
+
+                bool hasPendingDeletes = realm.All<ScoreInfo>().Any(s => s.DeletePending)
+                                         || realm.All<BeatmapSetInfo>().Any(s => s.DeletePending)
+                                         || realm.All<SkinInfo>().Any(s => s.DeletePending)
+                                         || realm.All<ModPreset>().Any(s => s.DeletePending)
+                                         || realm.All<RealmOnlineAsset>().Any(a => a.LastAccessed < onlineAssetAccessCutoff);
+
+                if (hasPendingDeletes)
                 {
-                    var pendingDeleteScores = realm.All<ScoreInfo>().Where(s => s.DeletePending);
-
-                    foreach (var score in pendingDeleteScores)
-                        realm.Remove(score);
-
-                    var pendingDeleteSets = realm.All<BeatmapSetInfo>().Where(s => s.DeletePending);
-
-                    foreach (var beatmapSet in pendingDeleteSets)
+                    using (var transaction = realm.BeginWrite())
                     {
-                        foreach (var beatmap in beatmapSet.Beatmaps)
+                        var pendingDeleteScores = realm.All<ScoreInfo>().Where(s => s.DeletePending);
+
+                        foreach (var score in pendingDeleteScores)
+                            realm.Remove(score);
+
+                        var pendingDeleteSets = realm.All<BeatmapSetInfo>().Where(s => s.DeletePending);
+
+                        foreach (var beatmapSet in pendingDeleteSets)
                         {
-                            realm.Remove(beatmap.Metadata);
-                            realm.Remove(beatmap);
+                            foreach (var beatmap in beatmapSet.Beatmaps)
+                            {
+                                realm.Remove(beatmap.Metadata);
+                                realm.Remove(beatmap);
+                            }
+
+                            realm.Remove(beatmapSet);
                         }
 
-                        realm.Remove(beatmapSet);
+                        var pendingDeleteSkins = realm.All<SkinInfo>().Where(s => s.DeletePending);
+
+                        foreach (var s in pendingDeleteSkins)
+                            realm.Remove(s);
+
+                        var pendingDeletePresets = realm.All<ModPreset>().Where(s => s.DeletePending);
+
+                        foreach (var s in pendingDeletePresets)
+                            realm.Remove(s);
+
+                        var pendingDeleteOnlineAssets = realm.All<RealmOnlineAsset>().Where(a => a.LastAccessed < onlineAssetAccessCutoff);
+
+                        foreach (var a in pendingDeleteOnlineAssets)
+                            realm.Remove(a);
+
+                        transaction.Commit();
                     }
-
-                    var pendingDeleteSkins = realm.All<SkinInfo>().Where(s => s.DeletePending);
-
-                    foreach (var s in pendingDeleteSkins)
-                        realm.Remove(s);
-
-                    var pendingDeletePresets = realm.All<ModPreset>().Where(s => s.DeletePending);
-
-                    foreach (var s in pendingDeletePresets)
-                        realm.Remove(s);
-
-                    var onlineAssetAccessCutoff = DateTimeOffset.Now.AddMonths(-1);
-                    var pendingDeleteOnlineAssets = realm.All<RealmOnlineAsset>().Where(a => a.LastAccessed < onlineAssetAccessCutoff);
-
-                    foreach (var a in pendingDeleteOnlineAssets)
-                        realm.Remove(a);
-
-                    transaction.Commit();
                 }
 
                 // clean up files after dropping any pending deletions.
                 // in the future we may want to only do this when the game is idle, rather than on every startup.
-                new RealmFileStore(this, storage).Cleanup();
+                new RealmFileStore(this, storage).Cleanup(realm);
             }
             catch (Exception e)
             {
@@ -461,8 +497,24 @@ namespace osu.Game.Database
             }
 
             total_reads_async.Value++;
+
+            var active = active_thread_realm;
+            if (ReferenceEquals(active.Access, this) && active.Instance is { IsClosed: false } existingRealm)
+                return action(existingRealm);
+
             using (var realm = getRealmInstance())
-                return action(realm);
+            {
+                active_thread_realm = (this, realm);
+
+                try
+                {
+                    return action(realm);
+                }
+                finally
+                {
+                    active_thread_realm = active;
+                }
+            }
         }
 
         /// <summary>
@@ -475,12 +527,30 @@ namespace osu.Game.Database
             {
                 total_reads_update.Value++;
                 action(Realm);
+                return;
             }
-            else
+
+            total_reads_async.Value++;
+
+            var active = active_thread_realm;
+            if (ReferenceEquals(active.Access, this) && active.Instance is { IsClosed: false } existingRealm)
             {
-                total_reads_async.Value++;
-                using (var realm = getRealmInstance())
+                action(existingRealm);
+                return;
+            }
+
+            using (var realm = getRealmInstance())
+            {
+                active_thread_realm = (this, realm);
+
+                try
+                {
                     action(realm);
+                }
+                finally
+                {
+                    active_thread_realm = active;
+                }
             }
         }
 
@@ -519,12 +589,25 @@ namespace osu.Game.Database
                 total_writes_update.Value++;
                 return Realm.Write(action);
             }
-            else
-            {
-                total_writes_async.Value++;
 
-                using (var realm = getRealmInstance())
+            total_writes_async.Value++;
+
+            var active = active_thread_realm;
+            if (ReferenceEquals(active.Access, this) && active.Instance is { IsClosed: false } existingRealm)
+                return existingRealm.Write(action);
+
+            using (var realm = getRealmInstance())
+            {
+                active_thread_realm = (this, realm);
+
+                try
+                {
                     return realm.Write(action);
+                }
+                finally
+                {
+                    active_thread_realm = active;
+                }
             }
         }
 
@@ -538,13 +621,30 @@ namespace osu.Game.Database
             {
                 total_writes_update.Value++;
                 Realm.Write(action);
+                return;
             }
-            else
-            {
-                total_writes_async.Value++;
 
-                using (var realm = getRealmInstance())
+            total_writes_async.Value++;
+
+            var active = active_thread_realm;
+            if (ReferenceEquals(active.Access, this) && active.Instance is { IsClosed: false } existingRealm)
+            {
+                existingRealm.Write(action);
+                return;
+            }
+
+            using (var realm = getRealmInstance())
+            {
+                active_thread_realm = (this, realm);
+
+                try
+                {
                     realm.Write(action);
+                }
+                finally
+                {
+                    active_thread_realm = active;
+                }
             }
         }
 
@@ -813,17 +913,25 @@ namespace osu.Game.Database
 
         private RealmConfiguration getConfiguration(string? filename = null)
         {
-            // This is currently the only usage of temporary files at the osu! side.
-            // If we use the temporary folder in more situations in the future, this should be moved to a higher level (helper method or OsuGameBase).
-            string tempPathLocation = Path.Combine(Path.GetTempPath(), @"lazer");
-            if (!Directory.Exists(tempPathLocation))
-                Directory.CreateDirectory(tempPathLocation);
+            if (filename == null)
+            {
+                var cached = cachedDefaultConfiguration;
+                if (cached != null)
+                    return cached;
 
-            return new RealmConfiguration(storage.GetFullPath(filename ?? Filename, true))
+                return cachedDefaultConfiguration = new RealmConfiguration(storage.GetFullPath(Filename, true))
+                {
+                    SchemaVersion = schema_version,
+                    MigrationCallback = onMigration,
+                    FallbackPipePath = fallback_pipe_path,
+                };
+            }
+
+            return new RealmConfiguration(storage.GetFullPath(filename, true))
             {
                 SchemaVersion = schema_version,
                 MigrationCallback = onMigration,
-                FallbackPipePath = tempPathLocation,
+                FallbackPipePath = fallback_pipe_path,
             };
         }
 
@@ -1470,6 +1578,9 @@ namespace osu.Game.Database
 
             void restoreOperation()
             {
+                // Invalidate cached configuration in case storage was migrated to a new path during the blocking section.
+                cachedDefaultConfiguration = null;
+
                 // Release of lock needs to happen here rather than on the update thread, as there may be another
                 // operation already blocking the update thread waiting for the blocking operation to complete.
                 Logger.Log(@"Restoring realm operations.", LoggingTarget.Database);

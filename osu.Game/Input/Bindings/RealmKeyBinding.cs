@@ -58,6 +58,16 @@ namespace osu.Game.Input.Bindings
             ID = Guid.NewGuid();
         }
 
+        internal RealmKeyBinding(Guid id, int actionInt, string keyCombinationString, string? rulesetName, int? variant)
+            : this()
+        {
+            ID = id;
+            ActionInt = actionInt;
+            KeyCombinationString = keyCombinationString;
+            RulesetName = rulesetName;
+            Variant = variant;
+        }
+
         [UsedImplicitly] // Realm
         private RealmKeyBinding()
         {
@@ -69,11 +79,11 @@ namespace osu.Game.Input.Bindings
                 return (GlobalAction)ActionInt;
 
             var ruleset = rulesets.GetRuleset(RulesetName);
-            var actionType = ruleset!.CreateInstance()
-                                     .GetDefaultKeyBindings(Variant ?? 0)
-                                     .First() // let's just assume nobody does something stupid like mix multiple types...
-                                     .Action
-                                     .GetType();
+            var rulesetInstance = ruleset!.GetCachedInstance() ?? ruleset.CreateInstance();
+            var actionType = rulesetInstance.GetDefaultKeyBindings(Variant ?? 0)
+                                            .First() // let's just assume nobody does something stupid like mix multiple types...
+                                            .Action
+                                            .GetType();
 
             return Enum.ToObject(actionType, ActionInt);
         }

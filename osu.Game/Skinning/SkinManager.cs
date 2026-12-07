@@ -26,6 +26,7 @@ using osu.Game.Database;
 using osu.Game.IO;
 using osu.Game.Overlays.Notifications;
 using osu.Game.Utils;
+using Realms;
 
 namespace osu.Game.Skinning
 {
@@ -112,12 +113,26 @@ namespace osu.Game.Skinning
             };
 
             // Ensure the default entries are present.
-            realm.Write(r =>
+            realm.Run(r =>
             {
-                foreach (var skin in defaultSkins)
+                Transaction transaction = null;
+
+                try
                 {
-                    if (r.Find<SkinInfo>(skin.SkinInfo.ID) == null)
-                        r.Add(skin.SkinInfo.Value);
+                    foreach (var skin in defaultSkins)
+                    {
+                        if (r.Find<SkinInfo>(skin.SkinInfo.ID) == null)
+                        {
+                            transaction ??= r.BeginWrite();
+                            r.Add(skin.SkinInfo.Value);
+                        }
+                    }
+
+                    transaction?.Commit();
+                }
+                finally
+                {
+                    transaction?.Dispose();
                 }
             });
 

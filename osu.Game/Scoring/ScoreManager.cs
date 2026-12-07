@@ -86,7 +86,7 @@ namespace osu.Game.Scoring
 
         private ScoreInfo? getDatabasedScoreInfo(IScoreInfo originalScoreInfo)
         {
-            ScoreInfo? databasedScoreInfo = null;
+            string? hash = null;
 
             if (originalScoreInfo is ScoreInfo scoreInfo)
             {
@@ -94,14 +94,27 @@ namespace osu.Game.Scoring
                     return scoreInfo.Detach();
 
                 if (!string.IsNullOrEmpty(scoreInfo.Hash))
-                    databasedScoreInfo = Query(s => s.Hash == scoreInfo.Hash);
+                    hash = scoreInfo.Hash;
             }
 
-            if (originalScoreInfo.OnlineID > 0)
-                databasedScoreInfo ??= Query(s => s.OnlineID == originalScoreInfo.OnlineID);
+            long onlineId = originalScoreInfo.OnlineID;
+            long legacyOnlineId = originalScoreInfo.LegacyOnlineID;
 
-            if (originalScoreInfo.LegacyOnlineID > 0)
-                databasedScoreInfo ??= Query(s => s.LegacyOnlineID == originalScoreInfo.LegacyOnlineID);
+            ScoreInfo? databasedScoreInfo = Realm.Run(r =>
+            {
+                ScoreInfo? found = null;
+
+                if (hash != null)
+                    found = r.All<ScoreInfo>().FirstOrDefault(s => s.Hash == hash);
+
+                if (found == null && onlineId > 0)
+                    found = r.All<ScoreInfo>().FirstOrDefault(s => s.OnlineID == onlineId);
+
+                if (found == null && legacyOnlineId > 0)
+                    found = r.All<ScoreInfo>().FirstOrDefault(s => s.LegacyOnlineID == legacyOnlineId);
+
+                return found?.Detach();
+            });
 
             if (databasedScoreInfo == null)
             {

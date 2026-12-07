@@ -30,9 +30,12 @@ namespace osu.Game.Beatmaps
     /// </summary>
     public class BeatmapImporter : RealmArchiveModelImporter<BeatmapSetInfo>
     {
-        public override IEnumerable<string> HandledExtensions => new[] { ".osz", ".olz" };
+        private static readonly string[] handled_extensions = [".osz", ".olz"];
+        private static readonly string[] hashable_file_types = [".osu"];
 
-        protected override string[] HashableFileTypes => new[] { ".osu" };
+        public override IEnumerable<string> HandledExtensions => handled_extensions;
+
+        protected override string[] HashableFileTypes => hashable_file_types;
 
         public ProcessBeatmapDelegate? ProcessBeatmap { private get; set; }
 
@@ -239,23 +242,38 @@ namespace osu.Game.Beatmaps
 
         private void validateOnlineIds(BeatmapSetInfo beatmapSet, Realm realm)
         {
-            var beatmapIds = beatmapSet.Beatmaps.Where(b => b.OnlineID > 0).Select(b => b.OnlineID).ToList();
+            var seenIds = new HashSet<int>();
 
-            // ensure all IDs are unique
-            if (beatmapIds.GroupBy(b => b).Any(g => g.Count() > 1))
+            foreach (var beatmap in beatmapSet.Beatmaps)
             {
-                LogForModel(beatmapSet, "Found non-unique IDs, resetting...");
-                resetIds();
-                return;
+                if (beatmap.OnlineID <= 0)
+                    continue;
+
+                // ensure all IDs are unique
+                if (!seenIds.Add(beatmap.OnlineID))
+                {
+                    LogForModel(beatmapSet, "Found non-unique IDs, resetting...");
+                    resetIds();
+                    return;
+                }
             }
 
+            if (seenIds.Count == 0)
+                return;
+
             // find any existing beatmaps in the database that have matching online ids
-            List<BeatmapInfo> existingBeatmaps = new List<BeatmapInfo>();
+            List<BeatmapInfo>? existingBeatmaps = null;
 
-            foreach (int id in beatmapIds)
-                existingBeatmaps.AddRange(realm.All<BeatmapInfo>().Where(b => b.OnlineID == id));
+            foreach (int id in seenIds)
+            {
+                foreach (var match in realm.All<BeatmapInfo>().Where(b => b.OnlineID == id))
+                {
+                    existingBeatmaps ??= new List<BeatmapInfo>();
+                    existingBeatmaps.Add(match);
+                }
+            }
 
-            if (existingBeatmaps.Any())
+            if (existingBeatmaps != null)
             {
                 // reset the import ids (to force a re-fetch) *unless* they match the candidate CheckForExisting set.
                 // we can ignore the case where the new ids are contained by the CheckForExisting set as it will either be used (import skipped) or deleted.
@@ -282,14 +300,42 @@ namespace osu.Game.Beatmaps
 
         protected override bool CanReuseExisting(BeatmapSetInfo existing, BeatmapSetInfo import)
         {
+            // force re-import if we are not in a sane state.
+            if (existing.OnlineID != import.OnlineID)
+                return false;
+
+            int count = existing.Beatmaps.Count;
+            if (count != import.Beatmaps.Count)
+                return false;
+
             if (!base.CanReuseExisting(existing, import))
                 return false;
 
-            var existingIds = existing.Beatmaps.Select(b => b.OnlineID).Order();
-            var importIds = import.Beatmaps.Select(b => b.OnlineID).Order();
+            if (count == 0)
+                return true;
 
-            // force re-import if we are not in a sane state.
-            return existing.OnlineID == import.OnlineID && existingIds.SequenceEqual(importIds);
+            if (count == 1)
+                return existing.Beatmaps[0].OnlineID == import.Beatmaps[0].OnlineID;
+
+            int[] existingIds = new int[count];
+            int[] importIds = new int[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                existingIds[i] = existing.Beatmaps[i].OnlineID;
+                importIds[i] = import.Beatmaps[i].OnlineID;
+            }
+
+            Array.Sort(existingIds);
+            Array.Sort(importIds);
+
+            for (int i = 0; i < count; i++)
+            {
+                if (existingIds[i] != importIds[i])
+                    return false;
+            }
+
+            return true;
         }
 
         protected override void UndeleteForReuse(BeatmapSetInfo existing)
@@ -366,6 +412,7 @@ namespace osu.Game.Beatmaps
         private List<BeatmapInfo> createBeatmapDifficulties(BeatmapSetInfo beatmapSet, Realm realm)
         {
             var beatmaps = new List<BeatmapInfo>();
+            Dictionary<int, RulesetInfo?>? rulesetCache = null;
 
             // stable appears to ignore `.osu` files which are not placed at the top level of the beatmap archive.
             // the logic that achieves this is very difficult to make sense of, but appears to be located somewhere around
@@ -412,7 +459,11 @@ namespace osu.Game.Beatmaps
                     var decodedInfo = decoded.BeatmapInfo;
                     var decodedDifficulty = decodedInfo.Difficulty;
 
-                    var ruleset = realm.All<RulesetInfo>().FirstOrDefault(r => r.OnlineID == decodedInfo.Ruleset.OnlineID);
+                    int rulesetOnlineId = decodedInfo.Ruleset.OnlineID;
+                    rulesetCache ??= new Dictionary<int, RulesetInfo?>();
+
+                    if (!rulesetCache.TryGetValue(rulesetOnlineId, out var ruleset))
+                        rulesetCache[rulesetOnlineId] = ruleset = realm.All<RulesetInfo>().FirstOrDefault(r => r.OnlineID == rulesetOnlineId);
 
                     if (ruleset?.Available != true)
                     {

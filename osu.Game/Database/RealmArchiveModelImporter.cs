@@ -2,9 +2,11 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Humanizer;
@@ -380,17 +382,32 @@ namespace osu.Game.Database
                     }
                 }
 
-                using (var transaction = realm.BeginWrite())
-                {
-                    // Add all files to realm in one go.
-                    // This is done ahead of the main transaction to ensure we can correctly cleanup the files, even if the import fails.
-                    foreach (var file in files)
-                    {
-                        if (!file.File.IsManaged)
-                            realm.Add(file.File, true);
-                    }
+                bool hasUnmanagedFiles = false;
 
-                    transaction.Commit();
+                for (int i = 0; i < files.Count; i++)
+                {
+                    if (!files[i].File.IsManaged)
+                    {
+                        hasUnmanagedFiles = true;
+                        break;
+                    }
+                }
+
+                if (hasUnmanagedFiles)
+                {
+                    using (var transaction = realm.BeginWrite())
+                    {
+                        // Add all files to realm in one go.
+                        // This is done ahead of the main transaction to ensure we can correctly cleanup the files, even if the import fails.
+                        for (int i = 0; i < files.Count; i++)
+                        {
+                            var file = files[i].File;
+                            if (!file.IsManaged)
+                                realm.Add(file, true);
+                        }
+
+                        transaction.Commit();
+                    }
                 }
 
                 item.Files.AddRange(files);
@@ -484,51 +501,137 @@ namespace osu.Game.Database
         public string ComputeHash(TModel item)
         {
             // for now, concatenate all hashable files in the set to create a unique hash.
-            MemoryStream hashable = new MemoryStream();
+            var matchingFiles = new List<RealmNamedFileUsage>();
 
-            foreach (RealmNamedFileUsage file in item.Files.Where(f => HashableFileTypes.Any(ext => f.Filename.EndsWith(ext, StringComparison.OrdinalIgnoreCase))).OrderBy(f => f.Filename))
+            for (int i = 0; i < item.Files.Count; i++)
             {
-                using (Stream? s = Files.Store.GetStream(file.File.GetStoragePath()))
-                {
-                    s?.CopyTo(hashable);
-                }
+                var file = item.Files[i];
+                if (isHashableFile(file.Filename))
+                    matchingFiles.Add(file);
             }
 
-            if (hashable.Length > 0)
-                return hashable.ComputeSHA2Hash();
+            if (matchingFiles.Count == 0)
+                return item.Hash;
+
+            if (matchingFiles.Count > 1)
+                matchingFiles.Sort((a, b) => Comparer<string>.Default.Compare(a.Filename, b.Filename));
+
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
+            long totalBytes = 0;
+
+            try
+            {
+                for (int i = 0; i < matchingFiles.Count; i++)
+                {
+                    using Stream? s = Files.Store.GetStream(matchingFiles[i].File.GetStoragePath());
+                    if (s == null)
+                        continue;
+
+                    totalBytes += appendStreamToHash(s, hasher, buffer);
+                }
+
+                if (totalBytes > 0)
+                {
+                    Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
+                    hasher.TryGetHashAndReset(hashBytes, out _);
+                    return Convert.ToHexStringLower(hashBytes);
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
 
             return item.Hash;
         }
 
         private string computeHashFast(ArchiveReader reader)
         {
-            MemoryStream hashable = new MemoryStream();
+            var matchingFiles = new List<string>();
 
-            foreach (string? file in reader.Filenames.Where(f => HashableFileTypes.Any(ext => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase))).Order())
+            foreach (string file in reader.Filenames)
             {
-                using (Stream s = reader.GetStream(file))
-                    s.CopyTo(hashable);
+                if (isHashableFile(file))
+                    matchingFiles.Add(file);
             }
 
-            if (hashable.Length > 0)
-                return hashable.ComputeSHA2Hash();
+            if (matchingFiles.Count == 0)
+                return reader.Name.ComputeSHA2Hash();
+
+            if (matchingFiles.Count > 1)
+                matchingFiles.Sort(Comparer<string>.Default);
+
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
+            long totalBytes = 0;
+
+            try
+            {
+                for (int i = 0; i < matchingFiles.Count; i++)
+                {
+                    using Stream s = reader.GetStream(matchingFiles[i]);
+                    totalBytes += appendStreamToHash(s, hasher, buffer);
+                }
+
+                if (totalBytes > 0)
+                {
+                    Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
+                    hasher.TryGetHashAndReset(hashBytes, out _);
+                    return Convert.ToHexStringLower(hashBytes);
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
 
             return reader.Name.ComputeSHA2Hash();
         }
 
+        private bool isHashableFile(string filename)
+        {
+            string[] types = HashableFileTypes;
+
+            for (int i = 0; i < types.Length; i++)
+            {
+                if (filename.EndsWith(types[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static long appendStreamToHash(Stream stream, IncrementalHash hasher, byte[] buffer)
+        {
+            long total = 0;
+            int read;
+
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                hasher.AppendData(buffer, 0, read);
+                total += read;
+            }
+
+            return total;
+        }
+
         private IEnumerable<(string original, string shortened)> getShortenedFilenames(ArchiveReader reader)
         {
-            string prefix = reader.Filenames.GetCommonPrefix();
+            var filenames = reader.Filenames as IReadOnlyList<string> ?? reader.Filenames.ToList();
+
+            string prefix = filenames.GetCommonPrefix();
             if (!(prefix.EndsWith('/') || prefix.EndsWith('\\')))
                 prefix = string.Empty;
 
             // filename lookups on models are case insensitive (see `BeatmapSetInfoExtensions.GetFile()`), but an
             // archive can contain both "audio.mp3" and "Audio.MP3". importing such a pair would result in a model which
             // throws on any file lookup or be unclear which file should be chosen should that be guarded
-            var seenFilenames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenFilenames = new HashSet<string>(filenames.Count, StringComparer.OrdinalIgnoreCase);
 
-            foreach (string file in reader.Filenames)
+            for (int i = 0; i < filenames.Count; i++)
             {
+                string file = filenames[i];
                 string shortened = file.Substring(prefix.Length).ToStandardisedPath();
 
                 if (!seenFilenames.Add(shortened))
@@ -582,8 +685,15 @@ namespace osu.Game.Database
         /// <param name="model">The new model proposed for import.</param>
         /// <param name="realm">The current realm context.</param>
         /// <returns>An existing model which matches the criteria to skip importing, else null.</returns>
-        protected TModel? CheckForExisting(TModel model, Realm realm) =>
-            string.IsNullOrEmpty(model.Hash) ? null : realm.All<TModel>().OrderBy(b => b.DeletePending).FirstOrDefault(b => b.Hash == model.Hash);
+        protected TModel? CheckForExisting(TModel model, Realm realm)
+        {
+            string hash = model.Hash;
+
+            if (string.IsNullOrEmpty(hash))
+                return null;
+
+            return realm.All<TModel>().Where(b => b.Hash == hash).OrderBy(b => b.DeletePending).FirstOrDefault();
+        }
 
         /// <summary>
         /// Whether import can be skipped after finding an existing import early in the process.
@@ -601,14 +711,54 @@ namespace osu.Game.Database
         /// <param name="existing">The existing model.</param>
         /// <param name="import">The newly imported model.</param>
         /// <returns>Whether the existing model should be restored and used. Returning false will delete the existing and force a re-import.</returns>
-        protected virtual bool CanReuseExisting(TModel existing, TModel import) =>
+        protected virtual bool CanReuseExisting(TModel existing, TModel import)
+        {
             // for the best or worst, we copy and import files of a new import before checking whether
             // it is a duplicate. so to check if anything has changed, we can just compare all File IDs.
-            getIDs(existing.Files).SequenceEqual(getIDs(import.Files)) &&
-            getFilenames(existing.Files).SequenceEqual(getFilenames(import.Files));
+            int count = existing.Files.Count;
+            if (count != import.Files.Count)
+                return false;
 
-        private bool checkAllFilesExist(TModel model) =>
-            model.Files.All(f => Files.Storage.Exists(f.File.GetStoragePath()));
+            if (count == 0)
+                return true;
+
+            var existingEntries = new (string Filename, string Hash)[count];
+            var importEntries = new (string Filename, string Hash)[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                var ef = existing.Files[i];
+                var imf = import.Files[i];
+                existingEntries[i] = (ef.Filename, ef.File.Hash);
+                importEntries[i] = (imf.Filename, imf.File.Hash);
+            }
+
+            if (count > 1)
+            {
+                Array.Sort(existingEntries, static (a, b) => Comparer<string>.Default.Compare(a.Filename, b.Filename));
+                Array.Sort(importEntries, static (a, b) => Comparer<string>.Default.Compare(a.Filename, b.Filename));
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                if (existingEntries[i].Filename != importEntries[i].Filename || existingEntries[i].Hash != importEntries[i].Hash)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private bool checkAllFilesExist(TModel model)
+        {
+            var files = model.Files;
+            for (int i = 0; i < files.Count; i++)
+            {
+                if (!Files.Storage.Exists(files[i].File.GetStoragePath()))
+                    return false;
+            }
+
+            return true;
+        }
 
         /// <summary>
         /// Called when an existing model is in a soft deleted state but being recovered.
@@ -653,12 +803,6 @@ namespace osu.Game.Database
 
             notification.Text = $"{HumanisedModelName.Humanize(LetterCasing.Title)} import is resuming...";
             notification.State = ProgressNotificationState.Active;
-        }
-
-        private IEnumerable<string> getIDs(IEnumerable<INamedFile> files)
-        {
-            foreach (var f in files.OrderBy(f => f.Filename))
-                yield return f.File.Hash;
         }
 
         private IEnumerable<string> getFilenames(IEnumerable<INamedFile> files)

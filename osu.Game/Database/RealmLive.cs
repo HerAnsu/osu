@@ -53,15 +53,29 @@ namespace osu.Game.Database
                 return;
             }
 
+            if (ThreadSafety.IsUpdateThread)
+            {
+                ensureDataIsFromUpdateThread();
+                perform(data);
+                return;
+            }
+
+            if (realm.ActiveThreadRealm is { } activeRealm)
+            {
+                realm.IncrementAsyncReadCount();
+
+                T currentData = data;
+                T liveData = ReferenceEquals(currentData.Realm, activeRealm) && currentData.IsValid
+                    ? currentData
+                    : activeRealm.FindWithRefresh<T>(ID)!;
+
+                perform(liveData);
+                RealmLiveStatistics.USAGE_ASYNC.Value++;
+                return;
+            }
+
             realm.Run(r =>
             {
-                if (ThreadSafety.IsUpdateThread)
-                {
-                    ensureDataIsFromUpdateThread();
-                    perform(data);
-                    return;
-                }
-
                 perform(r.FindWithRefresh<T>(ID)!);
                 RealmLiveStatistics.USAGE_ASYNC.Value++;
             });
@@ -80,6 +94,24 @@ namespace osu.Game.Database
             {
                 ensureDataIsFromUpdateThread();
                 return perform(data);
+            }
+
+            if (realm.ActiveThreadRealm is { } activeRealm)
+            {
+                realm.IncrementAsyncReadCount();
+
+                T currentData = data;
+                T liveData = ReferenceEquals(currentData.Realm, activeRealm) && currentData.IsValid
+                    ? currentData
+                    : activeRealm.FindWithRefresh<T>(ID)!;
+
+                var returnData = perform(liveData);
+                RealmLiveStatistics.USAGE_ASYNC.Value++;
+
+                if (returnData is RealmObjectBase realmObject && realmObject.IsManaged)
+                    throw new InvalidOperationException(@$"Managed realm objects should not exit the scope of {nameof(PerformRead)}.");
+
+                return returnData;
             }
 
             return realm.Run(r =>

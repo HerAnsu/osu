@@ -130,19 +130,37 @@ namespace osu.Game.Database
             if (!silent)
                 PostNotification?.Invoke(notification);
 
-            int i = 0;
+            const int batch_size = 50;
+            int total = items.Count;
 
-            foreach (var b in items)
+            for (int batchStart = 0; batchStart < total; batchStart += batch_size)
             {
                 if (notification.State == ProgressNotificationState.Cancelled)
                     // user requested abort
                     return;
 
-                notification.Text = $"Deleting {HumanisedModelName}s ({++i} of {items.Count})";
+                int batchEnd = Math.Min(batchStart + batch_size, total);
 
-                Delete(b);
+                Realm.Write(realm =>
+                {
+                    for (int i = batchStart; i < batchEnd; i++)
+                    {
+                        if (notification.State == ProgressNotificationState.Cancelled)
+                            return;
 
-                notification.Progress = (float)i / items.Count;
+                        var b = items[i];
+                        notification.Text = $"Deleting {HumanisedModelName}s ({i + 1} of {total})";
+
+                        TModel? processableItem = b;
+                        if (!processableItem.IsManaged)
+                            processableItem = realm.Find<TModel>(b.ID);
+
+                        if (processableItem?.DeletePending == false)
+                            processableItem.DeletePending = true;
+
+                        notification.Progress = (float)(i + 1) / total;
+                    }
+                });
             }
 
             notification.State = ProgressNotificationState.Completed;
@@ -154,7 +172,7 @@ namespace osu.Game.Database
         /// </summary>
         public void Undelete(List<TModel> items, bool silent = false)
         {
-            if (!items.Any())
+            if (items.Count == 0)
             {
                 if (!silent)
                     PostNotification?.Invoke(new ProgressCompletionNotification { Text = $"No {HumanisedModelName}s found to restore!" });
@@ -171,19 +189,37 @@ namespace osu.Game.Database
             if (!silent)
                 PostNotification?.Invoke(notification);
 
-            int i = 0;
+            const int batch_size = 50;
+            int total = items.Count;
 
-            foreach (var item in items)
+            for (int batchStart = 0; batchStart < total; batchStart += batch_size)
             {
                 if (notification.State == ProgressNotificationState.Cancelled)
                     // user requested abort
                     return;
 
-                notification.Text = $"Restoring ({++i} of {items.Count})";
+                int batchEnd = Math.Min(batchStart + batch_size, total);
 
-                Undelete(item);
+                Realm.Write(realm =>
+                {
+                    for (int i = batchStart; i < batchEnd; i++)
+                    {
+                        if (notification.State == ProgressNotificationState.Cancelled)
+                            return;
 
-                notification.Progress = (float)i / items.Count;
+                        var item = items[i];
+                        notification.Text = $"Restoring ({i + 1} of {total})";
+
+                        TModel? processableItem = item;
+                        if (!processableItem.IsManaged)
+                            processableItem = realm.Find<TModel>(item.ID);
+
+                        if (processableItem?.DeletePending == true)
+                            processableItem.DeletePending = false;
+
+                        notification.Progress = (float)(i + 1) / total;
+                    }
+                });
             }
 
             notification.State = ProgressNotificationState.Completed;

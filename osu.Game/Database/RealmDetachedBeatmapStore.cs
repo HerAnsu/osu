@@ -206,7 +206,7 @@ namespace osu.Game.Database
             realmSubscription?.Dispose();
         }
 
-        private record OperationArgs
+        private record struct OperationArgs
         {
             public OperationType Type;
             public BeatmapSetInfo? BeatmapSet;

@@ -31,6 +31,9 @@ namespace osu.Game.IO.Archives
 
         private readonly Stream archiveStream;
         private readonly IWritableArchive archive;
+        private Dictionary<string, IArchiveEntry> entryLookup;
+        private HashSet<string> duplicateKeys;
+        private string[] cachedFilenames;
 
         /// <summary>
         /// Specifies the maximum permitted size of files (in bytes) in the archive.
@@ -62,10 +65,41 @@ namespace osu.Game.IO.Archives
             });
         }
 
+        private void ensureEntryLookup()
+        {
+            if (entryLookup != null)
+                return;
+
+            var entries = archive.Entries;
+            entryLookup = entries is ICollection<IArchiveEntry> col
+                ? new Dictionary<string, IArchiveEntry>(col.Count)
+                : new Dictionary<string, IArchiveEntry>();
+
+            foreach (var e in entries)
+            {
+                string key = e.Key;
+                if (key == null)
+                    continue;
+
+                if (!entryLookup.TryAdd(key, e))
+                {
+                    duplicateKeys ??= new HashSet<string>();
+                    duplicateKeys.Add(key);
+                }
+            }
+        }
+
         public override Stream GetStream(string name)
         {
-            IArchiveEntry entry = archive.Entries.SingleOrDefault(e => e.Key == name);
-            if (entry == null)
+            if (name == null)
+                return null;
+
+            ensureEntryLookup();
+
+            if (duplicateKeys != null && duplicateKeys.Contains(name))
+                throw new InvalidOperationException("Sequence contains more than one matching element");
+
+            if (!entryLookup.TryGetValue(name, out IArchiveEntry entry))
                 return null;
 
             using (Stream s = entry.OpenEntryStream())
@@ -95,7 +129,7 @@ namespace osu.Game.IO.Archives
             archiveStream.Dispose();
         }
 
-        public override IEnumerable<string> Filenames => archive.Entries.Where(e => !e.IsDirectory).Select(e => e.Key).ExcludeSystemFileNames();
+        public override IEnumerable<string> Filenames => cachedFilenames ??= archive.Entries.Where(e => !e.IsDirectory).Select(e => e.Key).ExcludeSystemFileNames().ToArray();
 
         private class MemoryOwnerMemoryStream : Stream
         {
