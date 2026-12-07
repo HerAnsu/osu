@@ -40,10 +40,19 @@ namespace osu.Game.Rulesets.Mania.Difficulty
 
             double multiplier = 1.0;
 
-            if (mods.Any(m => m is ModNoFail))
-                multiplier *= 0.75;
-            if (mods.Any(m => m is ModEasy))
-                multiplier *= 0.5;
+            for (int i = 0; i < mods.Length; i++)
+            {
+                switch (mods[i])
+                {
+                    case ModNoFail:
+                        multiplier *= 0.75;
+                        break;
+
+                    case ModEasy:
+                        multiplier *= 0.5;
+                        break;
+                }
+            }
 
             double difficultyValue = computeDifficultyValue(maniaAttributes);
             double totalValue = difficultyValue * multiplier;

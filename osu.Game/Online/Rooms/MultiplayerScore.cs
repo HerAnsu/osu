@@ -89,7 +89,19 @@ namespace osu.Game.Online.Rooms
             if (ruleset == null)
                 throw new InvalidOperationException($"Couldn't create score with unknown ruleset: {RulesetId}");
 
-            var rulesetInstance = ruleset.CreateInstance();
+            var rulesetInstance = ruleset.GetCachedInstance() ?? ruleset.CreateInstance();
+
+            Mod[] scoreMods;
+            if (Mods == null || Mods.Length == 0)
+            {
+                scoreMods = Array.Empty<Mod>();
+            }
+            else
+            {
+                scoreMods = new Mod[Mods.Length];
+                for (int i = 0; i < Mods.Length; i++)
+                    scoreMods[i] = Mods[i].ToMod(rulesetInstance);
+            }
 
             var scoreInfo = new ScoreInfo
             {
@@ -106,7 +118,7 @@ namespace osu.Game.Online.Rooms
                 Date = EndedAt,
                 HasOnlineReplay = HasReplay,
                 Rank = Rank,
-                Mods = Mods?.Select(m => m.ToMod(rulesetInstance)).ToArray() ?? Array.Empty<Mod>(),
+                Mods = scoreMods,
                 PP = PP,
                 Ranked = Ranked,
                 Position = Position,

@@ -43,6 +43,8 @@ namespace osu.Game.Rulesets
         public RulesetInfo RulesetInfo { get; }
 
         private static readonly ConcurrentDictionary<string, IMod[]> mod_reference_cache = new ConcurrentDictionary<string, IMod[]>();
+        private static readonly ConcurrentDictionary<string, Dictionary<string, IMod>> mod_acronym_cache = new ConcurrentDictionary<string, Dictionary<string, IMod>>();
+        private static readonly ConcurrentDictionary<(string, Type), IMod?> mod_type_cache = new ConcurrentDictionary<(string, Type), IMod?>();
 
         /// <summary>
         /// Version history:
@@ -111,7 +113,29 @@ namespace osu.Game.Rulesets
         /// <param name="acronym">The acronym to query for .</param>
         public Mod? CreateModFromAcronym(string acronym)
         {
-            return AllMods.FirstOrDefault(m => string.Equals(m.Acronym, acronym, StringComparison.OrdinalIgnoreCase))?.CreateInstance();
+            if (string.IsNullOrEmpty(ShortName))
+            {
+                foreach (var mod in AllMods)
+                {
+                    if (string.Equals(mod.Acronym, acronym, StringComparison.OrdinalIgnoreCase))
+                        return mod.CreateInstance();
+                }
+
+                return null;
+            }
+
+            if (!mod_acronym_cache.TryGetValue(ShortName, out var acronymLookup))
+            {
+                var allMods = AllMods;
+                acronymLookup = new Dictionary<string, IMod>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var mod in allMods)
+                    acronymLookup.TryAdd(mod.Acronym, mod);
+
+                mod_acronym_cache[ShortName] = acronymLookup;
+            }
+
+            return acronymLookup.TryGetValue(acronym, out var matched) ? matched.CreateInstance() : null;
         }
 
         /// <summary>
@@ -120,7 +144,34 @@ namespace osu.Game.Rulesets
         public T? CreateMod<T>()
             where T : Mod
         {
-            return AllMods.FirstOrDefault(m => m is T)?.CreateInstance() as T;
+            if (string.IsNullOrEmpty(ShortName))
+            {
+                foreach (var mod in AllMods)
+                {
+                    if (mod is T)
+                        return mod.CreateInstance() as T;
+                }
+
+                return null;
+            }
+
+            var key = (ShortName, typeof(T));
+
+            if (!mod_type_cache.TryGetValue(key, out var cachedMod))
+            {
+                foreach (var mod in AllMods)
+                {
+                    if (mod is T)
+                    {
+                        cachedMod = mod;
+                        break;
+                    }
+                }
+
+                mod_type_cache[key] = cachedMod;
+            }
+
+            return cachedMod?.CreateInstance() as T;
         }
 
         /// <summary>

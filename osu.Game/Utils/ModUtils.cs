@@ -52,19 +52,24 @@ namespace osu.Game.Utils
         /// <returns>Whether all <see cref="Mod"/>s in the combination are compatible with each-other.</returns>
         public static bool CheckCompatibleSet(IEnumerable<Mod> combination, [NotNullWhen(false)] out List<Mod>? invalidMods)
         {
-            var mods = FlattenMods(combination).ToArray();
+            IReadOnlyList<Mod> mods = getFlattenedModList(combination);
             invalidMods = null;
 
+            int count = mods.Count;
+            if (count <= 1)
+                return true;
+
             // ensure there are no duplicate mod definitions.
-            for (int i = 0; i < mods.Length; i++)
+            for (int i = 0; i < count; i++)
             {
                 var candidate = mods[i];
+                var candidateType = candidate.GetType();
 
-                for (int j = i + 1; j < mods.Length; j++)
+                for (int j = i + 1; j < count; j++)
                 {
                     var m = mods[j];
 
-                    if (candidate.GetType() == m.GetType())
+                    if (candidateType == m.GetType())
                     {
                         invalidMods ??= new List<Mod>();
                         invalidMods.Add(m);
@@ -72,22 +77,54 @@ namespace osu.Game.Utils
                 }
             }
 
-            foreach (var mod in mods)
+            for (int i = 0; i < count; i++)
             {
-                foreach (var type in mod.IncompatibleMods)
+                var mod = mods[i];
+                var incompatibleMods = mod.IncompatibleMods;
+
+                for (int t = 0; t < incompatibleMods.Length; t++)
                 {
-                    foreach (var invalid in mods.Where(m => type.IsInstanceOfType(m)))
+                    var type = incompatibleMods[t];
+
+                    for (int j = 0; j < count; j++)
                     {
-                        if (invalid == mod)
+                        if (j == i)
                             continue;
 
-                        invalidMods ??= new List<Mod>();
-                        invalidMods.Add(invalid);
+                        var candidate = mods[j];
+
+                        if (type.IsInstanceOfType(candidate))
+                        {
+                            invalidMods ??= new List<Mod>();
+                            invalidMods.Add(candidate);
+                        }
                     }
                 }
             }
 
             return invalidMods == null;
+        }
+
+        private static IReadOnlyList<Mod> getFlattenedModList(IEnumerable<Mod> combination)
+        {
+            if (combination is IReadOnlyList<Mod> list)
+            {
+                bool hasMultiMod = false;
+
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i] is MultiMod)
+                    {
+                        hasMultiMod = true;
+                        break;
+                    }
+                }
+
+                if (!hasMultiMod)
+                    return list;
+            }
+
+            return FlattenMods(combination).ToArray();
         }
 
         /// <summary>
@@ -101,10 +138,31 @@ namespace osu.Game.Utils
         /// <returns>Whether all <see cref="Mod"/>s in the combination are allowed.</returns>
         public static bool CheckAllowed(IEnumerable<Mod> combination, IEnumerable<Type> allowedTypes)
         {
-            var allowedSet = new HashSet<Type>(allowedTypes);
+            var allowedSet = allowedTypes as IReadOnlySet<Type> ?? new HashSet<Type>(allowedTypes);
 
-            return combination.SelectMany(FlattenMod)
-                              .All(m => allowedSet.Contains(m.GetType()));
+            foreach (var mod in combination)
+            {
+                if (!checkAllowedMod(mod, allowedSet))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool checkAllowedMod(Mod mod, IReadOnlySet<Type> allowedSet)
+        {
+            if (mod is MultiMod multi)
+            {
+                for (int i = 0; i < multi.Mods.Length; i++)
+                {
+                    if (!checkAllowedMod(multi.Mods[i], allowedSet))
+                        return false;
+                }
+
+                return true;
+            }
+
+            return allowedSet.Contains(mod.GetType());
         }
 
         /// <summary>
@@ -115,17 +173,17 @@ namespace osu.Game.Utils
         /// <returns>Whether the input mods were all valid. If false, <paramref name="invalidMods"/> will contain all invalid entries.</returns>
         public static bool CheckValidForGameplay(IEnumerable<Mod> mods, [NotNullWhen(false)] out List<Mod>? invalidMods)
         {
-            mods = mods.ToArray();
+            var modList = mods as IReadOnlyList<Mod> ?? mods.ToArray();
 
             // checking compatibility of multi mods would try to flatten them and return incompatible mods.
             // in gameplay context, we never want MultiMod selected in the first place, therefore check against it first.
-            if (!checkValid(mods, m => !(m is MultiMod), out invalidMods))
+            if (!checkValid(modList, static m => m is not MultiMod, out invalidMods))
                 return false;
 
-            if (!CheckCompatibleSet(mods, out invalidMods))
+            if (!CheckCompatibleSet(modList, out invalidMods))
                 return false;
 
-            return checkValid(mods, m => m.HasImplementation, out invalidMods);
+            return checkValid(modList, static m => m.HasImplementation, out invalidMods);
         }
 
         /// <summary>
@@ -137,17 +195,17 @@ namespace osu.Game.Utils
         /// <returns>Whether the input mods were all valid. If false, <paramref name="invalidMods"/> will contain all invalid entries.</returns>
         public static bool CheckValidRequiredModsForMultiplayer(IEnumerable<Mod> mods, bool freestyle, [NotNullWhen(false)] out List<Mod>? invalidMods)
         {
-            mods = mods.ToArray();
+            var modList = mods as IReadOnlyList<Mod> ?? mods.ToArray();
 
             // checking compatibility of multi mods would try to flatten them and return incompatible mods.
             // in gameplay context, we never want MultiMod selected in the first place, therefore check against it first.
-            if (!checkValid(mods, m => !(m is MultiMod), out invalidMods))
+            if (!checkValid(modList, static m => m is not MultiMod, out invalidMods))
                 return false;
 
-            if (!CheckCompatibleSet(mods, out invalidMods))
+            if (!CheckCompatibleSet(modList, out invalidMods))
                 return false;
 
-            return checkValid(mods, m => IsValidModForMatch(m, true, MatchType.HeadToHead, freestyle), out invalidMods);
+            return checkValid(modList, m => IsValidModForMatch(m, true, MatchType.HeadToHead, freestyle), out invalidMods);
         }
 
         /// <summary>
@@ -167,15 +225,30 @@ namespace osu.Game.Utils
 
         private static bool checkValid(IEnumerable<Mod> mods, Predicate<Mod> valid, [NotNullWhen(false)] out List<Mod>? invalidMods)
         {
-            mods = mods.ToArray();
             invalidMods = null;
 
-            foreach (var mod in mods)
+            if (mods is IReadOnlyList<Mod> list)
             {
-                if (!valid(mod))
+                for (int i = 0; i < list.Count; i++)
                 {
-                    invalidMods ??= new List<Mod>();
-                    invalidMods.Add(mod);
+                    var mod = list[i];
+
+                    if (!valid(mod))
+                    {
+                        invalidMods ??= new List<Mod>();
+                        invalidMods.Add(mod);
+                    }
+                }
+            }
+            else
+            {
+                foreach (var mod in mods)
+                {
+                    if (!valid(mod))
+                    {
+                        invalidMods ??= new List<Mod>();
+                        invalidMods.Add(mod);
+                    }
                 }
             }
 
@@ -289,8 +362,22 @@ namespace osu.Game.Utils
             double rate = 1;
 
             // TODO: This doesn't consider mods which apply variable rates, yet.
-            foreach (var mod in mods.OfType<IApplicableToRate>())
-                rate = mod.ApplyToRate(0, rate);
+            if (mods is IReadOnlyList<Mod> list)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i] is IApplicableToRate rateMod)
+                        rate = rateMod.ApplyToRate(0, rate);
+                }
+            }
+            else
+            {
+                foreach (var mod in mods)
+                {
+                    if (mod is IApplicableToRate rateMod)
+                        rate = rateMod.ApplyToRate(0, rate);
+                }
+            }
 
             return rate;
         }

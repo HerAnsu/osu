@@ -17,8 +17,8 @@ namespace osu.Game.Rulesets.Scoring
     {
         protected ScoreMultiplierContext Context { get; }
 
-        private readonly List<(Type[] mods, Func<Mod[], double> multiplier)> combinationMultipliers = [];
-        private readonly Dictionary<Type, Func<Mod, double>> singleMultipliers = [];
+        private readonly List<CombinationMultiplierEntry> combinationMultipliers = [];
+        private readonly Dictionary<Type, SingleMultiplierEntry> singleMultipliers = [];
 
         public ScoreMultiplierCalculator(ScoreMultiplierContext context)
         {
@@ -31,7 +31,7 @@ namespace osu.Game.Rulesets.Scoring
         protected void Single<TMod>(double hasMultiplier)
             where TMod : Mod
         {
-            singleMultipliers[typeof(TMod)] = _ => hasMultiplier;
+            singleMultipliers[typeof(TMod)] = new SingleMultiplierEntry(hasMultiplier);
         }
 
         /// <summary>
@@ -40,7 +40,7 @@ namespace osu.Game.Rulesets.Scoring
         protected void Single<TMod>(Func<TMod, double> hasMultiplier)
             where TMod : Mod
         {
-            singleMultipliers[typeof(TMod)] = mod => hasMultiplier.Invoke((TMod)mod);
+            singleMultipliers[typeof(TMod)] = new SingleMultiplierEntry(mod => hasMultiplier.Invoke((TMod)mod));
         }
 
         /// <summary>
@@ -50,7 +50,7 @@ namespace osu.Game.Rulesets.Scoring
             where T1 : Mod
             where T2 : Mod
         {
-            combinationMultipliers.Add(([typeof(T1), typeof(T2)], mods => hasMultiplier((T1)mods[0], (T2)mods[1])));
+            combinationMultipliers.Add(new CombinationMultiplierEntry(typeof(T1), typeof(T2), (m1, m2) => hasMultiplier((T1)m1, (T2)m2)));
         }
 
         /// <summary>
@@ -58,35 +58,157 @@ namespace osu.Game.Rulesets.Scoring
         /// </summary>
         public double CalculateFor(IEnumerable<Mod> mods)
         {
-            var allModsByType = mods.ToDictionary(m => m.GetType());
+            if (mods is IReadOnlyList<Mod> modList)
+                return calculateForList(modList);
 
-            if (allModsByType.Count == 0)
+            return calculateForEnumerable(mods);
+        }
+
+        private double calculateForList(IReadOnlyList<Mod> mods)
+        {
+            int count = mods.Count;
+
+            if (count == 0)
                 return 1;
 
-            var remainingModTypes = allModsByType.Keys.ToHashSet();
+            if (count == 1)
+            {
+                var singleMod = mods[0];
+                return singleMultipliers.TryGetValue(singleMod.GetType(), out var entry) ? entry.Evaluate(singleMod) : 1;
+            }
+
+            if (count > 64)
+                return calculateForEnumerable(mods);
+
+            // Validate uniqueness of mod types (matching ToDictionary semantics) without allocating a Dictionary/HashSet.
+            for (int i = 0; i < count; i++)
+            {
+                var type = mods[i].GetType();
+
+                for (int j = i + 1; j < count; j++)
+                {
+                    if (mods[j].GetType() == type)
+                        throw new ArgumentException($"An item with the same key has already been added. Key: {type}");
+                }
+            }
 
             double result = 1;
+            ulong consumedMask = 0;
 
-            if (allModsByType.Count > 1)
+            if (combinationMultipliers.Count > 0)
             {
-                foreach (var (combination, multiplier) in combinationMultipliers)
+                for (int c = 0; c < combinationMultipliers.Count; c++)
                 {
-                    if (remainingModTypes.IsSupersetOf(combination))
+                    var combo = combinationMultipliers[c];
+                    int firstIdx = -1;
+                    int secondIdx = -1;
+
+                    for (int i = 0; i < count; i++)
                     {
-                        var instances = combination.Select(t => allModsByType[t]).ToArray();
-                        result *= multiplier(instances);
-                        remainingModTypes.ExceptWith(combination);
+                        if ((consumedMask & (1UL << i)) != 0)
+                            continue;
+
+                        var modType = mods[i].GetType();
+
+                        if (firstIdx < 0 && modType == combo.FirstType)
+                            firstIdx = i;
+                        else if (secondIdx < 0 && modType == combo.SecondType)
+                            secondIdx = i;
+
+                        if (firstIdx >= 0 && secondIdx >= 0)
+                            break;
+                    }
+
+                    if (firstIdx >= 0 && secondIdx >= 0)
+                    {
+                        result *= combo.Multiplier(mods[firstIdx], mods[secondIdx]);
+                        consumedMask |= (1UL << firstIdx) | (1UL << secondIdx);
                     }
                 }
             }
 
-            foreach (var modType in remainingModTypes)
+            for (int i = 0; i < count; i++)
             {
-                if (singleMultipliers.TryGetValue(modType, out var multiplier))
-                    result *= multiplier(allModsByType[modType]);
+                if ((consumedMask & (1UL << i)) != 0)
+                    continue;
+
+                var mod = mods[i];
+                if (singleMultipliers.TryGetValue(mod.GetType(), out var entry))
+                    result *= entry.Evaluate(mod);
             }
 
             return result;
+        }
+
+        private double calculateForEnumerable(IEnumerable<Mod> mods)
+        {
+            var allModsByType = new Dictionary<Type, Mod>();
+
+            foreach (var mod in mods)
+                allModsByType.Add(mod.GetType(), mod);
+
+            if (allModsByType.Count == 0)
+                return 1;
+
+            double result = 1;
+
+            if (allModsByType.Count > 1 && combinationMultipliers.Count > 0)
+            {
+                for (int c = 0; c < combinationMultipliers.Count; c++)
+                {
+                    var combo = combinationMultipliers[c];
+
+                    if (allModsByType.TryGetValue(combo.FirstType, out var firstMod)
+                        && allModsByType.TryGetValue(combo.SecondType, out var secondMod))
+                    {
+                        result *= combo.Multiplier(firstMod, secondMod);
+                        allModsByType.Remove(combo.FirstType);
+                        allModsByType.Remove(combo.SecondType);
+                    }
+                }
+            }
+
+            foreach (var (modType, mod) in allModsByType)
+            {
+                if (singleMultipliers.TryGetValue(modType, out var entry))
+                    result *= entry.Evaluate(mod);
+            }
+
+            return result;
+        }
+
+        private readonly struct SingleMultiplierEntry
+        {
+            private readonly double flatMultiplier;
+            private readonly Func<Mod, double>? dynamicMultiplier;
+
+            public SingleMultiplierEntry(double flatMultiplier)
+            {
+                this.flatMultiplier = flatMultiplier;
+                dynamicMultiplier = null;
+            }
+
+            public SingleMultiplierEntry(Func<Mod, double> dynamicMultiplier)
+            {
+                flatMultiplier = 1;
+                this.dynamicMultiplier = dynamicMultiplier;
+            }
+
+            public double Evaluate(Mod mod) => dynamicMultiplier != null ? dynamicMultiplier(mod) : flatMultiplier;
+        }
+
+        private readonly struct CombinationMultiplierEntry
+        {
+            public readonly Type FirstType;
+            public readonly Type SecondType;
+            public readonly Func<Mod, Mod, double> Multiplier;
+
+            public CombinationMultiplierEntry(Type firstType, Type secondType, Func<Mod, Mod, double> multiplier)
+            {
+                FirstType = firstType;
+                SecondType = secondType;
+                Multiplier = multiplier;
+            }
         }
     }
 

@@ -46,7 +46,7 @@ namespace osu.Game.Beatmaps
         /// <summary>
         /// Cancellation sources used by tracked bindables.
         /// </summary>
-        private readonly List<CancellationTokenSource> linkedCancellationSources = new List<CancellationTokenSource>();
+        private readonly HashSet<CancellationTokenSource> linkedCancellationSources = new HashSet<CancellationTokenSource>();
 
         /// <summary>
         /// Lock to be held when operating on <see cref="trackedBindables"/> or <see cref="linkedCancellationSources"/>.
@@ -83,18 +83,22 @@ namespace osu.Game.Beatmaps
                     return;
 
                 modSettingChangeTracker?.Dispose();
+                modSettingChangeTracker = null;
 
                 Scheduler.AddOnce(updateTrackedBindables);
 
-                modSettingChangeTracker = new ModSettingChangeTracker(mods.NewValue);
-                modSettingChangeTracker.SettingChanged += _ =>
+                if (mods.NewValue.Count > 0)
                 {
-                    lock (bindableUpdateLock)
+                    modSettingChangeTracker = new ModSettingChangeTracker(mods.NewValue);
+                    modSettingChangeTracker.SettingChanged += _ =>
                     {
-                        debouncedModSettingsChange?.Cancel();
-                        debouncedModSettingsChange = Scheduler.AddDelayed(updateTrackedBindables, 100);
-                    }
-                };
+                        lock (bindableUpdateLock)
+                        {
+                            debouncedModSettingsChange?.Cancel();
+                            debouncedModSettingsChange = Scheduler.AddDelayed(updateTrackedBindables, 100);
+                        }
+                    };
+                }
             }, true);
         }
 
@@ -142,6 +146,12 @@ namespace osu.Game.Beatmaps
 
             lock (bindableUpdateLock)
             {
+                if (tryApplyCachedDifficulty(bindable, currentRuleset.Value, currentMods.Value))
+                {
+                    trackedBindables.Add(bindable);
+                    return bindable;
+                }
+
                 var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(trackedUpdateCancellationSource.Token, cancellationToken);
                 linkedCancellationSources.Add(linkedSource);
 
@@ -151,6 +161,35 @@ namespace osu.Game.Beatmaps
             }
 
             return bindable;
+        }
+
+        private bool tryApplyCachedDifficulty(BindableStarDifficulty bindable, IRulesetInfo? rulesetInfo, IReadOnlyList<Mod>? mods)
+        {
+            if (bindable.CancellationToken.IsCancellationRequested)
+                return true;
+
+            rulesetInfo ??= bindable.BeatmapInfo.Ruleset;
+
+            var localBeatmapInfo = bindable.BeatmapInfo as BeatmapInfo;
+            var localRulesetInfo = rulesetInfo as RulesetInfo;
+
+            if (localBeatmapInfo == null || localRulesetInfo == null)
+            {
+                bindable.Value = new StarDifficulty(bindable.BeatmapInfo.StarRating, (bindable.BeatmapInfo as IBeatmapOnlineInfo)?.MaxCombo ?? 0);
+                return true;
+            }
+
+            var lookup = new DifficultyCacheLookup(localBeatmapInfo, localRulesetInfo, mods, cloneMods: false);
+
+            if (TryGetCachedValue(lookup, out var existing))
+            {
+                if (existing != null)
+                    bindable.Value = existing.Value;
+
+                return true;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -182,11 +221,11 @@ namespace osu.Game.Beatmaps
                 return Task.FromResult<StarDifficulty?>(new StarDifficulty(beatmapInfo.StarRating, (beatmapInfo as IBeatmapOnlineInfo)?.MaxCombo ?? 0));
             }
 
-            var lookup = new DifficultyCacheLookup(localBeatmapInfo, localRulesetInfo, mods);
+            var lookup = new DifficultyCacheLookup(localBeatmapInfo, localRulesetInfo, mods, cloneMods: false);
             if (TryGetCachedValue(lookup, out var existing))
                 return Task.FromResult(existing);
 
-            return GetAsync(lookup, cancellationToken, computationDelay);
+            return GetAsync(lookup.CloneMods(), cancellationToken, computationDelay);
         }
 
         protected override Task<StarDifficulty?> ComputeValueAsync(DifficultyCacheLookup lookup, CancellationToken cancellationToken = default)
@@ -222,6 +261,9 @@ namespace osu.Game.Beatmaps
                 foreach (var b in trackedBindables)
                 {
                     if (b.CancellationToken.IsCancellationRequested)
+                        continue;
+
+                    if (tryApplyCachedDifficulty(b, currentRuleset.Value, currentMods.Value))
                         continue;
 
                     CancellationTokenSource linkedSource;
@@ -361,6 +403,8 @@ namespace osu.Game.Beatmaps
                 scoreProcessor.ApplyBeatmap(playableBeatmap);
                 cancellationToken.ThrowIfCancellationRequested();
 
+                var maximumStatistics = scoreProcessor.MaximumStatistics;
+
                 ScoreInfo perfectScore = new ScoreInfo(key.BeatmapInfo, ruleset.RulesetInfo)
                 {
                     Passed = true,
@@ -369,8 +413,8 @@ namespace osu.Game.Beatmaps
                     MaxCombo = scoreProcessor.MaximumCombo,
                     Combo = scoreProcessor.MaximumCombo,
                     TotalScore = scoreProcessor.MaximumTotalScore,
-                    Statistics = scoreProcessor.MaximumStatistics,
-                    MaximumStatistics = scoreProcessor.MaximumStatistics
+                    Statistics = maximumStatistics,
+                    MaximumStatistics = maximumStatistics
                 };
 
                 var performance = performanceCalculator.Calculate(perfectScore, difficulty);
@@ -415,14 +459,38 @@ namespace osu.Game.Beatmaps
             public readonly Mod[] OrderedMods;
 
             public DifficultyCacheLookup(BeatmapInfo beatmapInfo, RulesetInfo? ruleset, IEnumerable<Mod>? mods)
+                : this(beatmapInfo, ruleset, mods, cloneMods: true)
+            {
+            }
+
+            internal DifficultyCacheLookup(BeatmapInfo beatmapInfo, RulesetInfo? ruleset, IEnumerable<Mod>? mods, bool cloneMods)
             {
                 BeatmapInfo = beatmapInfo;
                 // In the case that the user hasn't given us a ruleset, use the beatmap's default ruleset.
                 Ruleset = ruleset ?? BeatmapInfo.Ruleset;
-                OrderedMods = orderMods(mods);
+                OrderedMods = orderMods(mods, cloneMods);
             }
 
-            private static Mod[] orderMods(IEnumerable<Mod>? mods)
+            private DifficultyCacheLookup(BeatmapInfo beatmapInfo, RulesetInfo ruleset, Mod[] orderedMods)
+            {
+                BeatmapInfo = beatmapInfo;
+                Ruleset = ruleset;
+                OrderedMods = orderedMods;
+            }
+
+            internal DifficultyCacheLookup CloneMods()
+            {
+                if (OrderedMods.Length == 0)
+                    return this;
+
+                var cloned = new Mod[OrderedMods.Length];
+                for (int i = 0; i < OrderedMods.Length; i++)
+                    cloned[i] = OrderedMods[i].DeepClone();
+
+                return new DifficultyCacheLookup(BeatmapInfo, Ruleset, cloned);
+            }
+
+            private static Mod[] orderMods(IEnumerable<Mod>? mods, bool cloneMods)
             {
                 if (mods == null)
                     return Array.Empty<Mod>();
@@ -434,33 +502,52 @@ namespace osu.Game.Beatmaps
                     if (count == 0)
                         return Array.Empty<Mod>();
 
+                    if (!cloneMods && mods is Mod[] existingArray && isSortedByAcronym(existingArray))
+                        return existingArray;
+
                     if (count == 1)
-                        return new[] { list[0].DeepClone() };
+                        return new[] { cloneMods ? list[0].DeepClone() : list[0] };
 
                     if (count == 2)
                     {
                         var mod0 = list[0];
                         var mod1 = list[1];
 
-                        return string.CompareOrdinal(mod0.Acronym, mod1.Acronym) <= 0
-                            ? new[] { mod0.DeepClone(), mod1.DeepClone() }
-                            : new[] { mod1.DeepClone(), mod0.DeepClone() };
-                    }
-                    var clones = new Mod[count];
-                    for (int i = 0; i < count; i++)
-                        clones[i] = list[i].DeepClone();
+                        if (string.CompareOrdinal(mod0.Acronym, mod1.Acronym) <= 0)
+                            return new[] { cloneMods ? mod0.DeepClone() : mod0, cloneMods ? mod1.DeepClone() : mod1 };
 
-                    Array.Sort(clones, static (a, b) => string.CompareOrdinal(a.Acronym, b.Acronym));
-                    return clones;
+                        return new[] { cloneMods ? mod1.DeepClone() : mod1, cloneMods ? mod0.DeepClone() : mod0 };
+                    }
+
+                    var ordered = new Mod[count];
+                    for (int i = 0; i < count; i++)
+                        ordered[i] = cloneMods ? list[i].DeepClone() : list[i];
+
+                    Array.Sort(ordered, static (a, b) => string.CompareOrdinal(a.Acronym, b.Acronym));
+                    return ordered;
                 }
 
                 var fallbackList = mods.ToList();
+                if (fallbackList.Count == 0)
+                    return Array.Empty<Mod>();
+
                 var result = new Mod[fallbackList.Count];
                 for (int i = 0; i < fallbackList.Count; i++)
-                    result[i] = fallbackList[i].DeepClone();
+                    result[i] = cloneMods ? fallbackList[i].DeepClone() : fallbackList[i];
 
                 Array.Sort(result, static (a, b) => string.CompareOrdinal(a.Acronym, b.Acronym));
                 return result;
+            }
+
+            private static bool isSortedByAcronym(Mod[] mods)
+            {
+                for (int i = 1; i < mods.Length; i++)
+                {
+                    if (string.CompareOrdinal(mods[i - 1].Acronym, mods[i].Acronym) > 0)
+                        return false;
+                }
+
+                return true;
             }
 
             public bool Equals(DifficultyCacheLookup other)

@@ -48,7 +48,33 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
 
             var difficulty = new BeatmapDifficulty(score.Beatmap!.Difficulty);
 
-            mods.OfType<IApplicableToDifficulty>().ForEach(m => m.ApplyToDifficulty(difficulty));
+            bool isClassic = false;
+            bool hasHidden = false;
+            bool hasFlashlight = false;
+            bool hasTaikoFlashlight = false;
+            bool hasEasy = false;
+
+            for (int i = 0; i < mods.Length; i++)
+            {
+                var mod = mods[i];
+
+                if (mod is IApplicableToDifficulty diffMod)
+                    diffMod.ApplyToDifficulty(difficulty);
+
+                if (mod is ModClassic)
+                    isClassic = true;
+                else if (mod is ModHidden)
+                    hasHidden = true;
+                else if (mod is ModEasy)
+                    hasEasy = true;
+
+                if (mod is ModFlashlight)
+                {
+                    hasFlashlight = true;
+                    if (mod is ModFlashlight<TaikoHitObject>)
+                        hasTaikoFlashlight = true;
+                }
+            }
 
             HitWindows hitWindows = new TaikoHitWindows();
             hitWindows.SetDifficulty(difficulty.OverallDifficulty);
@@ -64,10 +90,9 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
 
             // Converts and the classic mod are detected and omitted from mod-specific bonuses due to the scope of current difficulty calculation.
             bool isConvert = score.Beatmap!.Ruleset.OnlineID != 1;
-            bool isClassic = mods.Any(m => m is ModClassic);
 
-            double difficultyValue = computeDifficultyValue(mods, taikoAttributes, isConvert, isClassic) * 1.08;
-            double accuracyValue = computeAccuracyValue(mods, taikoAttributes, isConvert) * 1.1;
+            double difficultyValue = computeDifficultyValue(taikoAttributes, isConvert, isClassic, hasHidden, hasFlashlight, hasTaikoFlashlight, hasEasy) * 1.08;
+            double accuracyValue = computeAccuracyValue(taikoAttributes, isConvert, hasHidden, hasTaikoFlashlight) * 1.1;
 
             return new TaikoPerformanceAttributes
             {
@@ -78,7 +103,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             };
         }
 
-        private double computeDifficultyValue(Mod[] mods, TaikoDifficultyAttributes attributes, bool isConvert, bool isClassic)
+        private double computeDifficultyValue(TaikoDifficultyAttributes attributes, bool isConvert, bool isClassic, bool hasHidden, bool hasFlashlight, bool hasTaikoFlashlight, bool hasEasy)
         {
             if (estimatedUnstableRate == null || totalDifficultHits == 0)
                 return 0;
@@ -114,26 +139,26 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             double missPenalty = 0.97 + 0.03 * totalDifficultHits / (totalDifficultHits + 1500);
             difficultyValue *= DiffUtils.Pow(missPenalty, countMiss);
 
-            if (mods.Any(m => m is ModHidden))
+            if (hasHidden)
             {
                 double hiddenBonus = isConvert ? 0.025 : 0.1;
 
                 // Hidden+flashlight plays are excluded from reading-based penalties to hidden.
-                if (!mods.Any(m => m is ModFlashlight))
+                if (!hasFlashlight)
                 {
                     // A penalty is applied to the bonus for hidden on non-classic scores, as the playfield can be made wider to make fast reading easier.
                     if (!isClassic)
                         hiddenBonus *= 0.2;
 
                     // A penalty is applied to classic easy+hidden scores, as notes disappear later making fast reading easier.
-                    if (mods.Any(m => m is ModEasy) && isClassic)
+                    if (hasEasy && isClassic)
                         hiddenBonus *= 0.5;
                 }
 
                 difficultyValue *= 1 + hiddenBonus;
             }
 
-            if (mods.Any(m => m is ModFlashlight<TaikoHitObject>))
+            if (hasTaikoFlashlight)
                 difficultyValue *= Math.Max(1, 1.050 - Math.Min(attributes.MonoStaminaFactor / 50, 1) * lengthBonus);
 
             // Scale accuracy more harshly on nearly-completely mono (single coloured) speed maps.
@@ -143,7 +168,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             return difficultyValue * DiffUtils.Pow(DiffUtils.Erf(monoAccScalingShift / (DiffUtils.SQRT2 * estimatedUnstableRate.Value)), monoAccScalingExponent);
         }
 
-        private double computeAccuracyValue(Mod[] mods, TaikoDifficultyAttributes attributes, bool isConvert)
+        private double computeAccuracyValue(TaikoDifficultyAttributes attributes, bool isConvert, bool hasHidden, bool hasTaikoFlashlight)
         {
             if (greatHitWindow <= 0 || estimatedUnstableRate == null)
                 return 0;
@@ -153,7 +178,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             // Scales up the bonus for lower unstable rate as star rating increases.
             accuracyValue *= 1 + DiffUtils.Pow(50 / estimatedUnstableRate.Value, 2) * DiffUtils.Pow(attributes.StarRating, 2.8) / 600;
 
-            if (mods.Any(m => m is ModHidden) && !isConvert)
+            if (hasHidden && !isConvert)
                 accuracyValue *= 1.075;
 
             // Applies a bonus to maps with more total difficulty, calculating this with a map's total hits and consistency factor.
@@ -162,7 +187,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty
             // Applies a bonus to maps with more total memory required with HDFL.
             double memoryLengthBonus = Math.Min(1.15, DiffUtils.Pow(totalHits / 1500.0, 0.3));
 
-            if (mods.Any(m => m is ModFlashlight<TaikoHitObject>) && mods.Any(m => m is ModHidden) && !isConvert)
+            if (hasTaikoFlashlight && hasHidden && !isConvert)
                 accuracyValue *= Math.Max(1.0, 1.05 * memoryLengthBonus);
 
             return accuracyValue;

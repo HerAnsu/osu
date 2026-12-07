@@ -321,7 +321,17 @@ namespace osu.Game.Scoring
                 if (mods != null)
                     return mods;
 
-                return APIMods.Select(m => m.ToMod(Ruleset.CreateInstance())).ToArray();
+                var currentApiMods = APIMods;
+                if (currentApiMods.Length == 0)
+                    return Array.Empty<Mod>();
+
+                var rulesetInstance = Ruleset.GetCachedInstance() ?? Ruleset.CreateInstance();
+                var result = new Mod[currentApiMods.Length];
+
+                for (int i = 0; i < currentApiMods.Length; i++)
+                    result[i] = currentApiMods[i].ToMod(rulesetInstance);
+
+                return result;
             }
             set
             {
@@ -346,8 +356,20 @@ namespace osu.Game.Scoring
                     apiMods = JsonConvert.DeserializeObject<APIMod[]>(ModsJson);
 
                 // then check mods set via Mods property.
-                if (mods != null)
-                    apiMods ??= mods.Select(m => new APIMod(m)).ToArray();
+                if (mods != null && apiMods == null)
+                {
+                    if (mods.Length == 0)
+                    {
+                        apiMods = Array.Empty<APIMod>();
+                    }
+                    else
+                    {
+                        var converted = new APIMod[mods.Length];
+                        for (int i = 0; i < mods.Length; i++)
+                            converted[i] = new APIMod(mods[i]);
+                        apiMods = converted;
+                    }
+                }
 
                 return apiMods ?? Array.Empty<APIMod>();
             }

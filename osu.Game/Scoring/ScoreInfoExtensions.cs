@@ -121,7 +121,18 @@ namespace osu.Game.Scoring
         /// </summary>
         /// <param name="score">The <see cref="ScoreInfo"/> to compute the maximum achievable combo for.</param>
         /// <returns>The maximum achievable combo.</returns>
-        public static int GetMaximumAchievableCombo(this IScoreInfo score) => score.MaximumStatistics.Where(kvp => kvp.Key.AffectsCombo()).Sum(kvp => kvp.Value);
+        public static int GetMaximumAchievableCombo(this IScoreInfo score)
+        {
+            int maxCombo = 0;
+
+            foreach (var kvp in score.MaximumStatistics)
+            {
+                if (kvp.Key.AffectsCombo())
+                    maxCombo += kvp.Value;
+            }
+
+            return maxCombo;
+        }
 
         /// <summary>
         /// Returns whether the supplied <paramref name="score"/> is a "perfect" score (also referred to as "full combo").
@@ -130,7 +141,9 @@ namespace osu.Game.Scoring
 
         public static IEnumerable<HitResultDisplayStatistic> GetStatisticsForDisplay(this IScoreInfo scoreInfo)
         {
-            foreach (var r in scoreInfo.Ruleset.CreateInstance().GetHitResultsForDisplay())
+            var rulesetInstance = (scoreInfo.Ruleset as Rulesets.RulesetInfo)?.GetCachedInstance() ?? scoreInfo.Ruleset.CreateInstance();
+
+            foreach (var r in rulesetInstance.GetHitResultsForDisplay())
             {
                 int value = scoreInfo.Statistics.GetValueOrDefault(r.result);
 

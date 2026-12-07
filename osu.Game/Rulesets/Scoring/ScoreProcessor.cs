@@ -195,8 +195,10 @@ namespace osu.Game.Rulesets.Scoring
 
         private bool beatmapApplied;
 
-        protected readonly Dictionary<HitResult, int> ScoreResultCounts = new Dictionary<HitResult, int>();
-        protected readonly Dictionary<HitResult, int> MaximumResultCounts = new Dictionary<HitResult, int>();
+        protected readonly Dictionary<HitResult, int> ScoreResultCounts = new Dictionary<HitResult, int>(8);
+        protected readonly Dictionary<HitResult, int> MaximumResultCounts = new Dictionary<HitResult, int>(8);
+
+        private IApplicableToScoreProcessor[] scoreProcessorMods = Array.Empty<IApplicableToScoreProcessor>();
 
         private readonly List<HitEvent> hitEvents = new List<HitEvent>();
         private HitObject? lastHitObject;
@@ -209,8 +211,9 @@ namespace osu.Game.Rulesets.Scoring
 
             Accuracy.ValueChanged += _ => updateRank();
 
-            Mods.ValueChanged += _ =>
+            Mods.ValueChanged += mods =>
             {
+                updateScoreProcessorMods(mods.NewValue);
                 updateScoreMultiplier();
                 updateScore();
                 updateRank();
@@ -220,6 +223,34 @@ namespace osu.Game.Rulesets.Scoring
             {
                 updateScoreMultiplier();
             };
+        }
+
+        private void updateScoreProcessorMods(IReadOnlyList<Mod> mods)
+        {
+            int applicableCount = 0;
+
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is IApplicableToScoreProcessor)
+                    applicableCount++;
+            }
+
+            if (applicableCount == 0)
+            {
+                scoreProcessorMods = Array.Empty<IApplicableToScoreProcessor>();
+                return;
+            }
+
+            var applicable = new IApplicableToScoreProcessor[applicableCount];
+            int index = 0;
+
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is IApplicableToScoreProcessor scoreMod)
+                    applicable[index++] = scoreMod;
+            }
+
+            scoreProcessorMods = applicable;
         }
 
         public override void ApplyBeatmap(IBeatmap beatmap)
@@ -341,7 +372,7 @@ namespace osu.Game.Rulesets.Scoring
         /// Gets the final score change to be applied to the combo portion of the score.
         /// </summary>
         /// <param name="result">The judgement result.</param>
-        protected virtual double GetComboScoreChange(JudgementResult result) => GetBaseScoreForResult(result.Judgement.MaxResult) * Math.Pow(result.ComboAfterJudgement, COMBO_EXPONENT);
+        protected virtual double GetComboScoreChange(JudgementResult result) => GetBaseScoreForResult(result.Judgement.MaxResult) * Math.Sqrt(result.ComboAfterJudgement);
 
         public virtual int GetBaseScoreForResult(HitResult result)
         {
@@ -409,8 +440,8 @@ namespace osu.Game.Rulesets.Scoring
 
             ScoreRank newRank = RankFromScore(Accuracy.Value, ScoreResultCounts);
 
-            foreach (var mod in Mods.Value.OfType<IApplicableToScoreProcessor>())
-                newRank = mod.AdjustRank(newRank, Accuracy.Value);
+            for (int i = 0; i < scoreProcessorMods.Length; i++)
+                newRank = scoreProcessorMods[i].AdjustRank(newRank, Accuracy.Value);
 
             rank.Value = newRank;
         }
@@ -420,14 +451,24 @@ namespace osu.Game.Rulesets.Scoring
             if (Beatmap.Value == null)
                 return;
 
+            if (Mods.Value.Count == 0)
+            {
+                scoreMultiplier = 1;
+                return;
+            }
+
             var calculator = Ruleset.CreateScoreMultiplierCalculator(new ScoreMultiplierContext(Beatmap.Value.BeatmapInfo.Difficulty));
             scoreMultiplier = calculator.CalculateFor(Mods.Value);
         }
 
         protected virtual double ComputeTotalScore(double comboProgress, double accuracyProgress, double bonusPortion)
         {
-            return 500000 * Accuracy.Value * comboProgress +
-                   500000 * Math.Pow(Accuracy.Value, 5) * accuracyProgress +
+            double accuracy = Accuracy.Value;
+            double accuracySq = accuracy * accuracy;
+            double accuracyPow5 = accuracySq * accuracySq * accuracy;
+
+            return 500000 * accuracy * comboProgress +
+                   500000 * accuracyPow5 * accuracyProgress +
                    bonusPortion;
         }
 

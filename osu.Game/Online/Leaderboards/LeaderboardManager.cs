@@ -46,6 +46,8 @@ namespace osu.Game.Online.Leaderboards
         [Resolved]
         private RulesetStore rulesets { get; set; } = null!;
 
+        private static readonly Mod[] nomod_request_mods = [new ModNoMod()];
+
         private const string local_scores_filter = $"{nameof(ScoreInfo.BeatmapInfo)}.{nameof(BeatmapInfo.ID)} == $0"
                                                   + $" AND {nameof(ScoreInfo.BeatmapInfo)}.{nameof(BeatmapInfo.Hash)} == {nameof(ScoreInfo.BeatmapHash)}"
                                                   + $" AND {nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $1"
@@ -122,11 +124,10 @@ namespace osu.Game.Online.Leaderboards
 
                     if (newCriteria.ExactMods != null)
                     {
-                        if (!newCriteria.ExactMods.Any())
+                        requestMods = newCriteria.ExactMods.Length == 0
                             // add nomod for the request
-                            requestMods = new Mod[] { new ModNoMod() };
-                        else
-                            requestMods = newCriteria.ExactMods;
+                            ? nomod_request_mods
+                            : newCriteria.ExactMods;
                     }
 
                     var newRequest = new GetScoresRequest(newCriteria.Beatmap, newCriteria.Ruleset, newCriteria.Scope, requestMods);
@@ -176,41 +177,55 @@ namespace osu.Game.Online.Leaderboards
             if (changes?.HasCollectionChanges() == false)
                 return;
 
-            var newScores = sender.AsEnumerable();
+            var detachedScores = new List<ScoreInfo>(sender.Count);
+            var exactMods = CurrentCriteria.ExactMods;
 
-            if (CurrentCriteria.ExactMods != null)
+            if (exactMods == null)
             {
-                if (CurrentCriteria.ExactMods.Length == 0)
+                for (int i = 0; i < sender.Count; i++)
+                    detachedScores.Add(sender[i].Detach());
+            }
+            else if (exactMods.Length == 0)
+            {
+                // we need to filter out all scores that have any mods to get all local nomod scores
+                for (int i = 0; i < sender.Count; i++)
                 {
-                    // we need to filter out all scores that have any mods to get all local nomod scores
-                    newScores = newScores.Where(s => s.Mods.Length == 0);
+                    var s = sender[i];
+                    if (s.APIMods.Length == 0)
+                        detachedScores.Add(s.Detach());
                 }
-                else
+            }
+            else
+            {
+                // otherwise find all the scores that have all of the currently selected mods (similar to how web applies mod filters)
+                var selectedMods = new HashSet<string>(exactMods.Length, StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < exactMods.Length; i++)
+                    selectedMods.Add(exactMods[i].Acronym);
+
+                for (int i = 0; i < sender.Count; i++)
                 {
-                    // otherwise find all the scores that have all of the currently selected mods (similar to how web applies mod filters)
-                    // we're creating and using a string HashSet representation of selected mods so that it can be translated into the DB query itself
-                    var selectedMods = new HashSet<string>(CurrentCriteria.ExactMods.Length);
-                    for (int i = 0; i < CurrentCriteria.ExactMods.Length; i++)
-                        selectedMods.Add(CurrentCriteria.ExactMods[i].Acronym);
+                    var s = sender[i];
+                    var scoreMods = s.APIMods;
 
-                    newScores = newScores.Where(s =>
+                    if (scoreMods.Length != selectedMods.Count)
+                        continue;
+
+                    bool allMatch = true;
+
+                    for (int m = 0; m < scoreMods.Length; m++)
                     {
-                        var mods = s.Mods;
-                        if (mods.Length != selectedMods.Count)
-                            return false;
-
-                        for (int i = 0; i < mods.Length; i++)
+                        if (!selectedMods.Contains(scoreMods[m].Acronym))
                         {
-                            if (!selectedMods.Contains(mods[i].Acronym))
-                                return false;
+                            allMatch = false;
+                            break;
                         }
+                    }
 
-                        return true;
-                    });
+                    if (allMatch)
+                        detachedScores.Add(s.Detach());
                 }
             }
 
-            var detachedScores = newScores.Detach();
             detachedScores.SortByCriteria(CurrentCriteria.Sorting);
 
             scores.Value = LeaderboardScores.Success(detachedScores, scoresRequested: detachedScores.Count, totalScores: detachedScores.Count, null);

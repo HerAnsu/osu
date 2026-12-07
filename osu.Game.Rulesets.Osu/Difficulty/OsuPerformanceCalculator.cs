@@ -76,8 +76,64 @@ namespace osu.Game.Rulesets.Osu.Difficulty
         {
             var osuAttributes = (OsuDifficultyAttributes)attributes;
 
-            usingClassicSliderAccuracy = mods.OfType<OsuModClassic>().Any(m => m.NoSliderHeadAccuracy.Value);
-            usingScoreV2 = mods.Any(m => m is ModScoreV2);
+            usingClassicSliderAccuracy = false;
+            usingScoreV2 = false;
+            bool hasNoFail = false;
+            bool hasSpunOut = false;
+            bool hasRelax = false;
+            bool hasAutopilot = false;
+            bool hasBlinds = false;
+            bool hasTraceable = false;
+            bool hasFlashlight = false;
+
+            var difficulty = new BeatmapDifficulty(score.Beatmap!.Difficulty);
+
+            for (int i = 0; i < mods.Length; i++)
+            {
+                var mod = mods[i];
+
+                if (mod is IApplicableToDifficulty diffMod)
+                    diffMod.ApplyToDifficulty(difficulty);
+
+                switch (mod)
+                {
+                    case OsuModClassic classic when classic.NoSliderHeadAccuracy.Value:
+                        usingClassicSliderAccuracy = true;
+                        break;
+
+                    case ModScoreV2:
+                        usingScoreV2 = true;
+                        break;
+
+                    case OsuModNoFail:
+                        hasNoFail = true;
+                        break;
+
+                    case OsuModSpunOut:
+                        hasSpunOut = true;
+                        break;
+
+                    case OsuModRelax:
+                        hasRelax = true;
+                        break;
+
+                    case OsuModAutopilot:
+                        hasAutopilot = true;
+                        break;
+
+                    case OsuModBlinds:
+                        hasBlinds = true;
+                        break;
+
+                    case OsuModTraceable:
+                        hasTraceable = true;
+                        break;
+
+                    case OsuModFlashlight:
+                        hasFlashlight = true;
+                        break;
+                }
+            }
 
             accuracy = Math.Clamp(score.Accuracy, 0, 1);
             scoreMaxCombo = Math.Clamp(score.MaxCombo, 0, osuAttributes.MaxCombo);
@@ -88,10 +144,6 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             countSliderEndsDropped = osuAttributes.SliderCount - score.Statistics.GetValueOrDefault(HitResult.SliderTailHit);
             countSliderTickMiss = score.Statistics.GetValueOrDefault(HitResult.LargeTickMiss);
             effectiveMissCount = countMiss;
-
-            var difficulty = new BeatmapDifficulty(score.Beatmap!.Difficulty);
-
-            mods.OfType<IApplicableToDifficulty>().ForEach(m => m.ApplyToDifficulty(difficulty));
 
             clockRate = ModUtils.CalculateRateWithMods(mods);
 
@@ -134,13 +186,13 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             double multiplier = PERFORMANCE_BASE_MULTIPLIER;
 
-            if (mods.Any(m => m is OsuModNoFail))
+            if (hasNoFail)
                 multiplier *= Math.Max(0.90, 1.0 - 0.02 * effectiveMissCount);
 
-            if (mods.Any(m => m is OsuModSpunOut) && totalHits > 0)
+            if (hasSpunOut && totalHits > 0)
                 multiplier *= 1.0 - DiffUtils.Pow((double)osuAttributes.SpinnerCount / totalHits, 0.85);
 
-            if (mods.Any(h => h is OsuModRelax))
+            if (hasRelax)
             {
                 // https://www.desmos.com/calculator/vspzsop6td
                 // we use OD13.3 as maximum since it's the value at which great hitwidow becomes 0
@@ -154,12 +206,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
             speedDeviation = calculateSpeedDeviation(osuAttributes);
 
-            double aimValue = computeAimValue(mods, osuAttributes);
-            double speedValue = computeSpeedValue(mods, osuAttributes);
-            double accuracyValue = computeAccuracyValue(mods, osuAttributes);
+            double aimValue = computeAimValue(osuAttributes, hasAutopilot, hasBlinds, hasTraceable);
+            double speedValue = computeSpeedValue(osuAttributes, hasRelax, hasBlinds);
+            double accuracyValue = computeAccuracyValue(osuAttributes, hasRelax, hasBlinds, hasTraceable);
 
             double readingValue = computeReadingValue(osuAttributes);
-            double flashlightValue = computeFlashlightValue(mods, osuAttributes);
+            double flashlightValue = computeFlashlightValue(osuAttributes, hasFlashlight);
             double cognitionValue = OsuDifficultyCalculator.SumCognitionDifficulty(readingValue, flashlightValue);
 
             double totalValue = DiffUtils.Norm(PERFORMANCE_NORM_EXPONENT, aimValue, speedValue, accuracyValue, cognitionValue) * multiplier;
@@ -181,9 +233,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             };
         }
 
-        private double computeAimValue(Mod[] mods, OsuDifficultyAttributes attributes)
+        private double computeAimValue(OsuDifficultyAttributes attributes, bool hasAutopilot, bool hasBlinds, bool hasTraceable)
         {
-            if (mods.Any(h => h is OsuModAutopilot))
+            if (hasAutopilot)
                 return 0.0;
 
             double aimDifficulty = attributes.AimDifficulty;
@@ -223,9 +275,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             }
 
             // TC bonuses are excluded when blinds is present as the increased visual difficulty is unimportant when notes cannot be seen.
-            if (mods.Any(m => m is OsuModBlinds))
+            if (hasBlinds)
                 aimValue *= 1.3 + (totalHits * (0.0016 / (1 + 2 * effectiveMissCount)) * DiffUtils.Pow(accuracy, 16)) * (1 - 0.003 * drainRate * drainRate);
-            else if (mods.Any(m => m is OsuModTraceable))
+            else if (hasTraceable)
             {
                 aimValue *= 1.0 + calculateTraceableBonus(attributes.SliderFactor);
             }
@@ -235,9 +287,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             return aimValue;
         }
 
-        private double computeSpeedValue(Mod[] mods, OsuDifficultyAttributes attributes)
+        private double computeSpeedValue(OsuDifficultyAttributes attributes, bool hasRelax, bool hasBlinds)
         {
-            if (mods.Any(h => h is OsuModRelax) || speedDeviation == null)
+            if (hasRelax || speedDeviation == null)
                 return 0.0;
 
             double speedValue = HarmonicSkill.DifficultyToPerformance(attributes.SpeedDifficulty);
@@ -249,7 +301,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 speedValue *= calculateMissPenalty(relevantMissCount, attributes.SpeedDifficultStrainCount);
             }
 
-            if (mods.Any(m => m is OsuModBlinds))
+            if (hasBlinds)
             {
                 // Increasing the speed value by object count for Blinds isn't ideal, so the minimum buff is given.
                 speedValue *= 1.12;
@@ -271,9 +323,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             return speedValue;
         }
 
-        private double computeAccuracyValue(Mod[] mods, OsuDifficultyAttributes attributes)
+        private double computeAccuracyValue(OsuDifficultyAttributes attributes, bool hasRelax, bool hasBlinds, bool hasTraceable)
         {
-            if (mods.Any(h => h is OsuModRelax))
+            if (hasRelax)
                 return 0.0;
 
             // This percentage only considers HitCircles of any value - in this part of the calculation we focus on hitting the timing hit window.
@@ -301,9 +353,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                 : DiffUtils.Pow(amountHitObjectsWithAccuracy / 1000.0, 0.1);
 
             // Increasing the accuracy value by object count for Blinds isn't ideal, so the minimum buff is given.
-            if (mods.Any(m => m is OsuModBlinds))
+            if (hasBlinds)
                 accuracyValue *= 1.14;
-            else if (mods.Any(m => m is OsuModTraceable))
+            else if (hasTraceable)
             {
                 // Decrease bonus for AR > 10
                 accuracyValue *= 1 + 0.08 * DiffUtils.ReverseLerp(approachRate, 11.5, 10);
@@ -312,9 +364,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty
             return accuracyValue;
         }
 
-        private double computeFlashlightValue(Mod[] mods, OsuDifficultyAttributes attributes)
+        private double computeFlashlightValue(OsuDifficultyAttributes attributes, bool hasFlashlight)
         {
-            if (!mods.Any(h => h is OsuModFlashlight))
+            if (!hasFlashlight)
                 return 0.0;
 
             Debug.Assert(attributes.FlashlightDifficulty != null);

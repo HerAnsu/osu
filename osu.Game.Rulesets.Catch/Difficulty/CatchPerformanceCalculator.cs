@@ -58,7 +58,24 @@ namespace osu.Game.Rulesets.Catch.Difficulty
 
             var difficulty = new BeatmapDifficulty(score.Beatmap!.Difficulty);
 
-            mods.OfType<IApplicableToDifficulty>().ForEach(m => m.ApplyToDifficulty(difficulty));
+            bool hasHidden = false;
+            bool hasFlashlight = false;
+            bool hasNoFail = false;
+
+            for (int i = 0; i < mods.Length; i++)
+            {
+                var mod = mods[i];
+
+                if (mod is IApplicableToDifficulty diffMod)
+                    diffMod.ApplyToDifficulty(difficulty);
+
+                if (mod is ModHidden)
+                    hasHidden = true;
+                else if (mod is ModFlashlight)
+                    hasFlashlight = true;
+                else if (mod is ModNoFail)
+                    hasNoFail = true;
+            }
 
             double clockRate = ModUtils.CalculateRateWithMods(mods);
 
@@ -77,7 +94,7 @@ namespace osu.Game.Rulesets.Catch.Difficulty
 
             value *= approachRateFactor;
 
-            if (mods.Any(m => m is ModHidden))
+            if (hasHidden)
             {
                 // Hiddens gives almost nothing on max approach rate, and more the lower it is
                 if (approachRate <= 10.0)
@@ -86,12 +103,12 @@ namespace osu.Game.Rulesets.Catch.Difficulty
                     value *= 1.01 + 0.04 * (11.0 - Math.Min(11.0, approachRate)); // 5% at AR 10, 1% at AR 11
             }
 
-            if (mods.Any(m => m is ModFlashlight))
+            if (hasFlashlight)
                 value *= 1.35 * lengthBonus;
 
             value *= DiffUtils.Pow(accuracy(), 5.5);
 
-            if (mods.Any(m => m is ModNoFail))
+            if (hasNoFail)
                 value *= Math.Max(0.90, 1.0 - 0.02 * numMiss);
 
             return new CatchPerformanceAttributes

@@ -1,6 +1,8 @@
 ﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,15 +22,32 @@ namespace osu.Game.Rulesets.Difficulty
         }
 
         public Task<PerformanceAttributes> CalculateAsync(IScoreInfo score, DifficultyAttributes attributes, CancellationToken cancellationToken)
-            => Task.Run(() => CreatePerformanceAttributes(score, score.Mods.Select(m => m.ToMod(Ruleset)).ToArray(), attributes), cancellationToken);
+            => Task.Run(() => CreatePerformanceAttributes(score, instantiateMods(score), attributes), cancellationToken);
 
         public PerformanceAttributes Calculate(IScoreInfo score, DifficultyAttributes attributes)
-            => CreatePerformanceAttributes(score, score.Mods.Select(m => m.ToMod(Ruleset)).ToArray(), attributes);
+            => CreatePerformanceAttributes(score, instantiateMods(score), attributes);
 
         public PerformanceAttributes Calculate(IScoreInfo score, IWorkingBeatmap beatmap)
         {
-            var mods = score.Mods.Select(mod => mod.ToMod(Ruleset));
-            return Calculate(score, Ruleset.CreateDifficultyCalculator(beatmap).Calculate(mods));
+            var mods = instantiateMods(score);
+            return CreatePerformanceAttributes(score, mods, Ruleset.CreateDifficultyCalculator(beatmap).Calculate(mods));
+        }
+
+        private Mod[] instantiateMods(IScoreInfo score)
+        {
+            if (score.Mods is IReadOnlyList<IConfiguredMod> list)
+            {
+                if (list.Count == 0)
+                    return Array.Empty<Mod>();
+
+                var result = new Mod[list.Count];
+                for (int i = 0; i < list.Count; i++)
+                    result[i] = list[i].ToMod(Ruleset);
+
+                return result;
+            }
+
+            return score.Mods.Select(m => m.ToMod(Ruleset)).ToArray();
         }
 
         /// <summary>

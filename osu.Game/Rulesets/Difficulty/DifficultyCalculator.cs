@@ -166,13 +166,20 @@ namespace osu.Game.Rulesets.Difficulty
             }
 
             if (duration <= 0)
-                duration = Beatmap.HitObjects.Last().GetEndTime();
+                duration = Beatmap.HitObjects[^1].GetEndTime();
 
             if (duration <= 0)
                 duration = 60000;
 
             if (granularity <= 0)
                 granularity = 300;
+
+            var includedSkillDiffs = new List<IReadOnlyList<double>>(skills.Length);
+            for (int s = 0; s < skills.Length; s++)
+            {
+                if (ShouldIncludeSkillForStrainWaveform(skills[s]))
+                    includedSkillDiffs.Add(skills[s].GetObjectDifficulties());
+            }
 
             double[] result = new double[granularity];
             double windowMs = duration / granularity;
@@ -193,13 +200,9 @@ namespace osu.Game.Rulesets.Difficulty
                 {
                     double hitStrain = 0;
 
-                    for (int s = 0; s < skills.Length; s++)
+                    for (int s = 0; s < includedSkillDiffs.Count; s++)
                     {
-                        var skill = skills[s];
-                        if (!ShouldIncludeSkillForStrainWaveform(skill))
-                            continue;
-
-                        var diffs = skill.GetObjectDifficulties();
+                        var diffs = includedSkillDiffs[s];
                         if (hitIndex < diffs.Count)
                             hitStrain += diffs[hitIndex];
                     }
@@ -260,10 +263,11 @@ namespace osu.Game.Rulesets.Difficulty
 
             var skills = CreateSkills(Beatmap, playableMods);
             var progressiveBeatmap = new ProgressiveCalculationBeatmap(Beatmap);
-            var difficultyObjects = getDifficultyHitObjects().ToArray();
+            var rawDiffObjects = getDifficultyHitObjects();
+            var difficultyObjects = rawDiffObjects as IReadOnlyList<DifficultyHitObject> ?? rawDiffObjects.ToArray();
 
             for (int s = 0; s < skills.Length; s++)
-                skills[s].EnsureCapacity(difficultyObjects.Length);
+                skills[s].EnsureCapacity(difficultyObjects.Count);
 
             int currentIndex = 0;
 
@@ -271,7 +275,7 @@ namespace osu.Game.Rulesets.Difficulty
             {
                 progressiveBeatmap.HitObjects.Add(obj);
 
-                while (currentIndex < difficultyObjects.Length && difficultyObjects[currentIndex].BaseObject.GetEndTime() <= obj.GetEndTime())
+                while (currentIndex < difficultyObjects.Count && difficultyObjects[currentIndex].BaseObject.GetEndTime() <= obj.GetEndTime())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
@@ -296,7 +300,7 @@ namespace osu.Game.Rulesets.Difficulty
         /// <returns>A collection of structures describing the difficulty of the beatmap for each mod combination.</returns>
         public IEnumerable<DifficultyAttributes> CalculateAllLegacyCombinations(CancellationToken cancellationToken = default)
         {
-            var rulesetInstance = ruleset.CreateInstance();
+            var rulesetInstance = (ruleset as RulesetInfo)?.GetCachedInstance() ?? ruleset.CreateInstance();
             Mod classicMod = rulesetInstance.CreateMod<ModClassic>();
 
             foreach (var combination in CreateDifficultyAdjustmentModCombinations())
@@ -322,9 +326,20 @@ namespace osu.Game.Rulesets.Difficulty
         private void preProcess([NotNull] IEnumerable<Mod> mods, CancellationToken cancellationToken)
         {
             if (mods is Mod[] { Length: 0 } or ICollection<Mod> { Count: 0 })
+            {
                 playableMods = Array.Empty<Mod>();
+            }
+            else if (mods is IReadOnlyList<Mod> modList)
+            {
+                var cloned = new Mod[modList.Count];
+                for (int i = 0; i < modList.Count; i++)
+                    cloned[i] = modList[i].DeepClone();
+                playableMods = cloned;
+            }
             else
+            {
                 playableMods = mods.Select(m => m.DeepClone()).ToArray();
+            }
 
             Beatmap = WorkingBeatmap.GetPlayableBeatmap(ruleset, playableMods, cancellationToken);
         }
