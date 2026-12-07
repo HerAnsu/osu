@@ -59,16 +59,13 @@ namespace osu.Game.Rulesets.Catch.Difficulty
             halfCatcherWidth *= 1 - (Math.Max(0, beatmap.Difficulty.CircleSize - 5.5f) * 0.0625f);
 
             // In 2B beatmaps, it is possible that a normal Fruit is placed in the middle of a JuiceStream.
-            var palpableObjects = CatchBeatmap.GetPalpableObjects(beatmap.HitObjects);
+            // We want to only consider fruits that contribute to the combo.
+            var palpableObjects = CatchBeatmap.GetPalpableObjects(beatmap.HitObjects, static h => h is not Banana && h is not TinyDroplet);
             var palpableSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(palpableObjects);
 
             for (int i = 0; i < palpableSpan.Length; i++)
             {
                 var hitObject = palpableSpan[i];
-
-                // We want to only consider fruits that contribute to the combo.
-                if (hitObject is Banana || hitObject is TinyDroplet)
-                    continue;
 
                 if (lastObject != null)
                     objects.Add(new CatchDifficultyHitObject(hitObject, lastObject, clockRate, halfCatcherWidth, objects, objects.Count));

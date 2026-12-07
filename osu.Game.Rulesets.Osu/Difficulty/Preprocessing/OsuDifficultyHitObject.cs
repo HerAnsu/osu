@@ -37,6 +37,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         public readonly double AdjustedDeltaTime;
 
         /// <summary>
+        /// Cached <c>Math.Pow(AdjustedDeltaTime, 1.45)</c> used repeatedly by aim evaluators.
+        /// </summary>
+        internal readonly double AdjustedDeltaTimePow145;
+
+        /// <summary>
         /// Amount of time elapsed between lastDifficultyObject's <see cref="DifficultyHitObject.EndTime"/> and <see cref="DifficultyHitObject.StartTime"/> capped to a minimum of <see cref="MIN_DELTA_TIME"/>ms.
         /// </summary>
         public double LastObjectEndDeltaTime { get; private set; }
@@ -45,7 +50,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// Time (in ms) between the object first appearing and the time it needs to be clicked.
         /// <see cref="OsuHitObject.TimePreempt"/> adjusted by clock rate.
         /// </summary>
-        public double Preempt => BaseObject.TimePreempt / ClockRate;
+        public readonly double Preempt;
 
         /// <summary>
         /// Normalised distance from the start position of the previous <see cref="OsuDifficultyHitObject"/> to the start position of this <see cref="OsuDifficultyHitObject"/>.
@@ -126,18 +131,22 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         /// <summary>
         /// Selective bonus for maps with higher circle size.
         /// </summary>
-        public double SmallCircleBonus => Math.Max(1.0, 1.0 + (30 - BaseObject.Radius) / 70);
+        public readonly double SmallCircleBonus;
 
         /// <summary>
         /// Object's immediate OverallDifficulty value calculated from the raw hitwindow.
         /// </summary>
-        public double OverallDifficulty => (79.5 - HitWindowGreat / 2) / 6;
+        public readonly double OverallDifficulty;
 
         public OsuDifficultyHitObject(HitObject hitObject, HitObject lastObject, double clockRate, List<DifficultyHitObject> objects, int index)
             : base(hitObject, lastObject, clockRate, objects, index)
         {
             // Capped to 25ms to prevent difficulty calculation breaking from simultaneous objects.
             AdjustedDeltaTime = Math.Max(DeltaTime, MIN_DELTA_TIME);
+            AdjustedDeltaTimePow145 = DiffUtils.Pow(AdjustedDeltaTime, 1.45);
+            Preempt = BaseObject.TimePreempt / clockRate;
+            SmallCircleBonus = Math.Max(1.0, 1.0 + (30 - BaseObject.Radius) / 70);
+            OverallDifficulty = (79.5 - HitWindowGreat / 2) / 6;
             LastObjectEndDeltaTime = Previous() is DifficultyHitObject last ? Math.Max(StartTime - last.EndTime, MIN_DELTA_TIME) : AdjustedDeltaTime;
 
             computeSliderCursorPosition();
@@ -295,33 +304,27 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 slider.StartTime + slider.Duration / 2
             );
 
-            IList<HitObject> nestedObjects = slider.NestedHitObjects;
+            var nestedObjects = slider.NestedHitObjects;
+            int nestedCount = nestedObjects.Count;
 
             SliderTick? lastRealTick = null;
+            int lastRealTickIndex = -1;
 
-            for (int i = 0; i < nestedObjects.Count; i++)
+            for (int i = 0; i < nestedCount; i++)
             {
                 if (nestedObjects[i] is SliderTick tick)
+                {
                     lastRealTick = tick;
+                    lastRealTickIndex = i;
+                }
             }
+
+            bool reorderLastTickToEnd = false;
 
             if (lastRealTick?.StartTime > trackingEndTime)
             {
                 trackingEndTime = lastRealTick.StartTime;
-
-                // When the last tick falls after the tracking end time, we need to re-sort the nested objects
-                // based on time. This creates a somewhat weird ordering which is counter to how a user would
-                // understand the slider, but allows a zero-diff with known diffcalc output.
-                //
-                // To reiterate, this is definitely not correct from a difficulty calculation perspective
-                // and should be revisited at a later date (likely by replacing this whole code with the commented
-                // version above).
-                List<HitObject> reordered = nestedObjects.ToList();
-
-                reordered.Remove(lastRealTick);
-                reordered.Add(lastRealTick);
-
-                nestedObjects = reordered;
+                reorderLastTickToEnd = lastRealTickIndex >= 0 && lastRealTickIndex != nestedCount - 1;
             }
 
             LazyTravelTime = trackingEndTime - slider.StartTime;
@@ -338,9 +341,27 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
 
             double scalingFactor = NORMALISED_RADIUS / slider.Radius; // lazySliderDistance is coded to be sensitive to scaling, this makes the maths easier with the thresholds being used.
 
-            for (int i = 1; i < nestedObjects.Count; i++)
+            for (int i = 1; i < nestedCount; i++)
             {
-                var currMovementObj = (OsuHitObject)nestedObjects[i];
+                OsuHitObject currMovementObj;
+
+                if (!reorderLastTickToEnd)
+                {
+                    currMovementObj = (OsuHitObject)nestedObjects[i];
+                }
+                else
+                {
+                    // Emulate moving lastRealTick from lastRealTickIndex to nestedCount - 1 without copying the list.
+                    int sourceIndex;
+                    if (i == nestedCount - 1)
+                        sourceIndex = lastRealTickIndex;
+                    else if (i >= lastRealTickIndex)
+                        sourceIndex = i + 1;
+                    else
+                        sourceIndex = i;
+
+                    currMovementObj = (OsuHitObject)nestedObjects[sourceIndex];
+                }
 
                 Vector2 currMovement = Vector2.Subtract(currMovementObj.StackedPosition, currCursorPosition);
                 double currMovementLength = scalingFactor * currMovement.Length;
@@ -348,7 +369,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                 // Amount of movement required so that the cursor position needs to be updated.
                 double requiredMovement = assumed_slider_radius;
 
-                if (i == nestedObjects.Count - 1)
+                if (i == nestedCount - 1)
                 {
                     // The end of a slider has special aim rules due to the relaxed time constraint on position.
                     // There is both a lazy end position as well as the actual end slider position. We assume the player takes the simpler movement.
@@ -376,7 +397,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
                     LazyTravelDistance += currMovementLength;
                 }
 
-                if (i == nestedObjects.Count - 1)
+                if (i == nestedCount - 1)
                     LazyEndPosition = currCursorPosition;
             }
         }

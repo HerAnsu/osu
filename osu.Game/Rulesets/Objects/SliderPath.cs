@@ -23,81 +23,339 @@ namespace osu.Game.Rulesets.Objects
         /// The current version of this <see cref="SliderPath"/>. Updated when any change to the path occurs.
         /// </summary>
         [JsonIgnore]
-        public IBindable<int> Version => version;
+        public IBindable<int> Version => version ??= new Bindable<int>(versionValue);
 
-        private readonly Bindable<int> version = new Bindable<int>();
+        private Bindable<int>? version;
+        private int versionValue;
+
+        public event Action? Invalidated;
+
+        private double? expectedDistanceValue;
+        private Bindable<double?>? expectedDistanceBindable;
 
         /// <summary>
         /// The user-set distance of the path. If non-null, <see cref="Distance"/> will match this value,
         /// and the path will be shortened/lengthened to match this length.
         /// </summary>
-        public readonly Bindable<double?> ExpectedDistance = new Bindable<double?>();
+        public Bindable<double?> ExpectedDistance
+        {
+            get
+            {
+                if (expectedDistanceBindable == null)
+                {
+                    expectedDistanceBindable = new Bindable<double?>(expectedDistanceValue);
+                    expectedDistanceBindable.ValueChanged += onExpectedDistanceChanged;
+                }
+
+                return expectedDistanceBindable;
+            }
+        }
+
+        private void onExpectedDistanceChanged(ValueChangedEvent<double?> e)
+        {
+            expectedDistanceValue = e.NewValue;
+            invalidate();
+        }
 
         /// <summary>
         /// Should be used to check whether placement can continue after a user editor operation.
         /// </summary>
         public bool HasValidLengthForPlacement => Precision.DefinitelyBigger(Distance, 0, 1);
 
+        private PointSnapshot[]? sharedControlPoints;
+        private PointSnapshot[]? cachedSnapshot;
+        private BindableList<PathControlPoint>? controlPointsBindable;
+        private bool suppressInvalidation;
+
         /// <summary>
         /// The control points of the path.
         /// </summary>
-        public readonly BindableList<PathControlPoint> ControlPoints = new BindableList<PathControlPoint>();
+        public BindableList<PathControlPoint> ControlPoints
+        {
+            get
+            {
+                if (controlPointsBindable == null)
+                {
+                    var list = new BindableList<PathControlPoint>();
 
-        private readonly List<Vector2> calculatedPath = new List<Vector2>();
-        private readonly List<double> cumulativeLength = new List<double>();
-        private readonly Cached pathCache = new Cached();
+                    if (sharedControlPoints != null && sharedControlPoints.Length > 0)
+                    {
+                        var onChanged = invalidateAction ??= invalidate;
+                        var materialized = new PathControlPoint[sharedControlPoints.Length];
+
+                        for (int i = 0; i < sharedControlPoints.Length; i++)
+                        {
+                            var snap = sharedControlPoints[i];
+                            var cp = new PathControlPoint(snap.Position, snap.Type);
+                            cp.Changed += onChanged;
+                            materialized[i] = cp;
+                        }
+
+                        list.AddRange(materialized);
+                        sharedControlPoints = null;
+                    }
+
+                    list.CollectionChanged += onControlPointsCollectionChanged;
+                    controlPointsBindable = list;
+                }
+
+                return controlPointsBindable;
+            }
+        }
 
         /// <summary>
-        /// Any additional length of the path which was optimised out during piecewise approximation, but should still be considered as part of <see cref="calculatedLength"/>.
+        /// Returns the position of the final control point without forcing materialization of <see cref="ControlPoints"/>.
         /// </summary>
-        /// <remarks>
-        /// This is a hack for Catmull paths.
-        /// </remarks>
-        private double optimisedLength;
+        [JsonIgnore]
+        public Vector2 LastControlPointPosition
+        {
+            get
+            {
+                if (controlPointsBindable != null)
+                    return controlPointsBindable[^1].Position;
 
-        /// <summary>
-        /// The final calculated length of the path.
-        /// </summary>
-        private double calculatedLength;
+                return sharedControlPoints![^1].Position;
+            }
+        }
 
-        private readonly List<int> segmentEnds = new List<int>();
-        private readonly List<double> segmentEndDistances = new List<double>();
-        private double pathDistance;
+        private ComputedPathData? computedPath;
+        private Action? invalidateAction;
+
+        [ThreadStatic]
+        private static PathScratchBuffers? thread_scratch_buffers;
 
         /// <summary>
         /// Creates a new <see cref="SliderPath"/>.
         /// </summary>
         public SliderPath()
         {
-            ExpectedDistance.ValueChanged += _ => invalidate();
+        }
 
-            ControlPoints.CollectionChanged += (_, args) =>
+        private void onControlPointsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs args)
+        {
+            var onChanged = invalidateAction ??= invalidate;
+
+            switch (args.Action)
             {
-                switch (args.Action)
-                {
-                    case NotifyCollectionChangedAction.Add:
-                        Debug.Assert(args.NewItems != null);
+                case NotifyCollectionChangedAction.Add:
+                    Debug.Assert(args.NewItems != null);
 
-                        foreach (object? newItem in args.NewItems)
-                            ((PathControlPoint)newItem).Changed += invalidate;
+                    foreach (object? newItem in args.NewItems)
+                        ((PathControlPoint)newItem).Changed += onChanged;
 
-                        break;
+                    break;
 
-                    case NotifyCollectionChangedAction.Reset:
-                    case NotifyCollectionChangedAction.Remove:
-                        if (args.OldItems != null)
+                case NotifyCollectionChangedAction.Reset:
+                case NotifyCollectionChangedAction.Remove:
+                    if (args.OldItems != null)
+                    {
+                        foreach (object? oldItem in args.OldItems)
                         {
-                            foreach (object? oldItem in args.OldItems)
-                            {
-                                if (oldItem is PathControlPoint cp)
-                                    cp.Changed -= invalidate;
-                            }
+                            if (oldItem is PathControlPoint cp)
+                                cp.Changed -= onChanged;
                         }
-                        break;
+                    }
+
+                    break;
+            }
+
+            invalidate();
+        }
+
+        /// <summary>
+        /// Copies control points, expected distance, and (when compatible) the immutable precomputed curve cache from <paramref name="source"/>.
+        /// </summary>
+        public void CopyFrom(SliderPath source)
+        {
+            ComputedPathData? reusableCache = null;
+
+            if (source.OptimiseCatmull == optimiseCatmull || !source.hasCatmullSegments())
+                reusableCache = source.ensureValid();
+
+            PointSnapshot[]? snapshot = source.getOrCreateSnapshot();
+
+            if (controlPointsBindable == null)
+            {
+                sharedControlPoints = snapshot;
+                cachedSnapshot = snapshot;
+
+                if (expectedDistanceBindable != null)
+                {
+                    suppressInvalidation = true;
+                    expectedDistanceBindable.Value = source.expectedDistanceValue;
+                    suppressInvalidation = false;
+                }
+                else
+                {
+                    expectedDistanceValue = source.expectedDistanceValue;
                 }
 
-                invalidate();
-            };
+                computedPath = reusableCache;
+                bumpVersionAndNotify();
+                return;
+            }
+
+            suppressInvalidation = true;
+
+            if (controlPointsBindable.Count > 0)
+                controlPointsBindable.Clear();
+
+            if (snapshot != null && snapshot.Length > 0)
+            {
+                var clonedPoints = new PathControlPoint[snapshot.Length];
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    var s = snapshot[i];
+                    clonedPoints[i] = new PathControlPoint(s.Position, s.Type);
+                }
+
+                controlPointsBindable.AddRange(clonedPoints);
+            }
+
+            if (expectedDistanceBindable != null)
+                expectedDistanceBindable.Value = source.expectedDistanceValue;
+            else
+                expectedDistanceValue = source.expectedDistanceValue;
+
+            suppressInvalidation = false;
+
+            cachedSnapshot = snapshot;
+            computedPath = reusableCache;
+            bumpVersionAndNotify();
+        }
+
+        /// <summary>
+        /// Reflects all control points and cached path geometry vertically across the X axis (negating Y).
+        /// Preserves precomputed arc lengths without re-approximating splines.
+        /// </summary>
+        public void FlipVertically()
+        {
+            if (controlPointsBindable != null)
+            {
+                suppressInvalidation = true;
+                for (int i = 0; i < controlPointsBindable.Count; i++)
+                {
+                    var cp = controlPointsBindable[i];
+                    cp.Position = new Vector2(cp.Position.X, -cp.Position.Y);
+                }
+                suppressInvalidation = false;
+                cachedSnapshot = null;
+            }
+            else if (sharedControlPoints != null)
+            {
+                var flipped = new PointSnapshot[sharedControlPoints.Length];
+                for (int i = 0; i < sharedControlPoints.Length; i++)
+                {
+                    var s = sharedControlPoints[i];
+                    flipped[i] = new PointSnapshot(new Vector2(s.Position.X, -s.Position.Y), s.Type);
+                }
+
+                sharedControlPoints = flipped;
+                cachedSnapshot = flipped;
+            }
+
+            if (computedPath != null)
+            {
+                var src = computedPath.CalculatedPath;
+                var dst = src.Length == 0 ? Array.Empty<Vector2>() : new Vector2[src.Length];
+                for (int i = 0; i < src.Length; i++)
+                    dst[i] = new Vector2(src[i].X, -src[i].Y);
+
+                computedPath = new ComputedPathData(dst, computedPath.CumulativeLength, computedPath.SegmentEndDistances, computedPath.CalculatedLength, computedPath.PathDistance);
+            }
+
+            bumpVersionAndNotify();
+        }
+
+        /// <summary>
+        /// Reflects all control points and cached path geometry horizontally across the Y axis (negating X).
+        /// Preserves precomputed arc lengths without re-approximating splines.
+        /// </summary>
+        public void FlipHorizontally()
+        {
+            if (controlPointsBindable != null)
+            {
+                suppressInvalidation = true;
+                for (int i = 0; i < controlPointsBindable.Count; i++)
+                {
+                    var cp = controlPointsBindable[i];
+                    cp.Position = new Vector2(-cp.Position.X, cp.Position.Y);
+                }
+                suppressInvalidation = false;
+                cachedSnapshot = null;
+            }
+            else if (sharedControlPoints != null)
+            {
+                var flipped = new PointSnapshot[sharedControlPoints.Length];
+                for (int i = 0; i < sharedControlPoints.Length; i++)
+                {
+                    var s = sharedControlPoints[i];
+                    flipped[i] = new PointSnapshot(new Vector2(-s.Position.X, s.Position.Y), s.Type);
+                }
+
+                sharedControlPoints = flipped;
+                cachedSnapshot = flipped;
+            }
+
+            if (computedPath != null)
+            {
+                var src = computedPath.CalculatedPath;
+                var dst = src.Length == 0 ? Array.Empty<Vector2>() : new Vector2[src.Length];
+                for (int i = 0; i < src.Length; i++)
+                    dst[i] = new Vector2(-src[i].X, src[i].Y);
+
+                computedPath = new ComputedPathData(dst, computedPath.CumulativeLength, computedPath.SegmentEndDistances, computedPath.CalculatedLength, computedPath.PathDistance);
+            }
+
+            bumpVersionAndNotify();
+        }
+
+        private PointSnapshot[]? getOrCreateSnapshot()
+        {
+            if (cachedSnapshot != null)
+                return cachedSnapshot;
+
+            if (sharedControlPoints != null)
+                return cachedSnapshot = sharedControlPoints;
+
+            if (controlPointsBindable == null || controlPointsBindable.Count == 0)
+                return null;
+
+            int count = controlPointsBindable.Count;
+            var snap = new PointSnapshot[count];
+            for (int i = 0; i < count; i++)
+            {
+                var cp = controlPointsBindable[i];
+                snap[i] = new PointSnapshot(cp.Position, cp.Type);
+            }
+
+            return cachedSnapshot = snap;
+        }
+
+        private bool hasCatmullSegments()
+        {
+            if (controlPointsBindable != null)
+            {
+                int count = controlPointsBindable.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    if (controlPointsBindable[i].Type?.Type == SplineType.Catmull)
+                        return true;
+                }
+
+                return false;
+            }
+
+            if (sharedControlPoints != null)
+            {
+                for (int i = 0; i < sharedControlPoints.Length; i++)
+                {
+                    if (sharedControlPoints[i].Type?.Type == SplineType.Catmull)
+                        return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -108,60 +366,49 @@ namespace osu.Game.Rulesets.Objects
         /// The path will be shortened/lengthened to match this length. If null, the path will use the true distance between all control points.</param>
         [JsonConstructor]
         public SliderPath(PathControlPoint[] controlPoints, double? expectedDistance = null)
-            : this()
         {
-            ControlPoints.AddRange(controlPoints);
-            ExpectedDistance.Value = expectedDistance;
+            if (controlPoints != null && controlPoints.Length > 0)
+                ControlPoints.AddRange(controlPoints);
+            expectedDistanceValue = expectedDistance;
         }
 
         public SliderPath(IReadOnlyList<PathControlPoint> controlPoints, double? expectedDistance = null)
-            : this()
         {
-            ControlPoints.AddRange(controlPoints);
-            ExpectedDistance.Value = expectedDistance;
+            if (controlPoints != null && controlPoints.Count > 0)
+                ControlPoints.AddRange(controlPoints);
+            expectedDistanceValue = expectedDistance;
         }
 
         public SliderPath(PathType type, Vector2[] controlPoints, double? expectedDistance = null)
-            : this(controlPoints.Select((c, i) => new PathControlPoint(c, i == 0 ? type : null)).ToArray(), expectedDistance)
         {
+            if (controlPoints != null && controlPoints.Length > 0)
+            {
+                var snap = new PointSnapshot[controlPoints.Length];
+                for (int i = 0; i < controlPoints.Length; i++)
+                    snap[i] = new PointSnapshot(controlPoints[i], i == 0 ? type : null);
+
+                sharedControlPoints = snap;
+                cachedSnapshot = snap;
+            }
+
+            expectedDistanceValue = expectedDistance;
         }
 
         /// <summary>
         /// The distance of the path after lengthening/shortening to account for <see cref="ExpectedDistance"/>.
         /// </summary>
         [JsonIgnore]
-        public double Distance
-        {
-            get
-            {
-                ensureValid();
-                return pathDistance;
-            }
-        }
+        public double Distance => ensureValid().PathDistance;
 
         /// <summary>
         /// The distance of the path prior to lengthening/shortening to account for <see cref="ExpectedDistance"/>.
         /// </summary>
-        public double CalculatedDistance
-        {
-            get
-            {
-                ensureValid();
-                return calculatedLength;
-            }
-        }
+        public double CalculatedDistance => ensureValid().CalculatedLength;
 
         /// <summary>
         /// Path vertices after lengthening/shortening to account for <see cref="ExpectedDistance"/>.
         /// </summary>
-        public IReadOnlyList<Vector2> CalculatedPath
-        {
-            get
-            {
-                ensureValid();
-                return calculatedPath;
-            }
-        }
+        public IReadOnlyList<Vector2> CalculatedPath => ensureValid().CalculatedPath;
 
         private bool optimiseCatmull;
 
@@ -190,14 +437,16 @@ namespace osu.Game.Rulesets.Objects
         /// <param name="p1">End progress. Ranges from 0 (beginning of the slider) to 1 (end of the slider).</param>
         public void GetPathToProgress(List<Vector2> path, double p0, double p1)
         {
-            ensureValid();
+            var data = ensureValid();
+            var calculatedPath = data.CalculatedPath;
+            var cumulativeLength = data.CumulativeLength;
 
-            double d0 = progressToDistance(p0);
-            double d1 = progressToDistance(p1);
+            double d0 = progressToDistance(data, p0);
+            double d1 = progressToDistance(data, p1);
 
             path.Clear();
 
-            if (calculatedPath.Count == 0)
+            if (calculatedPath.Length == 0)
             {
                 path.Add(Vector2.Zero);
                 path.Add(Vector2.Zero);
@@ -211,36 +460,35 @@ namespace osu.Game.Rulesets.Objects
             }
             else
             {
-                i = indexOfDistance(d0);
+                i = indexOfDistance(cumulativeLength, d0);
                 while (i > 0 && cumulativeLength[i - 1] >= d0)
                     i--;
             }
 
             int iEnd;
-            if (d1 >= calculatedLength)
+            if (d1 >= data.CalculatedLength)
             {
-                iEnd = calculatedPath.Count;
+                iEnd = calculatedPath.Length;
             }
             else
             {
-                iEnd = indexOfDistance(d1);
-                while (iEnd < calculatedPath.Count && cumulativeLength[iEnd] <= d1)
+                iEnd = indexOfDistance(cumulativeLength, d1);
+                while (iEnd < calculatedPath.Length && cumulativeLength[iEnd] <= d1)
                     iEnd++;
             }
 
             int innerCount = Math.Max(0, iEnd - i);
             path.EnsureCapacity(innerCount + 2);
 
-            path.Add(interpolateVertices(i, d0));
+            path.Add(interpolateVertices(calculatedPath, cumulativeLength, i, d0));
 
             if (innerCount > 0)
             {
-                ReadOnlySpan<Vector2> span = CollectionsMarshal.AsSpan(calculatedPath).Slice(i, innerCount);
-                path.AddRange(span);
+                path.AddRange(calculatedPath.AsSpan(i, innerCount));
                 i = iEnd;
             }
 
-            path.Add(interpolateVertices(i, d1));
+            path.Add(interpolateVertices(calculatedPath, cumulativeLength, i, d1));
         }
 
         /// <summary>
@@ -250,20 +498,20 @@ namespace osu.Game.Rulesets.Objects
         /// <param name="progress">Ranges from 0 (beginning of the path) to 1 (end of the path).</param>
         public Vector2 PositionAt(double progress)
         {
-            ensureValid();
+            var data = ensureValid();
+            var calculatedPath = data.CalculatedPath;
 
-            var pathSpan = CollectionsMarshal.AsSpan(calculatedPath);
-            if (pathSpan.Length == 0)
+            if (calculatedPath.Length == 0)
                 return Vector2.Zero;
 
             if (progress <= 0 || !double.IsFinite(progress))
-                return pathSpan[0];
+                return calculatedPath[0];
 
             if (progress >= 1)
-                return pathSpan[^1];
+                return calculatedPath[^1];
 
-            double d = progress * pathDistance;
-            return interpolateVertices(indexOfDistance(d), d);
+            double d = progress * data.PathDistance;
+            return interpolateVertices(calculatedPath, data.CumulativeLength, indexOfDistance(data.CumulativeLength, d), d);
         }
 
         /// <summary>
@@ -319,16 +567,17 @@ namespace osu.Game.Rulesets.Objects
         /// </example>
         public IEnumerable<double> GetSegmentEnds()
         {
-            ensureValid();
+            var data = ensureValid();
+            var segmentEndDistances = data.SegmentEndDistances;
 
-            if (segmentEndDistances.Count == 0)
+            if (segmentEndDistances.Length == 0)
                 return Array.Empty<double>();
 
-            double dist = Distance;
+            double dist = data.PathDistance;
             if (dist <= 0 || !double.IsFinite(dist))
-                return new double[segmentEndDistances.Count];
+                return new double[segmentEndDistances.Length];
 
-            double[] ends = new double[segmentEndDistances.Count];
+            double[] ends = new double[segmentEndDistances.Length];
             for (int i = 0; i < ends.Length; i++)
                 ends[i] = segmentEndDistances[i] / dist;
 
@@ -337,52 +586,80 @@ namespace osu.Game.Rulesets.Objects
 
         private void invalidate()
         {
-            pathCache.Invalidate();
-            version.Value++;
-        }
-
-        private void ensureValid()
-        {
-            if (pathCache.IsValid)
+            if (suppressInvalidation)
                 return;
 
-            calculatePath();
-            calculateLength();
-
-            pathCache.Validate();
+            computedPath = null;
+            cachedSnapshot = null;
+            bumpVersionAndNotify();
         }
 
-        private void calculatePath()
+        private void bumpVersionAndNotify()
+        {
+            versionValue++;
+            if (version != null)
+                version.Value = versionValue;
+            Invalidated?.Invoke();
+        }
+
+        private ComputedPathData ensureValid()
+        {
+            var existing = computedPath;
+            if (existing != null)
+                return existing;
+
+            var scratch = thread_scratch_buffers ??= new PathScratchBuffers();
+            double optimisedLength = calculatePath(scratch.CalculatedPath, scratch.SegmentEnds);
+            var data = calculateLength(scratch.CalculatedPath, scratch.CumulativeLength, scratch.SegmentEnds, scratch.SegmentEndDistances, optimisedLength);
+
+            computedPath = data;
+            return data;
+        }
+
+        private double calculatePath(List<Vector2> calculatedPath, List<int> segmentEnds)
         {
             calculatedPath.Clear();
             segmentEnds.Clear();
-            optimisedLength = 0;
+            double optimisedLength = 0;
 
-            if (ControlPoints.Count == 0)
-                return;
+            var bindablePoints = controlPointsBindable;
+            var snapshotPoints = sharedControlPoints;
+            int controlPointCount = bindablePoints != null ? bindablePoints.Count : (snapshotPoints?.Length ?? 0);
+            if (controlPointCount == 0)
+                return 0;
 
             Vector2[]? rentedVertices = null;
-            Span<Vector2> vertices = ControlPoints.Count <= 128
-                ? stackalloc Vector2[ControlPoints.Count]
-                : (rentedVertices = ArrayPool<Vector2>.Shared.Rent(ControlPoints.Count)).AsSpan(0, ControlPoints.Count);
+            Span<Vector2> vertices = controlPointCount <= 128
+                ? stackalloc Vector2[controlPointCount]
+                : (rentedVertices = ArrayPool<Vector2>.Shared.Rent(controlPointCount)).AsSpan(0, controlPointCount);
 
             try
             {
-                for (int i = 0; i < ControlPoints.Count; i++)
-                    vertices[i] = ControlPoints[i].Position;
+                if (bindablePoints != null)
+                {
+                    for (int i = 0; i < controlPointCount; i++)
+                        vertices[i] = bindablePoints[i].Position;
+                }
+                else
+                {
+                    for (int i = 0; i < controlPointCount; i++)
+                        vertices[i] = snapshotPoints![i].Position;
+                }
 
-                calculatedPath.EnsureCapacity(ControlPoints.Count);
+                calculatedPath.EnsureCapacity(controlPointCount);
 
                 int start = 0;
 
-                for (int i = 0; i < ControlPoints.Count; i++)
+                for (int i = 0; i < controlPointCount; i++)
                 {
-                    if (ControlPoints[i].Type == null && i < ControlPoints.Count - 1)
+                    PathType? currentType = bindablePoints != null ? bindablePoints[i].Type : snapshotPoints![i].Type;
+                    if (currentType == null && i < controlPointCount - 1)
                         continue;
 
                     // The current vertex ends the segment
                     var segmentVertices = vertices.Slice(start, i - start + 1);
-                    var segmentType = ControlPoints[start].Type ?? PathType.LINEAR;
+                    PathType? startType = bindablePoints != null ? bindablePoints[start].Type : snapshotPoints![start].Type;
+                    var segmentType = startType ?? PathType.LINEAR;
 
                     // No need to calculate path when there is only 1 vertex
                     if (segmentVertices.Length == 1)
@@ -402,7 +679,7 @@ namespace osu.Game.Rulesets.Objects
                         }
                         else
                         {
-                            List<Vector2> subPath = calculateSubPath(segmentVertices, segmentType);
+                            List<Vector2> subPath = calculateSubPath(segmentVertices, segmentType, ref optimisedLength);
 
                             // Skip the first vertex if it is the same as the last vertex from the previous segment
                             bool skipFirst = calculatedPath.Count > 0 && subPath.Count > 0 && calculatedPath[^1] == subPath[0];
@@ -431,6 +708,8 @@ namespace osu.Game.Rulesets.Objects
                 if (rentedVertices != null)
                     ArrayPool<Vector2>.Shared.Return(rentedVertices);
             }
+
+            return optimisedLength;
         }
 
         private static bool tryAppendCircularArc(List<Vector2> target, ReadOnlySpan<Vector2> subControlPoints)
@@ -475,7 +754,7 @@ namespace osu.Game.Rulesets.Objects
             return true;
         }
 
-        private List<Vector2> calculateSubPath(ReadOnlySpan<Vector2> subControlPoints, PathType type)
+        private List<Vector2> calculateSubPath(ReadOnlySpan<Vector2> subControlPoints, PathType type, ref double optimisedLength)
         {
             switch (type.Type)
             {
@@ -565,19 +844,17 @@ namespace osu.Game.Rulesets.Objects
             return PathApproximator.BSplineToPiecewiseLinear(subControlPoints, type.Degree ?? subControlPoints.Length);
         }
 
-        private void calculateLength()
+        private ComputedPathData calculateLength(List<Vector2> calculatedPath, List<double> cumulativeLength, List<int> segmentEnds, List<double> segmentEndDistances, double optimisedLength)
         {
-            calculatedLength = optimisedLength;
+            double calculatedLength = optimisedLength;
             cumulativeLength.Clear();
             cumulativeLength.EnsureCapacity(calculatedPath.Count);
             cumulativeLength.Add(0);
 
-            ReadOnlySpan<Vector2> pathSpan = CollectionsMarshal.AsSpan(calculatedPath);
-
-            for (int i = 0; i < pathSpan.Length - 1; i++)
+            for (int i = 0; i < calculatedPath.Count - 1; i++)
             {
-                float dx = pathSpan[i + 1].X - pathSpan[i].X;
-                float dy = pathSpan[i + 1].Y - pathSpan[i].Y;
+                float dx = calculatedPath[i + 1].X - calculatedPath[i].X;
+                float dy = calculatedPath[i + 1].Y - calculatedPath[i].Y;
                 calculatedLength += MathF.Sqrt(dx * dx + dy * dy);
                 cumulativeLength.Add(calculatedLength);
             }
@@ -586,13 +863,12 @@ namespace osu.Game.Rulesets.Objects
             segmentEndDistances.Clear();
             segmentEndDistances.EnsureCapacity(segmentEnds.Count);
 
-            var cumLenSpan = CollectionsMarshal.AsSpan(cumulativeLength);
             for (int i = 0; i < segmentEnds.Count; i++)
             {
-                segmentEndDistances.Add(cumLenSpan[segmentEnds[i]]);
+                segmentEndDistances.Add(cumulativeLength[segmentEnds[i]]);
             }
 
-            if (ExpectedDistance.Value is double expectedDistance && double.IsFinite(expectedDistance) && calculatedLength != expectedDistance)
+            if (expectedDistanceValue is double expectedDistance && double.IsFinite(expectedDistance) && calculatedLength != expectedDistance)
             {
                 expectedDistance = Math.Max(0, expectedDistance);
 
@@ -600,8 +876,7 @@ namespace osu.Game.Rulesets.Objects
                 if (calculatedPath.Count >= 2 && calculatedPath[^1] == calculatedPath[^2] && expectedDistance > calculatedLength)
                 {
                     cumulativeLength.Add(calculatedLength);
-                    pathDistance = cumulativeLength.Count == 0 ? 0 : cumulativeLength[^1];
-                    return;
+                    return buildComputedPathData(calculatedPath, cumulativeLength, segmentEndDistances, calculatedLength);
                 }
 
                 // The last length is always incorrect
@@ -624,8 +899,7 @@ namespace osu.Game.Rulesets.Objects
                     // The expected distance is negative or zero
                     // TODO: Perhaps negative path lengths should be disallowed altogether
                     cumulativeLength.Add(0);
-                    pathDistance = cumulativeLength.Count == 0 ? 0 : cumulativeLength[^1];
-                    return;
+                    return buildComputedPathData(calculatedPath, cumulativeLength, segmentEndDistances, calculatedLength);
                 }
 
                 // The direction of the segment to shorten or lengthen
@@ -636,44 +910,50 @@ namespace osu.Game.Rulesets.Objects
                 cumulativeLength.Add(expectedDistance);
             }
 
-            pathDistance = cumulativeLength.Count == 0 ? 0 : cumulativeLength[^1];
+            return buildComputedPathData(calculatedPath, cumulativeLength, segmentEndDistances, calculatedLength);
         }
 
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private int indexOfDistance(double d)
+        private static ComputedPathData buildComputedPathData(List<Vector2> calculatedPath, List<double> cumulativeLength, List<double> segmentEndDistances, double calculatedLength)
         {
-            int i = CollectionsMarshal.AsSpan(cumulativeLength).BinarySearch(d);
+            var pathArray = calculatedPath.Count == 0 ? Array.Empty<Vector2>() : calculatedPath.ToArray();
+            var lenArray = cumulativeLength.Count == 0 ? Array.Empty<double>() : cumulativeLength.ToArray();
+            var segArray = segmentEndDistances.Count == 0 ? Array.Empty<double>() : segmentEndDistances.ToArray();
+            double pathDistance = lenArray.Length == 0 ? 0 : lenArray[^1];
+
+            return new ComputedPathData(pathArray, lenArray, segArray, calculatedLength, pathDistance);
+        }
+
+        private static int indexOfDistance(double[] cumulativeLength, double d)
+        {
+            int i = Array.BinarySearch(cumulativeLength, d);
             if (i < 0) i = ~i;
 
             return i;
         }
 
-        private double progressToDistance(double progress)
+        private static double progressToDistance(ComputedPathData data, double progress)
         {
             if (!double.IsFinite(progress))
                 return 0;
 
-            return Math.Clamp(progress, 0, 1) * Distance;
+            return Math.Clamp(progress, 0, 1) * data.PathDistance;
         }
 
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private Vector2 interpolateVertices(int i, double d)
+        private static Vector2 interpolateVertices(Vector2[] calculatedPath, double[] cumulativeLength, int i, double d)
         {
-            var pathSpan = CollectionsMarshal.AsSpan(calculatedPath);
-            if (pathSpan.Length == 0)
+            if (calculatedPath.Length == 0)
                 return Vector2.Zero;
 
             if (i <= 0)
-                return pathSpan[0];
-            if (i >= pathSpan.Length)
-                return pathSpan[^1];
+                return calculatedPath[0];
+            if (i >= calculatedPath.Length)
+                return calculatedPath[^1];
 
-            Vector2 p0 = pathSpan[i - 1];
-            Vector2 p1 = pathSpan[i];
+            Vector2 p0 = calculatedPath[i - 1];
+            Vector2 p1 = calculatedPath[i];
 
-            var lenSpan = CollectionsMarshal.AsSpan(cumulativeLength);
-            double d0 = lenSpan[i - 1];
-            double d1 = lenSpan[i];
+            double d0 = cumulativeLength[i - 1];
+            double d1 = cumulativeLength[i];
 
             // Avoid division by an almost-zero number in case two points are extremely close to each other.
             if (Precision.AlmostEquals(d0, d1))
@@ -685,6 +965,44 @@ namespace osu.Game.Rulesets.Objects
 
             float wf = (float)w;
             return new Vector2(p0.X + (p1.X - p0.X) * wf, p0.Y + (p1.Y - p0.Y) * wf);
+        }
+
+        private readonly struct PointSnapshot
+        {
+            public readonly Vector2 Position;
+            public readonly PathType? Type;
+
+            public PointSnapshot(Vector2 position, PathType? type)
+            {
+                Position = position;
+                Type = type;
+            }
+        }
+
+        private sealed class ComputedPathData
+        {
+            public readonly Vector2[] CalculatedPath;
+            public readonly double[] CumulativeLength;
+            public readonly double[] SegmentEndDistances;
+            public readonly double CalculatedLength;
+            public readonly double PathDistance;
+
+            public ComputedPathData(Vector2[] calculatedPath, double[] cumulativeLength, double[] segmentEndDistances, double calculatedLength, double pathDistance)
+            {
+                CalculatedPath = calculatedPath;
+                CumulativeLength = cumulativeLength;
+                SegmentEndDistances = segmentEndDistances;
+                CalculatedLength = calculatedLength;
+                PathDistance = pathDistance;
+            }
+        }
+
+        private sealed class PathScratchBuffers
+        {
+            public readonly List<Vector2> CalculatedPath = new List<Vector2>(64);
+            public readonly List<double> CumulativeLength = new List<double>(64);
+            public readonly List<int> SegmentEnds = new List<int>(8);
+            public readonly List<double> SegmentEndDistances = new List<double>(8);
         }
     }
 }

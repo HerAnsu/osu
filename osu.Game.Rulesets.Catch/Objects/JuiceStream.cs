@@ -29,16 +29,38 @@ namespace osu.Game.Rulesets.Catch.Objects
 
         public int RepeatCount { get; set; }
 
-        public BindableNumber<double> SliderVelocityMultiplierBindable { get; } = new BindableDouble(1)
+        private double sliderVelocityMultiplier = 1;
+        private BindableDouble? sliderVelocityMultiplierBindable;
+
+        public BindableNumber<double> SliderVelocityMultiplierBindable
         {
-            MinValue = 0.1,
-            MaxValue = 10
-        };
+            get
+            {
+                if (sliderVelocityMultiplierBindable == null)
+                {
+                    sliderVelocityMultiplierBindable = new BindableDouble(1)
+                    {
+                        MinValue = 0.1,
+                        MaxValue = 10,
+                        Value = sliderVelocityMultiplier
+                    };
+                    sliderVelocityMultiplierBindable.ValueChanged += e => sliderVelocityMultiplier = e.NewValue;
+                }
+
+                return sliderVelocityMultiplierBindable;
+            }
+        }
 
         public double SliderVelocityMultiplier
         {
-            get => SliderVelocityMultiplierBindable.Value;
-            set => SliderVelocityMultiplierBindable.Value = value;
+            get => sliderVelocityMultiplierBindable != null ? sliderVelocityMultiplierBindable.Value : sliderVelocityMultiplier;
+            set
+            {
+                if (sliderVelocityMultiplierBindable != null)
+                    sliderVelocityMultiplierBindable.Value = value;
+                else
+                    sliderVelocityMultiplier = Math.Clamp(value, 0.1, 10);
+            }
         }
 
         /// <summary>
@@ -82,10 +104,20 @@ namespace osu.Game.Rulesets.Catch.Objects
 
             this.PopulateNodeSamples();
 
-            var samples = Samples;
-            var dropletSamples = new List<HitSampleInfo>(samples.Count);
-            for (int i = 0; i < samples.Count; i++)
-                dropletSamples.Add(samples[i].With(@"slidertick"));
+            int sampleCount = SampleCount;
+            HitSampleInfo? singleDropletSample = null;
+            List<HitSampleInfo>? dropletSamples = null;
+
+            if (sampleCount == 1)
+            {
+                singleDropletSample = GetSample(0).With(@"slidertick");
+            }
+            else if (sampleCount > 1)
+            {
+                dropletSamples = new List<HitSampleInfo>(sampleCount);
+                for (int i = 0; i < sampleCount; i++)
+                    dropletSamples.Add(GetSample(i).With(@"slidertick"));
+            }
 
             int nodeIndex = 0;
             SliderEventDescriptor? lastEvent = null;
@@ -137,12 +169,16 @@ namespace osu.Game.Rulesets.Catch.Objects
                 switch (e.Type)
                 {
                     case SliderEventType.Tick:
-                        AddNested(new Droplet
+                        var droplet = new Droplet
                         {
-                            Samples = dropletSamples,
                             StartTime = e.Time,
                             X = effectiveX + path.PositionAt(e.PathProgress).X,
-                        });
+                        };
+                        if (singleDropletSample != null)
+                            SetSingleSample(droplet, singleDropletSample);
+                        else if (dropletSamples != null)
+                            droplet.Samples = dropletSamples;
+                        AddNested(droplet);
                         break;
 
                     case SliderEventType.Head:
@@ -177,31 +213,17 @@ namespace osu.Game.Rulesets.Catch.Objects
         public SliderPath Path
         {
             get => path;
-            set
-            {
-                if (path.ControlPoints.Count > 0)
-                    path.ControlPoints.Clear();
-
-                var points = value.ControlPoints;
-                int count = points.Count;
-                if (count > 0)
-                {
-                    var clonedPoints = new PathControlPoint[count];
-                    for (int i = 0; i < count; i++)
-                    {
-                        var c = points[i];
-                        clonedPoints[i] = new PathControlPoint(c.Position, c.Type);
-                    }
-
-                    path.ControlPoints.AddRange(clonedPoints);
-                }
-
-                path.ExpectedDistance.Value = value.ExpectedDistance.Value;
-            }
+            set => path.CopyFrom(value);
         }
 
         public double Distance => Path.Distance;
 
-        public IList<IList<HitSampleInfo>> NodeSamples { get; set; } = new List<IList<HitSampleInfo>>();
+        private IList<IList<HitSampleInfo>>? nodeSamples;
+
+        public IList<IList<HitSampleInfo>> NodeSamples
+        {
+            get => nodeSamples ??= new List<IList<HitSampleInfo>>();
+            set => nodeSamples = value;
+        }
     }
 }

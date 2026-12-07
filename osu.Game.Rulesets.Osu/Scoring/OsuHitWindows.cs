@@ -36,11 +36,62 @@ namespace osu.Game.Rulesets.Osu.Scoring
             return false;
         }
 
+        [ThreadStatic]
+        private static double cached_difficulty;
+
+        [ThreadStatic]
+        private static bool cached_valid;
+
+        [ThreadStatic]
+        private static double cached_great;
+
+        [ThreadStatic]
+        private static double cached_ok;
+
+        [ThreadStatic]
+        private static double cached_meh;
+
         public override void SetDifficulty(double difficulty)
         {
-            great = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, GREAT_WINDOW_RANGE)) - 0.5;
-            ok = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, OK_WINDOW_RANGE)) - 0.5;
-            meh = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, MEH_WINDOW_RANGE)) - 0.5;
+            ensureCache(difficulty);
+            great = cached_great;
+            ok = cached_ok;
+            meh = cached_meh;
+        }
+
+        internal static double WindowForDifficulty(HitResult result, double difficulty)
+        {
+            ensureCache(difficulty);
+
+            switch (result)
+            {
+                case HitResult.Great:
+                    return cached_great;
+
+                case HitResult.Ok:
+                    return cached_ok;
+
+                case HitResult.Meh:
+                    return cached_meh;
+
+                case HitResult.Miss:
+                    return MISS_WINDOW;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(result), result, null);
+            }
+        }
+
+        private static void ensureCache(double difficulty)
+        {
+            if (cached_valid && cached_difficulty == difficulty)
+                return;
+
+            cached_great = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, GREAT_WINDOW_RANGE)) - 0.5;
+            cached_ok = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, OK_WINDOW_RANGE)) - 0.5;
+            cached_meh = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, MEH_WINDOW_RANGE)) - 0.5;
+            cached_difficulty = difficulty;
+            cached_valid = true;
         }
 
         public override double WindowFor(HitResult result)

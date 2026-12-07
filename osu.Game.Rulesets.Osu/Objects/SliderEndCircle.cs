@@ -46,6 +46,12 @@ namespace osu.Game.Rulesets.Osu.Objects
 
         protected override HitWindows CreateHitWindows() => HitWindows.Empty;
 
+        protected override bool TryComputeDefaultHitWindow(HitResult result, double difficulty, out double window)
+        {
+            window = 0;
+            return false;
+        }
+
         public override Judgement CreateJudgement() => new SliderEndJudgement();
 
         public class SliderEndJudgement : OsuJudgement

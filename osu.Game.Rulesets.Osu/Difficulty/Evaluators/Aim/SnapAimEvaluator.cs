@@ -88,14 +88,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
                 wideAngleBonus *= 0.25 + 0.75 * (1 - Math.Min(wideAngleBonus, DiffUtils.Pow(calcAngleWideness(lastAngle), 3)));
 
                 // Rescaling velocity for the wide angle bonus
-                const double wide_angle_time_scale = 1.45;
-                double wideAngleCurrVelocity = currDistance / DiffUtils.Pow(osuCurrObj.AdjustedDeltaTime, wide_angle_time_scale);
-                double wideAnglePrevVelocity = prevDistance / DiffUtils.Pow(osuLastObj.AdjustedDeltaTime, wide_angle_time_scale);
+                double currTimeScaled = osuCurrObj.AdjustedDeltaTimePow145;
+                double wideAngleCurrVelocity = currDistance / currTimeScaled;
+                double wideAnglePrevVelocity = prevDistance / osuLastObj.AdjustedDeltaTimePow145;
 
                 if (osuLastObj.BaseObject is Slider && withSliderTravelDistance)
                 {
                     double sliderDistance = osuLastObj.LazyTravelDistance + osuCurrObj.LazyJumpDistance;
-                    wideAngleCurrVelocity = Math.Max(wideAngleCurrVelocity, sliderDistance / DiffUtils.Pow(osuCurrObj.AdjustedDeltaTime, wide_angle_time_scale));
+                    wideAngleCurrVelocity = Math.Max(wideAngleCurrVelocity, sliderDistance / currTimeScaled);
                 }
 
                 wideAngleBonus *= Math.Min(wideAngleCurrVelocity, wideAnglePrevVelocity);
@@ -121,15 +121,19 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
 
                 // Apply wiggle bonus for jumps that are [radius, 3*diameter] in distance, with < 110 angle
                 // https://www.desmos.com/calculator/dp0v0nvowc
-                double wiggleBonus = velocityInfluence
-                                     * DiffUtils.Smootherstep(currDistance, radius, diameter)
-                                     * DiffUtils.Pow(DiffUtils.ReverseLerp(currDistance, diameter * 3, diameter), 1.8)
-                                     * DiffUtils.Smootherstep(currAngle, rad_110, rad_60)
-                                     * DiffUtils.Smootherstep(prevDistance, radius, diameter)
-                                     * DiffUtils.Pow(DiffUtils.ReverseLerp(prevDistance, diameter * 3, diameter), 1.8)
-                                     * DiffUtils.Smootherstep(lastAngle, rad_110, rad_60);
+                if (currDistance > radius && currDistance < diameter * 3 && currAngle < rad_110
+                    && prevDistance > radius && prevDistance < diameter * 3 && lastAngle < rad_110)
+                {
+                    double wiggleBonus = velocityInfluence
+                                         * DiffUtils.Smootherstep(currDistance, radius, diameter)
+                                         * DiffUtils.Pow(DiffUtils.ReverseLerp(currDistance, diameter * 3, diameter), 1.8)
+                                         * DiffUtils.Smootherstep(currAngle, rad_110, rad_60)
+                                         * DiffUtils.Smootherstep(prevDistance, radius, diameter)
+                                         * DiffUtils.Pow(DiffUtils.ReverseLerp(prevDistance, diameter * 3, diameter), 1.8)
+                                         * DiffUtils.Smootherstep(lastAngle, rad_110, rad_60);
 
-                snapDifficulty += wiggleBonus * wiggle_multiplier;
+                    snapDifficulty += wiggleBonus * wiggle_multiplier;
+                }
             }
 
             if (Math.Max(prevVelocity, currVelocity) != 0)

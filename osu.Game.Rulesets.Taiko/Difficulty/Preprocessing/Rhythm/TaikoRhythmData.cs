@@ -48,7 +48,20 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Rhythm
             }
 
             double actualRatio = current.DeltaTime / previous.DeltaTime;
-            double closestRatio = common_ratios.MinBy(r => Math.Abs(r - actualRatio));
+            double closestRatio = common_ratios[0];
+            double bestDiff = Math.Abs(closestRatio - actualRatio);
+
+            for (int i = 1; i < common_ratios.Length; i++)
+            {
+                double r = common_ratios[i];
+                double diff = Math.Abs(r - actualRatio);
+
+                if (diff < bestDiff)
+                {
+                    bestDiff = diff;
+                    closestRatio = r;
+                }
+            }
 
             Ratio = closestRatio;
         }

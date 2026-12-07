@@ -27,6 +27,8 @@ namespace osu.Game.Rulesets.Mania.Difficulty
     {
         private const double difficulty_multiplier = 0.018;
 
+        private static readonly IComparer<HitObject> start_time_comparer = Comparer<HitObject>.Create((a, b) => (int)Math.Round(a.StartTime) - (int)Math.Round(b.StartTime));
+
         private readonly bool isForCurrentRuleset;
 
         public override int Version => 20241007;
@@ -41,9 +43,6 @@ namespace osu.Game.Rulesets.Mania.Difficulty
         {
             if (beatmap.HitObjects.Count == 0)
                 return new ManiaDifficultyAttributes { Mods = mods };
-
-            HitWindows hitWindows = new ManiaHitWindows();
-            hitWindows.SetDifficulty(beatmap.Difficulty.OverallDifficulty);
 
             int maxCombo = 0;
             var hitObjects = beatmap.HitObjects;
@@ -84,7 +83,7 @@ namespace osu.Game.Rulesets.Mania.Difficulty
 
             double clockRate = ModUtils.CalculateRateWithMods(mods);
 
-            LegacySortHelper<HitObject>.Sort(sortedObjects, Comparer<HitObject>.Create((a, b) => (int)Math.Round(a.StartTime) - (int)Math.Round(b.StartTime)));
+            LegacySortHelper<HitObject>.Sort(sortedObjects, start_time_comparer);
 
             List<DifficultyHitObject> objects = new List<DifficultyHitObject>(beatmap.HitObjects.Count);
             List<DifficultyHitObject>[] perColumnObjects = new List<DifficultyHitObject>[totalColumns];

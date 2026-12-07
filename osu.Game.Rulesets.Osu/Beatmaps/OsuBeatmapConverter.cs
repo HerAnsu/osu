@@ -63,10 +63,10 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                 var slider = new Slider
                 {
                     StartTime = original.StartTime,
-                    Samples = original.Samples,
                     Path = curveData.Path,
-                    NodeSamples = curveData.NodeSamples,
                     RepeatCount = curveData.RepeatCount,
+                    NodeSamples = curveData.NodeSamples,
+                    Samples = original.Samples,
                     Position = pos,
                     NewCombo = newCombo,
                     ComboOffset = comboOffset,

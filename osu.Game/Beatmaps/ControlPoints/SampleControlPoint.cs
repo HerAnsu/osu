@@ -24,42 +24,119 @@ namespace osu.Game.Beatmaps.ControlPoints
 
         public override Color4 GetRepresentingColour(OsuColour colours) => colours.Pink;
 
+        private string sampleBank = DEFAULT_BANK;
+        private Bindable<string>? sampleBankBindable;
+
         /// <summary>
         /// The default sample bank at this control point.
         /// </summary>
-        public readonly Bindable<string> SampleBankBindable = new Bindable<string>(DEFAULT_BANK) { Default = DEFAULT_BANK };
+        public Bindable<string> SampleBankBindable
+        {
+            get
+            {
+                if (sampleBankBindable == null)
+                {
+                    sampleBankBindable = new Bindable<string>(DEFAULT_BANK) { Default = DEFAULT_BANK, Value = sampleBank };
+                    sampleBankBindable.ValueChanged += e =>
+                    {
+                        sampleBank = e.NewValue;
+                        RaiseChanged();
+                    };
+                }
+
+                return sampleBankBindable;
+            }
+        }
 
         /// <summary>
         /// The default sample bank at this control point.
         /// </summary>
         public string SampleBank
         {
-            get => SampleBankBindable.Value;
-            set => SampleBankBindable.Value = value;
+            get => sampleBankBindable != null ? sampleBankBindable.Value : sampleBank;
+            set
+            {
+                if (sampleBankBindable != null)
+                {
+                    sampleBankBindable.Value = value;
+                }
+                else if (sampleBank != value)
+                {
+                    sampleBank = value;
+                    RaiseChanged();
+                }
+            }
         }
+
+        private const int min_sample_volume = 0;
+        private const int max_sample_volume = 100;
+
+        private int sampleVolume = 100;
+        private BindableInt? sampleVolumeBindable;
 
         /// <summary>
         /// The default sample volume at this control point.
         /// </summary>
-        public readonly BindableInt SampleVolumeBindable = new BindableInt(100)
+        public BindableInt SampleVolumeBindable
         {
-            MinValue = 0,
-            MaxValue = 100,
-        };
+            get
+            {
+                if (sampleVolumeBindable == null)
+                {
+                    sampleVolumeBindable = new BindableInt(100)
+                    {
+                        MinValue = min_sample_volume,
+                        MaxValue = max_sample_volume,
+                        Value = sampleVolume
+                    };
+                    sampleVolumeBindable.ValueChanged += e =>
+                    {
+                        sampleVolume = e.NewValue;
+                        RaiseChanged();
+                    };
+                }
+
+                return sampleVolumeBindable;
+            }
+        }
 
         /// <summary>
         /// The default sample volume at this control point.
         /// </summary>
         public int SampleVolume
         {
-            get => SampleVolumeBindable.Value;
-            set => SampleVolumeBindable.Value = value;
+            get => sampleVolumeBindable != null ? sampleVolumeBindable.Value : sampleVolume;
+            set
+            {
+                if (sampleVolumeBindable != null)
+                {
+                    sampleVolumeBindable.Value = value;
+                }
+                else
+                {
+                    int clamped = Math.Clamp(value, min_sample_volume, max_sample_volume);
+                    if (sampleVolume != clamped)
+                    {
+                        sampleVolume = clamped;
+                        RaiseChanged();
+                    }
+                }
+            }
         }
 
         public SampleControlPoint()
         {
-            SampleBankBindable.BindValueChanged(_ => RaiseChanged());
-            SampleVolumeBindable.BindValueChanged(_ => RaiseChanged());
+        }
+
+        public override ControlPoint DeepClone()
+        {
+            var copy = new SampleControlPoint
+            {
+                sampleBank = SampleBank,
+                sampleVolume = SampleVolume,
+            };
+            copy.SetTimeDirect(Time);
+            return copy;
         }
 
         /// <summary>

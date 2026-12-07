@@ -13,6 +13,8 @@ namespace osu.Game.Beatmaps.ControlPoints
         public event Action<ControlPoint>? ItemChanged;
         public event Action<ControlPoint>? ItemRemoved;
 
+        private Action<ControlPoint>? raiseItemChangedDelegate;
+
         private void raiseItemChanged(ControlPoint controlPoint) => ItemChanged?.Invoke(controlPoint);
 
         /// <summary>
@@ -20,9 +22,25 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// </summary>
         public double Time { get; }
 
-        public IBindableList<ControlPoint> ControlPoints => controlPoints;
+        public IBindableList<ControlPoint> ControlPoints
+        {
+            get
+            {
+                if (controlPointsBindable == null)
+                {
+                    controlPointsBindable = new BindableList<ControlPoint>();
+                    if (controlPointsList.Count > 0)
+                        controlPointsBindable.AddRange(controlPointsList);
+                }
 
-        private readonly BindableList<ControlPoint> controlPoints = new BindableList<ControlPoint>();
+                return controlPointsBindable;
+            }
+        }
+
+        internal List<ControlPoint> ControlPointsList => controlPointsList;
+
+        private readonly List<ControlPoint> controlPointsList = new List<ControlPoint>(2);
+        private BindableList<ControlPoint>? controlPointsBindable;
 
         public ControlPointGroup(double time)
         {
@@ -36,11 +54,11 @@ namespace osu.Game.Beatmaps.ControlPoints
             Type pointType = point.GetType();
             ControlPoint? existing = null;
 
-            for (int i = 0; i < controlPoints.Count; i++)
+            for (int i = 0; i < controlPointsList.Count; i++)
             {
-                if (controlPoints[i].GetType() == pointType)
+                if (controlPointsList[i].GetType() == pointType)
                 {
-                    existing = controlPoints[i];
+                    existing = controlPointsList[i];
                     break;
                 }
             }
@@ -50,25 +68,30 @@ namespace osu.Game.Beatmaps.ControlPoints
 
             point.AttachGroup(this);
 
-            controlPoints.Add(point);
+            controlPointsList.Add(point);
+            controlPointsBindable?.Add(point);
             ItemAdded?.Invoke(point);
-            point.Changed += raiseItemChanged;
+            point.Changed += raiseItemChangedDelegate ??= raiseItemChanged;
         }
 
         internal void AddFast(ControlPoint point)
         {
-            point.AttachGroup(this);
+            point.SetTimeDirect(Time);
 
-            controlPoints.Add(point);
+            controlPointsList.Add(point);
+            controlPointsBindable?.Add(point);
             ItemAdded?.Invoke(point);
-            point.Changed += raiseItemChanged;
+            point.Changed += raiseItemChangedDelegate ??= raiseItemChanged;
         }
 
         public void Remove(ControlPoint point)
         {
-            controlPoints.Remove(point);
+            controlPointsList.Remove(point);
+            controlPointsBindable?.Remove(point);
             ItemRemoved?.Invoke(point);
-            point.Changed -= raiseItemChanged;
+
+            if (raiseItemChangedDelegate != null)
+                point.Changed -= raiseItemChangedDelegate;
         }
 
         public sealed override bool Equals(object? obj)
@@ -80,12 +103,12 @@ namespace osu.Game.Beatmaps.ControlPoints
             if (other == null || Time != other.Time)
                 return false;
 
-            if (controlPoints.Count != other.controlPoints.Count)
+            if (controlPointsList.Count != other.controlPointsList.Count)
                 return false;
 
-            for (int i = 0; i < controlPoints.Count; i++)
+            for (int i = 0; i < controlPointsList.Count; i++)
             {
-                if (!EqualityComparer<ControlPoint>.Default.Equals(controlPoints[i], other.controlPoints[i]))
+                if (!EqualityComparer<ControlPoint>.Default.Equals(controlPointsList[i], other.controlPointsList[i]))
                     return false;
             }
 
@@ -96,8 +119,8 @@ namespace osu.Game.Beatmaps.ControlPoints
         {
             HashCode hashCode = new HashCode();
             hashCode.Add(Time);
-            for (int i = 0; i < controlPoints.Count; i++)
-                hashCode.Add(controlPoints[i]);
+            for (int i = 0; i < controlPointsList.Count; i++)
+                hashCode.Add(controlPointsList[i]);
             return hashCode.ToHashCode();
         }
     }

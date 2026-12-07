@@ -24,7 +24,24 @@ namespace osu.Game.Rulesets.Taiko.Objects
         /// </summary>
         public const float DEFAULT_STRONG_SIZE = DEFAULT_SIZE * STRONG_SCALE;
 
-        public readonly Bindable<bool> IsStrongBindable = new BindableBool();
+        private HitObjectProperty<bool> isStrong;
+        private bool isStrongBindableSubscribed;
+
+        public Bindable<bool> IsStrongBindable
+        {
+            get
+            {
+                var bindable = isStrong.Bindable;
+
+                if (!isStrongBindableSubscribed)
+                {
+                    isStrongBindableSubscribed = true;
+                    bindable.ValueChanged += _ => updateSamplesFromStrongState();
+                }
+
+                return bindable;
+            }
+        }
 
         /// <summary>
         /// Whether this HitObject is a "strong" type.
@@ -32,38 +49,74 @@ namespace osu.Game.Rulesets.Taiko.Objects
         /// </summary>
         public bool IsStrong
         {
-            get => IsStrongBindable.Value;
-            set => IsStrongBindable.Value = value;
-        }
-
-        protected TaikoStrongableHitObject()
-        {
-            IsStrongBindable.BindValueChanged(_ => updateSamplesFromType());
-            SamplesBindable.BindCollectionChanged((_, _) => updateTypeFromSamples());
-        }
-
-        private void updateTypeFromSamples()
-        {
-            IsStrong = getStrongSamples().Any();
-        }
-
-        private void updateSamplesFromType()
-        {
-            var strongSamples = getStrongSamples();
-
-            if (IsStrongBindable.Value != strongSamples.Any())
+            get => isStrong.Value;
+            set
             {
-                if (IsStrongBindable.Value)
-                    Samples.Add(CreateHitSampleInfo(HitSampleInfo.HIT_FINISH));
-                else
+                if (isStrongBindableSubscribed)
                 {
-                    foreach (var sample in strongSamples)
-                        Samples.Remove(sample);
+                    isStrong.Value = value;
+                }
+                else if (isStrong.Value != value)
+                {
+                    isStrong.Value = value;
+                    updateSamplesFromStrongState();
                 }
             }
         }
 
-        private HitSampleInfo[] getStrongSamples() => Samples.Where(s => s.Name == HitSampleInfo.HIT_FINISH).ToArray();
+        protected override bool ObserveSampleChanges => true;
+
+        protected TaikoStrongableHitObject()
+        {
+        }
+
+        protected override void OnSamplesChanged()
+        {
+            base.OnSamplesChanged();
+            updateTypeFromSamples();
+        }
+
+        private void updateTypeFromSamples()
+        {
+            bool strong = hasStrongSample();
+            if (isStrong.Value != strong)
+                isStrong.Value = strong;
+        }
+
+        private void updateSamplesFromStrongState()
+        {
+            bool hasStrong = hasStrongSample();
+            bool shouldBeStrong = isStrong.Value;
+
+            if (shouldBeStrong != hasStrong)
+            {
+                if (shouldBeStrong)
+                {
+                    Samples.Add(CreateHitSampleInfo(HitSampleInfo.HIT_FINISH));
+                }
+                else
+                {
+                    var samples = Samples;
+                    for (int i = samples.Count - 1; i >= 0; i--)
+                    {
+                        if (samples[i].Name == HitSampleInfo.HIT_FINISH)
+                            samples.RemoveAt(i);
+                    }
+                }
+            }
+        }
+
+        private bool hasStrongSample()
+        {
+            int count = SampleCount;
+            for (int i = 0; i < count; i++)
+            {
+                if (GetSample(i).Name == HitSampleInfo.HIT_FINISH)
+                    return true;
+            }
+
+            return false;
+        }
 
         protected override void CreateNestedHitObjects(CancellationToken cancellationToken)
         {

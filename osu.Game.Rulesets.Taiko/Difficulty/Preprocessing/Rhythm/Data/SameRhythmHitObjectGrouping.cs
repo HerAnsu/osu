@@ -52,22 +52,11 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Rhythm.Data
             Previous = previous;
             HitObjects = hitObjects;
 
-            // Cluster and normalise each hitobjects delta-time.
-            var normaliseHitObjects = DeltaTimeNormaliser.Normalise(hitObjects, snap_tolerance);
-
-            var normalisedHitObjectDeltaTime = hitObjects
-                                               .Skip(1)
-                                               .Select(hitObject => normaliseHitObjects[hitObject])
-                                               .ToList();
-
-            // Secondary check to ensure there isn't any 'noise' or outliers by taking the modal delta time.
-            double modalDelta = normalisedHitObjectDeltaTime.Count > 0
-                ? Math.Round(normalisedHitObjectDeltaTime[0])
-                : 0;
-
-            // Calculate the average interval between hitobjects.
-            if (normalisedHitObjectDeltaTime.Count > 0)
+            // Calculate the modal normalised interval between hitobjects when there are at least 2 objects.
+            if (hitObjects.Count > 1)
             {
+                double modalDelta = Math.Round(DeltaTimeNormaliser.NormaliseValueFor(hitObjects, 1, snap_tolerance));
+
                 if (previous?.HitObjectInterval is double previousDelta && Math.Abs(modalDelta - previousDelta) <= snap_tolerance)
                     HitObjectInterval = previousDelta;
                 else

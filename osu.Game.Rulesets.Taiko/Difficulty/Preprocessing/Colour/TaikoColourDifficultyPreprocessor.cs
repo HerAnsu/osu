@@ -44,6 +44,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Colour
                             hitObject.ColourData.RepeatingHitPattern = repeatingHitPattern;
                             hitObject.ColourData.AlternatingMonoPattern = monoPattern;
                             hitObject.ColourData.MonoStreak = monoStreak;
+                            hitObject.ColourData.MonoStreakIndex = k;
                         }
                     }
                 }

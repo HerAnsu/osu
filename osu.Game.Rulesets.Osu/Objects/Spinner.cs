@@ -82,6 +82,9 @@ namespace osu.Game.Rulesets.Osu.Objects
             base.CreateNestedHitObjects(cancellationToken);
 
             int totalSpins = MaximumBonusSpins + SpinsRequired + bonus_spins_gap;
+            EnsureNestedCapacity(totalSpins);
+
+            HitSampleInfo? bonusSample = totalSpins > SpinsRequiredForBonus ? CreateHitSampleInfo("spinnerbonus") : null;
 
             for (int i = 0; i < totalSpins; i++)
             {
@@ -89,15 +92,29 @@ namespace osu.Game.Rulesets.Osu.Objects
 
                 double startTime = StartTime + (float)(i + 1) / totalSpins * Duration;
 
-                AddNested(i < SpinsRequiredForBonus
-                    ? new SpinnerTick { StartTime = startTime, SpinnerDuration = Duration }
-                    : new SpinnerBonusTick { StartTime = startTime, SpinnerDuration = Duration, Samples = new[] { CreateHitSampleInfo("spinnerbonus") } });
+                if (i < SpinsRequiredForBonus)
+                {
+                    AddNested(new SpinnerTick { StartTime = startTime, SpinnerDuration = Duration });
+                }
+                else
+                {
+                    var bonusTick = new SpinnerBonusTick { StartTime = startTime, SpinnerDuration = Duration };
+                    if (bonusSample != null)
+                        SetSingleSample(bonusTick, bonusSample);
+                    AddNested(bonusTick);
+                }
             }
         }
 
         public override Judgement CreateJudgement() => new OsuJudgement();
 
         protected override HitWindows CreateHitWindows() => HitWindows.Empty;
+
+        protected override bool TryComputeDefaultHitWindow(HitResult result, double difficulty, out double window)
+        {
+            window = 0;
+            return false;
+        }
 
         public override IList<HitSampleInfo> AuxiliarySamples => CreateSpinningSamples();
 

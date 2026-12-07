@@ -19,5 +19,11 @@ namespace osu.Game.Rulesets.Taiko.Objects
         public override Judgement CreateJudgement() => new TaikoJudgement();
 
         protected override HitWindows CreateHitWindows() => new TaikoHitWindows();
+
+        protected override bool TryComputeDefaultHitWindow(HitResult result, double difficulty, out double window)
+        {
+            window = TaikoHitWindows.WindowForDifficulty(result, difficulty);
+            return true;
+        }
     }
 }

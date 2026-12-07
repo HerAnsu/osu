@@ -72,7 +72,7 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
                         double nextScrollSpeed = hasSliderVelocity.SliderVelocityMultiplier;
                         EffectControlPoint currentEffectPoint = converted.ControlPointInfo.EffectPointAt(hitObject.StartTime);
 
-                        if (!Precision.AlmostEquals(lastScrollSpeed, nextScrollSpeed, acceptableDifference: currentEffectPoint.ScrollSpeedBindable.Precision))
+                        if (!Precision.AlmostEquals(lastScrollSpeed, nextScrollSpeed, acceptableDifference: EffectControlPoint.DEFAULT.ScrollSpeedBindable.Precision))
                         {
                             converted.ControlPointInfo.Add(hitObject.StartTime, new EffectControlPoint
                             {
@@ -92,7 +92,7 @@ namespace osu.Game.Rulesets.Taiko.Beatmaps
                         double nextScrollSpeed = hasSliderVelocity.SliderVelocityMultiplier;
                         EffectControlPoint currentEffectPoint = converted.ControlPointInfo.EffectPointAt(hitObject.StartTime);
 
-                        if (!Precision.AlmostEquals(lastScrollSpeed, nextScrollSpeed, acceptableDifference: currentEffectPoint.ScrollSpeedBindable.Precision))
+                        if (!Precision.AlmostEquals(lastScrollSpeed, nextScrollSpeed, acceptableDifference: EffectControlPoint.DEFAULT.ScrollSpeedBindable.Precision))
                         {
                             converted.ControlPointInfo.Add(hitObject.StartTime, new EffectControlPoint
                             {

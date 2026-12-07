@@ -11,15 +11,53 @@ namespace osu.Game.Beatmaps.ControlPoints
 {
     public class TimingControlPoint : ControlPoint, IEquatable<TimingControlPoint>
     {
+        private TimeSignature timeSignature = TimeSignature.SimpleQuadruple;
+        private Bindable<TimeSignature>? timeSignatureBindable;
+
         /// <summary>
         /// The time signature at this control point.
         /// </summary>
-        public readonly Bindable<TimeSignature> TimeSignatureBindable = new Bindable<TimeSignature>(TimeSignature.SimpleQuadruple);
+        public Bindable<TimeSignature> TimeSignatureBindable
+        {
+            get
+            {
+                if (timeSignatureBindable == null)
+                {
+                    timeSignatureBindable = new Bindable<TimeSignature>(TimeSignature.SimpleQuadruple) { Value = timeSignature };
+                    timeSignatureBindable.ValueChanged += e =>
+                    {
+                        timeSignature = e.NewValue;
+                        RaiseChanged();
+                    };
+                }
+
+                return timeSignatureBindable;
+            }
+        }
+
+        private bool omitFirstBarLine;
+        private BindableBool? omitFirstBarLineBindable;
 
         /// <summary>
         /// Whether the first bar line of this control point is ignored.
         /// </summary>
-        public readonly BindableBool OmitFirstBarLineBindable = new BindableBool();
+        public BindableBool OmitFirstBarLineBindable
+        {
+            get
+            {
+                if (omitFirstBarLineBindable == null)
+                {
+                    omitFirstBarLineBindable = new BindableBool { Value = omitFirstBarLine };
+                    omitFirstBarLineBindable.ValueChanged += e =>
+                    {
+                        omitFirstBarLine = e.NewValue;
+                        RaiseChanged();
+                    };
+                }
+
+                return omitFirstBarLineBindable;
+            }
+        }
 
         /// <summary>
         /// Default length of a beat in milliseconds. Used whenever there is no beatmap or track playing.
@@ -44,8 +82,19 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// </summary>
         public TimeSignature TimeSignature
         {
-            get => TimeSignatureBindable.Value;
-            set => TimeSignatureBindable.Value = value;
+            get => timeSignatureBindable != null ? timeSignatureBindable.Value : timeSignature;
+            set
+            {
+                if (timeSignatureBindable != null)
+                {
+                    timeSignatureBindable.Value = value;
+                }
+                else if (!timeSignature.Equals(value))
+                {
+                    timeSignature = value;
+                    RaiseChanged();
+                }
+            }
         }
 
         /// <summary>
@@ -53,28 +102,77 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// </summary>
         public bool OmitFirstBarLine
         {
-            get => OmitFirstBarLineBindable.Value;
-            set => OmitFirstBarLineBindable.Value = value;
+            get => omitFirstBarLineBindable != null ? omitFirstBarLineBindable.Value : omitFirstBarLine;
+            set
+            {
+                if (omitFirstBarLineBindable != null)
+                {
+                    omitFirstBarLineBindable.Value = value;
+                }
+                else if (omitFirstBarLine != value)
+                {
+                    omitFirstBarLine = value;
+                    RaiseChanged();
+                }
+            }
         }
 
         public const double DEFAULT_BEAT_LENGTH = 1000;
 
+        private const double min_beat_length = 6;
+        private const double max_beat_length = 60000;
+
+        private double beatLength = DEFAULT_BEAT_LENGTH;
+        private BindableDouble? beatLengthBindable;
+
         /// <summary>
         /// The beat length at this control point.
         /// </summary>
-        public readonly BindableDouble BeatLengthBindable = new BindableDouble(DEFAULT_BEAT_LENGTH)
+        public BindableDouble BeatLengthBindable
         {
-            MinValue = 6,
-            MaxValue = 60000
-        };
+            get
+            {
+                if (beatLengthBindable == null)
+                {
+                    beatLengthBindable = new BindableDouble(DEFAULT_BEAT_LENGTH)
+                    {
+                        MinValue = min_beat_length,
+                        MaxValue = max_beat_length,
+                        Value = beatLength
+                    };
+                    beatLengthBindable.ValueChanged += e =>
+                    {
+                        beatLength = e.NewValue;
+                        RaiseChanged();
+                    };
+                }
+
+                return beatLengthBindable;
+            }
+        }
 
         /// <summary>
         /// The beat length at this control point.
         /// </summary>
         public double BeatLength
         {
-            get => BeatLengthBindable.Value;
-            set => BeatLengthBindable.Value = value;
+            get => beatLengthBindable != null ? beatLengthBindable.Value : beatLength;
+            set
+            {
+                if (beatLengthBindable != null)
+                {
+                    beatLengthBindable.Value = value;
+                }
+                else
+                {
+                    double clamped = Math.Clamp(value, min_beat_length, max_beat_length);
+                    if (beatLength != clamped)
+                    {
+                        beatLength = clamped;
+                        RaiseChanged();
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -84,9 +182,18 @@ namespace osu.Game.Beatmaps.ControlPoints
 
         public TimingControlPoint()
         {
-            TimeSignatureBindable.BindValueChanged(_ => RaiseChanged());
-            OmitFirstBarLineBindable.BindValueChanged(_ => RaiseChanged());
-            BeatLengthBindable.BindValueChanged(_ => RaiseChanged());
+        }
+
+        public override ControlPoint DeepClone()
+        {
+            var copy = new TimingControlPoint
+            {
+                timeSignature = TimeSignature,
+                omitFirstBarLine = OmitFirstBarLine,
+                beatLength = BeatLength,
+            };
+            copy.SetTimeDirect(Time);
+            return copy;
         }
 
         // Timing points are never redundant as they can change the time signature.

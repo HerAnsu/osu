@@ -206,8 +206,9 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
                 case LegacyHitObjectType.Circle:
                     if (IsForCurrentRuleset)
                     {
-                        conversion = new PassThroughPatternGenerator(Random, original, beatmap, TotalColumns, lastPattern);
+                        addPassThroughHitObject(original, target);
                         recordNote(startTime, position);
+                        return;
                     }
                     else
                     {
@@ -222,8 +223,9 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
                 case LegacyHitObjectType.Slider:
                     if (IsForCurrentRuleset)
                     {
-                        conversion = new PassThroughPatternGenerator(Random, original, beatmap, TotalColumns, lastPattern);
+                        addPassThroughHitObject(original, target);
                         recordNote(original.StartTime, position);
+                        return;
                     }
                     else
                     {
@@ -250,10 +252,10 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
                     break;
 
                 case LegacyHitObjectType.Hold:
-                    conversion = new PassThroughPatternGenerator(Random, original, beatmap, TotalColumns, lastPattern);
+                    addPassThroughHitObject(original, target);
                     recordNote(endTime, position);
                     computeDensity(endTime);
-                    break;
+                    return;
 
                 default:
                     throw new ArgumentException($"Invalid legacy object type: {legacyType}", nameof(original));
@@ -270,6 +272,39 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
                 var patternObjects = newPattern.HitObjects;
                 for (int i = 0; i < patternObjects.Count; i++)
                     target.Add(patternObjects[i]);
+            }
+        }
+
+        private void addPassThroughHitObject(HitObject original, List<ManiaHitObject> target)
+        {
+            float x = (original as IHasXPosition)?.X ?? 0;
+            float localXDivisor = 512f / TotalColumns;
+            int column = Math.Clamp((int)MathF.Floor(x / localXDivisor), 0, TotalColumns - 1);
+
+            if (original is IHasDuration endTimeData)
+            {
+                bool playSlidingSamples = (original is IHasLegacyHitObjectType hasType && hasType.LegacyType == LegacyHitObjectType.Slider) || original is IHasPath;
+
+                var holdNote = new HoldNote
+                {
+                    StartTime = original.StartTime,
+                    Duration = endTimeData.Duration,
+                    Column = column,
+                    Samples = original.Samples,
+                    PlaySlidingSamples = playSlidingSamples,
+                };
+
+                holdNote.NodeSamples = (original as IHasRepeats)?.NodeSamples ?? HoldNote.CreateDefaultNodeSamples(holdNote);
+                target.Add(holdNote);
+            }
+            else
+            {
+                target.Add(new Note
+                {
+                    StartTime = original.StartTime,
+                    Samples = original.Samples,
+                    Column = column
+                });
             }
         }
 

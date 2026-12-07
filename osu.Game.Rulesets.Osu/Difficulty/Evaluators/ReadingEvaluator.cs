@@ -74,7 +74,9 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             double noteDensityDifficulty = DiffUtils.Pow(pastObjectDifficultyInfluence + futureObjectDifficultyInfluence, 1.7) * 0.4 * constantAngleNerfFactor * velocity;
 
             // Award only denser than average maps.
-            noteDensityDifficulty = Math.Max(0, noteDensityDifficulty - density_difficulty_base);
+            noteDensityDifficulty -= density_difficulty_base;
+            if (noteDensityDifficulty <= 0)
+                return 0;
 
             // Apply a soft cap to general density reading to account for partial memorization
             noteDensityDifficulty = DiffUtils.Pow(noteDensityDifficulty, 0.45) * density_multiplier;
@@ -95,9 +97,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             const double preempt_balancing_factor = 140000;
             const double preempt_starting_point = 500; // AR 9.66 in milliseconds
 
+            if (preempt >= preempt_starting_point)
+                return 0;
+
             // Arbitrary curve for the base value preempt difficulty should have as approach rate increases.
             // https://www.desmos.com/calculator/c175335a71
-            double preemptDifficulty = DiffUtils.Pow((preempt_starting_point - preempt + Math.Abs(preempt - preempt_starting_point)) / 2, 2.5) / preempt_balancing_factor;
+            double preemptDifficulty = DiffUtils.Pow(preempt_starting_point - preempt, 2.5) / preempt_balancing_factor;
 
             preemptDifficulty *= constantAngleNerfFactor * velocity;
 
@@ -203,6 +208,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
             const double rad_to_deg = 180.0 / Math.PI;
             const double rad_30 = Math.PI / 6.0; // 30 degrees in radians
 
+            if (current.Angle == null)
+                return 1;
+
+            double currentAngle = current.Angle.Value;
+            double currentStartTime = current.StartTime;
+
             double constantAngleCount = 0;
             int index = 0;
             double currentTimeGap = 0;
@@ -221,21 +232,23 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
                 // Account less for objects that are close to the time limit.
                 double longIntervalFactor = 1 - DiffUtils.ReverseLerp(loopObj.AdjustedDeltaTime, maximum_angle_relevancy_time, minimum_angle_relevancy_time);
 
-                if (loopObj.Angle != null && current.Angle != null)
+                if (loopObj.Angle != null)
                 {
-                    double angleDifference = Math.Abs(current.Angle.Value - loopObj.Angle.Value);
+                    double loopAngle = loopObj.Angle.Value;
+                    double angleDifference = Math.Abs(currentAngle - loopAngle);
                     double angleDifferenceAlternating = Math.PI;
 
                     if (loopObjPrev0.Angle != null && loopObjPrev1?.Angle != null && loopObjPrev2?.Angle != null)
                     {
-                        angleDifferenceAlternating = Math.Abs(loopObjPrev1.Angle.Value - loopObj.Angle.Value);
-                        angleDifferenceAlternating += Math.Abs(loopObjPrev2.Angle.Value - loopObjPrev0.Angle.Value);
+                        double prev0Angle = loopObjPrev0.Angle.Value;
+                        angleDifferenceAlternating = Math.Abs(loopObjPrev1.Angle.Value - loopAngle);
+                        angleDifferenceAlternating += Math.Abs(loopObjPrev2.Angle.Value - prev0Angle);
 
                         double weight = 1.0;
 
                         // Be sure that one of the angles is very sharp, when other is wide
-                        weight *= DiffUtils.ReverseLerp(Math.Min(loopObj.Angle.Value, loopObjPrev0.Angle.Value) * rad_to_deg, 20, 5);
-                        weight *= DiffUtils.ReverseLerp(Math.Max(loopObj.Angle.Value, loopObjPrev0.Angle.Value) * rad_to_deg, 60, 120);
+                        weight *= DiffUtils.ReverseLerp(Math.Min(loopAngle, prev0Angle) * rad_to_deg, 20, 5);
+                        weight *= DiffUtils.ReverseLerp(Math.Max(loopAngle, prev0Angle) * rad_to_deg, 60, 120);
 
                         // Lerp between max angle difference and rescaled alternating difference, with more harsh scaling compared to normal difference
                         angleDifferenceAlternating = double.Lerp(Math.PI, 0.1 * angleDifferenceAlternating, weight);
@@ -246,7 +259,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
                     constantAngleCount += Math.Cos(3 * Math.Min(rad_30, Math.Min(angleDifference, angleDifferenceAlternating) * stackFactor)) * longIntervalFactor;
                 }
 
-                currentTimeGap = current.StartTime - loopObj.StartTime;
+                currentTimeGap = currentStartTime - loopObj.StartTime;
                 index++;
 
                 loopObjPrev2 = loopObjPrev1;

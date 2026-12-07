@@ -113,12 +113,8 @@ namespace osu.Game.Rulesets.Osu.Utils
         {
             osuObject.Position = new Vector2(OsuPlayfield.BASE_SIZE.X - osuObject.X, osuObject.Position.Y);
 
-            if (osuObject is not Slider slider)
-                return;
-
-            static void reflectControlPoint(PathControlPoint point) => point.Position = new Vector2(-point.Position.X, point.Position.Y);
-
-            modifySlider(slider, reflectControlPoint);
+            if (osuObject is Slider slider)
+                slider.Path.FlipHorizontally();
         }
 
         /// <summary>
@@ -129,12 +125,8 @@ namespace osu.Game.Rulesets.Osu.Utils
         {
             osuObject.Position = new Vector2(osuObject.Position.X, OsuPlayfield.BASE_SIZE.Y - osuObject.Y);
 
-            if (osuObject is not Slider slider)
-                return;
-
-            static void reflectControlPoint(PathControlPoint point) => point.Position = new Vector2(point.Position.X, -point.Position.Y);
-
-            modifySlider(slider, reflectControlPoint);
+            if (osuObject is Slider slider)
+                slider.Path.FlipVertically();
         }
 
         /// <summary>
@@ -143,9 +135,7 @@ namespace osu.Game.Rulesets.Osu.Utils
         /// <param name="slider">The slider to be flipped.</param>
         public static void FlipSliderInPlaceHorizontally(Slider slider)
         {
-            static void flipControlPoint(PathControlPoint point) => point.Position = new Vector2(-point.Position.X, point.Position.Y);
-
-            modifySlider(slider, flipControlPoint);
+            slider.Path.FlipHorizontally();
         }
 
         /// <summary>

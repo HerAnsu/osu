@@ -16,44 +16,121 @@ namespace osu.Game.Beatmaps.ControlPoints
             ScrollSpeedBindable = { Disabled = true }
         };
 
+        private const double min_scroll_speed = 0.01;
+        private const double max_scroll_speed = 10;
+
+        private double scrollSpeed = 1;
+        private BindableDouble? scrollSpeedBindable;
+
         /// <summary>
         /// The relative scroll speed at this control point.
         /// </summary>
-        public readonly BindableDouble ScrollSpeedBindable = new BindableDouble(1)
+        public BindableDouble ScrollSpeedBindable
         {
-            MinValue = 0.01,
-            MaxValue = 10
-        };
+            get
+            {
+                if (scrollSpeedBindable == null)
+                {
+                    scrollSpeedBindable = new BindableDouble(1)
+                    {
+                        MinValue = min_scroll_speed,
+                        MaxValue = max_scroll_speed,
+                        Value = scrollSpeed
+                    };
+                    scrollSpeedBindable.ValueChanged += e =>
+                    {
+                        scrollSpeed = e.NewValue;
+                        RaiseChanged();
+                    };
+                }
+
+                return scrollSpeedBindable;
+            }
+        }
 
         /// <summary>
         /// The relative scroll speed.
         /// </summary>
         public double ScrollSpeed
         {
-            get => ScrollSpeedBindable.Value;
-            set => ScrollSpeedBindable.Value = value;
+            get => scrollSpeedBindable != null ? scrollSpeedBindable.Value : scrollSpeed;
+            set
+            {
+                if (scrollSpeedBindable != null)
+                {
+                    scrollSpeedBindable.Value = value;
+                }
+                else
+                {
+                    double clamped = Math.Clamp(value, min_scroll_speed, max_scroll_speed);
+                    if (scrollSpeed != clamped)
+                    {
+                        scrollSpeed = clamped;
+                        RaiseChanged();
+                    }
+                }
+            }
         }
 
         public override Color4 GetRepresentingColour(OsuColour colours) => colours.Orange1;
 
+        private bool kiaiMode;
+        private BindableBool? kiaiModeBindable;
+
         /// <summary>
         /// Whether this control point enables Kiai mode.
         /// </summary>
-        public readonly BindableBool KiaiModeBindable = new BindableBool();
+        public BindableBool KiaiModeBindable
+        {
+            get
+            {
+                if (kiaiModeBindable == null)
+                {
+                    kiaiModeBindable = new BindableBool { Value = kiaiMode };
+                    kiaiModeBindable.ValueChanged += e =>
+                    {
+                        kiaiMode = e.NewValue;
+                        RaiseChanged();
+                    };
+                }
+
+                return kiaiModeBindable;
+            }
+        }
 
         /// <summary>
         /// Whether this control point enables Kiai mode.
         /// </summary>
         public bool KiaiMode
         {
-            get => KiaiModeBindable.Value;
-            set => KiaiModeBindable.Value = value;
+            get => kiaiModeBindable != null ? kiaiModeBindable.Value : kiaiMode;
+            set
+            {
+                if (kiaiModeBindable != null)
+                {
+                    kiaiModeBindable.Value = value;
+                }
+                else if (kiaiMode != value)
+                {
+                    kiaiMode = value;
+                    RaiseChanged();
+                }
+            }
         }
 
         public EffectControlPoint()
         {
-            KiaiModeBindable.BindValueChanged(_ => RaiseChanged());
-            ScrollSpeedBindable.BindValueChanged(_ => RaiseChanged());
+        }
+
+        public override ControlPoint DeepClone()
+        {
+            var copy = new EffectControlPoint
+            {
+                kiaiMode = KiaiMode,
+                scrollSpeed = ScrollSpeed,
+            };
+            copy.SetTimeDirect(Time);
+            return copy;
         }
 
         public override bool IsRedundant(ControlPoint? existing)

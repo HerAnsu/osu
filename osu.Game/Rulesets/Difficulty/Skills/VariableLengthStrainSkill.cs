@@ -212,11 +212,7 @@ namespace osu.Game.Rulesets.Difficulty.Skills
 
         private StrainPeak? finalPeak;
 
-        /// <summary>
-        /// Returns a live enumerable of the peak strains for each <see cref="MaxSectionLength"/> section of the beatmap,
-        /// including the peak of the current section.
-        /// </summary>
-        public IEnumerable<StrainPeak> GetCurrentStrainPeaks()
+        protected List<StrainPeak> GetCurrentStrainPeaksList()
         {
             if (finalPeak == null)
             {
@@ -226,6 +222,12 @@ namespace osu.Game.Rulesets.Difficulty.Skills
 
             return strainPeaks;
         }
+
+        /// <summary>
+        /// Returns a live enumerable of the peak strains for each <see cref="MaxSectionLength"/> section of the beatmap,
+        /// including the peak of the current section.
+        /// </summary>
+        public IEnumerable<StrainPeak> GetCurrentStrainPeaks() => GetCurrentStrainPeaksList();
 
         /// <summary>
         /// Calculates the number of strains weighted against the top strain.
@@ -242,7 +244,12 @@ namespace osu.Game.Rulesets.Difficulty.Skills
                 return ObjectDifficulties.Count;
 
             // Use a weighted sum of all strains. Constants are arbitrary and give nice values
-            return ObjectDifficulties.Sum(s => DiffUtils.Logistic(s / consistentTopStrain, 0.88, 10, 1.1));
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ObjectDifficulties);
+            double sum = 0;
+            for (int i = 0; i < span.Length; i++)
+                sum += DiffUtils.Logistic(span[i] / consistentTopStrain, 0.88, 10, 1.1);
+
+            return sum;
         }
 
         /// <summary>

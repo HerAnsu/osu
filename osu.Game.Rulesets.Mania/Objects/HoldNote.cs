@@ -79,21 +79,28 @@ namespace osu.Game.Rulesets.Mania.Objects
             }
         }
 
+        protected override bool ObserveSampleChanges => true;
+
         public HoldNote()
         {
-            SamplesBindable.BindCollectionChanged((_, _) =>
+        }
+
+        protected override void OnSamplesChanged()
+        {
+            base.OnSamplesChanged();
+
+            var currentSamples = SamplesReadOnly;
+
+            if (nodeSamples?.Count > 0 && !ReferenceEquals(nodeSamples[0], currentSamples))
             {
-                if (nodeSamples?.Count > 0 && !ReferenceEquals(nodeSamples[0], SamplesBindable))
-                {
-                    if (nodeSamples.IsReadOnly)
-                        nodeSamples = new List<IList<HitSampleInfo>>(nodeSamples);
+                if (nodeSamples.IsReadOnly)
+                    nodeSamples = new List<IList<HitSampleInfo>>(nodeSamples);
 
-                    nodeSamples[0] = new List<HitSampleInfo>(SamplesBindable);
-                }
+                nodeSamples[0] = new List<HitSampleInfo>(currentSamples);
+            }
 
-                if (Head != null)
-                    Head.Samples = GetNodeSamples(0);
-            });
+            if (Head != null)
+                Head.Samples = GetNodeSamples(0);
         }
 
         /// <summary>
@@ -152,6 +159,12 @@ namespace osu.Game.Rulesets.Mania.Objects
         public override Judgement CreateJudgement() => new IgnoreJudgement();
 
         protected override HitWindows CreateHitWindows() => HitWindows.Empty;
+
+        protected override bool TryComputeDefaultHitWindow(HitResult result, double difficulty, out double window)
+        {
+            window = 0;
+            return false;
+        }
 
         public IList<HitSampleInfo> GetNodeSamples(int nodeIndex) => nodeIndex < NodeSamples?.Count ? NodeSamples[nodeIndex] : Samples;
 

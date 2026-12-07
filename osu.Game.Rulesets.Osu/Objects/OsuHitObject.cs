@@ -152,34 +152,141 @@ namespace osu.Game.Rulesets.Osu.Objects
             set => comboOffset.Value = value;
         }
 
-        private HitObjectProperty<int> indexInCurrentCombo;
+        protected override bool PropagateComboToNestedDirectly => true;
 
-        public Bindable<int> IndexInCurrentComboBindable => indexInCurrentCombo.Bindable;
+        private HitObjectProperty<int> indexInCurrentCombo;
+        private bool indexInCurrentComboBindableSubscribed;
+
+        public Bindable<int> IndexInCurrentComboBindable
+        {
+            get
+            {
+                var bindable = indexInCurrentCombo.Bindable;
+
+                if (!indexInCurrentComboBindableSubscribed)
+                {
+                    indexInCurrentComboBindableSubscribed = true;
+                    bindable.ValueChanged += onIndexInCurrentComboChanged;
+                }
+
+                return bindable;
+            }
+        }
+
+        private void onIndexInCurrentComboChanged(ValueChangedEvent<int> e) => propagateIndexInCurrentCombo(e.NewValue);
 
         public virtual int IndexInCurrentCombo
         {
             get => indexInCurrentCombo.Value;
-            set => indexInCurrentCombo.Value = value;
+            set
+            {
+                indexInCurrentCombo.Value = value;
+                if (!indexInCurrentComboBindableSubscribed)
+                    propagateIndexInCurrentCombo(value);
+            }
+        }
+
+        private void propagateIndexInCurrentCombo(int value)
+        {
+            var nested = NestedHitObjects;
+            int count = nested.Count;
+            if (count == 0) return;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (nested[i] is IHasComboInformation hasCombo)
+                    hasCombo.IndexInCurrentCombo = value;
+            }
         }
 
         private HitObjectProperty<int> comboIndex;
+        private bool comboIndexBindableSubscribed;
 
-        public Bindable<int> ComboIndexBindable => comboIndex.Bindable;
+        public Bindable<int> ComboIndexBindable
+        {
+            get
+            {
+                var bindable = comboIndex.Bindable;
+
+                if (!comboIndexBindableSubscribed)
+                {
+                    comboIndexBindableSubscribed = true;
+                    bindable.ValueChanged += onComboIndexChanged;
+                }
+
+                return bindable;
+            }
+        }
+
+        private void onComboIndexChanged(ValueChangedEvent<int> e) => propagateComboIndex(e.NewValue);
 
         public virtual int ComboIndex
         {
             get => comboIndex.Value;
-            set => comboIndex.Value = value;
+            set
+            {
+                comboIndex.Value = value;
+                if (!comboIndexBindableSubscribed)
+                    propagateComboIndex(value);
+            }
+        }
+
+        private void propagateComboIndex(int value)
+        {
+            var nested = NestedHitObjects;
+            int count = nested.Count;
+            if (count == 0) return;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (nested[i] is IHasComboInformation hasCombo)
+                    hasCombo.ComboIndex = value;
+            }
         }
 
         private HitObjectProperty<int> comboIndexWithOffsets;
+        private bool comboIndexWithOffsetsBindableSubscribed;
 
-        public Bindable<int> ComboIndexWithOffsetsBindable => comboIndexWithOffsets.Bindable;
+        public Bindable<int> ComboIndexWithOffsetsBindable
+        {
+            get
+            {
+                var bindable = comboIndexWithOffsets.Bindable;
+
+                if (!comboIndexWithOffsetsBindableSubscribed)
+                {
+                    comboIndexWithOffsetsBindableSubscribed = true;
+                    bindable.ValueChanged += onComboIndexWithOffsetsChanged;
+                }
+
+                return bindable;
+            }
+        }
+
+        private void onComboIndexWithOffsetsChanged(ValueChangedEvent<int> e) => propagateComboIndexWithOffsets(e.NewValue);
 
         public int ComboIndexWithOffsets
         {
             get => comboIndexWithOffsets.Value;
-            set => comboIndexWithOffsets.Value = value;
+            set
+            {
+                comboIndexWithOffsets.Value = value;
+                if (!comboIndexWithOffsetsBindableSubscribed)
+                    propagateComboIndexWithOffsets(value);
+            }
+        }
+
+        private void propagateComboIndexWithOffsets(int value)
+        {
+            var nested = NestedHitObjects;
+            int count = nested.Count;
+            if (count == 0) return;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (nested[i] is IHasComboInformation hasCombo)
+                    hasCombo.ComboIndexWithOffsets = value;
+            }
         }
 
         private HitObjectProperty<bool> lastInCombo;
@@ -260,5 +367,11 @@ namespace osu.Game.Rulesets.Osu.Objects
         public static string GetComboIndexString(int index) => (uint)index < (uint)combo_string_cache.Length ? combo_string_cache[index] : (index + 1).ToString();
 
         protected override HitWindows CreateHitWindows() => new OsuHitWindows();
+
+        protected override bool TryComputeDefaultHitWindow(HitResult result, double difficulty, out double window)
+        {
+            window = OsuHitWindows.WindowForDifficulty(result, difficulty);
+            return true;
+        }
     }
 }

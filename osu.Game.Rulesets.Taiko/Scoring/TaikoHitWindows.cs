@@ -30,11 +30,59 @@ namespace osu.Game.Rulesets.Taiko.Scoring
             return false;
         }
 
+        [ThreadStatic]
+        private static double cached_difficulty;
+
+        [ThreadStatic]
+        private static bool cached_valid;
+
+        [ThreadStatic]
+        private static double cached_great;
+
+        [ThreadStatic]
+        private static double cached_ok;
+
+        [ThreadStatic]
+        private static double cached_miss;
+
         public override void SetDifficulty(double difficulty)
         {
-            great = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, GREAT_WINDOW_RANGE)) - 0.5;
-            ok = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, OK_WINDOW_RANGE)) - 0.5;
-            miss = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, MISS_WINDOW_RANGE)) - 0.5;
+            ensureCache(difficulty);
+            great = cached_great;
+            ok = cached_ok;
+            miss = cached_miss;
+        }
+
+        internal static double WindowForDifficulty(HitResult result, double difficulty)
+        {
+            ensureCache(difficulty);
+
+            switch (result)
+            {
+                case HitResult.Great:
+                    return cached_great;
+
+                case HitResult.Ok:
+                    return cached_ok;
+
+                case HitResult.Miss:
+                    return cached_miss;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(result), result, null);
+            }
+        }
+
+        private static void ensureCache(double difficulty)
+        {
+            if (cached_valid && cached_difficulty == difficulty)
+                return;
+
+            cached_great = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, GREAT_WINDOW_RANGE)) - 0.5;
+            cached_ok = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, OK_WINDOW_RANGE)) - 0.5;
+            cached_miss = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, MISS_WINDOW_RANGE)) - 0.5;
+            cached_difficulty = difficulty;
+            cached_valid = true;
         }
 
         public override double WindowFor(HitResult result)

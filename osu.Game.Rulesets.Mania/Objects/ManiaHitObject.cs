@@ -23,6 +23,12 @@ namespace osu.Game.Rulesets.Mania.Objects
 
         protected override HitWindows CreateHitWindows() => new ManiaHitWindows();
 
+        protected override bool TryComputeDefaultHitWindow(HitResult result, double difficulty, out double window)
+        {
+            window = ManiaHitWindows.WindowForDifficulty(result, difficulty);
+            return true;
+        }
+
         #region LegacyBeatmapEncoder
 
         float IHasXPosition.X

@@ -18,14 +18,37 @@ namespace osu.Game.Beatmaps.ControlPoints
             SliderVelocityBindable = { Disabled = true },
         };
 
+        private const double min_slider_velocity = 0.1;
+        private const double max_slider_velocity = 10;
+
+        private double sliderVelocity = 1;
+        private BindableDouble? sliderVelocityBindable;
+
         /// <summary>
         /// The slider velocity at this control point.
         /// </summary>
-        public readonly BindableDouble SliderVelocityBindable = new BindableDouble(1)
+        public BindableDouble SliderVelocityBindable
         {
-            MinValue = 0.1,
-            MaxValue = 10
-        };
+            get
+            {
+                if (sliderVelocityBindable == null)
+                {
+                    sliderVelocityBindable = new BindableDouble(1)
+                    {
+                        MinValue = min_slider_velocity,
+                        MaxValue = max_slider_velocity,
+                        Value = sliderVelocity
+                    };
+                    sliderVelocityBindable.ValueChanged += e =>
+                    {
+                        sliderVelocity = e.NewValue;
+                        RaiseChanged();
+                    };
+                }
+
+                return sliderVelocityBindable;
+            }
+        }
 
         /// <summary>
         /// Whether or not slider ticks should be generated at this control point.
@@ -40,13 +63,38 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// </summary>
         public double SliderVelocity
         {
-            get => SliderVelocityBindable.Value;
-            set => SliderVelocityBindable.Value = value;
+            get => sliderVelocityBindable != null ? sliderVelocityBindable.Value : sliderVelocity;
+            set
+            {
+                if (sliderVelocityBindable != null)
+                {
+                    sliderVelocityBindable.Value = value;
+                }
+                else
+                {
+                    double clamped = Math.Clamp(value, min_slider_velocity, max_slider_velocity);
+                    if (sliderVelocity != clamped)
+                    {
+                        sliderVelocity = clamped;
+                        RaiseChanged();
+                    }
+                }
+            }
         }
 
         public DifficultyControlPoint()
         {
-            SliderVelocityBindable.BindValueChanged(_ => RaiseChanged());
+        }
+
+        public override ControlPoint DeepClone()
+        {
+            var copy = new DifficultyControlPoint
+            {
+                sliderVelocity = SliderVelocity,
+                GenerateTicks = GenerateTicks,
+            };
+            copy.SetTimeDirect(Time);
+            return copy;
         }
 
         public override bool IsRedundant(ControlPoint? existing)

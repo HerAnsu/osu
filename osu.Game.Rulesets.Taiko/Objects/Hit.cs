@@ -14,8 +14,23 @@ namespace osu.Game.Rulesets.Taiko.Objects
     public class Hit : TaikoStrongableHitObject, IHasDisplayColour
     {
         private HitObjectProperty<HitType> type;
+        private bool typeBindableSubscribed;
 
-        public Bindable<HitType> TypeBindable => type.Bindable;
+        public Bindable<HitType> TypeBindable
+        {
+            get
+            {
+                var bindable = type.Bindable;
+
+                if (!typeBindableSubscribed)
+                {
+                    typeBindableSubscribed = true;
+                    bindable.ValueChanged += _ => onTypeChanged();
+                }
+
+                return bindable;
+            }
+        }
 
         /// <summary>
         /// The <see cref="HitType"/> that actuates this <see cref="Hit"/>.
@@ -23,49 +38,87 @@ namespace osu.Game.Rulesets.Taiko.Objects
         public HitType Type
         {
             get => type.Value;
-            set => type.Value = value;
+            set
+            {
+                if (typeBindableSubscribed)
+                {
+                    type.Value = value;
+                }
+                else if (type.Value != value)
+                {
+                    type.Value = value;
+                    onTypeChanged();
+                }
+            }
         }
 
-        public Bindable<Color4> DisplayColour { get; } = new Bindable<Color4>(COLOUR_CENTRE);
+        private HitObjectProperty<Color4> displayColour = new HitObjectProperty<Color4>(COLOUR_CENTRE);
+
+        public Bindable<Color4> DisplayColour => displayColour.Bindable;
 
         public static readonly Color4 COLOUR_CENTRE = Color4Extensions.FromHex(@"bb1177");
         public static readonly Color4 COLOUR_RIM = Color4Extensions.FromHex(@"2299bb");
 
         public Hit()
         {
-            TypeBindable.BindValueChanged(_ =>
-            {
-                updateSamplesFromType();
-                DisplayColour.Value = Type == HitType.Centre ? COLOUR_CENTRE : COLOUR_RIM;
-            });
+        }
 
-            SamplesBindable.BindCollectionChanged((_, _) => updateTypeFromSamples());
+        protected override void OnSamplesChanged()
+        {
+            base.OnSamplesChanged();
+            updateTypeFromSamples();
+        }
+
+        private void onTypeChanged()
+        {
+            updateSamplesFromType();
+            displayColour.Value = Type == HitType.Centre ? COLOUR_CENTRE : COLOUR_RIM;
         }
 
         private void updateTypeFromSamples()
         {
-            Type = getRimSamples().Any() ? HitType.Rim : HitType.Centre;
+            HitType targetType = hasRimSample() ? HitType.Rim : HitType.Centre;
+
+            if (type.Value != targetType)
+            {
+                type.Value = targetType;
+                displayColour.Value = targetType == HitType.Centre ? COLOUR_CENTRE : COLOUR_RIM;
+            }
         }
 
-        /// <summary>
-        /// Returns an array of any samples which would cause this object to be a "rim" type hit.
-        /// </summary>
-        private HitSampleInfo[] getRimSamples() => Samples.Where(s => s.Name == HitSampleInfo.HIT_CLAP || s.Name == HitSampleInfo.HIT_WHISTLE).ToArray();
+        private bool hasRimSample()
+        {
+            int count = SampleCount;
+            for (int i = 0; i < count; i++)
+            {
+                string name = GetSample(i).Name;
+                if (name == HitSampleInfo.HIT_CLAP || name == HitSampleInfo.HIT_WHISTLE)
+                    return true;
+            }
+
+            return false;
+        }
 
         private void updateSamplesFromType()
         {
-            var rimSamples = getRimSamples();
-
+            bool hasRim = hasRimSample();
             bool isRimType = Type == HitType.Rim;
 
-            if (isRimType != rimSamples.Any())
+            if (isRimType != hasRim)
             {
                 if (isRimType)
+                {
                     Samples.Add(CreateHitSampleInfo(HitSampleInfo.HIT_CLAP));
+                }
                 else
                 {
-                    foreach (var sample in rimSamples)
-                        Samples.Remove(sample);
+                    var samples = Samples;
+                    for (int i = samples.Count - 1; i >= 0; i--)
+                    {
+                        string name = samples[i].Name;
+                        if (name == HitSampleInfo.HIT_CLAP || name == HitSampleInfo.HIT_WHISTLE)
+                            samples.RemoveAt(i);
+                    }
                 }
             }
         }

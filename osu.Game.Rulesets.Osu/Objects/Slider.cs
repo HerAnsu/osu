@@ -49,9 +49,21 @@ namespace osu.Game.Rulesets.Osu.Objects
 
         public override IList<HitSampleInfo> AuxiliarySamples => CreateSlidingSamples().Concat(TailSamples).ToArray();
 
-        private readonly Cached<Vector2> endPositionCache = new Cached<Vector2>();
+        private Vector2 cachedEndPosition;
+        private bool endPositionValid;
 
-        public override Vector2 EndPosition => endPositionCache.IsValid ? endPositionCache.Value : endPositionCache.Value = (repeatCount % 2 == 1) ? Position : Position + Path.PositionAt(1);
+        public override Vector2 EndPosition
+        {
+            get
+            {
+                if (endPositionValid)
+                    return cachedEndPosition;
+
+                cachedEndPosition = (repeatCount % 2 == 1) ? Position : Position + Path.PositionAt(1);
+                endPositionValid = true;
+                return cachedEndPosition;
+            }
+        }
 
         public Vector2 StackedPositionAt(double t) => StackedPosition + this.CurvePositionAt(t);
 
@@ -60,24 +72,7 @@ namespace osu.Game.Rulesets.Osu.Objects
         public SliderPath Path
         {
             get => path;
-            set
-            {
-                if (path.ControlPoints.Count > 0)
-                    path.ControlPoints.Clear();
-
-                var points = value.ControlPoints;
-                int count = points.Count;
-                var array = new PathControlPoint[count];
-
-                for (int i = 0; i < count; i++)
-                {
-                    var c = points[i];
-                    array[i] = new PathControlPoint(c.Position, c.Type);
-                }
-
-                path.ControlPoints.AddRange(array);
-                path.ExpectedDistance.Value = value.ExpectedDistance.Value;
-            }
+            set => path.CopyFrom(value);
         }
 
         public double Distance => Path.Distance;
@@ -92,7 +87,13 @@ namespace osu.Game.Rulesets.Osu.Objects
             }
         }
 
-        public IList<IList<HitSampleInfo>> NodeSamples { get; set; } = new List<IList<HitSampleInfo>>();
+        private IList<IList<HitSampleInfo>> nodeSamples;
+
+        public IList<IList<HitSampleInfo>> NodeSamples
+        {
+            get => nodeSamples ??= new List<IList<HitSampleInfo>>();
+            set => nodeSamples = value;
+        }
 
         [JsonIgnore]
         public IList<HitSampleInfo> TailSamples { get; private set; }
@@ -148,16 +149,38 @@ namespace osu.Game.Rulesets.Osu.Objects
 
         private bool classicSliderBehaviour;
 
-        public BindableNumber<double> SliderVelocityMultiplierBindable { get; } = new BindableDouble(1)
+        private double sliderVelocityMultiplier = 1;
+        private BindableDouble sliderVelocityMultiplierBindable;
+
+        public BindableNumber<double> SliderVelocityMultiplierBindable
         {
-            MinValue = 0.1,
-            MaxValue = 10
-        };
+            get
+            {
+                if (sliderVelocityMultiplierBindable == null)
+                {
+                    sliderVelocityMultiplierBindable = new BindableDouble(1)
+                    {
+                        MinValue = 0.1,
+                        MaxValue = 10,
+                        Value = sliderVelocityMultiplier
+                    };
+                    sliderVelocityMultiplierBindable.ValueChanged += e => sliderVelocityMultiplier = e.NewValue;
+                }
+
+                return sliderVelocityMultiplierBindable;
+            }
+        }
 
         public double SliderVelocityMultiplier
         {
-            get => SliderVelocityMultiplierBindable.Value;
-            set => SliderVelocityMultiplierBindable.Value = value;
+            get => sliderVelocityMultiplierBindable != null ? sliderVelocityMultiplierBindable.Value : sliderVelocityMultiplier;
+            set
+            {
+                if (sliderVelocityMultiplierBindable != null)
+                    sliderVelocityMultiplierBindable.Value = value;
+                else
+                    sliderVelocityMultiplier = Math.Clamp(value, 0.1, 10);
+            }
         }
 
         public bool GenerateTicks { get; set; } = true;
@@ -172,15 +195,21 @@ namespace osu.Game.Rulesets.Osu.Objects
         [CanBeNull]
         public SliderRepeat LastRepeat { get; protected set; }
 
+        protected override bool ObserveSampleChanges => true;
+
+        protected override void OnSamplesChanged() => UpdateNestedSamples();
+
+        protected override void OnStartTimeChanged(double oldValue, double newValue) => lazyEndTime = null;
+
         public Slider()
         {
-            SamplesBindable.CollectionChanged += (_, _) => UpdateNestedSamples();
-            Path.Version.ValueChanged += _ =>
-            {
-                lazyEndTime = null;
-                updateNestedPositions();
-            };
-            StartTimeBindable.ValueChanged += _ => lazyEndTime = null;
+            path.Invalidated += onPathInvalidated;
+        }
+
+        private void onPathInvalidated()
+        {
+            lazyEndTime = null;
+            updateNestedPositions();
         }
 
         protected override void ApplyDefaultsToSelf(ControlPointInfo controlPointInfo, IBeatmapDifficultyInfo difficulty)
@@ -215,17 +244,17 @@ namespace osu.Game.Rulesets.Osu.Objects
             this.PopulateNodeSamples();
 
             HitSampleInfo hitSample = null;
-            var samples = Samples;
-            for (int i = 0; i < samples.Count; i++)
+            int sampleCount = SampleCount;
+            for (int i = 0; i < sampleCount; i++)
             {
-                var s = samples[i];
+                var s = GetSample(i);
                 if (s.Name == HitSampleInfo.HIT_NORMAL)
                 {
                     hitSample = s;
                     break;
                 }
             }
-            hitSample ??= samples.Count > 0 ? samples[0] : null;
+            hitSample ??= sampleCount > 0 ? GetSample(0) : null;
             HitSampleInfo tickSample = hitSample?.With("slidertick");
 
             var pos = Position;
@@ -255,7 +284,7 @@ namespace osu.Game.Rulesets.Osu.Objects
                             StackHeight = stack,
                         };
                         if (tickSample != null)
-                            tick.SamplesBindable.Add(tickSample);
+                            SetSingleSample(tick, tickSample);
                         AddNested(tick);
                         break;
 
@@ -302,7 +331,7 @@ namespace osu.Game.Rulesets.Osu.Objects
 
         private void updateNestedPositions()
         {
-            endPositionCache.Invalidate();
+            endPositionValid = false;
 
             var nested = NestedHitObjects;
             int count = nested.Count;
@@ -353,17 +382,17 @@ namespace osu.Game.Rulesets.Osu.Objects
 
             // TODO: remove this when guaranteed sort is present for samples (https://github.com/ppy/osu/issues/1933)
             HitSampleInfo hitSample = null;
-            var samples = Samples;
-            for (int i = 0; i < samples.Count; i++)
+            int sampleCount = SampleCount;
+            for (int i = 0; i < sampleCount; i++)
             {
-                var s = samples[i];
+                var s = GetSample(i);
                 if (s.Name == HitSampleInfo.HIT_NORMAL)
                 {
                     hitSample = s;
                     break;
                 }
             }
-            hitSample ??= samples.Count > 0 ? samples[0] : null;
+            hitSample ??= sampleCount > 0 ? GetSample(0) : null;
             HitSampleInfo tickSample = hitSample?.With("slidertick");
 
             for (int i = 0; i < count; i++)
@@ -371,11 +400,7 @@ namespace osu.Game.Rulesets.Osu.Objects
                 switch (nested[i])
                 {
                     case SliderTick tick:
-                        if (tick.SamplesBindable.Count > 0)
-                            tick.SamplesBindable.Clear();
-
-                        if (tickSample != null)
-                            tick.SamplesBindable.Add(tickSample);
+                        SetSingleSample(tick, tickSample);
                         break;
 
                     case SliderRepeat repeat:
@@ -400,5 +425,11 @@ namespace osu.Game.Rulesets.Osu.Objects
             : new OsuIgnoreJudgement();
 
         protected override HitWindows CreateHitWindows() => HitWindows.Empty;
+
+        protected override bool TryComputeDefaultHitWindow(HitResult result, double difficulty, out double window)
+        {
+            window = 0;
+            return false;
+        }
     }
 }

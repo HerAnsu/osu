@@ -16,6 +16,11 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Preprocessing.Colour
         public MonoStreak? MonoStreak;
 
         /// <summary>
+        /// Cached index of this note within <see cref="MonoStreak"/>'s <see cref="Data.MonoStreak.HitObjects"/> list.
+        /// </summary>
+        internal int MonoStreakIndex;
+
+        /// <summary>
         /// The <see cref="AlternatingMonoPattern"/> that encodes this note.
         /// </summary>
         public AlternatingMonoPattern? AlternatingMonoPattern;

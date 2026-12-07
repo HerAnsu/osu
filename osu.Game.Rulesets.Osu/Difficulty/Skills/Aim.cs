@@ -212,11 +212,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
         {
             double difficulty = 0;
             double time = 0;
+            double prevPow = 1;
 
-            var strains = getReducedStrainPeaks();
+            List<StrainPeak> strains = getReducedStrainPeaks(out int skipCount);
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(strains).Slice(skipCount);
+            double invMaxSectionLength = 1.0 / MaxSectionLength;
 
             // Difficulty is a continuous weighted sum of the sorted strains
-            foreach (StrainPeak strain in strains)
+            for (int i = 0; i < span.Length; i++)
             {
                 /* Weighting function can be thought of as:
                         b
@@ -234,36 +237,43 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                     This change makes it so that a map composed solely of MaxSectionLength chunks will have the exact same value when summed in this class and StrainSkill.
                     Doing this ensures the relationship between strain values and difficulty values remains the same between the two classes.
                 */
-                double startTime = time;
-                double endTime = time + strain.SectionLength / MaxSectionLength;
+                StrainPeak strain = span[i];
+                double endTime = time + strain.SectionLength * invMaxSectionLength;
+                double endPow = DiffUtils.Pow(DecayWeight, endTime);
 
-                double weight = DiffUtils.Pow(DecayWeight, startTime) - DiffUtils.Pow(DecayWeight, endTime);
+                double weight = prevPow - endPow;
 
                 difficulty += strain.Value * weight;
                 time = endTime;
+                prevPow = endPow;
             }
 
             return difficulty / (1 - DecayWeight);
         }
 
         /// <summary>
-        /// Returns a sorted enumerable of strain peaks with the highest values reduced.
+        /// Returns a sorted list of strain peaks (starting at <paramref name="skipCount"/>) with the highest values reduced.
         /// </summary>
-        /// <returns></returns>
-        private IEnumerable<StrainPeak> getReducedStrainPeaks()
+        private List<StrainPeak> getReducedStrainPeaks(out int skipCount)
         {
             const int reduced_section_time = 4000;
             const double reduced_strain_baseline = 0.727;
 
             // Sections with 0 strain are excluded to avoid worst-case time complexity of the following sort (e.g. /b/2351871).
             // These sections will not contribute to the difficulty.
-            List<StrainPeak> strains = GetCurrentStrainPeaks()
-                                       .Where(p => p.Value > 0)
-                                       .ToList();
+            var sourcePeaks = GetCurrentStrainPeaksList();
+            var sourceSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(sourcePeaks);
+            List<StrainPeak> strains = new List<StrainPeak>(sourceSpan.Length + 200);
+
+            for (int i = 0; i < sourceSpan.Length; i++)
+            {
+                if (sourceSpan[i].Value > 0)
+                    strains.Add(sourceSpan[i]);
+            }
 
             const int chunk_size = 20;
             double time = 0;
-            int skipCount = 0;
+            skipCount = 0;
 
             // We are reducing the highest strains first to account for extreme difficulty spikes
             // Strains are split into 20ms chunks to try to mitigate inconsistencies caused by reducing strains
@@ -286,7 +296,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                 skipCount++;
             }
 
-            return strains.Skip(skipCount).OrderByDescending(p => p.Value);
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(strains).Slice(skipCount).Sort();
+            return strains;
         }
     }
 }

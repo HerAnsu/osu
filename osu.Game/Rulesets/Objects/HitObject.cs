@@ -44,7 +44,23 @@ namespace osu.Game.Rulesets.Objects
         // playfield to remain in memory.
         public event Action<HitObject> DefaultsApplied;
 
-        public Bindable<double> StartTimeBindable = new BindableDouble();
+        private double startTime;
+        private BindableDouble startTimeBindable;
+        private bool trackNestedStartTime;
+
+        public Bindable<double> StartTimeBindable
+        {
+            get
+            {
+                if (startTimeBindable == null)
+                {
+                    startTimeBindable = new BindableDouble(startTime);
+                    startTimeBindable.ValueChanged += onStartTimeBindableChanged;
+                }
+
+                return startTimeBindable;
+            }
+        }
 
         /// <summary>
         /// Creates a clean shallow clone of this hit object without any bound UI event subscribers.
@@ -52,9 +68,12 @@ namespace osu.Game.Rulesets.Objects
         public virtual HitObject CloneWithoutEvents()
         {
             var clone = (HitObject)MemberwiseClone();
-            clone.DefaultsApplied = null!;
-            clone.StartTimeBindable = new BindableDouble(StartTime);
-            clone.nestedHitObjects = new List<HitObject>();
+            clone.DefaultsApplied = null;
+            clone.startTime = StartTime;
+            clone.startTimeBindable = null;
+            clone.trackNestedStartTime = false;
+            clone.nestedHitObjects = null;
+            clone.samplesWrapper = null;
             return clone;
         }
 
@@ -63,11 +82,90 @@ namespace osu.Game.Rulesets.Objects
         /// </summary>
         public virtual double StartTime
         {
-            get => StartTimeBindable.Value;
-            set => StartTimeBindable.Value = value;
+            get => startTimeBindable != null ? startTimeBindable.Value : startTime;
+            set
+            {
+                if (startTimeBindable != null)
+                {
+                    startTimeBindable.Value = value;
+                }
+                else if (startTime != value)
+                {
+                    double oldValue = startTime;
+                    startTime = value;
+                    onStartTimeUpdated(oldValue, value);
+                }
+            }
         }
 
-        public readonly BindableList<HitSampleInfo> SamplesBindable = new BindableList<HitSampleInfo>();
+        private void onStartTimeBindableChanged(ValueChangedEvent<double> time)
+        {
+            startTime = time.NewValue;
+            onStartTimeUpdated(time.OldValue, time.NewValue);
+        }
+
+        private void onStartTimeUpdated(double oldValue, double newValue)
+        {
+            if (trackNestedStartTime && nestedHitObjects != null && nestedHitObjects.Count > 0)
+            {
+                double offset = newValue - oldValue;
+                for (int i = 0; i < nestedHitObjects.Count; i++)
+                    nestedHitObjects[i].StartTime += offset;
+            }
+
+            OnStartTimeChanged(oldValue, newValue);
+        }
+
+        protected virtual void OnStartTimeChanged(double oldValue, double newValue)
+        {
+        }
+
+        /// <summary>
+        /// Whether mutations to <see cref="Samples"/> should invoke <see cref="OnSamplesChanged"/>.
+        /// </summary>
+        protected virtual bool ObserveSampleChanges => false;
+
+        /// <summary>
+        /// Invoked when <see cref="Samples"/> changes on subclasses that opt in via <see cref="ObserveSampleChanges"/>.
+        /// </summary>
+        protected virtual void OnSamplesChanged()
+        {
+        }
+
+        /// <summary>
+        /// Whether this <see cref="HitObject"/> directly propagates combo properties to its nested objects
+        /// without requiring per-nested <see cref="Bindable{T}"/> bindings during <see cref="ApplyDefaults"/>.
+        /// </summary>
+        protected virtual bool PropagateComboToNestedDirectly => false;
+
+        private BindableList<HitSampleInfo> samplesBindable;
+        private List<HitSampleInfo> samplesBacking;
+        private HitSampleInfo singleSample;
+        private NotifyingSampleList samplesWrapper;
+
+        public BindableList<HitSampleInfo> SamplesBindable
+        {
+            get
+            {
+                if (samplesBindable == null)
+                {
+                    samplesBindable = new BindableList<HitSampleInfo>();
+                    if (samplesBacking != null && samplesBacking.Count > 0)
+                        samplesBindable.AddRange(samplesBacking);
+                    else if (singleSample != null)
+                        samplesBindable.Add(singleSample);
+
+                    samplesBacking = null;
+                    singleSample = null;
+                    samplesWrapper = null;
+
+                    if (ObserveSampleChanges)
+                        samplesBindable.CollectionChanged += (_, _) => OnSamplesChanged();
+                }
+
+                return samplesBindable;
+            }
+        }
 
         /// <summary>
         /// The samples to be played when this hit object is hit.
@@ -78,11 +176,162 @@ namespace osu.Game.Rulesets.Objects
         /// </summary>
         public IList<HitSampleInfo> Samples
         {
-            get => SamplesBindable;
+            get
+            {
+                if (samplesBindable != null)
+                    return samplesBindable;
+
+                if (samplesBacking == null)
+                {
+                    if (singleSample != null)
+                    {
+                        samplesBacking = new List<HitSampleInfo>(1) { singleSample };
+                        singleSample = null;
+                    }
+                    else
+                    {
+                        samplesBacking = new List<HitSampleInfo>();
+                    }
+                }
+
+                if (ObserveSampleChanges)
+                    return samplesWrapper ??= new NotifyingSampleList(samplesBacking, this);
+
+                return samplesBacking;
+            }
             set
             {
-                SamplesBindable.Clear();
-                SamplesBindable.AddRange(value);
+                if (samplesBindable != null)
+                {
+                    samplesBindable.Clear();
+                    if (value != null && value.Count > 0)
+                        samplesBindable.AddRange(value);
+                    return;
+                }
+
+                if (value == null || value.Count == 0)
+                {
+                    bool hadSamples = false;
+
+                    if (samplesBacking != null && samplesBacking.Count > 0)
+                    {
+                        samplesBacking.Clear();
+                        hadSamples = true;
+                    }
+                    else if (singleSample != null)
+                    {
+                        singleSample = null;
+                        hadSamples = true;
+                    }
+
+                    if (hadSamples && ObserveSampleChanges)
+                        OnSamplesChanged();
+
+                    return;
+                }
+
+                if (samplesBacking == null && value.Count == 1)
+                {
+                    singleSample = value[0];
+                    if (ObserveSampleChanges)
+                        OnSamplesChanged();
+                    return;
+                }
+
+                singleSample = null;
+
+                if (samplesBacking == null)
+                {
+                    samplesBacking = new List<HitSampleInfo>(value.Count);
+                }
+                else
+                {
+                    samplesBacking.Clear();
+                    samplesBacking.EnsureCapacity(value.Count);
+                }
+
+                for (int i = 0; i < value.Count; i++)
+                    samplesBacking.Add(value[i]);
+
+                if (ObserveSampleChanges)
+                    OnSamplesChanged();
+            }
+        }
+
+        /// <summary>
+        /// The number of samples currently attached to this <see cref="HitObject"/> without allocating a backing list.
+        /// </summary>
+        protected int SampleCount
+        {
+            get
+            {
+                if (samplesBindable != null)
+                    return samplesBindable.Count;
+                if (samplesBacking != null)
+                    return samplesBacking.Count;
+                return singleSample != null ? 1 : 0;
+            }
+        }
+
+        /// <summary>
+        /// Retrieves the sample at <paramref name="index"/> without allocating a backing list.
+        /// </summary>
+        protected HitSampleInfo GetSample(int index)
+        {
+            if (samplesBindable != null)
+                return samplesBindable[index];
+            if (samplesBacking != null)
+                return samplesBacking[index];
+            if (singleSample != null && index == 0)
+                return singleSample;
+
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+
+        /// <summary>
+        /// Assigns a single sample to <paramref name="target"/> without allocating a backing list when possible.
+        /// </summary>
+        protected static void SetSingleSample(HitObject target, HitSampleInfo sample)
+        {
+            if (target.samplesBindable != null)
+            {
+                target.samplesBindable.Clear();
+                if (sample != null)
+                    target.samplesBindable.Add(sample);
+                return;
+            }
+
+            if (target.samplesBacking != null)
+            {
+                target.samplesBacking.Clear();
+                if (sample != null)
+                    target.samplesBacking.Add(sample);
+
+                if (target.ObserveSampleChanges)
+                    target.OnSamplesChanged();
+                return;
+            }
+
+            target.singleSample = sample;
+            if (target.ObserveSampleChanges)
+                target.OnSamplesChanged();
+        }
+
+        /// <summary>
+        /// Returns the current sample list without forcing allocation when empty, for read-only inspection.
+        /// </summary>
+        protected IReadOnlyList<HitSampleInfo> SamplesReadOnly
+        {
+            get
+            {
+                if (samplesBindable != null)
+                    return samplesBindable;
+                if (samplesBacking != null)
+                    return samplesBacking;
+                if (singleSample != null)
+                    return new[] { singleSample };
+
+                return Array.Empty<HitSampleInfo>();
             }
         }
 
@@ -98,16 +347,82 @@ namespace osu.Game.Rulesets.Objects
         [JsonIgnore]
         public bool Kiai { get; internal set; }
 
+        private HitWindows hitWindows;
+        private double pendingHitWindowsDifficulty;
+        private bool hasPendingHitWindowsDifficulty;
+
         /// <summary>
         /// The hit windows for this <see cref="HitObject"/>.
         /// </summary>
         [JsonIgnore]
-        public HitWindows HitWindows { get; set; }
+        public HitWindows HitWindows
+        {
+            get
+            {
+                if (hitWindows == null && hasPendingHitWindowsDifficulty)
+                {
+                    hitWindows = CreateHitWindows();
+                    hitWindows?.SetDifficulty(pendingHitWindowsDifficulty);
+                    hasPendingHitWindowsDifficulty = false;
+                }
 
-        private List<HitObject> nestedHitObjects = new List<HitObject>();
+                return hitWindows;
+            }
+            set
+            {
+                hitWindows = value;
+                hasPendingHitWindowsDifficulty = false;
+            }
+        }
+
+        /// <summary>
+        /// Attempts to retrieve the hit window for <paramref name="result"/> without allocating a <see cref="HitWindows"/> instance when possible.
+        /// Returns <c>false</c> if this object uses <see cref="HitWindows.Empty"/> or has no hit windows.
+        /// </summary>
+        public bool TryGetHitWindow(HitResult result, out double window)
+        {
+            if (hitWindows != null)
+            {
+                if (hitWindows == HitWindows.Empty)
+                {
+                    window = 0;
+                    return false;
+                }
+
+                window = hitWindows.WindowFor(result);
+                return true;
+            }
+
+            if (hasPendingHitWindowsDifficulty)
+                return TryComputeDefaultHitWindow(result, pendingHitWindowsDifficulty, out window);
+
+            window = 0;
+            return false;
+        }
+
+        /// <summary>
+        /// Computes the default hit window for <paramref name="result"/> at <paramref name="difficulty"/> without instantiating <see cref="HitWindows"/>.
+        /// Subclasses may override this to avoid per-object <see cref="HitWindows"/> allocations during difficulty calculation.
+        /// </summary>
+        protected virtual bool TryComputeDefaultHitWindow(HitResult result, double difficulty, out double window)
+        {
+            var hw = HitWindows;
+            if (hw == null || hw == HitWindows.Empty)
+            {
+                window = 0;
+                return false;
+            }
+
+            window = hw.WindowFor(result);
+            return true;
+        }
+
+        private static readonly List<HitObject> empty_nested_list = new List<HitObject>();
+
+        private List<HitObject> nestedHitObjects;
 
         [JsonIgnore]
-        public SlimReadOnlyListWrapper<HitObject> NestedHitObjects => nestedHitObjects.AsSlimReadOnly();
+        public SlimReadOnlyListWrapper<HitObject> NestedHitObjects => (nestedHitObjects ?? empty_nested_list).AsSlimReadOnly();
 
         /// <summary>
         /// Applies default values to this HitObject.
@@ -122,75 +437,79 @@ namespace osu.Game.Rulesets.Objects
 
             ApplyDefaultsToSelf(controlPointInfo, difficulty);
 
-            nestedHitObjects.Clear();
+            nestedHitObjects?.Clear();
 
             CreateNestedHitObjects(cancellationToken);
 
-            if (nestedHitObjects.Count > 0)
+            if (nestedHitObjects != null && nestedHitObjects.Count > 0)
             {
-                var nestedSpan = CollectionsMarshal.AsSpan(nestedHitObjects);
+                int nestedCount = nestedHitObjects.Count;
 
                 if (this is IHasComboInformation hasCombo)
                 {
-                    var comboIndexBindable = hasCombo.ComboIndexBindable;
-                    var comboIndexWithOffsetsBindable = hasCombo.ComboIndexWithOffsetsBindable;
-                    var indexInCurrentComboBindable = hasCombo.IndexInCurrentComboBindable;
                     bool canCancel = cancellationToken.CanBeCanceled;
 
-                    for (int i = 0; i < nestedSpan.Length; i++)
+                    if (PropagateComboToNestedDirectly)
                     {
-                        if (canCancel)
-                            cancellationToken.ThrowIfCancellationRequested();
+                        int comboIndex = hasCombo.ComboIndex;
+                        int comboIndexWithOffsets = hasCombo.ComboIndexWithOffsets;
+                        int indexInCurrentCombo = hasCombo.IndexInCurrentCombo;
 
-                        if (nestedSpan[i] is IHasComboInformation n)
+                        for (int i = 0; i < nestedCount; i++)
                         {
-                            n.ComboIndexBindable.BindTo(comboIndexBindable);
-                            n.ComboIndexWithOffsetsBindable.BindTo(comboIndexWithOffsetsBindable);
-                            n.IndexInCurrentComboBindable.BindTo(indexInCurrentComboBindable);
+                            if (canCancel)
+                                cancellationToken.ThrowIfCancellationRequested();
+
+                            if (nestedHitObjects[i] is IHasComboInformation n)
+                            {
+                                n.ComboIndex = comboIndex;
+                                n.ComboIndexWithOffsets = comboIndexWithOffsets;
+                                n.IndexInCurrentCombo = indexInCurrentCombo;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var comboIndexBindable = hasCombo.ComboIndexBindable;
+                        var comboIndexWithOffsetsBindable = hasCombo.ComboIndexWithOffsetsBindable;
+                        var indexInCurrentComboBindable = hasCombo.IndexInCurrentComboBindable;
+
+                        for (int i = 0; i < nestedCount; i++)
+                        {
+                            if (canCancel)
+                                cancellationToken.ThrowIfCancellationRequested();
+
+                            if (nestedHitObjects[i] is IHasComboInformation n)
+                            {
+                                n.ComboIndexBindable.BindTo(comboIndexBindable);
+                                n.ComboIndexWithOffsetsBindable.BindTo(comboIndexWithOffsetsBindable);
+                                n.IndexInCurrentComboBindable.BindTo(indexInCurrentComboBindable);
+                            }
                         }
                     }
                 }
 
-                if (nestedSpan.Length > 1 && !isSorted(nestedSpan))
-                {
+                if (nestedCount > 1 && !isSorted(nestedHitObjects))
                     nestedHitObjects.Sort(start_time_comparison);
-                    nestedSpan = CollectionsMarshal.AsSpan(nestedHitObjects);
-                }
 
-                for (int i = 0; i < nestedSpan.Length; i++)
-                    nestedSpan[i].ApplyDefaults(controlPointInfo, difficulty, cancellationToken);
+                for (int i = 0; i < nestedCount; i++)
+                    nestedHitObjects[i].ApplyDefaults(controlPointInfo, difficulty, cancellationToken);
 
-                // `ApplyDefaults()` may be called multiple times on a single hitobject.
-                // to prevent subscribing to `StartTimeBindable.ValueChanged` multiple times with the same callback,
-                // remove the previous subscription (if present) before (re-)registering.
-                startTimeChangedDelegate ??= onStartTimeChanged;
-                StartTimeBindable.ValueChanged -= startTimeChangedDelegate;
-                StartTimeBindable.ValueChanged += startTimeChangedDelegate;
+                trackNestedStartTime = true;
             }
-            else if (startTimeChangedDelegate != null)
+            else
             {
-                StartTimeBindable.ValueChanged -= startTimeChangedDelegate;
+                trackNestedStartTime = false;
             }
 
             DefaultsApplied?.Invoke(this);
         }
 
-        private Action<ValueChangedEvent<double>> startTimeChangedDelegate;
-
-        private void onStartTimeChanged(ValueChangedEvent<double> time)
+        private static bool isSorted(List<HitObject> list)
         {
-            double offset = time.NewValue - time.OldValue;
-            var span = CollectionsMarshal.AsSpan(nestedHitObjects);
-
-            for (int i = 0; i < span.Length; i++)
-                span[i].StartTime += offset;
-        }
-
-        private static bool isSorted(ReadOnlySpan<HitObject> span)
-        {
-            for (int i = 1; i < span.Length; i++)
+            for (int i = 1; i < list.Count; i++)
             {
-                if (span[i - 1].StartTime > span[i].StartTime)
+                if (list[i - 1].StartTime > list[i].StartTime)
                     return false;
             }
 
@@ -201,17 +520,33 @@ namespace osu.Game.Rulesets.Objects
         {
             Kiai = controlPointInfo.EffectPointAt(StartTime + control_point_leniency).KiaiMode;
 
-            HitWindows ??= CreateHitWindows();
-            HitWindows?.SetDifficulty(difficulty.OverallDifficulty);
+            if (hitWindows != null)
+            {
+                hitWindows.SetDifficulty(difficulty.OverallDifficulty);
+            }
+            else
+            {
+                pendingHitWindowsDifficulty = difficulty.OverallDifficulty;
+                hasPendingHitWindowsDifficulty = true;
+            }
         }
 
         protected virtual void CreateNestedHitObjects(CancellationToken cancellationToken)
         {
         }
 
-        protected void AddNested(HitObject hitObject) => nestedHitObjects.Add(hitObject);
+        protected void AddNested(HitObject hitObject) => (nestedHitObjects ??= new List<HitObject>()).Add(hitObject);
 
-        protected void EnsureNestedCapacity(int capacity) => nestedHitObjects.EnsureCapacity(capacity);
+        protected void EnsureNestedCapacity(int capacity)
+        {
+            if (capacity <= 0)
+                return;
+
+            if (nestedHitObjects == null)
+                nestedHitObjects = new List<HitObject>(capacity);
+            else
+                nestedHitObjects.EnsureCapacity(capacity);
+        }
 
         /// <summary>
         /// The <see cref="Judgement"/> that represents the scoring information for this <see cref="HitObject"/>.
@@ -246,7 +581,7 @@ namespace osu.Game.Rulesets.Objects
         /// Defaults to the miss window.
         /// </para>
         /// </summary>
-        public virtual double MaximumJudgementOffset => HitWindows?.WindowFor(HitResult.Miss) ?? 0;
+        public virtual double MaximumJudgementOffset => TryGetHitWindow(HitResult.Miss, out double window) ? window : 0;
 
         private static readonly Comparison<HitObject> start_time_comparison = (h1, h2) => h1.StartTime.CompareTo(h2.StartTime);
 
@@ -254,11 +589,11 @@ namespace osu.Game.Rulesets.Objects
         {
             HitSampleInfo normalSample = null;
             HitSampleInfo whistleSample = null;
-            var samples = Samples;
+            int count = SampleCount;
 
-            for (int i = 0; i < samples.Count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var s = samples[i];
+                var s = GetSample(i);
                 if (normalSample == null && s.Name == HitSampleInfo.HIT_NORMAL)
                     normalSample = s;
                 else if (whistleSample == null && s.Name == HitSampleInfo.HIT_WHISTLE)
@@ -293,23 +628,23 @@ namespace osu.Game.Rulesets.Objects
         /// <returns>A populated <see cref="HitSampleInfo"/>.</returns>
         public HitSampleInfo CreateHitSampleInfo(string sampleName = HitSampleInfo.HIT_NORMAL)
         {
-            var samples = Samples;
+            int count = SampleCount;
 
             // As per stable, all non-normal "addition" samples should use the same bank.
             if (sampleName != HitSampleInfo.HIT_NORMAL)
             {
-                for (int i = 0; i < samples.Count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    var s = samples[i];
+                    var s = GetSample(i);
                     if (s.Name != HitSampleInfo.HIT_NORMAL)
                         return s.With(newName: sampleName);
                 }
             }
 
             // Fall back to using the normal sample bank otherwise.
-            for (int i = 0; i < samples.Count; i++)
+            for (int i = 0; i < count; i++)
             {
-                var s = samples[i];
+                var s = GetSample(i);
                 if (s.Name == HitSampleInfo.HIT_NORMAL)
                     return s.With(newName: sampleName, newEditorAutoBank: true);
             }
@@ -318,6 +653,73 @@ namespace osu.Game.Rulesets.Objects
         }
 
         public override string ToString() => $"{GetType().ReadableName()} @ {StartTime}";
+
+        private sealed class NotifyingSampleList : IList<HitSampleInfo>
+        {
+            private readonly List<HitSampleInfo> inner;
+            private readonly HitObject owner;
+
+            public NotifyingSampleList(List<HitSampleInfo> inner, HitObject owner)
+            {
+                this.inner = inner;
+                this.owner = owner;
+            }
+
+            public HitSampleInfo this[int index]
+            {
+                get => inner[index];
+                set
+                {
+                    inner[index] = value;
+                    owner.OnSamplesChanged();
+                }
+            }
+
+            public int Count => inner.Count;
+            public bool IsReadOnly => false;
+
+            public void Add(HitSampleInfo item)
+            {
+                inner.Add(item);
+                owner.OnSamplesChanged();
+            }
+
+            public void Clear()
+            {
+                if (inner.Count == 0)
+                    return;
+
+                inner.Clear();
+                owner.OnSamplesChanged();
+            }
+
+            public bool Contains(HitSampleInfo item) => inner.Contains(item);
+            public void CopyTo(HitSampleInfo[] array, int arrayIndex) => inner.CopyTo(array, arrayIndex);
+            public IEnumerator<HitSampleInfo> GetEnumerator() => inner.GetEnumerator();
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => inner.GetEnumerator();
+            public int IndexOf(HitSampleInfo item) => inner.IndexOf(item);
+
+            public void Insert(int index, HitSampleInfo item)
+            {
+                inner.Insert(index, item);
+                owner.OnSamplesChanged();
+            }
+
+            public bool Remove(HitSampleInfo item)
+            {
+                if (!inner.Remove(item))
+                    return false;
+
+                owner.OnSamplesChanged();
+                return true;
+            }
+
+            public void RemoveAt(int index)
+            {
+                inner.RemoveAt(index);
+                owner.OnSamplesChanged();
+            }
+        }
     }
 
     public static class HitObjectExtensions

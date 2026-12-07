@@ -34,8 +34,8 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
 
             if (rhythmData.SameRhythmGroupedHitObjects?.FirstHitObject == hitObject) // Difficulty for SameRhythmGroupedHitObjects
             {
-                sameRhythm += 10.0 * evaluateDifficultyOf(rhythmData.SameRhythmGroupedHitObjects, hitWindow);
                 intervalPenalty = repeatedIntervalPenalty(rhythmData.SameRhythmGroupedHitObjects, hitWindow);
+                sameRhythm += 10.0 * evaluateDifficultyOf(rhythmData.SameRhythmGroupedHitObjects, hitWindow, intervalPenalty);
                 gapPenalty = longGapPenalty(rhythmData.SameRhythmGroupedHitObjects.Previous);
             }
 
@@ -47,12 +47,12 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
             return difficulty;
         }
 
-        private static double evaluateDifficultyOf(SameRhythmHitObjectGrouping sameRhythmGroupedHitObjects, double hitWindow)
+        private static double evaluateDifficultyOf(SameRhythmHitObjectGrouping sameRhythmGroupedHitObjects, double hitWindow, double intervalPenalty)
         {
             double intervalDifficulty = ratioDifficulty(sameRhythmGroupedHitObjects.HitObjectIntervalRatio);
             double? previousInterval = sameRhythmGroupedHitObjects.Previous?.HitObjectInterval;
 
-            intervalDifficulty *= repeatedIntervalPenalty(sameRhythmGroupedHitObjects, hitWindow);
+            intervalDifficulty *= intervalPenalty;
 
             // If a previous interval exists and there are multiple hit objects in the sequence:
             if (previousInterval != null && sameRhythmGroupedHitObjects.HitObjects.Count > 1)
@@ -98,29 +98,37 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
 
             double sameInterval(SameRhythmHitObjectGrouping startObject, int intervalCount)
             {
-                List<double?> intervals = new List<double?>();
+                // intervalCount is at most 4 (3 or 4). Collect up to 4 non-null intervals without allocating a List.
+                double v0 = 0, v1 = 0, v2 = 0, v3 = 0;
+                int count = 0;
                 var currentObject = startObject;
 
                 for (int i = 0; i < intervalCount && currentObject != null; i++)
                 {
-                    intervals.Add(currentObject.HitObjectInterval);
+                    if (currentObject.HitObjectInterval is double interval)
+                    {
+                        switch (count)
+                        {
+                            case 0: v0 = interval; break;
+                            case 1: v1 = interval; break;
+                            case 2: v2 = interval; break;
+                            case 3: v3 = interval; break;
+                        }
+
+                        count++;
+                    }
+
                     currentObject = currentObject.Previous;
                 }
 
-                intervals.RemoveAll(interval => interval == null);
-
-                if (intervals.Count < intervalCount)
+                if (count < intervalCount)
                     return 1.0; // No penalty if there aren't enough valid intervals.
 
-                for (int i = 0; i < intervals.Count; i++)
-                {
-                    for (int j = i + 1; j < intervals.Count; j++)
-                    {
-                        double ratio = intervals[i]!.Value / intervals[j]!.Value;
-                        if (Math.Abs(1 - ratio) <= threshold) // If any two intervals are similar, apply a penalty.
-                            return 0.80;
-                    }
-                }
+                if (Math.Abs(1 - v0 / v1) <= threshold || Math.Abs(1 - v0 / v2) <= threshold || Math.Abs(1 - v1 / v2) <= threshold)
+                    return 0.80;
+
+                if (count == 4 && (Math.Abs(1 - v0 / v3) <= threshold || Math.Abs(1 - v1 / v3) <= threshold || Math.Abs(1 - v2 / v3) <= threshold))
+                    return 0.80;
 
                 return 1.0; // No penalty if all intervals are different.
             }
@@ -184,7 +192,7 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
         /// <summary>
         /// Multiplier for a given denominator term.
         /// </summary>
-        private static double termPenalty(double ratio, int denominator, double power, double multiplier) =>
+        private static double termPenalty(double ratio, int denominator, int power, double multiplier) =>
             -multiplier * DiffUtils.Pow(Math.Cos(denominator * Math.PI * ratio), power);
     }
 }

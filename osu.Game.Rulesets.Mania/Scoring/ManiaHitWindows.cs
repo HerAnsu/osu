@@ -118,9 +118,90 @@ namespace osu.Game.Rulesets.Mania.Scoring
             return false;
         }
 
+        [ThreadStatic]
+        private static double cached_difficulty;
+
+        [ThreadStatic]
+        private static bool cached_valid;
+
+        [ThreadStatic]
+        private static double cached_perfect;
+
+        [ThreadStatic]
+        private static double cached_great;
+
+        [ThreadStatic]
+        private static double cached_good;
+
+        [ThreadStatic]
+        private static double cached_ok;
+
+        [ThreadStatic]
+        private static double cached_meh;
+
+        [ThreadStatic]
+        private static double cached_miss;
+
+        internal static double WindowForDifficulty(HitResult result, double difficulty)
+        {
+            ensureDefaultCache(difficulty);
+
+            switch (result)
+            {
+                case HitResult.Perfect:
+                    return cached_perfect;
+
+                case HitResult.Great:
+                    return cached_great;
+
+                case HitResult.Good:
+                    return cached_good;
+
+                case HitResult.Ok:
+                    return cached_ok;
+
+                case HitResult.Meh:
+                    return cached_meh;
+
+                case HitResult.Miss:
+                    return cached_miss;
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(result), result, null);
+            }
+        }
+
+        private static void ensureDefaultCache(double difficulty)
+        {
+            if (cached_valid && cached_difficulty == difficulty)
+                return;
+
+            cached_perfect = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, PERFECT_WINDOW_RANGE)) + 0.5;
+            cached_great = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, great_window_range)) + 0.5;
+            cached_good = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, good_window_range)) + 0.5;
+            cached_ok = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, ok_window_range)) + 0.5;
+            cached_meh = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, meh_window_range)) + 0.5;
+            cached_miss = Math.Floor(IBeatmapDifficultyInfo.DifficultyRange(difficulty, miss_window_range)) + 0.5;
+            cached_difficulty = difficulty;
+            cached_valid = true;
+        }
+
         public override void SetDifficulty(double difficulty)
         {
             overallDifficulty = difficulty;
+
+            if (!classicModActive && speedMultiplier == 1 && difficultyMultiplier == 1)
+            {
+                ensureDefaultCache(difficulty);
+                perfect = cached_perfect;
+                great = cached_great;
+                good = cached_good;
+                ok = cached_ok;
+                meh = cached_meh;
+                miss = cached_miss;
+                return;
+            }
+
             updateWindows();
         }
 

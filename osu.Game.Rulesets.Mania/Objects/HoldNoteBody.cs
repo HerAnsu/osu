@@ -18,6 +18,12 @@ namespace osu.Game.Rulesets.Mania.Objects
     {
         public override Judgement CreateJudgement() => new HoldNoteBodyJudgement();
         protected override HitWindows CreateHitWindows() => HitWindows.Empty;
+
+        protected override bool TryComputeDefaultHitWindow(HitResult result, double difficulty, out double window)
+        {
+            window = 0;
+            return false;
+        }
         public double Duration { get; set; }
         public double EndTime => StartTime + Duration;
     }

@@ -52,7 +52,7 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// <summary>
         /// Create an unbound copy of this control point.
         /// </summary>
-        public ControlPoint DeepClone()
+        public virtual ControlPoint DeepClone()
         {
             var copy = (ControlPoint)Activator.CreateInstance(GetType())!;
 
@@ -60,6 +60,8 @@ namespace osu.Game.Beatmaps.ControlPoints
 
             return copy;
         }
+
+        internal void SetTimeDirect(double value) => time = value;
 
         public virtual void CopyFrom(ControlPoint other)
         {

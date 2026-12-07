@@ -26,7 +26,11 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
             int consistentRatioCount = 0;
             double totalRatioCount = 0.0;
 
-            List<double> recentRatios = new List<double>();
+            int recentCount = 0;
+            double recentSum = 0.0;
+            double minRecent = double.MaxValue;
+            double maxRecent = double.MinValue;
+
             TaikoDifficultyHitObject current = hitObject;
             var previousHitObject = (TaikoDifficultyHitObject)current.Previous(1);
 
@@ -39,7 +43,10 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
                 double currentRatio = current.RhythmData.Ratio;
                 double previousRatio = previousHitObject.RhythmData.Ratio;
 
-                recentRatios.Add(currentRatio);
+                recentCount++;
+                recentSum += currentRatio;
+                if (currentRatio < minRecent) minRecent = currentRatio;
+                if (currentRatio > maxRecent) maxRecent = currentRatio;
 
                 // A consistent interval is defined as the percentage difference between the two rhythmic ratios with the margin of error.
                 if (Math.Abs(1 - currentRatio / previousRatio) <= threshold)
@@ -56,10 +63,11 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
             if (consistentRatioCount > 0)
                 return 1 - totalRatioCount / (consistentRatioCount + 1) * 0.80;
 
-            if (recentRatios.Count <= 1) return 1.0;
+            if (recentCount <= 1) return 1.0;
 
             // As a fallback, calculate the maximum deviation from the average of the recent ratios to ensure slightly off-snapped objects don't bypass the penalty.
-            double maxRatioDeviation = recentRatios.Max(r => Math.Abs(r - recentRatios.Average()));
+            double avg = recentSum / recentCount;
+            double maxRatioDeviation = Math.Max(Math.Abs(minRecent - avg), Math.Abs(maxRecent - avg));
 
             double consistentRatioPenalty = 0.7 + 0.3 * DiffUtils.Smootherstep(maxRatioDeviation, 0.0, 1.0);
 
@@ -83,6 +91,9 @@ namespace osu.Game.Rulesets.Taiko.Difficulty.Evaluators
 
             if (colourData.RepeatingHitPattern?.FirstHitObject == hitObject) // Difficulty for RepeatingHitPattern
                 difficulty += evaluateRepeatingHitPatternsDifficulty(colourData.RepeatingHitPattern);
+
+            if (difficulty == 0.0d)
+                return 0.0d;
 
             double consistencyPenalty = consistentRatioPenalty(taikoObject);
             difficulty *= consistencyPenalty;

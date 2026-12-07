@@ -100,15 +100,14 @@ namespace osu.Game.Rulesets.Difficulty.Preprocessing
         {
             // Try to get HitWindows from nested hit objects
             // This is important for objects such as Slider in osu! where the object itself has HitWindows set to Empty, but the nested SliderHead has proper hit windows
-            if (BaseObject.HitWindows != HitWindows.Empty)
-                return BaseObject.HitWindows.WindowFor(hitResult);
+            if (BaseObject.TryGetHitWindow(hitResult, out double window))
+                return window;
 
             var nestedHitObjects = BaseObject.NestedHitObjects;
             for (int i = 0; i < nestedHitObjects.Count; i++)
             {
-                var nestedHitObject = nestedHitObjects[i];
-                if (nestedHitObject.HitWindows != HitWindows.Empty)
-                    return nestedHitObject.HitWindows.WindowFor(hitResult);
+                if (nestedHitObjects[i].TryGetHitWindow(hitResult, out double nestedWindow))
+                    return nestedWindow;
             }
 
             return 0;
