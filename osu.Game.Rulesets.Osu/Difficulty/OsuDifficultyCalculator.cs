@@ -39,9 +39,6 @@ namespace osu.Game.Rulesets.Osu.Difficulty
 
         protected override DifficultyAttributes CreateDifficultyAttributes(IBeatmap beatmap, Mod[] mods, Skill[] skills)
         {
-            if (beatmap.HitObjects.Count == 0)
-                return new OsuDifficultyAttributes { Mods = mods };
-
             Aim aim = null!;
             Aim aimWithoutSliders = null!;
             Speed speed = null!;
@@ -72,6 +69,15 @@ namespace osu.Game.Rulesets.Osu.Difficulty
                         reading = r;
                         break;
                 }
+            }
+
+            if (beatmap.HitObjects.Count == 0)
+            {
+                return new OsuDifficultyAttributes
+                {
+                    Mods = mods,
+                    FlashlightDifficulty = flashlight != null ? 0 : null,
+                };
             }
 
             double aimDifficultyValue = aim.DifficultyValue();

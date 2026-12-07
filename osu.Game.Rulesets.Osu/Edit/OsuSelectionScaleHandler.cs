@@ -393,6 +393,8 @@ namespace osu.Game.Rulesets.Osu.Edit
             // Computes the bounds for the magnitude of the scaled point p with respect to the bounds lowerBounds and upperBounds
             (float, float) computeBounds(Vector2 lowerBounds, Vector2 upperBounds, Vector2 p)
             {
+                // These divisions can be interpreted as calculating the scale factors that need to be applied to p
+                // to hit all four edges of the axis-aligned rectangle defined by lowerBounds and upperBounds.
                 var sLowerBounds = Vector2.Divide(lowerBounds, p);
                 var sUpperBounds = Vector2.Divide(upperBounds, p);
 
@@ -409,15 +411,15 @@ namespace osu.Game.Rulesets.Osu.Edit
                 if (Precision.AlmostEquals(p.Y, 0))
                     (sLowerBounds.Y, sUpperBounds.Y) = (float.NegativeInfinity, float.PositiveInfinity);
 
-                float lower = MathF.Max(sLowerBounds.X, sLowerBounds.Y);
-                float upper = MathF.Min(sUpperBounds.X, sUpperBounds.Y);
+                float min = MathF.Max(sLowerBounds.X, sLowerBounds.Y);
+                float max = MathF.Min(sUpperBounds.X, sUpperBounds.Y);
 
-                if (float.IsNaN(lower))
-                    lower = float.NegativeInfinity;
-                if (float.IsNaN(upper))
-                    upper = float.PositiveInfinity;
+                if (float.IsNaN(min))
+                    min = float.NegativeInfinity;
+                if (float.IsNaN(max))
+                    max = float.PositiveInfinity;
 
-                if (lower > upper)
+                if (min > max)
                 {
                     // This condition can occur if no scaling factor exists that will bring p
                     // inside the axis-aligned rectangle defined by lowerBounds and upperBounds.
@@ -427,7 +429,7 @@ namespace osu.Game.Rulesets.Osu.Edit
                     return (1, 1);
                 }
 
-                return (lower, upper);
+                return (min, max);
             }
         }
 

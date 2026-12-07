@@ -56,8 +56,10 @@ using osu.Game.Screens.Edit.Setup;
 using osu.Game.Screens.Edit.Submission;
 using osu.Game.Screens.Edit.Timing;
 using osu.Game.Screens.Edit.Verify;
+using osu.Game.Screens.Footer;
 using osu.Game.Screens.OnlinePlay;
 using osu.Game.Users;
+using osuTK.Input;
 using WebCommonStrings = osu.Game.Resources.Localisation.Web.CommonStrings;
 
 namespace osu.Game.Screens.Edit
@@ -199,8 +201,6 @@ namespace osu.Game.Screens.Edit
             return new UserActivity.ModdingBeatmap(Beatmap.Value.BeatmapInfo);
         }
 
-        protected override bool InitialBackButtonVisibility => false;
-
         protected override IReadOnlyDependencyContainer CreateChildDependencies(IReadOnlyDependencyContainer parent)
             => dependencies = new DependencyContainer(base.CreateChildDependencies(parent));
 
@@ -241,6 +241,8 @@ namespace osu.Game.Screens.Edit
         public Editor(EditorLoader loader = null)
         {
             this.loader = loader;
+
+            FooterContent.Value = ScreenFooterContent.None;
         }
 
         [BackgroundDependencyLoader]
@@ -453,7 +455,7 @@ namespace osu.Game.Screens.Edit
                                         {
                                             new EditorMenuItem(EditorStrings.SetPreviewPointToCurrent, MenuItemType.Standard, SetPreviewPointToCurrentTime),
                                             new EditorMenuItem(EditorStrings.SnapAllNotesToCurrentSnapDivisor, MenuItemType.Destructive, confirmSnapAllHitObjectsToCurrentDivisor),
-                                            new EditorMenuItem(EditorStrings.Synchronise, MenuItemType.Destructive, confirmSyncTimingAttributes)
+                                            new EditorMenuItem(LocalisableString.Interpolate($@"{EditorStrings.Synchronise}..."), MenuItemType.Destructive, confirmSyncTimingAttributes)
                                             {
                                                 Action = { Disabled = loadableBeatmap.BeatmapSetInfo.Beatmaps.Count < 2 }
                                             },
@@ -739,16 +741,44 @@ namespace osu.Game.Screens.Edit
             return true;
         }
 
+        protected override bool OnKeyDown(KeyDownEvent e)
+        {
+            if (e.ControlPressed || e.AltPressed || e.SuperPressed) return false;
+
+            switch (e.Key)
+            {
+                case Key.Left:
+                    seek(e, -1);
+                    return true;
+
+                case Key.Right:
+                    seek(e, 1);
+                    return true;
+            }
+
+            return false;
+        }
+
         public bool OnPressed(KeyBindingPressEvent<GlobalAction> e)
         {
             // Repeatable actions
             switch (e.Action)
             {
                 case GlobalAction.EditorSeekBackwards:
+                    // See implementation in OnKeyDown()
+                    // This is required to handle shift-modifier high speed seeking (see https://github.com/ppy/osu/issues/38697).
+                    if (e.CurrentState.Keyboard.Keys.SequenceEqual(new[] { Key.Left }))
+                        return false;
+
                     seek(e, -1);
                     return true;
 
                 case GlobalAction.EditorSeekForwards:
+                    // See implementation in OnKeyDown()
+                    // This is required to handle shift-modifier high speed seeking (see https://github.com/ppy/osu/issues/38697).
+                    if (e.CurrentState.Keyboard.Keys.SequenceEqual(new[] { Key.Right }))
+                        return false;
+
                     seek(e, 1);
                     return true;
 
@@ -1543,7 +1573,7 @@ namespace osu.Game.Screens.Edit
 
             if (RuntimeInfo.IsDesktop)
             {
-                var externalEdit = new EditorMenuItem(EditorStrings.EditExternally, MenuItemType.Standard, editExternally)
+                var externalEdit = new EditorMenuItem(LocalisableString.Interpolate($@"{EditorStrings.EditExternally}..."), MenuItemType.Standard, editExternally)
                 {
                     Hotkey = new Hotkey(GlobalAction.EditorEditExternally)
                 };
@@ -1557,7 +1587,7 @@ namespace osu.Game.Screens.Edit
 
             if (isSetMadeOfLegacyRulesetBeatmaps && submissionAvailable)
             {
-                var upload = new EditorMenuItem(EditorStrings.SubmitBeatmap, MenuItemType.Standard, submitBeatmap)
+                var upload = new EditorMenuItem(LocalisableString.Interpolate($@"{EditorStrings.SubmitBeatmap}..."), MenuItemType.Standard, submitBeatmap)
                 {
                     Hotkey = new Hotkey(GlobalAction.EditorSubmitBeatmap)
                 };

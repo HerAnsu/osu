@@ -198,8 +198,10 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
 
                 RelativeSizeAxes = Axes.Y;
                 Width = WIDTH;
+                Height = 0.5f;
 
-                Origin = Anchor.TopRight;
+                Anchor = Anchor.BottomLeft;
+                Origin = Anchor.BottomLeft;
 
                 Point = timingPoint;
 
@@ -219,7 +221,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                         RelativeSizeAxes = Axes.Both,
                         Colour = Point.GetRepresentingColour(colours),
                         Masking = true,
-                        CornerRadius = TimelineTickDisplay.TICK_WIDTH / 2,
+                        CornerRadius = 3,
                         Child = new Box
                         {
                             Colour = Color4.White,
@@ -232,7 +234,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                         Origin = Anchor.Centre,
                         Rotation = 90,
                         Padding = new MarginPadding { Horizontal = 2 },
-                        Font = OsuFont.Default.With(size: 12, weight: FontWeight.SemiBold),
+                        Font = OsuFont.Default.With(size: 9, weight: FontWeight.Bold),
                     }
                 };
 
@@ -241,7 +243,7 @@ namespace osu.Game.Screens.Edit.Compose.Components.Timeline
                     double bpm = beatLength.NewValue > 0 && double.IsFinite(beatLength.NewValue)
                         ? 60000 / beatLength.NewValue
                         : 0;
-                    Label.Text = $"{bpm:n1} BPM";
+                    Label.Text = $"{bpm:0.#} BPM";
                 }, true);
             }
 

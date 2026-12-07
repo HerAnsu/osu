@@ -64,6 +64,11 @@ namespace osu.Game.Beatmaps
         /// </summary>
         public bool Protected { get; set; }
 
+        /// <summary>
+        /// The offset in milliseconds applied to all beatmaps in the set via the website.
+        /// </summary>
+        public short OnlineOffset { get; set; }
+
         public double MaxStarDifficulty
         {
             get

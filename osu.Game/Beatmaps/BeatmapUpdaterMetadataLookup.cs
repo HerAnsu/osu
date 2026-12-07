@@ -106,6 +106,14 @@ namespace osu.Game.Beatmaps
                     beatmapSet.Status = representative.BeatmapSetStatus ?? BeatmapOnlineStatus.None;
                     beatmapSet.DateRanked = representative.DateRanked;
                     beatmapSet.DateSubmitted = representative.DateSubmitted;
+
+                    if (beatmapSet.OnlineOffset != representative.OnlineOffset)
+                    {
+                        beatmapSet.OnlineOffset = representative.OnlineOffset;
+
+                        for (int i = 0; i < beatmaps.Count; i++)
+                            beatmaps[i].UserSettings.Offset = 0;
+                    }
                 }
             }
         }
