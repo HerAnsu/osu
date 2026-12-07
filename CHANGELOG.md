@@ -1313,8 +1313,17 @@ ulesetInfo.CreateIcon(), leveraging cached ruleset instances on recycled standal
     * Cached entry lookup dictionary (preserving `SingleOrDefault` duplicate-key throw semantics) and `Filenames` array in `ZipArchiveReader`, turning `.osz`/`.osk` file extraction from $O(N^2)$ into $O(N)$.
     * Replaced growing `MemoryStream` copies in `RealmArchiveModelImporter.ComputeHash` / `computeHashFast` with pooled `IncrementalHash` (SHA-256) + `ArrayPool<byte>`, filtered `CheckForExisting` by `Hash` before `OrderBy(DeletePending)`, skipped empty unmanaged-file transactions, and merged `CanReuseExisting` sorting into a single pass.
     * Cached `RulesetInfo` per difficulty batch and replaced `GroupBy` in `BeatmapImporter`; reused a single `Skin` instance across `Populate` → `checkSkinIniMetadata` → `updateSkinIniMetadata` in `SkinImporter` (3× fewer skin instantiations on `.osk` import); batched `ModelManager.Delete`/`Undelete` in chunks of 50 per Realm write transaction; combined `ScoreManager.getDatabasedScoreInfo` into a single `Realm.Run`.
-  * **Measured BenchmarkDotNet Results (`BenchmarkRealmReads`, `.NET 10.0.2`, Ryzen 5 7500F, Release)**:
-    * `BenchmarkRealmLivePropertyRead (1000)`: **108.046 ms → 2.240 ms (48.23× faster)**, **43,938 KB → 700.6 KB (−98.4% alloc)**.
-    * `BenchmarkRealmLivePropertyRead (100)`: **13.014 ms → 1.503 ms (8.66× faster)**, **4,434 KB → 109.9 KB (−97.5% alloc)**.
-    * `BenchmarkRealmLivePropertyRead (1)`: **88.61 KB → 44.90 KB (−49.3% alloc)**.
+  * **Measured BenchmarkDotNet Results (`.NET 10.0.2`, Ryzen 5 7500F, Release, `--job short`)**:
+    * `BenchmarkRealmReads`:
+      * `BenchmarkRealmLivePropertyRead (1000)`: **108.046 ms → 2.240 ms (48.23× faster)**, **43,938 KB → 700.6 KB (−98.4% alloc)**.
+      * `BenchmarkRealmLivePropertyRead (100)`: **13.014 ms → 1.503 ms (8.66× faster)**, **4,434 KB → 109.9 KB (−97.5% alloc)**.
+      * `BenchmarkRealmLivePropertyRead (1)`: **88.61 KB → 44.90 KB (−49.3% alloc)**.
+    * `BenchmarkDatabaseAndImport` (new A/B suite in [`BenchmarkDatabaseAndImport.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game.Benchmarks/BenchmarkDatabaseAndImport.cs)):
+      * `BatchDeleteAndUndelete100Sets`: **1,653.5 ms → 37.4 ms (44.17× faster)**, **8,796 KB → 500.8 KB (−94.3% alloc)**.
+      * `ColdStartupKeyBindingsRegister`: **62.93 ms → 2.77 ms (22.74× faster)**, **4,041 KB → 429.3 KB (−89.4% alloc)**.
+      * `ColdStartupFileStoreCleanup`: **11.53 ms → 1.24 ms (9.27× faster)**.
+      * `ZipArchiveExtract500Files`: **1,804 µs → 542.2 µs (3.33× faster)**.
+      * `ColdStartupRulesetStoreInit`: **34.91 ms → 13.80 ms (2.53× faster)**, **242.3 KB → 182.3 KB (−24.8% alloc)**.
+      * `ComputeBeatmapSetHash`: **777.7 µs → 602.9 µs (1.29× faster)**, **1,327.6 KB (Gen2) → 11.0 KB (−99.2% alloc, 0 GC)**.
+      * `BulkDetach500BeatmapSets`: **28.77 ms → 27.67 ms (1.04×)** *(warmed steady-state dominated by native Realm C++ string marshalling; cold-start AutoMapper JIT/compilation eliminated)*; `CopyChangesToRealm50Sets`: **11.39 ms → 10.88 ms (1.05×)**, **−9.4% alloc**.
     * Verified with **229/229** Database, Realm, Importer, KeyBinding, ZipArchive, ScoreManager, SkinManager, RulesetStore & BackgroundDataStore tests passing (plus **1,111/1,111** NonVisual/Skins/Scores/non-encoder Beatmaps tests passing).
