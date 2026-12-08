@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -21,15 +22,17 @@ namespace osu.Game.Screens.Select
 {
     public partial class PanelLocalRankDisplay : CompositeDrawable
     {
-        private static readonly string query_filter =
-            $"{nameof(ScoreInfo.BeatmapHash)} == $0"
-            + $" AND {nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $1"
-            + $" AND {nameof(ScoreInfo.DeletePending)} == false";
+        private static readonly string active_scores_filter = $"{nameof(ScoreInfo.DeletePending)} == false";
 
-        // Fast in-memory cache of local top ranks across carousel panels to eliminate pop-in and redundant queries
-        private static readonly Dictionary<(string hash, string ruleset), ScoreRank?> rank_cache = new Dictionary<(string, string), ScoreRank?>();
+        // One shared live Realm subscription per RealmAccess across all carousel panels,
+        // eliminating per-panel Realm queries and subscription churn during scrolling.
+        private static readonly ConditionalWeakTable<RealmAccess, SharedRankTracker> trackers = new ConditionalWeakTable<RealmAccess, SharedRankTracker>();
 
-        public static void ClearCache() => rank_cache.Clear();
+        public static void ClearCache()
+        {
+            foreach (var (_, tracker) in trackers)
+                tracker.Clear();
+        }
 
         private BeatmapInfo? beatmap;
 
@@ -44,7 +47,7 @@ namespace osu.Game.Screens.Select
                 beatmap = value;
 
                 if (IsLoaded)
-                    updateSubscription();
+                    updateRankDisplay();
             }
         }
 
@@ -54,12 +57,10 @@ namespace osu.Game.Screens.Select
         [Resolved]
         private RealmAccess realm { get; set; } = null!;
 
-        [Resolved]
-        private BeatmapCarousel? carousel { get; set; }
-
         private readonly IBindable<APIUser> localUser = new Bindable<APIUser>();
 
-        private IDisposable? scoreSubscription;
+        private SharedRankTracker? tracker;
+        private bool subscribed;
 
         private readonly UpdateableRank updateable;
 
@@ -88,89 +89,34 @@ namespace osu.Game.Screens.Select
         {
             base.LoadComplete();
 
-            ruleset.BindValueChanged(_ => updateSubscription());
-            localUser.BindValueChanged(_ =>
+            tracker = trackers.GetValue(realm, static r => new SharedRankTracker(r));
+            tracker.Subscribe(localUser.Value.Id, onSharedRanksUpdated);
+            subscribed = true;
+
+            ruleset.BindValueChanged(_ => updateRankDisplay());
+            localUser.BindValueChanged(u =>
             {
-                rank_cache.Clear();
-                updateSubscription();
+                tracker?.SetUserId(u.NewValue.Id);
+                updateRankDisplay();
             }, true);
         }
 
-        protected override void Update()
+        private void onSharedRanksUpdated() => updateRankDisplay();
+
+        private void updateRankDisplay()
         {
-            base.Update();
-
-            if (scoreSubscription == null && beatmap != null && carousel?.IsScrollingFast != true)
-                updateSubscription();
-        }
-
-        private void updateSubscription()
-        {
-            scoreSubscription?.Dispose();
-            scoreSubscription = null;
-
-            if (beatmap == null)
+            if (beatmap == null || tracker == null)
             {
                 setRank(null);
                 return;
             }
 
             string rulesetShortName = ruleset.Value?.ShortName ?? string.Empty;
-
-            // Fast-path: immediately display cached rank to eliminate visual pop-in and prevent destroying UpdateableRank's inner drawable
-            if (rank_cache.TryGetValue((beatmap.Hash, rulesetShortName), out var cachedRank))
-                setRank(cachedRank);
-            else
-                setRank(null);
-
-            if (carousel?.IsScrollingFast == true)
-                return;
-
-            scoreSubscription = realm.RegisterForNotifications(r =>
-                r.All<ScoreInfo>().Filter(query_filter, beatmap.Hash, rulesetShortName), localScoresChanged);
-        }
-
-        private void localScoresChanged(IRealmCollection<ScoreInfo> sender, ChangeSet? changes)
-        {
-            // This subscription may fire from changes to linked beatmaps, which we don't care about.
-            // It's currently not possible for a score to be modified after insertion, so we can safely ignore callbacks with only modifications.
-            if (changes?.HasCollectionChanges() == false)
-                return;
-
-            ScoreInfo? topScore = null;
-            long maxTotalScore = -1;
-            long minTicks = long.MaxValue;
-            int localUserId = localUser.Value.Id;
-
-            foreach (var s in sender)
-            {
-                if (s.UserID == localUserId || s.UserID <= 1)
-                {
-                    long totalScore = s.TotalScore;
-                    long ticks = s.Date.UtcTicks;
-
-                    if (topScore == null
-                        || totalScore > maxTotalScore
-                        || (totalScore == maxTotalScore && ticks < minTicks))
-                    {
-                        topScore = s;
-                        maxTotalScore = totalScore;
-                        minTicks = ticks;
-                    }
-                }
-            }
-
-            setRank(topScore?.Rank);
+            setRank(tracker.TryGetRank(beatmap.Hash, rulesetShortName, out var rank) ? rank : null);
         }
 
         private void setRank(ScoreRank? rank)
         {
-            if (beatmap != null)
-            {
-                string rulesetShortName = ruleset.Value?.ShortName ?? string.Empty;
-                rank_cache[(beatmap.Hash, rulesetShortName)] = rank;
-            }
-
             if (updateable.Rank != rank)
                 updateable.Rank = rank;
 
@@ -182,7 +128,146 @@ namespace osu.Game.Screens.Select
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
-            scoreSubscription?.Dispose();
+
+            if (subscribed && tracker != null)
+            {
+                tracker.Unsubscribe(onSharedRanksUpdated);
+                subscribed = false;
+            }
+        }
+
+        private sealed class SharedRankTracker
+        {
+            private readonly RealmAccess realm;
+            private readonly Dictionary<(string beatmapHash, string ruleset), (ScoreRank rank, long totalScore, long utcTicks)> bestScores =
+                new Dictionary<(string, string), (ScoreRank, long, long)>();
+
+            private IDisposable? subscription;
+            private int subscriberCount;
+            private int currentUserId = int.MinValue;
+            private bool initialized;
+
+            private event Action? ranksUpdated;
+
+            public SharedRankTracker(RealmAccess realm)
+            {
+                this.realm = realm;
+            }
+
+            public void Subscribe(int userId, Action handler)
+            {
+                ranksUpdated += handler;
+                subscriberCount++;
+
+                if (subscription == null)
+                {
+                    currentUserId = userId;
+                    refreshFromRealm();
+                    subscription = realm.RegisterForNotifications(
+                        r => r.All<ScoreInfo>().Filter(active_scores_filter),
+                        onScoresChanged);
+                }
+                else if (currentUserId != userId || !initialized)
+                {
+                    currentUserId = userId;
+                    refreshFromRealm();
+                }
+            }
+
+            public void SetUserId(int userId)
+            {
+                if (currentUserId == userId && initialized)
+                    return;
+
+                currentUserId = userId;
+                refreshFromRealm();
+                ranksUpdated?.Invoke();
+            }
+
+            public void Unsubscribe(Action handler)
+            {
+                ranksUpdated -= handler;
+                subscriberCount = Math.Max(0, subscriberCount - 1);
+
+                if (subscriberCount == 0)
+                {
+                    subscription?.Dispose();
+                    subscription = null;
+                    initialized = false;
+                }
+            }
+
+            public void Clear()
+            {
+                bestScores.Clear();
+                initialized = false;
+            }
+
+            public bool TryGetRank(string beatmapHash, string rulesetShortName, out ScoreRank rank)
+            {
+                if (bestScores.TryGetValue((beatmapHash, rulesetShortName), out var entry))
+                {
+                    rank = entry.rank;
+                    return true;
+                }
+
+                rank = default;
+                return false;
+            }
+
+            private void refreshFromRealm()
+            {
+                try
+                {
+                    realm.Run(r => rebuildBestScores(r.All<ScoreInfo>().Filter(active_scores_filter)));
+                }
+                catch (ObjectDisposedException)
+                {
+                    bestScores.Clear();
+                    initialized = false;
+                }
+            }
+
+            private void onScoresChanged(IRealmCollection<ScoreInfo> sender, ChangeSet? changes)
+            {
+                // This subscription may fire from changes to linked beatmaps, which we don't care about.
+                // Scores are immutable post-insertion, so modifications without collection changes can be skipped once initialized.
+                if (initialized && changes?.HasCollectionChanges() == false)
+                    return;
+
+                rebuildBestScores(sender);
+                ranksUpdated?.Invoke();
+            }
+
+            private void rebuildBestScores(IEnumerable<ScoreInfo> scores)
+            {
+                bestScores.Clear();
+                int localUserId = currentUserId;
+
+                foreach (var s in scores)
+                {
+                    if (s.UserID != localUserId && s.UserID > 1)
+                        continue;
+
+                    string? hash = s.BeatmapHash;
+                    string? rulesetShortName = s.Ruleset?.ShortName;
+                    if (string.IsNullOrEmpty(hash) || string.IsNullOrEmpty(rulesetShortName))
+                        continue;
+
+                    var key = (hash, rulesetShortName);
+                    long totalScore = s.TotalScore;
+                    long ticks = s.Date.UtcTicks;
+
+                    if (!bestScores.TryGetValue(key, out var existing)
+                        || totalScore > existing.totalScore
+                        || (totalScore == existing.totalScore && ticks < existing.utcTicks))
+                    {
+                        bestScores[key] = (s.Rank, totalScore, ticks);
+                    }
+                }
+
+                initialized = true;
+            }
         }
     }
 }

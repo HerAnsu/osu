@@ -31,6 +31,15 @@ namespace osu.Game.Screens.Select
             int initialCapacity = items is IReadOnlyCollection<CarouselItem> coll ? coll.Count : 32;
             var matched = new List<CarouselItem>(initialCapacity);
 
+            bool checkAdvanced = hasAdvancedFilters(criteria);
+            var searchTerms = criteria.SearchTerms;
+            bool hasSearch = searchTerms.Length > 0;
+            bool useMetadataCache = hasSearch && searchTerms.Length <= 32;
+
+            IBeatmapMetadataInfo? lastMetadata = null;
+            uint evaluatedMask = 0;
+            uint matchedMask = 0;
+
             if (items is List<CarouselItem> list)
             {
                 var span = CollectionsMarshal.AsSpan(list);
@@ -45,7 +54,7 @@ namespace osu.Game.Screens.Select
                     if (beatmap.Hidden)
                         continue;
 
-                    if (!CheckCriteriaMatch(beatmap, criteria))
+                    if (!checkCriteriaMatchFast(beatmap, criteria, checkAdvanced, hasSearch, useMetadataCache, ref lastMetadata, ref evaluatedMask, ref matchedMask))
                         continue;
 
                     matched.Add(item);
@@ -64,7 +73,7 @@ namespace osu.Game.Screens.Select
                     if (beatmap.Hidden)
                         continue;
 
-                    if (!CheckCriteriaMatch(beatmap, criteria))
+                    if (!checkCriteriaMatchFast(beatmap, criteria, checkAdvanced, hasSearch, useMetadataCache, ref lastMetadata, ref evaluatedMask, ref matchedMask))
                         continue;
 
                     matched.Add(item);
@@ -74,6 +83,111 @@ namespace osu.Game.Screens.Select
             BeatmapItemsCount = matched.Count;
             return matched;
         }, cancellationToken).ConfigureAwait(false);
+
+        private static bool hasAdvancedFilters(FilterCriteria criteria) =>
+            criteria.BeatmapSetId != null
+            || criteria.HasOnlineID == true
+            || criteria.OnlineStatus.HasFilter
+            || criteria.StarDifficulty.HasFilter
+            || criteria.ApproachRate.HasFilter
+            || criteria.DrainRate.HasFilter
+            || criteria.CircleSize.HasFilter
+            || criteria.OverallDifficulty.HasFilter
+            || criteria.Length.HasFilter
+            || criteria.LastPlayed.HasFilter
+            || criteria.DateRanked.HasFilter
+            || criteria.DateSubmitted.HasFilter
+            || criteria.BPM.HasFilter
+            || criteria.BeatDivisor.HasFilter
+            || criteria.CollectionBeatmapMD5Hashes != null
+            || criteria.RulesetCriteria != null
+            || criteria.Creator.HasFilter
+            || criteria.Artist.HasFilter
+            || criteria.Title.HasFilter
+            || criteria.DifficultyName.HasFilter
+            || criteria.Source.HasFilter
+            || criteria.UserTags.Count > 0;
+
+        private static bool checkCriteriaMatchFast(
+            BeatmapInfo beatmap,
+            FilterCriteria criteria,
+            bool checkAdvanced,
+            bool hasSearch,
+            bool useMetadataCache,
+            ref IBeatmapMetadataInfo? lastMetadata,
+            ref uint evaluatedMask,
+            ref uint matchedMask)
+        {
+            if (criteria.SelectedBeatmapSet != null)
+            {
+                return beatmap.BeatmapSet?.Equals(criteria.SelectedBeatmapSet) == true
+                       && (criteria.Ruleset == null || beatmap.AllowGameplayWithRuleset(criteria.Ruleset, criteria.AllowConvertedBeatmaps));
+            }
+
+            if (criteria.Ruleset != null && !beatmap.AllowGameplayWithRuleset(criteria.Ruleset, criteria.AllowConvertedBeatmaps))
+                return false;
+
+            if (criteria.UserStarDifficulty.HasFilter && !criteria.UserStarDifficulty.IsInRange(beatmap.StarRating))
+                return false;
+
+            if (checkAdvanced && !checkAdvancedCriteria(beatmap, criteria))
+                return false;
+
+            if (!hasSearch)
+                return true;
+
+            bool match;
+
+            if (useMetadataCache)
+            {
+                var metadata = beatmap.Metadata;
+                if (!ReferenceEquals(metadata, lastMetadata))
+                {
+                    lastMetadata = metadata;
+                    evaluatedMask = 0;
+                    matchedMask = 0;
+                }
+
+                match = true;
+                var terms = criteria.SearchTerms;
+
+                for (int t = 0; t < terms.Length; t++)
+                {
+                    uint bit = 1u << t;
+
+                    if ((matchedMask & bit) != 0)
+                        continue;
+
+                    if (terms[t].Matches(beatmap.DifficultyName))
+                        continue;
+
+                    if ((evaluatedMask & bit) == 0)
+                    {
+                        evaluatedMask |= bit;
+                        if (BeatmapMetadataInfoExtensions.Match(metadata, terms[t]))
+                        {
+                            matchedMask |= bit;
+                            continue;
+                        }
+                    }
+
+                    match = false;
+                    break;
+                }
+            }
+            else
+            {
+                match = beatmap.Match(criteria.SearchTerms);
+            }
+
+            if (!match && criteria.SearchNumber.HasValue)
+            {
+                match = (beatmap.OnlineID == criteria.SearchNumber.Value) ||
+                        (beatmap.BeatmapSet?.OnlineID == criteria.SearchNumber.Value);
+            }
+
+            return match;
+        }
 
         public static bool CheckCriteriaMatch(BeatmapInfo beatmap, FilterCriteria criteria)
         {
@@ -87,6 +201,32 @@ namespace osu.Game.Screens.Select
             if (criteria.Ruleset != null && !beatmap.AllowGameplayWithRuleset(criteria.Ruleset, criteria.AllowConvertedBeatmaps))
                 return false;
 
+            if (criteria.UserStarDifficulty.HasFilter && !criteria.UserStarDifficulty.IsInRange(beatmap.StarRating))
+                return false;
+
+            if (hasAdvancedFilters(criteria) && !checkAdvancedCriteria(beatmap, criteria))
+                return false;
+
+            if (criteria.SearchTerms.Length > 0)
+            {
+                bool match = beatmap.Match(criteria.SearchTerms);
+
+                // if a match wasn't found via text matching of terms, do a second catch-all check matching against online IDs.
+                // this should be done after text matching so we can prioritise matching numbers in metadata.
+                if (!match && criteria.SearchNumber.HasValue)
+                {
+                    match = (beatmap.OnlineID == criteria.SearchNumber.Value) ||
+                            (beatmap.BeatmapSet?.OnlineID == criteria.SearchNumber.Value);
+                }
+
+                if (!match) return false;
+            }
+
+            return true;
+        }
+
+        private static bool checkAdvancedCriteria(BeatmapInfo beatmap, FilterCriteria criteria)
+        {
             if (criteria.BeatmapSetId != null && criteria.BeatmapSetId != beatmap.BeatmapSet?.OnlineID)
                 return false;
 
@@ -117,9 +257,6 @@ namespace osu.Game.Screens.Select
             if (criteria.BPM.HasFilter && !criteria.BPM.IsInRange(beatmap.BPM))
                 return false;
             if (criteria.BeatDivisor.HasFilter && !criteria.BeatDivisor.IsInRange(beatmap.BeatDivisor))
-                return false;
-
-            if (criteria.UserStarDifficulty.HasFilter && !criteria.UserStarDifficulty.IsInRange(beatmap.StarRating))
                 return false;
 
             if (criteria.CollectionBeatmapMD5Hashes != null && !criteria.CollectionBeatmapMD5Hashes.Contains(beatmap.MD5Hash))
@@ -197,21 +334,6 @@ namespace osu.Game.Screens.Select
                             return false;
                     }
                 }
-            }
-
-            if (criteria.SearchTerms.Length > 0)
-            {
-                bool match = beatmap.Match(criteria.SearchTerms);
-
-                // if a match wasn't found via text matching of terms, do a second catch-all check matching against online IDs.
-                // this should be done after text matching so we can prioritise matching numbers in metadata.
-                if (!match && criteria.SearchNumber.HasValue)
-                {
-                    match = (beatmap.OnlineID == criteria.SearchNumber.Value) ||
-                            (beatmap.BeatmapSet?.OnlineID == criteria.SearchNumber.Value);
-                }
-
-                if (!match) return false;
             }
 
             return true;

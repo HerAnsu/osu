@@ -154,10 +154,11 @@ namespace osu.Game.Screens.Select
             {
                 base.LoadComplete();
 
-                Beatmap.BindValueChanged(_ => updateBeatmap());
-                StarDifficulty.BindValueChanged(_ => updateBeatmap());
-                showConvertedBeatmaps.BindValueChanged(_ => updateBeatmap());
-                scopedBeatmapSet.BindValueChanged(_ => updateBeatmap(), true);
+                Beatmap.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmap));
+                StarDifficulty.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmap));
+                showConvertedBeatmaps.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmap));
+                scopedBeatmapSet.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmap));
+                updateBeatmap();
                 Selected.BindValueChanged(_ => updateEnabled());
                 scopedBeatmapSet.BindDisabledChanged(_ => updateEnabled(), true);
                 Enabled.BindValueChanged(_ => updateAppearance(), true);
@@ -199,10 +200,19 @@ namespace osu.Game.Screens.Select
 
                 if (otherStarDifficulties.Count == 0)
                 {
-                    while (preceding.Count > 0)
-                        preceding.Remove(preceding[^1], true);
-                    while (succeeding.Count > 0)
-                        succeeding.Remove(succeeding[^1], true);
+                    for (int i = 0; i < preceding.Count; i++)
+                    {
+                        preceding[i].ClearTransforms();
+                        preceding[i].Alpha = 0;
+                    }
+
+                    for (int i = 0; i < succeeding.Count; i++)
+                    {
+                        succeeding[i].ClearTransforms();
+                        succeeding[i].Alpha = 0;
+                    }
+
+                    countText.Alpha = 0;
                     return;
                 }
 
@@ -240,8 +250,9 @@ namespace osu.Game.Screens.Select
                     if (targetIndex < target.Count)
                     {
                         circle = (Circle)target[targetIndex];
+                        circle.ClearTransforms();
                         circle.Colour = colours.ForStarDifficulty(otherStarDifficulty);
-                        circle.Show();
+                        circle.Alpha = 1;
                     }
                     else
                     {
@@ -259,41 +270,47 @@ namespace osu.Game.Screens.Select
                     targetIndex++;
                 }
 
-                while (preceding.Count > precedingIndex)
-                    preceding.Remove(preceding[^1], true);
+                for (int i = precedingIndex; i < preceding.Count; i++)
+                {
+                    preceding[i].ClearTransforms();
+                    preceding[i].Alpha = 0;
+                }
 
-                while (succeeding.Count > succeedingIndex)
-                    succeeding.Remove(succeeding[^1], true);
+                for (int i = succeedingIndex; i < succeeding.Count; i++)
+                {
+                    succeeding[i].ClearTransforms();
+                    succeeding[i].Alpha = 0;
+                }
 
-                int countNotShown = otherStarDifficulties.Count - (preceding.Count + succeeding.Count);
+                int countNotShown = otherStarDifficulties.Count - (precedingIndex + succeedingIndex);
                 countText.Alpha = countNotShown > 0 ? 1 : 0;
                 countText.Text = formatPlusCount(countNotShown);
 
                 if (startIndex > 0)
                 {
-                    for (int i = 0; i < preceding.Count; ++i)
+                    for (int i = 0; i < precedingIndex; ++i)
                     {
                         var dot = preceding[i];
-                        dot.Alpha = (1 + 4 * (float)(i + 1) / preceding.Count) / 5;
+                        dot.Alpha = (1 + 4 * (float)(i + 1) / precedingIndex) / 5;
                     }
                 }
                 else
                 {
-                    for (int i = 0; i < preceding.Count; ++i)
+                    for (int i = 0; i < precedingIndex; ++i)
                         preceding[i].Alpha = 1;
                 }
 
                 if (endIndex < otherStarDifficulties.Count - 1)
                 {
-                    for (int i = 0; i < succeeding.Count; ++i)
+                    for (int i = 0; i < succeedingIndex; ++i)
                     {
                         var dot = succeeding[i];
-                        dot.Alpha = (1 + 4 * (float)(succeeding.Count - i) / succeeding.Count) / 5;
+                        dot.Alpha = (1 + 4 * (float)(succeedingIndex - i) / succeedingIndex) / 5;
                     }
                 }
                 else
                 {
-                    for (int i = 0; i < succeeding.Count; ++i)
+                    for (int i = 0; i < succeedingIndex; ++i)
                         succeeding[i].Alpha = 1;
                 }
             }

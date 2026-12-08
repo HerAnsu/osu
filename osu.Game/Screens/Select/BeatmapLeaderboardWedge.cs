@@ -89,7 +89,8 @@ namespace osu.Game.Screens.Select
         private const float personal_best_height = 112;
 
         private double lastScrollCurrent = double.NaN;
-        private double lastFastScrollTime;
+        private double smoothedScrollVelocity;
+        private double lastFastScrollTime = -10000;
 
         public bool IsScrollingFast { get; private set; }
 
@@ -556,14 +557,18 @@ namespace osu.Game.Screens.Select
 
             double current = scoresScroll.Current;
             double scrollDelta = double.IsNaN(lastScrollCurrent) ? 0 : Math.Abs(current - lastScrollCurrent);
-            double velocity = Time.Elapsed > 0 ? (scrollDelta / Time.Elapsed) * 1000 : 0;
+            double instantVelocity = Time.Elapsed > 0 ? (scrollDelta / Time.Elapsed) * 1000 : 0;
             lastScrollCurrent = current;
 
-            bool currentlyFast = velocity > 300 || Math.Abs(current - scoresScroll.Target) > 100;
+            smoothedScrollVelocity = Time.Elapsed > 0
+                ? Interpolation.DampContinuously(smoothedScrollVelocity, instantVelocity, 35, Time.Elapsed)
+                : instantVelocity;
+
+            bool currentlyFast = smoothedScrollVelocity > 1200 || Math.Abs(current - scoresScroll.Target) > 500;
             if (currentlyFast)
                 lastFastScrollTime = Time.Current;
 
-            IsScrollingFast = currentlyFast || (Time.Current - lastFastScrollTime < 75);
+            IsScrollingFast = currentlyFast || (Time.Current - lastFastScrollTime < 40);
         }
 
         private static readonly ColourInfo transparent_colour = ColourInfo.SingleColour(Color4.Transparent);

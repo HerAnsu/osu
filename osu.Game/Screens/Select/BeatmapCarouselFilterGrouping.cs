@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -71,18 +72,23 @@ namespace osu.Game.Screens.Select
         {
             return await Task.Run(() =>
             {
-                // preallocate space for the new mappings using last known estimates
-                var newItemMap = new Dictionary<object, (CarouselItem, int)>(itemMap.Count);
-                var newSetMap = new Dictionary<GroupedBeatmapSet, HashSet<CarouselItem>>(setMap.Count);
-                var newGroupMap = new Dictionary<GroupDefinition, HashSet<CarouselItem>>(groupMap.Count);
-                var newVisibleBeatmapMap = new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>(visibleBeatmapMap.Count);
-
                 var criteria = GetCriteria();
                 var itemList = (List<CarouselItem>)items;
-                var newItems = new List<CarouselItem>(itemList.Count * 2);
-                var newBeatmapList = new List<GroupedBeatmap>(itemList.Count);
 
-                BeatmapSetsGroupedTogether = ShouldGroupBeatmapsTogether(criteria);
+                bool groupedSets = BeatmapSetsGroupedTogether = ShouldGroupBeatmapsTogether(criteria);
+                int estimatedSets = groupedSets ? Math.Max(itemList.Count >> 2, 16) : Math.Max(itemList.Count >> 3, 16);
+                int estimatedItems = itemList.Count + (groupedSets ? estimatedSets : 0) + 16;
+
+                // preallocate space for the new mappings using accurate estimates to eliminate resizing
+                var newItemMap = new Dictionary<object, (CarouselItem, int)>(Math.Max(itemMap.Count, estimatedItems));
+                var newSetMap = new Dictionary<GroupedBeatmapSet, HashSet<CarouselItem>>(Math.Max(setMap.Count, estimatedSets));
+                var newGroupMap = new Dictionary<GroupDefinition, HashSet<CarouselItem>>(groupMap.Count);
+                var newVisibleBeatmapMap = groupedSets
+                    ? new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>(Math.Max(visibleBeatmapMap.Count, estimatedSets))
+                    : new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>();
+
+                var newItems = new List<CarouselItem>(estimatedItems);
+                var newBeatmapList = new List<GroupedBeatmap>(itemList.Count);
 
                 var groups = getGroups(itemList, criteria);
                 int displayedBeatmapsCount = 0;
@@ -96,11 +102,13 @@ namespace osu.Game.Screens.Select
                     HashSet<CarouselItem>? currentGroupItems = null;
                     HashSet<CarouselItem>? currentSetItems = null;
                     HashSet<BeatmapInfo>? currentVisibleBeatmaps = null;
-                    BeatmapInfo? lastBeatmap = null;
+                    BeatmapSetInfo? lastBeatmapSet = null;
+                    Guid lastBeatmapSetId = Guid.Empty;
 
                     if (group != null)
                     {
-                        newGroupMap[group] = currentGroupItems = new HashSet<CarouselItem>();
+                        int estimatedGroupItems = itemsInGroup.Count + (groupedSets ? (itemsInGroup.Count >> 2) : 0) + 1;
+                        newGroupMap[group] = currentGroupItems = new HashSet<CarouselItem>(estimatedGroupItems);
 
                         addItem(groupItem = new CarouselItem(group)
                         {
@@ -109,28 +117,38 @@ namespace osu.Game.Screens.Select
                         });
                     }
 
-                    for (int it = 0; it < itemsInGroup.Count; it++)
+                    var groupSpan = CollectionsMarshal.AsSpan(itemsInGroup);
+                    for (int it = 0; it < groupSpan.Length; it++)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
+                        if ((it & 255) == 0)
+                            cancellationToken.ThrowIfCancellationRequested();
 
-                        var item = itemsInGroup[it];
+                        var item = groupSpan[it];
                         var beatmap = (BeatmapInfo)item.Model;
+                        var beatmapSet = beatmap.BeatmapSet!;
 
-                        bool newBeatmapSet = lastBeatmap?.BeatmapSet!.ID != beatmap.BeatmapSet!.ID;
-                        var groupedBeatmapSet = GroupedBeatmapSet.Create(group, beatmap.BeatmapSet!);
+                        bool newBeatmapSet = lastBeatmapSet == null || (!ReferenceEquals(lastBeatmapSet, beatmapSet) && lastBeatmapSetId != beatmapSet.ID);
 
                         if (newBeatmapSet)
                         {
+                            var groupedBeatmapSet = GroupedBeatmapSet.Create(group, beatmapSet);
+
                             if (!newSetMap.TryGetValue(groupedBeatmapSet, out currentSetItems))
                             {
-                                newSetMap[groupedBeatmapSet] = currentSetItems = new HashSet<CarouselItem>();
-                                newVisibleBeatmapMap[groupedBeatmapSet] = currentVisibleBeatmaps = new HashSet<BeatmapInfo>();
-                            }
-                        }
+                                int setCapacity = groupedSets ? beatmapSet.Beatmaps.Count + 1 : 1;
+                                newSetMap[groupedBeatmapSet] = currentSetItems = new HashSet<CarouselItem>(setCapacity);
 
-                        if (BeatmapSetsGroupedTogether)
-                        {
-                            if (newBeatmapSet)
+                                if (groupedSets)
+                                    newVisibleBeatmapMap[groupedBeatmapSet] = currentVisibleBeatmaps = new HashSet<BeatmapInfo>(beatmapSet.Beatmaps.Count);
+                                else
+                                    currentVisibleBeatmaps = null;
+                            }
+                            else if (groupedSets)
+                            {
+                                newVisibleBeatmapMap.TryGetValue(groupedBeatmapSet, out currentVisibleBeatmaps);
+                            }
+
+                            if (groupedSets)
                             {
                                 if (groupItem != null)
                                     groupItem.NestedItemCount++;
@@ -141,12 +159,13 @@ namespace osu.Game.Screens.Select
                                     DepthLayer = -1
                                 });
                             }
+
+                            lastBeatmapSet = beatmapSet;
+                            lastBeatmapSetId = beatmapSet.ID;
                         }
-                        else
-                        {
-                            if (groupItem != null)
-                                groupItem.NestedItemCount++;
-                        }
+
+                        if (!groupedSets && groupItem != null)
+                            groupItem.NestedItemCount++;
 
                         currentVisibleBeatmaps?.Add(beatmap);
                         var groupedBeatmap = GroupedBeatmap.Create(group, beatmap);
@@ -154,9 +173,8 @@ namespace osu.Game.Screens.Select
 
                         addItem(new CarouselItem(groupedBeatmap)
                         {
-                            DrawHeight = BeatmapSetsGroupedTogether ? PanelBeatmap.HEIGHT : PanelBeatmapStandalone.HEIGHT,
+                            DrawHeight = groupedSets ? PanelBeatmap.HEIGHT : PanelBeatmapStandalone.HEIGHT,
                         });
-                        lastBeatmap = beatmap;
                         displayedBeatmapsCount++;
                     }
 
@@ -168,7 +186,7 @@ namespace osu.Game.Screens.Select
                         currentGroupItems?.Add(i);
                         currentSetItems?.Add(i);
 
-                        i.IsVisible = i.Model is GroupDefinition || (group == null && (i.Model is GroupedBeatmapSet || !BeatmapSetsGroupedTogether));
+                        i.IsVisible = i.Model is GroupDefinition || (group == null && (i.Model is GroupedBeatmapSet || !groupedSets));
                     }
                 }
 
@@ -217,12 +235,17 @@ namespace osu.Game.Screens.Select
                     return getGroupsBy(b => defineGroupAlphabetically(b.BeatmapSet!.Metadata.Title), items);
 
                 case GroupMode.DateAdded:
-                    return getGroupsBy(b => defineGroupByDate(b.BeatmapSet!.DateAdded), items);
+                {
+                    var now = DateTimeOffset.Now;
+                    return getGroupsBy(b => defineGroupByDate(b.BeatmapSet!.DateAdded, now), items);
+                }
 
                 case GroupMode.DateRanked:
                     return getGroupsBy(b => defineGroupByRankedDate(b.BeatmapSet!.DateRanked), items);
 
                 case GroupMode.LastPlayed:
+                {
+                    var now = DateTimeOffset.Now;
                     return getGroupsBy(b =>
                     {
                         var date = b.LastPlayed;
@@ -230,8 +253,9 @@ namespace osu.Game.Screens.Select
                         if (date == null)
                             return never_played_group;
 
-                        return defineGroupByDate(date.Value);
+                        return defineGroupByDate(date.Value, now);
                     }, items);
+                }
 
                 case GroupMode.RankedStatus:
                     return getGroupsBy(b => defineGroupByStatus(b.BeatmapSet!.Status), items);
@@ -438,33 +462,38 @@ namespace osu.Game.Screens.Select
             return other_symbols_group;
         }
 
-        private static GroupDefinition defineGroupByDate(DateTimeOffset date)
+        private static GroupDefinition defineGroupByDate(DateTimeOffset date, DateTimeOffset now)
         {
-            var now = DateTimeOffset.Now;
-            var elapsed = now - date;
+            double elapsedDays = (now - date).TotalDays;
 
-            if (elapsed.TotalDays < 1)
+            if (elapsedDays < 1)
                 return date_today;
 
-            if (elapsed.TotalDays < 2)
+            if (elapsedDays < 2)
                 return date_yesterday;
 
-            if (elapsed.TotalDays < 7)
+            if (elapsedDays < 7)
                 return date_last_week;
 
-            if (elapsed.TotalDays < 30)
+            if (elapsedDays < 30)
                 return date_last_month;
 
-            for (int i = 60; i <= 150; i += 30)
-            {
-                if (elapsed.TotalDays < i)
-                    return date_months_ago[(i - 60) / 30];
-            }
+            if (elapsedDays < 60)
+                return date_months_ago[0];
+
+            if (elapsedDays < 90)
+                return date_months_ago[1];
+
+            if (elapsedDays < 120)
+                return date_months_ago[2];
+
+            if (elapsedDays < 150)
+                return date_months_ago[3];
 
             return date_over_5_months;
         }
 
-        private static readonly Dictionary<int, GroupDefinition> ranked_year_groups = new Dictionary<int, GroupDefinition>();
+        private static readonly ConcurrentDictionary<int, GroupDefinition> ranked_year_groups = new ConcurrentDictionary<int, GroupDefinition>();
 
         private static GroupDefinition defineGroupByRankedDate(DateTimeOffset? date)
         {
@@ -472,10 +501,7 @@ namespace osu.Game.Screens.Select
                 return unranked_date_group;
 
             int year = date.Value.Year;
-            if (!ranked_year_groups.TryGetValue(year, out var group))
-                ranked_year_groups[year] = group = new GroupDefinition(-year, $"{year}");
-
-            return group;
+            return ranked_year_groups.GetOrAdd(year, static y => new GroupDefinition(-y, $"{y}"));
         }
 
         private static GroupDefinition defineGroupByStatus(BeatmapOnlineStatus status)
@@ -499,13 +525,10 @@ namespace osu.Game.Screens.Select
             if (bpm < 60)
                 return bpm_under_60;
 
-            for (int i = 70; i <= 300; i += 10)
-            {
-                if (bpm < i)
-                    return bpm_groups[(i - 70) / 10];
-            }
+            if (bpm >= 300)
+                return bpm_over_300;
 
-            return bpm_over_300;
+            return bpm_groups[(int)((bpm - 60) / 10)];
         }
 
         private static GroupDefinition defineGroupByStars(double stars)
@@ -534,17 +557,14 @@ namespace osu.Game.Screens.Select
             return length_groups[6];
         }
 
-        private static readonly Dictionary<string, GroupDefinition> source_groups = new Dictionary<string, GroupDefinition>();
+        private static readonly ConcurrentDictionary<string, GroupDefinition> source_groups = new ConcurrentDictionary<string, GroupDefinition>();
 
         private static GroupDefinition defineGroupBySource(string? source)
         {
             if (string.IsNullOrEmpty(source))
                 return unsourced_group;
 
-            if (!source_groups.TryGetValue(source, out var group))
-                source_groups[source] = group = new GroupDefinition(0, source);
-
-            return group;
+            return source_groups.GetOrAdd(source, static s => new GroupDefinition(0, s));
         }
 
         private List<GroupMapping> defineGroupsByCollection(List<CarouselItem> carouselItems, List<BeatmapCollection> allCollections)
@@ -634,7 +654,7 @@ namespace osu.Game.Screens.Select
             return null;
         }
 
-        private static readonly Dictionary<int, GroupDefinition> variant_groups = new Dictionary<int, GroupDefinition>();
+        private static readonly ConcurrentDictionary<int, GroupDefinition> variant_groups = new ConcurrentDictionary<int, GroupDefinition>();
 
         private static GroupDefinition defineGroupByVariant(Ruleset rulesetInstance, BeatmapInfo beatmap, IReadOnlyList<Mod>? mods = null)
         {
@@ -642,7 +662,7 @@ namespace osu.Game.Screens.Select
             if (!variant_groups.TryGetValue(variant, out var group))
             {
                 var name = rulesetInstance.GetVariantName(variant);
-                variant_groups[variant] = group = new GroupDefinition(variant, name);
+                group = variant_groups.GetOrAdd(variant, new GroupDefinition(variant, name));
             }
             return group;
         }

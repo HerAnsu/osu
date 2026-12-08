@@ -20,6 +20,8 @@ namespace osu.Game.Beatmaps
     {
         private static readonly BeatmapMetadata empty_metadata = new BeatmapMetadata();
 
+        internal Screens.Select.GroupedBeatmapSet? CachedUngroupedModel;
+
         [PrimaryKey]
         public Guid ID { get; set; }
 

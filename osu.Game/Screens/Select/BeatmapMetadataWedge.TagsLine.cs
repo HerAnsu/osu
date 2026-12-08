@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using osu.Framework.Allocation;
@@ -33,6 +34,7 @@ namespace osu.Game.Screens.Select
 
             private string[] tags = Array.Empty<string>();
 
+            private readonly List<TagButton> tagButtons = new List<TagButton>();
             private TagsOverflowButton? overflowButton;
             private readonly Bindable<int> tagsShownCount = new Bindable<int>();
 
@@ -88,11 +90,9 @@ namespace osu.Game.Screens.Select
                 float limit = DrawWidth - overflowButton.DrawWidth - 5;
                 int totalTagsShown = 0;
 
-                var children = Children;
-                for (int i = 0; i < children.Count; i++)
+                for (int i = 0; i < tags.Length; i++)
                 {
-                    var child = children[i];
-                    if (child is TagsOverflowButton) continue;
+                    var child = tagButtons[i];
 
                     if (child.X + child.DrawWidth < limit)
                     {
@@ -119,45 +119,103 @@ namespace osu.Game.Screens.Select
             {
                 if (tags.Length == 0)
                 {
-                    Clear();
-                    overflowButton = null;
+                    for (int i = 0; i < tagButtons.Count; i++)
+                    {
+                        tagButtons[i].AlwaysPresent = false;
+                        tagButtons[i].Hide();
+                    }
+
+                    overflowButton?.Hide();
+                    tagsShownCount.Value = 0;
                     drawSizeLayout.Invalidate();
                     return;
                 }
 
-                var children = new Drawable[tags.Length + 1];
-                for (int i = 0; i < tags.Length; i++)
+                if (overflowButton == null)
                 {
-                    string t = tags[i];
-                    children[i] = new OsuHoverContainer
+                    overflowButton = new TagsOverflowButton(tags)
                     {
-                        AutoSizeAxes = Axes.Both,
-                        Action = () => PerformSearch?.Invoke(t),
-                        IdleColour = colourProvider.Light2,
-                        AlwaysPresent = true,
                         Alpha = 0f,
-                        Child = new OsuSpriteText
-                        {
-                            Text = t,
-                            Font = OsuFont.Style.Caption1,
-                        },
+                        PerformSearch = s => PerformSearch?.Invoke(s),
+                        TagsShownCount = { BindTarget = tagsShownCount },
                     };
+                    Add(overflowButton);
+                    SetLayoutPosition(overflowButton, float.MaxValue);
+                }
+                else
+                {
+                    overflowButton.Tags = tags;
                 }
 
-                children[^1] = overflowButton = new TagsOverflowButton(tags)
+                for (int i = 0; i < tags.Length; i++)
                 {
-                    Alpha = 0f,
-                    PerformSearch = s => PerformSearch?.Invoke(s),
-                    TagsShownCount = { BindTarget = tagsShownCount },
-                };
+                    TagButton button;
+                    if (i < tagButtons.Count)
+                    {
+                        button = tagButtons[i];
+                    }
+                    else
+                    {
+                        button = new TagButton
+                        {
+                            IdleColour = colourProvider.Light2,
+                            OnTagClicked = t => PerformSearch?.Invoke(t),
+                        };
+                        tagButtons.Add(button);
+                        Add(button);
+                        SetLayoutPosition(button, i);
+                    }
 
-                Children = children;
+                    button.Tag = tags[i];
+                    button.AlwaysPresent = true;
+                    button.Alpha = 0f;
+                }
+
+                for (int i = tags.Length; i < tagButtons.Count; i++)
+                {
+                    tagButtons[i].AlwaysPresent = false;
+                    tagButtons[i].Hide();
+                }
+
                 drawSizeLayout.Invalidate();
+            }
+
+            private partial class TagButton : OsuHoverContainer
+            {
+                private readonly OsuSpriteText text;
+                private string tag = string.Empty;
+
+                public Action<string>? OnTagClicked { get; init; }
+
+                public string Tag
+                {
+                    get => tag;
+                    set
+                    {
+                        if (tag == value)
+                            return;
+
+                        tag = value;
+                        text.Text = value;
+                    }
+                }
+
+                public TagButton()
+                {
+                    AutoSizeAxes = Axes.Both;
+                    AlwaysPresent = true;
+                    Alpha = 0f;
+                    Action = () => OnTagClicked?.Invoke(tag);
+                    Child = text = new OsuSpriteText
+                    {
+                        Font = OsuFont.Style.Caption1,
+                    };
+                }
             }
 
             private partial class TagsOverflowButton : CompositeDrawable, IHasPopover, IHasLineBaseHeight
             {
-                private readonly string[] tags;
+                public string[] Tags { get; set; }
 
                 private Box box = null!;
                 private OsuSpriteText text = null!;
@@ -173,7 +231,7 @@ namespace osu.Game.Screens.Select
 
                 public TagsOverflowButton(string[] tags)
                 {
-                    this.tags = tags;
+                    Tags = tags;
                 }
 
                 [BackgroundDependencyLoader]
@@ -222,7 +280,7 @@ namespace osu.Game.Screens.Select
                     return true;
                 }
 
-                public Popover GetPopover() => new TagsOverflowPopover(tags, PerformSearch)
+                public Popover GetPopover() => new TagsOverflowPopover(Tags, PerformSearch)
                 {
                     TagsShownCount = { BindTarget = TagsShownCount },
                 };

@@ -215,21 +215,37 @@ namespace osu.Game.Screens.Select
         /// </summary>
         public string? LocalUserUsername { get; set; }
 
-        public readonly struct OptionalSet<T> : IEquatable<OptionalSet<T>>
+        public struct OptionalSet<T> : IEquatable<OptionalSet<T>>
             where T : struct, Enum
         {
-            public bool HasFilter => true;
+            private static readonly T[] all_values = Enum.GetValues<T>();
 
-            public bool IsInRange(T value) => Values.Contains(value);
+            private HashSet<T>? values;
 
-            public HashSet<T> Values { get; }
+            public readonly bool HasFilter => values != null && values.Count < all_values.Length;
+
+            public readonly bool IsInRange(T value) => values == null || values.Contains(value);
+
+            public HashSet<T> Values => values ??= new HashSet<T>(all_values);
 
             public OptionalSet()
             {
-                Values = Enum.GetValues<T>().ToHashSet();
+                values = null;
             }
 
-            public bool Equals(OptionalSet<T> other) => Values.SetEquals(other.Values);
+            public readonly bool Equals(OptionalSet<T> other)
+            {
+                if (values == null && other.values == null)
+                    return true;
+
+                if (values == null)
+                    return other.values!.Count == all_values.Length;
+
+                if (other.values == null)
+                    return values.Count == all_values.Length;
+
+                return values.SetEquals(other.values);
+            }
         }
 
         public struct OptionalRange<T> : IEquatable<OptionalRange<T>>

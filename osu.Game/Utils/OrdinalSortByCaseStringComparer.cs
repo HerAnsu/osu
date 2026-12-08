@@ -40,9 +40,12 @@ namespace osu.Game.Utils
 
         public int Compare(string? a, string? b)
         {
-            int result = StringComparer.OrdinalIgnoreCase.Compare(a, b);
+            if (ReferenceEquals(a, b))
+                return 0;
+
+            int result = string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
             if (result == 0)
-                result = -StringComparer.Ordinal.Compare(a, b); // negative to place lowercase letters before uppercase.
+                result = -string.Compare(a, b, StringComparison.Ordinal); // negative to place lowercase letters before uppercase.
             return result;
         }
     }

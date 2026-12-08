@@ -285,6 +285,9 @@ namespace osu.Game.Beatmaps
         [Ignored]
         public APIBeatmap? OnlineInfo { get; set; }
 
+        [NonSerialized]
+        internal Screens.Select.GroupedBeatmap? CachedUngroupedModel;
+
         /// <summary>
         /// The maximum achievable combo on this beatmap, populated for online info purposes only.
         /// Todo: This should never be used nor exist, but is still relied on in <see cref="ScoresContainer.Scores"/> since <see cref="IBeatmapInfo"/> can't be used yet. For now this is obsoleted until it is removed.

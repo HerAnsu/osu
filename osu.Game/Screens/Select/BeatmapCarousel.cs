@@ -1080,19 +1080,30 @@ namespace osu.Game.Screens.Select
 
         protected virtual Dictionary<Guid, ScoreRank> GetBeatmapInfoGuidToTopRankMapping(FilterCriteria criteria) => realm.Run(r =>
         {
-            var topRankMapping = new Dictionary<Guid, ScoreRank>();
+            var bestScores = new Dictionary<Guid, (ScoreRank rank, long totalScore, long utcTicks)>();
 
             var allLocalScores = r.GetAllLocalScoresForUser(criteria.LocalUserId)
-                                  .Filter($@"{nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $0", criteria.Ruleset?.ShortName)
-                                  .OrderByDescending(s => s.TotalScore)
-                                  .ThenBy(s => s.Date);
+                                  .Filter($@"{nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $0", criteria.Ruleset?.ShortName);
 
             foreach (var score in allLocalScores)
             {
                 Debug.Assert(score.BeatmapInfo != null);
 
-                topRankMapping.TryAdd(score.BeatmapInfo.ID, score.Rank);
+                Guid beatmapId = score.BeatmapInfo.ID;
+                long totalScore = score.TotalScore;
+                long utcTicks = score.Date.UtcTicks;
+
+                if (!bestScores.TryGetValue(beatmapId, out var existing)
+                    || totalScore > existing.totalScore
+                    || (totalScore == existing.totalScore && utcTicks < existing.utcTicks))
+                {
+                    bestScores[beatmapId] = (score.Rank, totalScore, utcTicks);
+                }
             }
+
+            var topRankMapping = new Dictionary<Guid, ScoreRank>(bestScores.Count);
+            foreach (var (id, entry) in bestScores)
+                topRankMapping[id] = entry.rank;
 
             return topRankMapping;
         });
@@ -1622,13 +1633,10 @@ namespace osu.Game.Screens.Select
     /// </summary>
     public record GroupedBeatmapSet([UsedImplicitly] GroupDefinition? Group, BeatmapSetInfo BeatmapSet)
     {
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BeatmapSetInfo, GroupedBeatmapSet> ungrouped_cache =
-            new System.Runtime.CompilerServices.ConditionalWeakTable<BeatmapSetInfo, GroupedBeatmapSet>();
-
         public static GroupedBeatmapSet Create(GroupDefinition? group, BeatmapSetInfo set)
         {
             if (group == null)
-                return ungrouped_cache.GetValue(set, static s => new GroupedBeatmapSet(null, s));
+                return set.CachedUngroupedModel ??= new GroupedBeatmapSet(null, set);
 
             return new GroupedBeatmapSet(group, set);
         }
@@ -1650,13 +1658,10 @@ namespace osu.Game.Screens.Select
     /// </summary>
     public record GroupedBeatmap(GroupDefinition? Group, BeatmapInfo Beatmap)
     {
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BeatmapInfo, GroupedBeatmap> ungrouped_cache =
-            new System.Runtime.CompilerServices.ConditionalWeakTable<BeatmapInfo, GroupedBeatmap>();
-
         public static GroupedBeatmap Create(GroupDefinition? group, BeatmapInfo beatmap)
         {
             if (group == null)
-                return ungrouped_cache.GetValue(beatmap, static b => new GroupedBeatmap(null, b));
+                return beatmap.CachedUngroupedModel ??= new GroupedBeatmap(null, beatmap);
 
             return new GroupedBeatmap(group, beatmap);
         }
