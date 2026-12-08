@@ -16,6 +16,8 @@ namespace osu.Game.Storyboards.Commands
 
         public override string PropertyName => nameof(Drawable.Scale);
 
+        internal override int PropertyBit => 2;
+
         public override void ApplyInitialValue<TDrawable>(TDrawable d) => d.Scale = new Vector2(StartValue);
 
         public override TransformSequence<TDrawable> ApplyTransforms<TDrawable>(TDrawable d)

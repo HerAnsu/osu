@@ -16,6 +16,8 @@ namespace osu.Game.Storyboards.Commands
 
         public override string PropertyName => nameof(IFlippable.FlipV);
 
+        internal override int PropertyBit => 9;
+
         public override void ApplyInitialValue<TDrawable>(TDrawable d)
         {
             if (StartTime == EndTime)

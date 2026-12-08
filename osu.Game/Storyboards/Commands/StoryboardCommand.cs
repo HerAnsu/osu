@@ -2,13 +2,15 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Transforms;
 using osu.Game.Storyboards.Drawables;
 
 namespace osu.Game.Storyboards.Commands
 {
-    public abstract class StoryboardCommand<T> : IStoryboardCommand, IComparable<StoryboardCommand<T>>
+    public abstract class StoryboardCommand<T> : IStoryboardCommand, IComparable<StoryboardCommand<T>>, IReadOnlyList<StoryboardCommand<T>>
     {
         public double StartTime { get; }
         public double EndTime { get; }
@@ -33,6 +35,8 @@ namespace osu.Game.Storyboards.Commands
 
         public abstract string PropertyName { get; }
 
+        internal virtual int PropertyBit => -1;
+
         public abstract void ApplyInitialValue<TDrawable>(TDrawable d)
             where TDrawable : Drawable, IFlippable, IVectorScalable;
 
@@ -52,5 +56,23 @@ namespace osu.Game.Storyboards.Commands
         }
 
         public override string ToString() => $"{StartTime} -> {EndTime}, {StartValue} -> {EndValue} {Easing}";
+
+        int IReadOnlyCollection<StoryboardCommand<T>>.Count => 1;
+
+        StoryboardCommand<T> IReadOnlyList<StoryboardCommand<T>>.this[int index]
+        {
+            get
+            {
+                ArgumentOutOfRangeException.ThrowIfNotEqual(index, 0);
+                return this;
+            }
+        }
+
+        IEnumerator<StoryboardCommand<T>> IEnumerable<StoryboardCommand<T>>.GetEnumerator()
+        {
+            yield return this;
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => ((IEnumerable<StoryboardCommand<T>>)this).GetEnumerator();
     }
 }

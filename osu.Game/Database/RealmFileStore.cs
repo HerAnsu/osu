@@ -2,9 +2,11 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Buffers;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using osu.Framework.Extensions;
 using osu.Framework.IO.Stores;
 using osu.Framework.Logging;
@@ -44,7 +46,7 @@ namespace osu.Game.Database
         /// <param name="preferHardLinks">Whether this import should use hard links rather than file copy operations if available.</param>
         public RealmFile Add(Stream data, Realm realm, bool addToRealm = true, bool preferHardLinks = false)
         {
-            string hash = data.ComputeSHA2Hash();
+            string hash = computeSha2Hash(data);
 
             var existing = realm.Find<RealmFile>(hash);
 
@@ -58,6 +60,42 @@ namespace osu.Game.Database
                 realm.Add(file);
 
             return file;
+        }
+
+        private static string computeSha2Hash(Stream stream)
+        {
+            if (stream.CanSeek)
+                stream.Seek(0, SeekOrigin.Begin);
+
+            Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
+
+            if (stream is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> segment))
+            {
+                SHA256.HashData(segment.AsSpan(), hashBytes);
+                ms.Seek(0, SeekOrigin.Begin);
+                return Convert.ToHexStringLower(hashBytes);
+            }
+
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
+
+            try
+            {
+                int read;
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    hasher.AppendData(buffer, 0, read);
+
+                hasher.TryGetHashAndReset(hashBytes, out _);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+
+                if (stream.CanSeek)
+                    stream.Seek(0, SeekOrigin.Begin);
+            }
+
+            return Convert.ToHexStringLower(hashBytes);
         }
 
         private void copyToStore(string storagePath, Stream data, bool preferHardLinks)
@@ -85,7 +123,7 @@ namespace osu.Game.Database
 
             // even if the file already exists, check the existing checksum for safety.
             using (var stream = Storage.GetStream(storagePath))
-                return stream.ComputeSHA2Hash() == file.Hash;
+                return computeSha2Hash(stream) == file.Hash;
         }
 
         public void Cleanup() => realm.Run(Cleanup);

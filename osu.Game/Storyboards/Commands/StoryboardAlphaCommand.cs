@@ -15,6 +15,8 @@ namespace osu.Game.Storyboards.Commands
 
         public override string PropertyName => nameof(Drawable.Alpha);
 
+        internal override int PropertyBit => 6;
+
         public override void ApplyInitialValue<TDrawable>(TDrawable d) => d.Alpha = StartValue;
 
         public override TransformSequence<TDrawable> ApplyTransforms<TDrawable>(TDrawable d)

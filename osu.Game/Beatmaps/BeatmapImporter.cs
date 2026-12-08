@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Extensions;
@@ -18,6 +19,7 @@ using osu.Game.Database;
 using osu.Game.Extensions;
 using osu.Game.IO;
 using osu.Game.IO.Archives;
+using osu.Game.Models;
 using osu.Game.Overlays.Notifications;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Objects.Types;
@@ -360,7 +362,7 @@ namespace osu.Game.Beatmaps
                 return null;
             }
 
-            Beatmap beatmap;
+            int onlineSetId = -1;
 
             using (var stream = new LineBufferedReader(reader.GetStream(mapName)))
             {
@@ -370,12 +372,22 @@ namespace osu.Game.Beatmaps
                     return null;
                 }
 
-                beatmap = Decoder.GetDecoder<Beatmap>(stream).Decode(stream);
+                var decoder = Decoder.GetDecoder<Beatmap>(stream);
+
+                if (decoder is LegacyBeatmapDecoder legacyDecoder)
+                {
+                    onlineSetId = legacyDecoder.DecodeBeatmapSetIdOnly(stream);
+                }
+                else
+                {
+                    var beatmap = decoder.Decode(stream);
+                    onlineSetId = beatmap.BeatmapInfo.BeatmapSet?.OnlineID ?? -1;
+                }
             }
 
             return new BeatmapSetInfo
             {
-                OnlineID = beatmap.BeatmapInfo.BeatmapSet?.OnlineID ?? -1,
+                OnlineID = onlineSetId,
             };
         }
 
@@ -413,6 +425,8 @@ namespace osu.Game.Beatmaps
         {
             var beatmaps = new List<BeatmapInfo>();
             Dictionary<int, RulesetInfo?>? rulesetCache = null;
+            Span<byte> shaBytes = stackalloc byte[SHA256.HashSizeInBytes];
+            Span<byte> md5Bytes = stackalloc byte[MD5.HashSizeInBytes];
 
             // stable appears to ignore `.osu` files which are not placed at the top level of the beatmap archive.
             // the logic that achieves this is very difficult to make sense of, but appears to be located somewhere around
@@ -423,9 +437,13 @@ namespace osu.Game.Beatmaps
                 if (file.Filename.Contains('/') || !file.Filename.EndsWith(@".osu", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                using (var memoryStream = new MemoryStream(Files.Store.Get(file.File.GetStoragePath()))) // we need a memory stream so we can seek
+                byte[] rawBytes = Files.Store.Get(file.File.GetStoragePath());
+
+                using (var memoryStream = new MemoryStream(rawBytes, writable: false))
                 {
                     IBeatmap decoded;
+                    int count;
+                    int durationCount;
 
                     using (var lineReader = new LineBufferedReader(memoryStream, true))
                     {
@@ -435,10 +453,41 @@ namespace osu.Game.Beatmaps
                             continue;
                         }
 
-                        decoded = Decoder.GetDecoder<Beatmap>(lineReader).Decode(lineReader);
+                        var decoder = Decoder.GetDecoder<Beatmap>(lineReader);
+
+                        if (decoder is LegacyBeatmapDecoder legacyDecoder)
+                        {
+                            legacyDecoder.DecodeForImport = true;
+                            decoded = legacyDecoder.Decode(lineReader);
+                            count = legacyDecoder.DecodedTotalObjectCount;
+                            durationCount = legacyDecoder.DecodedEndTimeObjectCount;
+                        }
+                        else
+                        {
+                            decoded = decoder.Decode(lineReader);
+                            var hitObjects = decoded.HitObjects;
+                            count = hitObjects.Count;
+                            durationCount = 0;
+
+                            for (int i = 0; i < count; i++)
+                            {
+                                if (hitObjects[i] is IHasDuration)
+                                    durationCount++;
+                            }
+                        }
                     }
 
-                    string hash = !string.IsNullOrEmpty(file.File.Hash) ? file.File.Hash : memoryStream.ComputeSHA2Hash();
+                    string hash;
+
+                    if (!string.IsNullOrEmpty(file.File.Hash))
+                    {
+                        hash = file.File.Hash;
+                    }
+                    else
+                    {
+                        SHA256.HashData(rawBytes, shaBytes);
+                        hash = Convert.ToHexStringLower(shaBytes);
+                    }
 
                     bool isDuplicate = false;
                     for (int bIdx = 0; bIdx < beatmaps.Count; bIdx++)
@@ -481,17 +530,16 @@ namespace osu.Game.Beatmaps
                         SliderTickRate = decodedDifficulty.SliderTickRate
                     };
 
-                    var metadata = new BeatmapMetadata
+                    var metadata = new BeatmapMetadata(new RealmUser
+                    {
+                        OnlineID = decoded.Metadata.Author.OnlineID,
+                        Username = decoded.Metadata.Author.Username
+                    })
                     {
                         Title = decoded.Metadata.Title,
                         TitleUnicode = decoded.Metadata.TitleUnicode,
                         Artist = decoded.Metadata.Artist,
                         ArtistUnicode = decoded.Metadata.ArtistUnicode,
-                        Author =
-                        {
-                            OnlineID = decoded.Metadata.Author.OnlineID,
-                            Username = decoded.Metadata.Author.Username
-                        },
                         Source = decoded.Metadata.Source,
                         Tags = decoded.Metadata.Tags,
                         PreviewTime = decoded.Metadata.PreviewTime,
@@ -499,14 +547,8 @@ namespace osu.Game.Beatmaps
                         BackgroundFile = decoded.Metadata.BackgroundFile,
                     };
 
-                    var hitObjects = decoded.HitObjects;
-                    int count = hitObjects.Count;
-                    int durationCount = 0;
-                    for (int i = 0; i < count; i++)
-                    {
-                        if (hitObjects[i] is IHasDuration)
-                            durationCount++;
-                    }
+                    MD5.HashData(rawBytes, md5Bytes);
+                    string md5Hash = Convert.ToHexStringLower(md5Bytes);
 
                     var beatmap = new BeatmapInfo(ruleset, difficulty, metadata)
                     {
@@ -514,7 +556,7 @@ namespace osu.Game.Beatmaps
                         DifficultyName = decodedInfo.DifficultyName,
                         OnlineID = decodedInfo.OnlineID,
                         BeatDivisor = decodedInfo.BeatDivisor,
-                        MD5Hash = memoryStream.ComputeMD5Hash(),
+                        MD5Hash = md5Hash,
                         EndTimeObjectCount = durationCount,
                         TotalObjectCount = count
                     };

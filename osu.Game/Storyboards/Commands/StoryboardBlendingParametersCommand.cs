@@ -15,6 +15,8 @@ namespace osu.Game.Storyboards.Commands
 
         public override string PropertyName => nameof(Drawable.Blending);
 
+        internal override int PropertyBit => 7;
+
         public override void ApplyInitialValue<TDrawable>(TDrawable d)
         {
             if (StartTime == EndTime)

@@ -2,9 +2,9 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Text.RegularExpressions;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -99,7 +99,7 @@ namespace osu.Game.Storyboards.Drawables
                 if (!triggerGroup.ActiveAt(drawable.Time.Current))
                     return;
 
-                if (definition.Value.Matches(val.NewValue.OfType<HitSampleInfo>()))
+                if (definition.Value.Matches(val.NewValue))
                     playTrigger(drawable, triggerGroup);
             });
         }
@@ -120,59 +120,59 @@ namespace osu.Game.Storyboards.Drawables
                 @$"(?i)^{PREFIX}(?<bank1>(All|Normal|Soft|Drum))?(?<bank2>(All|Normal|Soft|Drum))?(?<name>(Whistle|Clap|Finish))?(?<suffix>\d+)?$",
                 RegexOptions.Compiled);
 
+            private static readonly ConcurrentDictionary<string, HitSampleTriggerDefinition?> parsed_cache = new ConcurrentDictionary<string, HitSampleTriggerDefinition?>();
+
             public static bool TryParse(string triggerName, [NotNullWhen(true)] out HitSampleTriggerDefinition? result)
             {
-                var match = parse_regex.Match(triggerName);
-
-                if (!match.Success)
+                result = parsed_cache.GetOrAdd(triggerName, static nameToParse =>
                 {
-                    result = null;
-                    return false;
-                }
+                    var match = parse_regex.Match(nameToParse);
+                    if (!match.Success)
+                        return null;
 
-                string? name = match.Groups[@"name"].Success ? match.Groups[@"name"].Value : null;
-                string? bank1 = match.Groups[@"bank1"].Success ? match.Groups[@"bank1"].Value : null;
-                string? bank2 = match.Groups[@"bank2"].Success ? match.Groups[@"bank2"].Value : null;
-                string? suffix = match.Groups[@"suffix"].Success ? match.Groups[@"suffix"].Value : null;
+                    string? name = match.Groups[@"name"].Success ? match.Groups[@"name"].Value : null;
+                    string? bank1 = match.Groups[@"bank1"].Success ? match.Groups[@"bank1"].Value : null;
+                    string? bank2 = match.Groups[@"bank2"].Success ? match.Groups[@"bank2"].Value : null;
+                    string? suffix = match.Groups[@"suffix"].Success ? match.Groups[@"suffix"].Value : null;
 
-                // https://github.com/peppy/osu-stable-reference/blob/baa8705f782c0de2b10a7387d78014c61c8b17fb/osu!/GameplayElements/Events/Trigger/EventTriggerHitSound.cs#L70-L80
-                bool bank1IsAddition = bank1 != null && bank2 == null && name != null;
+                    // https://github.com/peppy/osu-stable-reference/blob/baa8705f782c0de2b10a7387d78014c61c8b17fb/osu!/GameplayElements/Events/Trigger/EventTriggerHitSound.cs#L70-L80
+                    bool bank1IsAddition = bank1 != null && bank2 == null && name != null;
 
-                // remap names from the regex onto `HitSampleInfo` constants.
-                // this simplifies logic later, and is faster than string checks at time of trigger.
-                name = name?.ToLowerInvariant() switch
-                {
-                    @"whistle" => HitSampleInfo.HIT_WHISTLE,
-                    @"clap" => HitSampleInfo.HIT_CLAP,
-                    @"finish" => HitSampleInfo.HIT_FINISH,
-                    _ => null,
-                };
-                bank1 = mapBankName(bank1);
-                bank2 = mapBankName(bank2);
-
-                var trigger = new HitSampleTriggerDefinition
-                {
-                    RawName = triggerName,
-                    AdditionName = name,
-                    NormalBank = bank1IsAddition ? bank2 : bank1,
-                    AdditionBank = bank1IsAddition ? bank1 : bank2,
-                    Suffix = suffix,
-                };
-
-                result = trigger;
-                return true;
-
-                string? mapBankName(string? triggerBank) =>
-                    triggerBank?.ToLowerInvariant() switch
+                    // remap names from the regex onto `HitSampleInfo` constants.
+                    // this simplifies logic later, and is faster than string checks at time of trigger.
+                    name = name?.ToLowerInvariant() switch
                     {
-                        @"normal" => HitSampleInfo.BANK_NORMAL,
-                        @"soft" => HitSampleInfo.BANK_SOFT,
-                        @"drum" => HitSampleInfo.BANK_DRUM,
-                        _ => null, // "all" falls into this case which is intended as it means no filter anyway.
+                        @"whistle" => HitSampleInfo.HIT_WHISTLE,
+                        @"clap" => HitSampleInfo.HIT_CLAP,
+                        @"finish" => HitSampleInfo.HIT_FINISH,
+                        _ => null,
                     };
+                    bank1 = mapBankName(bank1);
+                    bank2 = mapBankName(bank2);
+
+                    return new HitSampleTriggerDefinition
+                    {
+                        RawName = nameToParse,
+                        AdditionName = name,
+                        NormalBank = bank1IsAddition ? bank2 : bank1,
+                        AdditionBank = bank1IsAddition ? bank1 : bank2,
+                        Suffix = suffix,
+                    };
+
+                    static string? mapBankName(string? triggerBank) =>
+                        triggerBank?.ToLowerInvariant() switch
+                        {
+                            @"normal" => HitSampleInfo.BANK_NORMAL,
+                            @"soft" => HitSampleInfo.BANK_SOFT,
+                            @"drum" => HitSampleInfo.BANK_DRUM,
+                            _ => null, // "all" falls into this case which is intended as it means no filter anyway.
+                        };
+                });
+
+                return result != null;
             }
 
-            public bool Matches(IEnumerable<HitSampleInfo> hitSamples)
+            public bool Matches(ISampleInfo[] samples)
             {
                 // lazer treats "addition bank" and "addition samples" slightly differently than stable does.
                 // in stable, "normal bank" and "addition bank" were just properties of a hitsound.
@@ -188,8 +188,11 @@ namespace osu.Game.Storyboards.Drawables
                 // if the addition bank is specified, at least one addition sound must use this bank.
                 bool additionBankCorrect = AdditionBank == null;
 
-                foreach (var hitSampleInfo in hitSamples)
+                for (int i = 0; i < samples.Length; i++)
                 {
+                    if (samples[i] is not HitSampleInfo hitSampleInfo)
+                        continue;
+
                     if (hitSampleInfo.Name == HitSampleInfo.HIT_NORMAL)
                     {
                         if (NormalBank != null && hitSampleInfo.Bank != NormalBank)
@@ -220,8 +223,11 @@ namespace osu.Game.Storyboards.Drawables
             if (!triggerGroup.ActiveAt(drawable.Time.Current))
                 return;
 
-            foreach (var command in triggerGroup.AllCommands.OrderBy(c => c.StartTime))
+            var commands = triggerGroup.GetSortedCommands();
+
+            for (int i = 0; i < commands.Length; i++)
             {
+                var command = commands[i];
                 using (drawable.BeginDelayedSequence(command.StartTime))
                     command.ApplyTransforms(drawable);
             }

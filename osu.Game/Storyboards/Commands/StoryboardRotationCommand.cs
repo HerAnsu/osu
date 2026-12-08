@@ -15,6 +15,8 @@ namespace osu.Game.Storyboards.Commands
 
         public override string PropertyName => nameof(Drawable.Rotation);
 
+        internal override int PropertyBit => 4;
+
         public override void ApplyInitialValue<TDrawable>(TDrawable d) => d.Rotation = StartValue;
 
         public override TransformSequence<TDrawable> ApplyTransforms<TDrawable>(TDrawable d)

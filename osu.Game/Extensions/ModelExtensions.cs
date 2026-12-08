@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Buffers;
 using System.IO;
 using osu.Game.Beatmaps;
 using osu.Game.Database;
@@ -185,6 +186,8 @@ namespace osu.Game.Extensions
             (char)18, (char)19, (char)20, (char)21, (char)22, (char)23, (char)24, (char)25, (char)26, (char)27, (char)28, (char)29, (char)30, (char)31, ':', '*', '?', '\\', '/'
         };
 
+        private static readonly SearchValues<char> invalid_filename_search_values = SearchValues.Create(invalid_filename_chars);
+
         /// <summary>
         /// Create a valid filename which should work across all platforms.
         /// </summary>
@@ -202,9 +205,37 @@ namespace osu.Game.Extensions
         /// <seealso href="https://github.com/peppy/osu-stable-reference/blob/67795dba3c308e7d0493b296149dcb073ca47ecb/osu!common/Helpers/GeneralHelper.cs#L41-L46"/>
         public static string GetValidFilename(this string filename)
         {
-            foreach (char c in invalid_filename_chars)
-                filename = filename.Replace(c.ToString(), string.Empty);
-            return filename;
+            ReadOnlySpan<char> span = filename.AsSpan();
+            int firstInvalid = span.IndexOfAny(invalid_filename_search_values);
+            if (firstInvalid < 0)
+                return filename;
+
+            int validCount = firstInvalid;
+
+            for (int i = firstInvalid + 1; i < span.Length; i++)
+            {
+                if (!invalid_filename_search_values.Contains(span[i]))
+                    validCount++;
+            }
+
+            if (validCount == 0)
+                return string.Empty;
+
+            return string.Create(validCount, (filename, firstInvalid), static (dest, state) =>
+            {
+                ReadOnlySpan<char> src = state.filename.AsSpan();
+                int start = state.firstInvalid;
+                src[..start].CopyTo(dest);
+
+                int writePos = start;
+
+                for (int i = start + 1; i < src.Length; i++)
+                {
+                    char c = src[i];
+                    if (!invalid_filename_search_values.Contains(c))
+                        dest[writePos++] = c;
+                }
+            });
         }
 
         public static bool RequiresSupporter(this BeatmapLeaderboardScope scope, bool filterMods)

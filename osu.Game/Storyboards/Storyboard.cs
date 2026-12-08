@@ -4,8 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using osu.Game.Beatmaps;
+using osu.Game.Extensions;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Storyboards.Drawables;
 using osu.Game.Utils;
@@ -18,6 +18,10 @@ namespace osu.Game.Storyboards
         private readonly Dictionary<string, StoryboardLayer> layers = new Dictionary<string, StoryboardLayer>();
         public IEnumerable<StoryboardLayer> Layers => layers.Values;
 
+        private BeatmapSetInfo? cachedFileLookupSet;
+        private int cachedFileLookupCount = -1;
+        private Dictionary<string, string>? filePathLookup;
+
         public BeatmapInfo BeatmapInfo { get; set; } = new BeatmapInfo();
         public IBeatmap Beatmap { get; set; } = new Beatmap();
 
@@ -26,7 +30,23 @@ namespace osu.Game.Storyboards
         /// </summary>
         public bool UseSkinSprites { get; set; }
 
-        public bool HasDrawable => Layers.Any(l => l.Elements.Any(e => e.IsDrawable));
+        public bool HasDrawable
+        {
+            get
+            {
+                foreach (var layer in layers.Values)
+                {
+                    var elements = layer.Elements;
+                    for (int i = 0; i < elements.Count; i++)
+                    {
+                        if (elements[i].IsDrawable)
+                            return true;
+                    }
+                }
+
+                return false;
+            }
+        }
 
         /// <summary>
         /// Across all layers, find the earliest point in time that a storyboard element exists at.
@@ -37,9 +57,30 @@ namespace osu.Game.Storyboards
         /// Sample events use their start time as "end time" during this calculation.
         /// Video and background events are not included to match stable.
         /// </remarks>
-        public double? EarliestEventTime => Layers.SelectMany(l => l.Elements)
-                                                  .Where(e => e is not StoryboardVideo)
-                                                  .MinBy(e => e.StartTime)?.StartTime;
+        public double? EarliestEventTime
+        {
+            get
+            {
+                double? earliest = null;
+
+                foreach (var layer in layers.Values)
+                {
+                    var elements = layer.Elements;
+                    for (int i = 0; i < elements.Count; i++)
+                    {
+                        var element = elements[i];
+                        if (element is StoryboardVideo)
+                            continue;
+
+                        double startTime = element.StartTime;
+                        if (!earliest.HasValue || startTime < earliest.Value)
+                            earliest = startTime;
+                    }
+                }
+
+                return earliest;
+            }
+        }
 
         /// <summary>
         /// Across all layers, find the latest point in time that a storyboard element ends at.
@@ -50,11 +91,45 @@ namespace osu.Game.Storyboards
         /// Sample events use their start time as "end time" during this calculation.
         /// Video and background events are not included to match stable.
         /// </remarks>
-        public double? LatestEventTime => Layers.SelectMany(l => l.Elements)
-                                                .Where(e => e is not StoryboardVideo)
-                                                .MaxBy(e => e.GetEndTime())?.GetEndTime();
+        public double? LatestEventTime
+        {
+            get
+            {
+                double? latest = null;
 
-        public StoryboardVideo? PrimaryVideo => GetLayer(@"Video").Elements.OfType<StoryboardVideo>().FirstOrDefault();
+                foreach (var layer in layers.Values)
+                {
+                    var elements = layer.Elements;
+                    for (int i = 0; i < elements.Count; i++)
+                    {
+                        var element = elements[i];
+                        if (element is StoryboardVideo)
+                            continue;
+
+                        double endTime = element.GetEndTime();
+                        if (!latest.HasValue || endTime > latest.Value)
+                            latest = endTime;
+                    }
+                }
+
+                return latest;
+            }
+        }
+
+        public StoryboardVideo? PrimaryVideo
+        {
+            get
+            {
+                var elements = GetLayer(@"Video").Elements;
+                for (int i = 0; i < elements.Count; i++)
+                {
+                    if (elements[i] is StoryboardVideo video)
+                        return video;
+                }
+
+                return null;
+            }
+        }
 
         /// <summary>
         /// Depth of the currently front-most storyboard layer, excluding the overlay layer.
@@ -92,10 +167,14 @@ namespace osu.Game.Storyboards
                 if (string.IsNullOrEmpty(backgroundPath))
                     return false;
 
-                // Importantly, do this after the NullOrEmpty because EF may have stored the non-nullable value as null to the database, bypassing compile-time constraints.
-                backgroundPath = backgroundPath.ToLowerInvariant();
+                var elements = GetLayer("Background").Elements;
+                for (int i = 0; i < elements.Count; i++)
+                {
+                    if (string.Equals(elements[i].Path, backgroundPath, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
 
-                return GetLayer("Background").Elements.Any(e => string.Equals(e.Path, backgroundPath, StringComparison.OrdinalIgnoreCase));
+                return false;
             }
         }
 
@@ -108,25 +187,75 @@ namespace osu.Game.Storyboards
         public virtual DrawableStoryboard CreateDrawable(IReadOnlyList<Mod>? mods = null) =>
             new DrawableStoryboard(this, mods);
 
+        private Dictionary<string, string>? getFilePathLookup()
+        {
+            var beatmapSet = BeatmapInfo.BeatmapSet;
+            if (beatmapSet == null)
+                return null;
+
+            var files = beatmapSet.Files;
+            int count = files.Count;
+
+            if (filePathLookup != null && ReferenceEquals(cachedFileLookupSet, beatmapSet) && cachedFileLookupCount == count)
+                return filePathLookup;
+
+            var lookup = new Dictionary<string, string>(count, StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < count; i++)
+            {
+                var f = files[i];
+                lookup.TryAdd(f.Filename, f.File.GetStoragePath());
+            }
+
+            cachedFileLookupSet = beatmapSet;
+            cachedFileLookupCount = count;
+            return filePathLookup = lookup;
+        }
+
         public virtual string? GetStoragePathFromStoryboardPath(string path)
         {
-            string? resolvedPath = null;
+            var lookup = getFilePathLookup();
+            if (lookup == null || lookup.Count == 0)
+                return null;
 
-            if (Path.HasExtension(path))
+            if (Path.HasExtension(path.AsSpan()))
+                return lookup.TryGetValue(path, out string? resolved) ? resolved : null;
+
+            // Some old storyboards don't include a file extension, so let's best guess at one.
+            var altLookup = lookup.GetAlternateLookup<ReadOnlySpan<char>>();
+            string[] extensions = SupportedExtensions.IMAGE_EXTENSIONS;
+            int pathLen = path.Length;
+
+            if (pathLen <= 240)
             {
-                resolvedPath = BeatmapInfo.BeatmapSet?.GetPathForFile(path);
+                Span<char> buffer = stackalloc char[256];
+                path.AsSpan().CopyTo(buffer);
+
+                for (int i = 0; i < extensions.Length; i++)
+                {
+                    string ext = extensions[i];
+                    if (pathLen + ext.Length <= buffer.Length)
+                    {
+                        ext.AsSpan().CopyTo(buffer.Slice(pathLen));
+                        if (altLookup.TryGetValue(buffer.Slice(0, pathLen + ext.Length), out string? resolved))
+                            return resolved;
+                    }
+                    else if (lookup.TryGetValue($"{path}{ext}", out string? resolved))
+                    {
+                        return resolved;
+                    }
+                }
             }
             else
             {
-                // Some old storyboards don't include a file extension, so let's best guess at one.
-                foreach (string ext in SupportedExtensions.IMAGE_EXTENSIONS)
+                for (int i = 0; i < extensions.Length; i++)
                 {
-                    if ((resolvedPath = BeatmapInfo.BeatmapSet?.GetPathForFile($"{path}{ext}")) != null)
-                        break;
+                    if (lookup.TryGetValue($"{path}{extensions[i]}", out string? resolved))
+                        return resolved;
                 }
             }
 
-            return resolvedPath;
+            return null;
         }
     }
 }

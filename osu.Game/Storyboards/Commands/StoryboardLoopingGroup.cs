@@ -39,6 +39,9 @@ namespace osu.Game.Storyboards.Commands
         protected override void AddCommand<T>(ICollection<StoryboardCommand<T>> list, StoryboardCommand<T> command)
             => base.AddCommand(list, new StoryboardLoopingCommand<T>(command, this));
 
+        internal override StoryboardCommand<T> PrepareCommand<T>(StoryboardCommand<T> command)
+            => new StoryboardLoopingCommand<T>(command, this);
+
         public override string ToString() => $"{LoopStartTime} x{TotalIterations}";
 
         private class StoryboardLoopingCommand<T> : StoryboardCommand<T>, IStoryboardLoopingCommand
@@ -59,6 +62,8 @@ namespace osu.Game.Storyboards.Commands
             }
 
             public override string PropertyName => command.PropertyName;
+
+            internal override int PropertyBit => command.PropertyBit;
 
             public override void ApplyInitialValue<TDrawable>(TDrawable d) => command.ApplyInitialValue(d);
 

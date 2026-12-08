@@ -16,6 +16,8 @@ namespace osu.Game.Storyboards.Commands
 
         public override string PropertyName => nameof(Drawable.Colour);
 
+        internal override int PropertyBit => 5;
+
         public override void ApplyInitialValue<TDrawable>(TDrawable d) => d.Colour = StartValue;
 
         public override TransformSequence<TDrawable> ApplyTransforms<TDrawable>(TDrawable d)

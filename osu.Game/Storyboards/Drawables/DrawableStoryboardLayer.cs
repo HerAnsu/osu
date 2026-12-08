@@ -50,10 +50,13 @@ namespace osu.Game.Storyboards.Drawables
             [BackgroundDependencyLoader]
             private void load(CancellationToken? cancellationToken)
             {
-                foreach (var element in storyboardLayer.Elements)
+                var elements = storyboardLayer.Elements;
+
+                for (int i = 0; i < elements.Count; i++)
                 {
                     cancellationToken?.ThrowIfCancellationRequested();
 
+                    var element = elements[i];
                     if (element.IsDrawable)
                         AddInternal(element.CreateDrawable());
                 }

@@ -70,6 +70,16 @@ namespace osu.Game.Beatmaps.Formats
         /// </summary>
         public bool ApplyOffsets = true;
 
+        /// <summary>
+        /// When <c>true</c>, skips parsing timing points, hitobject paths/samples, and control point defaults,
+        /// only counting total and end-time hitobjects while populating metadata and difficulty.
+        /// Used by <see cref="BeatmapImporter"/> to avoid allocating thousands of transient objects during import.
+        /// </summary>
+        internal bool DecodeForImport;
+
+        internal int DecodedTotalObjectCount { get; private set; }
+        internal int DecodedEndTimeObjectCount { get; private set; }
+
         private readonly int offset;
 
         public LegacyBeatmapDecoder(int version = LATEST_VERSION)
@@ -95,20 +105,29 @@ namespace osu.Game.Beatmaps.Formats
         {
             this.beatmap = beatmap;
             this.beatmap.BeatmapVersion = FormatVersion;
-            parser = new ConvertHitObjectParser(getOffsetTime(), FormatVersion);
+            DecodedTotalObjectCount = 0;
+            DecodedEndTimeObjectCount = 0;
             pendingControlPointsTime = double.NaN;
 
             ApplyLegacyDefaults(this.beatmap);
 
-            if (stream.Length is long streamLength and > 0)
+            if (!DecodeForImport)
             {
-                int estimatedHitObjects = Math.Clamp((int)(streamLength / 40), 64, 8192);
-                this.beatmap.HitObjects.EnsureCapacity(estimatedHitObjects);
+                parser = new ConvertHitObjectParser(getOffsetTime(), FormatVersion);
+
+                if (stream.Length is long streamLength and > 0)
+                {
+                    int estimatedHitObjects = Math.Clamp((int)(streamLength / 40), 64, 8192);
+                    this.beatmap.HitObjects.EnsureCapacity(estimatedHitObjects);
+                }
             }
 
             base.ParseStreamInto(stream, isPrimaryStream, beatmap);
 
             applyDifficultyRestrictions(beatmap.Difficulty, beatmap);
+
+            if (DecodeForImport)
+                return;
 
             flushPendingPoints();
 
@@ -436,7 +455,47 @@ namespace osu.Game.Beatmaps.Formats
         }
 
         protected override bool ShouldSkipSection(Section section) =>
-            section is Section.Variables or Section.Fonts or Section.CatchTheBeat or Section.Mania;
+            DecodeForImport
+                ? section is Section.TimingPoints or Section.Colours or Section.Variables or Section.Fonts or Section.CatchTheBeat or Section.Mania
+                : section is Section.Variables or Section.Fonts or Section.CatchTheBeat or Section.Mania;
+
+        /// <summary>
+        /// Fast metadata-only scan to extract <c>BeatmapSetID</c> without decoding events, timing points, or hitobjects.
+        /// </summary>
+        internal int DecodeBeatmapSetIdOnly(LineBufferedReader stream)
+        {
+            bool inMetadata = false;
+            string? line;
+
+            while ((line = stream.ReadLine()) != null)
+            {
+                if (ShouldSkipLine(line))
+                    continue;
+
+                ReadOnlySpan<char> trimmed = line.AsSpan().Trim();
+                if (trimmed.IsEmpty)
+                    continue;
+
+                if (trimmed.Length >= 2 && trimmed[0] == '[' && trimmed[^1] == ']')
+                {
+                    if (inMetadata)
+                        return -1;
+
+                    inMetadata = trimmed[1..^1].SequenceEqual("Metadata");
+                    continue;
+                }
+
+                if (!inMetadata)
+                    continue;
+
+                var (key, val) = SplitKeyVal(trimmed);
+
+                if (key.SequenceEqual("BeatmapSetID"))
+                    return Parsing.ParseInt(val);
+            }
+
+            return -1;
+        }
 
         protected override void ParseLine(Beatmap beatmap, Section section, string line, bool isPrimaryStream)
         {
@@ -1004,8 +1063,62 @@ namespace osu.Game.Beatmaps.Formats
 
         private void handleHitObject(string line)
         {
+            if (DecodeForImport)
+            {
+                countHitObjectForImport(line.AsSpan());
+                return;
+            }
+
             var obj = parser.Parse(line.AsSpan())!;
             beatmap.HitObjects.Add(obj);
+        }
+
+        private void countHitObjectForImport(ReadOnlySpan<char> text)
+        {
+            Span<Range> split = stackalloc Range[16];
+            int splitCount = text.Split(split, ',');
+
+            Parsing.ParseFloat(text[split[0]], Parsing.MAX_COORDINATE_VALUE);
+            Parsing.ParseFloat(text[split[1]], Parsing.MAX_COORDINATE_VALUE);
+            Parsing.ParseDouble(text[split[2]]);
+
+            LegacyHitObjectType type = (LegacyHitObjectType)Parsing.ParseInt(text[split[3]]);
+            type &= ~LegacyHitObjectType.ComboOffset;
+            type &= ~LegacyHitObjectType.NewCombo;
+
+            Parsing.ParseInt(text[split[4]]);
+
+            bool hasDuration;
+
+            if ((type & LegacyHitObjectType.Circle) != 0)
+            {
+                hasDuration = false;
+            }
+            else if ((type & LegacyHitObjectType.Slider) != 0)
+            {
+                int repeatCount = Parsing.ParseInt(text[split[6]]);
+                if (repeatCount > 9000)
+                    throw new FormatException(@"Repeat count is way too high");
+
+                hasDuration = true;
+            }
+            else if ((type & LegacyHitObjectType.Spinner) != 0)
+            {
+                Parsing.ParseDouble(text[split[5]]);
+                hasDuration = true;
+            }
+            else if ((type & LegacyHitObjectType.Hold) != 0)
+            {
+                hasDuration = true;
+            }
+            else
+            {
+                throw new InvalidDataException($"Unknown hit object type: {text[split[3]].ToString()}");
+            }
+
+            DecodedTotalObjectCount++;
+            if (hasDuration)
+                DecodedEndTimeObjectCount++;
         }
 
         private int getOffsetTime(int time) => time + (ApplyOffsets ? offset : 0);

@@ -68,7 +68,23 @@ namespace osu.Game.Storyboards.Drawables
 
             Size = new Vector2(640, 480);
 
-            bool onlyHasVideoElements = Storyboard.Layers.SelectMany(l => l.Elements).All(e => e is StoryboardVideo);
+            bool onlyHasVideoElements = true;
+
+            foreach (var layer in Storyboard.Layers)
+            {
+                var elements = layer.Elements;
+                for (int i = 0; i < elements.Count; i++)
+                {
+                    if (elements[i] is not StoryboardVideo)
+                    {
+                        onlyHasVideoElements = false;
+                        break;
+                    }
+                }
+
+                if (!onlyHasVideoElements)
+                    break;
+            }
 
             Width = Height * (storyboard.Beatmap.WidescreenStoryboard || onlyHasVideoElements ? 16 / 9f : 4 / 3f);
 
@@ -133,7 +149,19 @@ namespace osu.Game.Storyboards.Drawables
             hasStoryboardEnded.Value = lastEventEndTime == null || Time.Current >= lastEventEndTime;
         }
 
-        public DrawableStoryboardLayer OverlayLayer => Children.Single(layer => layer.Name == "Overlay");
+        public DrawableStoryboardLayer OverlayLayer
+        {
+            get
+            {
+                for (int i = 0; i < Children.Count; i++)
+                {
+                    if (Children[i].Name == "Overlay")
+                        return Children[i];
+                }
+
+                throw new InvalidOperationException("Overlay layer not found.");
+            }
+        }
 
         private void updateLayerVisibility()
         {
