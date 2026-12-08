@@ -23,11 +23,22 @@ namespace osu.Game.Database
     /// </summary>
     public class RealmFileStore
     {
+        private const int file_write_lock_count = 64;
+        private static readonly object[] file_write_locks = createFileWriteLocks();
+
         private readonly RealmAccess realm;
 
         public readonly IResourceStore<byte[]> Store;
 
         public readonly Storage Storage;
+
+        private static object[] createFileWriteLocks()
+        {
+            var locks = new object[file_write_lock_count];
+            for (int i = 0; i < locks.Length; i++)
+                locks[i] = new object();
+            return locks;
+        }
 
         public RealmFileStore(RealmAccess realm, Storage storage)
         {
@@ -35,6 +46,24 @@ namespace osu.Game.Database
 
             Storage = storage.GetStorageForDirectory(@"files");
             Store = new StorageBackedResourceStore(Storage);
+        }
+
+        /// <summary>
+        /// Computes the SHA-256 hash of <paramref name="data"/> and ensures the file is stored on disk
+        /// without requiring a <see cref="Realm"/> instance. Safe to call concurrently from multiple threads.
+        /// </summary>
+        internal string EnsureFileOnDisk(Stream data, bool preferHardLinks = false)
+        {
+            string hash = computeSha2Hash(data);
+            string storagePath = ModelExtensions.GetStoragePathFromHash(hash) ?? string.Empty;
+
+            lock (file_write_locks[hash.GetHashCode() & (file_write_lock_count - 1)])
+            {
+                if (!checkFileExistsAndMatchesHash(hash, storagePath))
+                    copyToStore(storagePath, data, preferHardLinks);
+            }
+
+            return hash;
         }
 
         /// <summary>
@@ -46,15 +75,10 @@ namespace osu.Game.Database
         /// <param name="preferHardLinks">Whether this import should use hard links rather than file copy operations if available.</param>
         public RealmFile Add(Stream data, Realm realm, bool addToRealm = true, bool preferHardLinks = false)
         {
-            string hash = computeSha2Hash(data);
+            string hash = EnsureFileOnDisk(data, preferHardLinks);
 
             var existing = realm.Find<RealmFile>(hash);
-
             var file = existing ?? new RealmFile { Hash = hash };
-            string storagePath = file.GetStoragePath();
-
-            if (!checkFileExistsAndMatchesHash(file, storagePath))
-                copyToStore(storagePath, data, preferHardLinks);
 
             if (addToRealm && !file.IsManaged)
                 realm.Add(file);
@@ -68,6 +92,12 @@ namespace osu.Game.Database
                 stream.Seek(0, SeekOrigin.Begin);
 
             Span<byte> hashBytes = stackalloc byte[SHA256.HashSizeInBytes];
+
+            if (stream is IHasMemoryBuffer hasBuffer)
+            {
+                SHA256.HashData(hasBuffer.Buffer.Span, hashBytes);
+                return Convert.ToHexStringLower(hashBytes);
+            }
 
             if (stream is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> segment))
             {
@@ -107,6 +137,23 @@ namespace osu.Game.Database
                     return;
             }
 
+            if (data is IHasMemoryBuffer hasBuffer)
+            {
+                using (var output = Storage.CreateFileSafely(storagePath))
+                    output.Write(hasBuffer.Buffer.Span);
+
+                return;
+            }
+
+            if (data is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> segment))
+            {
+                using (var output = Storage.CreateFileSafely(storagePath))
+                    output.Write(segment.AsSpan());
+
+                ms.Seek(0, SeekOrigin.Begin);
+                return;
+            }
+
             data.Seek(0, SeekOrigin.Begin);
 
             using (var output = Storage.CreateFileSafely(storagePath))
@@ -115,7 +162,7 @@ namespace osu.Game.Database
             data.Seek(0, SeekOrigin.Begin);
         }
 
-        private bool checkFileExistsAndMatchesHash(RealmFile file, string storagePath)
+        private bool checkFileExistsAndMatchesHash(string expectedHash, string storagePath)
         {
             // we may be re-adding a file to fix missing store entries.
             if (!Storage.Exists(storagePath))
@@ -123,7 +170,7 @@ namespace osu.Game.Database
 
             // even if the file already exists, check the existing checksum for safety.
             using (var stream = Storage.GetStream(storagePath))
-                return computeSha2Hash(stream) == file.Hash;
+                return computeSha2Hash(stream) == expectedHash;
         }
 
         public void Cleanup() => realm.Run(Cleanup);

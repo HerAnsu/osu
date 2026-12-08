@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading.Tasks;
 using osu.Framework.Platform;
 using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Beatmaps.Formats;
 using osu.Game.Beatmaps.Timing;
 using osu.Game.Extensions;
@@ -18,6 +19,7 @@ using osu.Game.Overlays.Notifications;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Skinning;
+using osu.Game.Storyboards;
 using osu.Game.Utils;
 using osuTK;
 
@@ -36,51 +38,79 @@ namespace osu.Game.Database
 
         protected override Stream? GetFileContents(BeatmapSetInfo model, INamedFileUsage file)
         {
-            var beatmapInfo = model.Beatmaps.SingleOrDefault(o => o.Hash == file.File.Hash);
+            BeatmapInfo? beatmapInfo = null;
+            string fileHash = file.File.Hash;
+
+            foreach (var b in model.Beatmaps)
+            {
+                if (b.Hash == fileHash)
+                {
+                    if (beatmapInfo != null)
+                        throw new InvalidOperationException("Sequence contains more than one matching element");
+
+                    beatmapInfo = b;
+                }
+            }
 
             if (beatmapInfo == null)
                 return base.GetFileContents(model, file);
 
-            // Read the beatmap contents and skin
-            using var contentStream = base.GetFileContents(model, file);
+            // Read the beatmap file once into memory instead of opening it from storage three separate times.
+            using var rawStream = base.GetFileContents(model, file);
 
-            if (contentStream == null)
+            if (rawStream == null)
                 return null;
 
-            using var contentStreamReader = new LineBufferedReader(contentStream);
+            using var bufferedStream = rawStream is MemoryStream
+                ? null
+                : new MemoryStream(rawStream.CanSeek ? (int)Math.Min(rawStream.Length, int.MaxValue) : 0);
 
-            // FIRST_LAZER_VERSION is specified here to avoid flooring object coordinates on decode via `(int)` casts.
-            // we will be making integers out of them lower down, but in a slightly different manner (rounding rather than truncating)
-            var beatmapContent = new LegacyBeatmapDecoder(LegacyBeatmapEncoder.FIRST_LAZER_VERSION).Decode(contentStreamReader);
+            Stream contentStream;
+
+            if (bufferedStream != null)
+            {
+                rawStream.CopyTo(bufferedStream);
+                bufferedStream.Position = 0;
+                contentStream = bufferedStream;
+            }
+            else
+            {
+                contentStream = rawStream;
+            }
+
+            Beatmap beatmapContent;
+            using (var contentStreamReader = new LineBufferedReader(contentStream, leaveOpen: true))
+            {
+                // FIRST_LAZER_VERSION is specified here to avoid flooring object coordinates on decode via `(int)` casts.
+                // we will be making integers out of them lower down, but in a slightly different manner (rounding rather than truncating)
+                beatmapContent = new LegacyBeatmapDecoder(LegacyBeatmapEncoder.FIRST_LAZER_VERSION).Decode(contentStreamReader);
+            }
 
             var workingBeatmap = new FlatWorkingBeatmap(beatmapContent);
             var playableBeatmap = workingBeatmap.GetPlayableBeatmap(beatmapInfo.Ruleset);
 
-            using var skinStream = base.GetFileContents(model, file);
-
-            if (skinStream == null)
-                return null;
-
-            using var skinStreamReader = new LineBufferedReader(skinStream);
-            var beatmapSkin = new LegacySkin(new SkinInfo(), null!)
+            contentStream.Position = 0;
+            LegacySkin beatmapSkin;
+            using (var skinStreamReader = new LineBufferedReader(contentStream, leaveOpen: true))
             {
-                Configuration = new LegacySkinDecoder().Decode(skinStreamReader)
-            };
+                beatmapSkin = new LegacySkin(new SkinInfo(), null!)
+                {
+                    Configuration = new LegacySkinDecoder().Decode(skinStreamReader)
+                };
+            }
 
-            using var storyboardStream = base.GetFileContents(model, file);
+            contentStream.Position = 0;
+            Storyboard beatmapStoryboard;
+            using (var storyboardStreamReader = new LineBufferedReader(contentStream, leaveOpen: true))
+                beatmapStoryboard = new LegacyStoryboardDecoder().Decode(storyboardStreamReader);
 
-            if (storyboardStream == null)
-                return null;
-
-            using var storyboardStreamReader = new LineBufferedReader(storyboardStream);
-            var beatmapStoryboard = new LegacyStoryboardDecoder().Decode(storyboardStreamReader);
             beatmapStoryboard.Beatmap = beatmapContent;
             beatmapStoryboard.BeatmapInfo = beatmapInfo;
 
             MutateBeatmap(model, playableBeatmap);
 
             // Encode to legacy format
-            var stream = new MemoryStream();
+            var stream = new MemoryStream((int)Math.Min(contentStream.Length + 1024, int.MaxValue));
 
             using (var sw = new StreamWriter(stream, Encoding.UTF8, 1024, true))
             {
@@ -111,26 +141,43 @@ namespace osu.Game.Database
             // Convert beatmap elements to be compatible with legacy format
             // So we truncate time and position values to integers, and convert paths with multiple segments to Bézier curves
 
+            var timingPoints = playableBeatmap.ControlPointInfo.TimingPoints;
+            var allControlPoints = playableBeatmap.ControlPointInfo.AllControlPoints as IReadOnlyList<ControlPoint>
+                                   ?? playableBeatmap.ControlPointInfo.AllControlPoints.ToList();
+            var hitObjects = playableBeatmap.HitObjects;
+
             // We must first truncate all timing points and move all objects in the timing section with it to ensure everything stays snapped
-            for (int i = 0; i < playableBeatmap.ControlPointInfo.TimingPoints.Count; i++)
+            for (int i = 0; i < timingPoints.Count; i++)
             {
-                var timingPoint = playableBeatmap.ControlPointInfo.TimingPoints[i];
+                var timingPoint = timingPoints[i];
                 double offset = Math.Floor(timingPoint.Time) - timingPoint.Time;
-                double nextTimingPointTime = i + 1 < playableBeatmap.ControlPointInfo.TimingPoints.Count
-                    ? playableBeatmap.ControlPointInfo.TimingPoints[i + 1].Time
+
+                if (offset == 0)
+                    continue;
+
+                double nextTimingPointTime = i + 1 < timingPoints.Count
+                    ? timingPoints[i + 1].Time
                     : double.PositiveInfinity;
 
                 // Offset all control points in the timing section (including the current one)
-                foreach (var controlPoint in playableBeatmap.ControlPointInfo.AllControlPoints.Where(o => o.Time >= timingPoint.Time && o.Time < nextTimingPointTime))
-                    controlPoint.Time += offset;
+                for (int c = 0; c < allControlPoints.Count; c++)
+                {
+                    var controlPoint = allControlPoints[c];
+                    if (controlPoint.Time >= timingPoint.Time && controlPoint.Time < nextTimingPointTime)
+                        controlPoint.Time += offset;
+                }
 
                 // Offset all hit objects in the timing section
-                foreach (var hitObject in playableBeatmap.HitObjects.Where(o => o.StartTime >= timingPoint.Time && o.StartTime < nextTimingPointTime))
-                    hitObject.StartTime += offset;
+                for (int h = 0; h < hitObjects.Count; h++)
+                {
+                    var hitObject = hitObjects[h];
+                    if (hitObject.StartTime >= timingPoint.Time && hitObject.StartTime < nextTimingPointTime)
+                        hitObject.StartTime += offset;
+                }
             }
 
-            foreach (var controlPoint in playableBeatmap.ControlPointInfo.AllControlPoints)
-                controlPoint.Time = Math.Floor(controlPoint.Time);
+            for (int c = 0; c < allControlPoints.Count; c++)
+                allControlPoints[c].Time = Math.Floor(allControlPoints[c].Time);
 
             for (int i = 0; i < playableBeatmap.Breaks.Count; i++)
                 playableBeatmap.Breaks[i] = new BreakPeriod(Math.Floor(playableBeatmap.Breaks[i].StartTime), Math.Floor(playableBeatmap.Breaks[i].EndTime));

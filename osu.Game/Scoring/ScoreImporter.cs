@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -24,9 +25,12 @@ namespace osu.Game.Scoring
 {
     public class ScoreImporter : RealmArchiveModelImporter<ScoreInfo>
     {
-        public override IEnumerable<string> HandledExtensions => new[] { ".osr" };
+        private static readonly string[] handled_extensions = [".osr"];
+        private static readonly string[] hashable_file_types = [".osr"];
 
-        protected override string[] HashableFileTypes => new[] { ".osr" };
+        public override IEnumerable<string> HandledExtensions => handled_extensions;
+
+        protected override string[] HashableFileTypes => hashable_file_types;
 
         private readonly RulesetStore rulesets;
         private readonly Func<BeatmapManager> beatmaps;
@@ -109,8 +113,8 @@ namespace osu.Game.Scoring
         // The importer has two paths, one async and one sync; the async path runs the sync path in a task.
         // This means that sometimes `PostImport()` is called from a sync context, and sometimes from an async one, whilst itself being a sync method.
         // That in turn makes `.GetResultSafely()` not callable inside `PostImport()`, as it will throw when called from an async context,
-        private readonly Dictionary<int, APIUser> idLookupCache = new Dictionary<int, APIUser>();
-        private readonly Dictionary<string, APIUser> usernameLookupCache = new Dictionary<string, APIUser>();
+        private readonly ConcurrentDictionary<int, APIUser> idLookupCache = new ConcurrentDictionary<int, APIUser>();
+        private readonly ConcurrentDictionary<string, APIUser> usernameLookupCache = new ConcurrentDictionary<string, APIUser>();
 
         protected override void PostImport(ScoreInfo model, Realm realm, ImportParameters parameters)
         {

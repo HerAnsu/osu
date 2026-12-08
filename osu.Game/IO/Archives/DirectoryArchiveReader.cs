@@ -1,9 +1,9 @@
 ﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 
 namespace osu.Game.IO.Archives
 {
@@ -13,6 +13,7 @@ namespace osu.Game.IO.Archives
     public class DirectoryArchiveReader : ArchiveReader
     {
         private readonly string path;
+        private string[]? cachedFilenames;
 
         public DirectoryArchiveReader(string path)
             : base(Path.GetFileName(path))
@@ -29,6 +30,23 @@ namespace osu.Game.IO.Archives
         {
         }
 
-        public override IEnumerable<string> Filenames => Directory.GetFiles(path, "*", SearchOption.AllDirectories).Select(f => f.Replace(path, string.Empty).Trim(Path.DirectorySeparatorChar)).ToArray();
+        public override IEnumerable<string> Filenames => cachedFilenames ??= computeFilenames();
+
+        private string[] computeFilenames()
+        {
+            string[] files = Directory.GetFiles(path, "*", SearchOption.AllDirectories);
+
+            for (int i = 0; i < files.Length; i++)
+            {
+                string file = files[i];
+
+                if (file.StartsWith(path, StringComparison.Ordinal))
+                    files[i] = file.AsSpan(path.Length).Trim(Path.DirectorySeparatorChar).ToString();
+                else
+                    files[i] = file.Replace(path, string.Empty).Trim(Path.DirectorySeparatorChar);
+            }
+
+            return files;
+        }
     }
 }

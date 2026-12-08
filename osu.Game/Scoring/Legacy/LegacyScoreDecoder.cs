@@ -4,6 +4,7 @@
 #nullable disable
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -118,11 +119,11 @@ namespace osu.Game.Scoring.Legacy
                     compressedScoreInfo = sr.ReadByteArray();
 
                 if (compressedReplay?.Length > 0)
-                    readCompressedData(compressedReplay, reader => readLegacyReplay(score.Replay, reader));
+                    readCompressedData(compressedReplay, (reader, outSize) => readLegacyReplay(score.Replay, reader, outSize));
 
                 if (compressedScoreInfo?.Length > 0)
                 {
-                    readCompressedData(compressedScoreInfo, reader =>
+                    readCompressedData(compressedScoreInfo, (reader, _) =>
                     {
                         LegacyReplaySoloScoreInfo readScore = JsonConvert.DeserializeObject<LegacyReplaySoloScoreInfo>(reader.ReadToEnd());
 
@@ -172,24 +173,47 @@ namespace osu.Game.Scoring.Legacy
             if (string.IsNullOrWhiteSpace(graphData))
                 return result;
 
-            string[] points = graphData.Split(',');
+            ReadOnlySpan<char> remaining = graphData.AsSpan();
 
-            foreach (string point in points)
+            while (!remaining.IsEmpty)
             {
-                if (string.IsNullOrWhiteSpace(point))
+                int commaIndex = remaining.IndexOf(',');
+                ReadOnlySpan<char> point;
+
+                if (commaIndex < 0)
+                {
+                    point = remaining;
+                    remaining = ReadOnlySpan<char>.Empty;
+                }
+                else
+                {
+                    point = remaining.Slice(0, commaIndex);
+                    remaining = remaining.Slice(commaIndex + 1);
+                }
+
+                if (point.IsWhiteSpace())
                     continue;
 
-                string[] values = point.Split('|');
+                int pipeIndex = point.IndexOf('|');
+                if (pipeIndex < 0)
+                    throw new FormatException("Malformed health graph entry.");
+
+                ReadOnlySpan<char> timeSpan = point.Slice(0, pipeIndex);
+                ReadOnlySpan<char> healthSpan = point.Slice(pipeIndex + 1);
+
+                int nextPipe = healthSpan.IndexOf('|');
+                if (nextPipe >= 0)
+                    healthSpan = healthSpan.Slice(0, nextPipe);
 
                 result.Add(new HealthValue(
-                    (float)decimal.Parse(values[0], CultureInfo.InvariantCulture),
-                    (float)decimal.Parse(values[1], CultureInfo.InvariantCulture)));
+                    (float)decimal.Parse(timeSpan, CultureInfo.InvariantCulture),
+                    (float)decimal.Parse(healthSpan, CultureInfo.InvariantCulture)));
             }
 
             return result;
         }
 
-        private void readCompressedData(byte[] data, Action<StreamReader> readFunc)
+        private void readCompressedData(byte[] data, Action<StreamReader, long> readFunc)
         {
             using (var replayInStream = new MemoryStream(data))
             {
@@ -212,7 +236,7 @@ namespace osu.Game.Scoring.Legacy
 
                 using (var lzma = LzmaStream.Create(properties, replayInStream, compressedSize, outSize))
                 using (var reader = new StreamReader(lzma))
-                    readFunc(reader);
+                    readFunc(reader, outSize);
             }
         }
 
@@ -232,8 +256,7 @@ namespace osu.Game.Scoring.Legacy
             if (maxStatsSum > 0)
                 return;
 
-            var ruleset = score.Ruleset.Detach();
-            var rulesetInstance = ruleset.CreateInstance();
+            var rulesetInstance = score.Ruleset.GetCachedInstance() ?? score.Ruleset.Detach().CreateInstance();
             var scoreProcessor = rulesetInstance.CreateScoreProcessor();
 
             // Populate the maximum statistics.
@@ -292,96 +315,230 @@ namespace osu.Game.Scoring.Legacy
         {
             Debug.Assert(score.BeatmapInfo != null);
 
-            var ruleset = score.Ruleset.CreateInstance();
+            var ruleset = score.Ruleset.GetCachedInstance() ?? score.Ruleset.CreateInstance();
             var scoreMultiplierCalculator = ruleset.CreateScoreMultiplierCalculator(new ScoreMultiplierContext(score.BeatmapInfo.Difficulty, score));
             double modMultiplier = scoreMultiplierCalculator.CalculateFor(score.Mods);
 
             score.TotalScoreWithoutMods = (long)Math.Round(score.TotalScore / modMultiplier);
         }
 
-        private void readLegacyReplay(Replay replay, StreamReader reader)
+        private struct RawLegacyFrame
+        {
+            public double Time;
+            public float MouseX;
+            public float MouseY;
+            public ReplayButtonState ButtonState;
+        }
+
+        private void readLegacyReplay(Replay replay, StreamReader reader, long uncompressedSize = -1)
         {
             long lastTime = beatmapOffset;
-            var legacyFrames = new List<LegacyReplayFrame>();
 
-            string[] frames = reader.ReadToEnd().Split(',');
-
-            for (int i = 0; i < frames.Length; i++)
+            if (uncompressedSize > 0)
             {
-                string[] split = frames[i].Split('|');
-
-                if (split.Length < 4)
-                    continue;
-
-                if (split[0] == "-12345")
-                {
-                    // Todo: The seed is provided in split[3], which we'll need to use at some point
-                    continue;
-                }
-
-                // In mania, mouseX encodes the pressed keys in the lower 20 bits
-                int mouseXParseLimit = currentRuleset.RulesetInfo.OnlineID == 3 ? (1 << 20) - 1 : Parsing.MAX_COORDINATE_VALUE;
-
-                // the legacy replay format as defined by stable expects frame delta times
-                // ('delta time' here meaning the amount of time between consecutive frames)
-                // to be integral and does not allow fractional values.
-                // one particular reason why this matters is that integral deltas
-                // avoid nasty floating point traps like accumulation error from summation or round-off error.
-                // however, there was a period in lazer's lifetime wherein lazer emitted replays
-                // with fractional (float) frame deltas, up until https://github.com/ppy/osu/pull/12583.
-                // despite the fact that gameplay mechanics changed multiple times since
-                // and the replay isn't going to play back anywhere near accurately anyway,
-                // no mistakes are ever forgiven, thus this attempts to parse the delta as an integer once,
-                // and if that fails, tries again as float.
-                // notably this cannot just be `(int)Parsing.ParseFloat(split[0])`, because that can lose information
-                // (`float` numbers have 24 bits of significand precision, which is not enough to accurately represent every possible value of `int`).
-                int diff;
-                if (!int.TryParse(split[0], out diff))
-                    diff = (int)Math.Round(Parsing.ParseFloat(split[0]));
-
-                float mouseX = Parsing.ParseFloat(split[1], mouseXParseLimit);
-                float mouseY = Parsing.ParseFloat(split[2], Parsing.MAX_COORDINATE_VALUE);
-
-                lastTime += diff;
-
-                legacyFrames.Add(new LegacyReplayFrame(lastTime,
-                    mouseX,
-                    mouseY,
-                    (ReplayButtonState)Parsing.ParseInt(split[3])));
+                int estimatedFrames = (int)Math.Clamp(uncompressedSize / 20, 16, 1_000_000);
+                if (replay.Frames.Capacity < replay.Frames.Count + estimatedFrames)
+                    replay.Frames.Capacity = replay.Frames.Count + estimatedFrames;
             }
 
-            // https://github.com/peppy/osu-stable-reference/blob/e53980dd76857ee899f66ce519ba1597e7874f28/osu!/GameModes/Play/ReplayWatcher.cs#L62-L67
-            if (legacyFrames.Count >= 2 && legacyFrames[1].Time < legacyFrames[0].Time)
+            // In mania, mouseX encodes the pressed keys in the lower 20 bits
+            int mouseXParseLimit = currentRuleset.RulesetInfo.OnlineID == 3 ? (1 << 20) - 1 : Parsing.MAX_COORDINATE_VALUE;
+
+            // Buffer only the first 3 frames to apply stable's start-frame timestamp and sentinel fixups,
+            // then stream all subsequent frames directly into replay.Frames without intermediate heap allocations.
+            Span<RawLegacyFrame> initialFrames = stackalloc RawLegacyFrame[3];
+            int initialCount = 0;
+            bool initialFlushed = false;
+
+            var reusableLegacyFrame = new LegacyReplayFrame(0, 0, 0, ReplayButtonState.None);
+            ReplayFrame currentFrame = null;
+
+            char[] buffer = ArrayPool<char>.Shared.Rent(16384);
+            int bufferedLength = 0;
+
+            try
             {
-                legacyFrames[1].Time = legacyFrames[0].Time;
-                legacyFrames[0].Time = 0;
+                while (true)
+                {
+                    int read = reader.Read(buffer, bufferedLength, buffer.Length - bufferedLength);
+                    if (read == 0)
+                        break;
+
+                    int total = bufferedLength + read;
+                    int pos = 0;
+
+                    while (pos < total)
+                    {
+                        int commaOffset = buffer.AsSpan(pos, total - pos).IndexOf(',');
+                        if (commaOffset < 0)
+                            break;
+
+                        processFrameSpan(buffer.AsSpan(pos, commaOffset), mouseXParseLimit, ref lastTime, initialFrames, ref initialCount, ref initialFlushed, replay, reusableLegacyFrame, ref currentFrame);
+                        pos += commaOffset + 1;
+                    }
+
+                    bufferedLength = total - pos;
+
+                    if (bufferedLength > 0)
+                    {
+                        if (pos > 0)
+                        {
+                            buffer.AsSpan(pos, bufferedLength).CopyTo(buffer);
+                        }
+                        else if (bufferedLength == buffer.Length)
+                        {
+                            char[] larger = ArrayPool<char>.Shared.Rent(buffer.Length * 2);
+                            buffer.AsSpan(0, bufferedLength).CopyTo(larger);
+                            ArrayPool<char>.Shared.Return(buffer);
+                            buffer = larger;
+                        }
+                    }
+                }
+
+                if (bufferedLength > 0)
+                    processFrameSpan(buffer.AsSpan(0, bufferedLength), mouseXParseLimit, ref lastTime, initialFrames, ref initialCount, ref initialFlushed, replay, reusableLegacyFrame, ref currentFrame);
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(buffer);
+            }
+
+            if (!initialFlushed && initialCount > 0)
+                flushInitialFrames(initialFrames, initialCount, replay, reusableLegacyFrame, ref currentFrame);
+        }
+
+        private void processFrameSpan(ReadOnlySpan<char> frameSpan, int mouseXParseLimit, ref long lastTime, Span<RawLegacyFrame> initialFrames, ref int initialCount, ref bool initialFlushed, Replay replay, LegacyReplayFrame reusableLegacyFrame, ref ReplayFrame currentFrame)
+        {
+            int pipe1 = frameSpan.IndexOf('|');
+            if (pipe1 < 0)
+                return;
+
+            ReadOnlySpan<char> rest1 = frameSpan.Slice(pipe1 + 1);
+            int pipe2 = rest1.IndexOf('|');
+            if (pipe2 < 0)
+                return;
+
+            ReadOnlySpan<char> rest2 = rest1.Slice(pipe2 + 1);
+            int pipe3 = rest2.IndexOf('|');
+            if (pipe3 < 0)
+                return;
+
+            ReadOnlySpan<char> field0 = frameSpan.Slice(0, pipe1);
+
+            if (field0.SequenceEqual("-12345"))
+            {
+                // Todo: The seed is provided in split[3], which we'll need to use at some point
+                return;
+            }
+
+            ReadOnlySpan<char> field1 = rest1.Slice(0, pipe2);
+            ReadOnlySpan<char> field2 = rest2.Slice(0, pipe3);
+            ReadOnlySpan<char> field3 = rest2.Slice(pipe3 + 1);
+
+            int pipe4 = field3.IndexOf('|');
+            if (pipe4 >= 0)
+                field3 = field3.Slice(0, pipe4);
+
+            // the legacy replay format as defined by stable expects frame delta times
+            // ('delta time' here meaning the amount of time between consecutive frames)
+            // to be integral and does not allow fractional values.
+            // one particular reason why this matters is that integral deltas
+            // avoid nasty floating point traps like accumulation error from summation or round-off error.
+            // however, there was a period in lazer's lifetime wherein lazer emitted replays
+            // with fractional (float) frame deltas, up until https://github.com/ppy/osu/pull/12583.
+            // despite the fact that gameplay mechanics changed multiple times since
+            // and the replay isn't going to play back anywhere near accurately anyway,
+            // no mistakes are ever forgiven, thus this attempts to parse the delta as an integer once,
+            // and if that fails, tries again as float.
+            // notably this cannot just be `(int)Parsing.ParseFloat(split[0])`, because that can lose information
+            // (`float` numbers have 24 bits of significand precision, which is not enough to accurately represent every possible value of `int`).
+            int diff;
+            if (!int.TryParse(field0, out diff))
+                diff = (int)Math.Round(Parsing.ParseFloat(field0));
+
+            float mouseX = Parsing.ParseFloat(field1, mouseXParseLimit);
+            float mouseY = Parsing.ParseFloat(field2, Parsing.MAX_COORDINATE_VALUE);
+            var buttonState = (ReplayButtonState)Parsing.ParseInt(field3);
+
+            lastTime += diff;
+
+            if (!initialFlushed)
+            {
+                initialFrames[initialCount++] = new RawLegacyFrame
+                {
+                    Time = lastTime,
+                    MouseX = mouseX,
+                    MouseY = mouseY,
+                    ButtonState = buttonState
+                };
+
+                if (initialCount == 3)
+                {
+                    flushInitialFrames(initialFrames, initialCount, replay, reusableLegacyFrame, ref currentFrame);
+                    initialFlushed = true;
+                }
+
+                return;
+            }
+
+            // never allow backwards time traversal in relation to the current frame.
+            // this handles frames with negative delta.
+            // this doesn't match stable 100% as stable will do something similar to adding an interpolated "intermediate frame"
+            // at the point wherein time flow changes from backwards to forwards, but it'll do for now.
+            if (currentFrame != null && lastTime < currentFrame.Time)
+                return;
+
+            reusableLegacyFrame.Time = lastTime;
+            reusableLegacyFrame.MouseX = mouseX;
+            reusableLegacyFrame.MouseY = mouseY;
+            reusableLegacyFrame.ButtonState = buttonState;
+
+            replay.Frames.Add(currentFrame = convertFrame(reusableLegacyFrame, currentFrame));
+        }
+
+        private void flushInitialFrames(Span<RawLegacyFrame> initialFrames, int count, Replay replay, LegacyReplayFrame reusableLegacyFrame, ref ReplayFrame currentFrame)
+        {
+            // https://github.com/peppy/osu-stable-reference/blob/e53980dd76857ee899f66ce519ba1597e7874f28/osu!/GameModes/Play/ReplayWatcher.cs#L62-L67
+            if (count >= 2 && initialFrames[1].Time < initialFrames[0].Time)
+            {
+                initialFrames[1].Time = initialFrames[0].Time;
+                initialFrames[0].Time = 0;
             }
 
             // https://github.com/peppy/osu-stable-reference/blob/e53980dd76857ee899f66ce519ba1597e7874f28/osu!/GameModes/Play/ReplayWatcher.cs#L69-L71
-            if (legacyFrames.Count >= 3 && legacyFrames[0].Time > legacyFrames[2].Time)
-                legacyFrames[0].Time = legacyFrames[1].Time = legacyFrames[2].Time;
+            if (count >= 3 && initialFrames[0].Time > initialFrames[2].Time)
+                initialFrames[0].Time = initialFrames[1].Time = initialFrames[2].Time;
 
             // at the start of the replay, stable places two replay frames, at time 0 and SkipBoundary - 1, respectively.
             // both frames use a position of (256, -500).
             // ignore these frames as they serve no real purpose (and can even mislead ruleset-specific handlers - see mania)
-            if (legacyFrames.Count >= 2 && legacyFrames[1].Position == new Vector2(256, -500))
-                legacyFrames.RemoveAt(1);
-
-            if (legacyFrames.Count >= 1 && legacyFrames[0].Position == new Vector2(256, -500))
-                legacyFrames.RemoveAt(0);
-
-            ReplayFrame currentFrame = null;
-
-            foreach (var legacyFrame in legacyFrames)
+            if (count >= 2 && initialFrames[1].MouseX == 256 && initialFrames[1].MouseY == -500)
             {
-                // never allow backwards time traversal in relation to the current frame.
-                // this handles frames with negative delta.
-                // this doesn't match stable 100% as stable will do something similar to adding an interpolated "intermediate frame"
-                // at the point wherein time flow changes from backwards to forwards, but it'll do for now.
-                if (currentFrame != null && legacyFrame.Time < currentFrame.Time)
+                if (count == 3)
+                    initialFrames[1] = initialFrames[2];
+                count--;
+            }
+
+            if (count >= 1 && initialFrames[0].MouseX == 256 && initialFrames[0].MouseY == -500)
+            {
+                for (int i = 1; i < count; i++)
+                    initialFrames[i - 1] = initialFrames[i];
+                count--;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                ref readonly var raw = ref initialFrames[i];
+
+                if (currentFrame != null && raw.Time < currentFrame.Time)
                     continue;
 
-                replay.Frames.Add(currentFrame = convertFrame(legacyFrame, currentFrame));
+                reusableLegacyFrame.Time = raw.Time;
+                reusableLegacyFrame.MouseX = raw.MouseX;
+                reusableLegacyFrame.MouseY = raw.MouseY;
+                reusableLegacyFrame.ButtonState = raw.ButtonState;
+
+                replay.Frames.Add(currentFrame = convertFrame(reusableLegacyFrame, currentFrame));
             }
         }
 

@@ -437,7 +437,7 @@ namespace osu.Game.Beatmaps
                 if (file.Filename.Contains('/') || !file.Filename.EndsWith(@".osu", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                byte[] rawBytes = Files.Store.Get(file.File.GetStoragePath());
+                byte[] rawBytes = TryGetCachedImportFile(file.File.Hash) ?? Files.Store.Get(file.File.GetStoragePath());
 
                 using (var memoryStream = new MemoryStream(rawBytes, writable: false))
                 {

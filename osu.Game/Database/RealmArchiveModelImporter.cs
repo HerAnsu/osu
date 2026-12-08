@@ -16,6 +16,7 @@ using osu.Framework.Logging;
 using osu.Framework.Platform;
 using osu.Framework.Threading;
 using osu.Game.Extensions;
+using osu.Game.IO;
 using osu.Game.IO.Archives;
 using osu.Game.Models;
 using osu.Game.Overlays.Notifications;
@@ -60,6 +61,50 @@ namespace osu.Game.Database
         /// </summary>
         // ReSharper disable once StaticMemberInGenericType
         private static readonly ThreadedTaskScheduler import_scheduler_batch = new ThreadedTaskScheduler(import_queue_request_concurrency, nameof(RealmArchiveModelImporter<>));
+
+        /// <summary>
+        /// Carries pre-staged disk files and cached hashable file contents from parallel archive preparation
+        /// into <see cref="ImportModel"/> on the serialised Realm scheduler thread.
+        /// </summary>
+        [ThreadStatic]
+        private static PreparedArchiveImport? active_prepared_import;
+
+        /// <summary>
+        /// In-memory cache of hashable file contents (keyed by SHA-256 hash) for the currently executing import,
+        /// avoiding redundant disk re-reads during <see cref="ComputeHash"/> and <see cref="Populate"/>.
+        /// </summary>
+        [ThreadStatic]
+        private static Dictionary<string, byte[]>? active_hashable_files;
+
+        private sealed class PreparedArchiveImport
+        {
+            public readonly ArchiveReader Archive;
+            public readonly List<(string Hash, string Filename)> Files;
+            public readonly Dictionary<string, byte[]>? HashableFiles;
+            public readonly string? FastBatchHash;
+
+            public PreparedArchiveImport(ArchiveReader archive, List<(string Hash, string Filename)> files, Dictionary<string, byte[]>? hashableFiles, string? fastBatchHash)
+            {
+                Archive = archive;
+                Files = files;
+                HashableFiles = hashableFiles;
+                FastBatchHash = fastBatchHash;
+            }
+        }
+
+        /// <summary>
+        /// Attempts to retrieve the raw bytes of a hashable file that was just extracted during the active import,
+        /// keyed by its cryptographic SHA-256 <paramref name="fileHash"/>.
+        /// </summary>
+        protected static byte[]? TryGetCachedImportFile(string? fileHash)
+        {
+            if (string.IsNullOrEmpty(fileHash))
+                return null;
+
+            return active_hashable_files != null && active_hashable_files.TryGetValue(fileHash, out byte[]? bytes)
+                ? bytes
+                : null;
+        }
 
         /// <summary>
         /// Temporarily pause imports to avoid performance overheads affecting gameplay scenarios.
@@ -124,7 +169,13 @@ namespace osu.Game.Database
 
             try
             {
-                await Parallel.ForEachAsync(tasks, notification.CancellationToken, async (task, cancellation) =>
+                var parallelOptions = new ParallelOptions
+                {
+                    CancellationToken = notification.CancellationToken,
+                    MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 6),
+                };
+
+                await Parallel.ForEachAsync(tasks, parallelOptions, async (task, cancellation) =>
                 {
                     cancellation.ThrowIfCancellationRequested();
 
@@ -310,12 +361,114 @@ namespace osu.Game.Database
                 return null;
             }
 
-            var scheduledImport = Task.Factory.StartNew(() => ImportModel(model, archive, parameters, cancellationToken),
+            PreparedArchiveImport? prepared = null;
+            string? fastBatchHash = null;
+            Dictionary<string, byte[]>? preReadHashableFiles = null;
+            bool skipPreparation = false;
+
+            if (parameters.Batch)
+            {
+                preReadHashableFiles = new Dictionary<string, byte[]>();
+                fastBatchHash = computeHashFast(archive, preReadHashableFiles);
+                model.Hash = fastBatchHash;
+
+                skipPreparation = Realm.Run(realm =>
+                {
+                    var existing = CheckForExisting(model, realm);
+                    return existing != null
+                           && CanSkipImport(existing, model)
+                           && getFilenames(existing.Files).SequenceEqual(getShortenedFilenames(archive).Select(p => p.shortened).Order())
+                           && checkAllFilesExist(existing);
+                });
+            }
+
+            if (!skipPreparation)
+            {
+                try
+                {
+                    prepared = prepareArchiveFiles(archive, parameters, fastBatchHash, preReadHashableFiles, cancellationToken);
+                }
+                catch (Exception e)
+                {
+                    if (!(e is TaskCanceledException))
+                        LogForModel(model, @"Database import or population failed and has been rolled back.", e);
+
+                    throw;
+                }
+            }
+
+            var scheduledImport = Task.Factory.StartNew(() =>
+                {
+                    var previousPrepared = active_prepared_import;
+                    active_prepared_import = prepared;
+
+                    try
+                    {
+                        return ImportModel(model, archive, parameters, cancellationToken);
+                    }
+                    finally
+                    {
+                        active_prepared_import = previousPrepared;
+                    }
+                },
                 cancellationToken,
                 TaskCreationOptions.HideScheduler,
                 parameters.Batch ? import_scheduler_batch : import_scheduler);
 
             return await scheduledImport.ConfigureAwait(false);
+        }
+
+        private PreparedArchiveImport prepareArchiveFiles(ArchiveReader archive, ImportParameters parameters, string? fastBatchHash, Dictionary<string, byte[]>? preReadHashableFiles, CancellationToken cancellationToken)
+        {
+            var stagedFiles = new List<(string Hash, string Filename)>();
+            Dictionary<string, byte[]>? hashableFiles = null;
+
+            foreach (var filenames in getShortenedFilenames(archive))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (FilesystemSanityCheckHelpers.IncursPathTraversalRisk(filenames.shortened))
+                    throw new InvalidOperationException($@"Filename ""{filenames.original}"" is not allowed.");
+
+                if (preReadHashableFiles != null && preReadHashableFiles.TryGetValue(filenames.original, out byte[]? preReadBytes))
+                {
+                    using var ms = new MemoryStream(preReadBytes, 0, preReadBytes.Length, writable: false, publiclyVisible: true);
+                    string hash = Files.EnsureFileOnDisk(ms, parameters.PreferHardLinks);
+                    stagedFiles.Add((hash, filenames.shortened));
+
+                    hashableFiles ??= new Dictionary<string, byte[]>();
+                    hashableFiles.TryAdd(hash, preReadBytes);
+                    continue;
+                }
+
+                using (Stream s = archive.GetStream(filenames.original))
+                {
+                    string hash = Files.EnsureFileOnDisk(s, parameters.PreferHardLinks);
+                    stagedFiles.Add((hash, filenames.shortened));
+
+                    if (isHashableFile(filenames.shortened))
+                    {
+                        hashableFiles ??= new Dictionary<string, byte[]>();
+                        hashableFiles.TryAdd(hash, readStreamBytes(s));
+                    }
+                }
+            }
+
+            return new PreparedArchiveImport(archive, stagedFiles, hashableFiles, fastBatchHash);
+        }
+
+        private static byte[] readStreamBytes(Stream stream)
+        {
+            if (stream is IHasMemoryBuffer hasBuffer)
+                return hasBuffer.Buffer.ToArray();
+
+            if (stream is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> segment))
+                return segment.AsSpan().ToArray();
+
+            if (stream.CanSeek)
+                stream.Seek(0, SeekOrigin.Begin);
+
+            return stream.ReadAllRemainingBytesToArray();
         }
 
         /// <summary>
@@ -327,12 +480,16 @@ namespace osu.Game.Database
         /// <param name="cancellationToken">An optional cancellation token.</param>
         public virtual Live<TModel>? ImportModel(TModel item, ArchiveReader? archive = null, ImportParameters parameters = default, CancellationToken cancellationToken = default) => Realm.Run(realm =>
         {
+            PreparedArchiveImport? prepared = active_prepared_import;
+            if (prepared != null && !ReferenceEquals(prepared.Archive, archive))
+                prepared = null;
+
             TModel? existing;
 
             if (parameters.Batch && archive != null)
             {
                 // this is a fast bail condition to improve large import performance.
-                item.Hash = computeHashFast(archive);
+                item.Hash = prepared?.FastBatchHash ?? computeHashFast(archive);
 
                 existing = CheckForExisting(item, realm);
 
@@ -361,26 +518,56 @@ namespace osu.Game.Database
                 }
             }
 
+            Dictionary<string, byte[]>? previousHashableFiles = active_hashable_files;
+
             try
             {
                 // Log output here will be missing a valid hash in non-batch imports.
                 LogForModel(item, $@"Beginning import from {archive?.Name ?? "unknown"}...");
 
-                List<RealmNamedFileUsage> files = new List<RealmNamedFileUsage>();
+                List<RealmNamedFileUsage> files;
+                Dictionary<string, byte[]>? hashableFiles = prepared?.HashableFiles;
 
-                if (archive != null)
+                if (prepared != null)
                 {
-                    // Import files to the disk store.
-                    // We intentionally delay adding to realm to avoid blocking on a write during disk operations.
-                    foreach (var filenames in getShortenedFilenames(archive))
-                    {
-                        if (FilesystemSanityCheckHelpers.IncursPathTraversalRisk(filenames.shortened))
-                            throw new InvalidOperationException($@"Filename ""{filenames.original}"" is not allowed.");
+                    files = new List<RealmNamedFileUsage>(prepared.Files.Count);
 
-                        using (Stream s = archive.GetStream(filenames.original))
-                            files.Add(new RealmNamedFileUsage(Files.Add(s, realm, false, parameters.PreferHardLinks), filenames.shortened));
+                    for (int i = 0; i < prepared.Files.Count; i++)
+                    {
+                        var (hash, shortened) = prepared.Files[i];
+                        var realmFile = realm.Find<RealmFile>(hash) ?? new RealmFile { Hash = hash };
+                        files.Add(new RealmNamedFileUsage(realmFile, shortened));
                     }
                 }
+                else
+                {
+                    files = new List<RealmNamedFileUsage>();
+
+                    if (archive != null)
+                    {
+                        // Import files to the disk store.
+                        // We intentionally delay adding to realm to avoid blocking on a write during disk operations.
+                        foreach (var filenames in getShortenedFilenames(archive))
+                        {
+                            if (FilesystemSanityCheckHelpers.IncursPathTraversalRisk(filenames.shortened))
+                                throw new InvalidOperationException($@"Filename ""{filenames.original}"" is not allowed.");
+
+                            using (Stream s = archive.GetStream(filenames.original))
+                            {
+                                var realmFile = Files.Add(s, realm, false, parameters.PreferHardLinks);
+                                files.Add(new RealmNamedFileUsage(realmFile, filenames.shortened));
+
+                                if (isHashableFile(filenames.shortened))
+                                {
+                                    hashableFiles ??= new Dictionary<string, byte[]>();
+                                    hashableFiles.TryAdd(realmFile.Hash, readStreamBytes(s));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                active_hashable_files = hashableFiles;
 
                 bool hasUnmanagedFiles = false;
 
@@ -462,6 +649,10 @@ namespace osu.Game.Database
 
                 throw;
             }
+            finally
+            {
+                active_hashable_files = previousHashableFiles;
+            }
 
             return (Live<TModel>?)item.ToLive(Realm);
         });
@@ -517,17 +708,32 @@ namespace osu.Game.Database
                 matchingFiles.Sort((a, b) => Comparer<string>.Default.Compare(a.Filename, b.Filename));
 
             using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
+            var cachedFiles = active_hashable_files;
+            byte[]? buffer = null;
             long totalBytes = 0;
 
             try
             {
                 for (int i = 0; i < matchingFiles.Count; i++)
                 {
-                    using Stream? s = Files.Store.GetStream(matchingFiles[i].File.GetStoragePath());
+                    var fileUsage = matchingFiles[i];
+
+                    if (cachedFiles != null && cachedFiles.TryGetValue(fileUsage.File.Hash, out byte[]? cachedBytes))
+                    {
+                        if (cachedBytes.Length > 0)
+                        {
+                            hasher.AppendData(cachedBytes);
+                            totalBytes += cachedBytes.Length;
+                        }
+
+                        continue;
+                    }
+
+                    using Stream? s = Files.Store.GetStream(fileUsage.File.GetStoragePath());
                     if (s == null)
                         continue;
 
+                    buffer ??= ArrayPool<byte>.Shared.Rent(81920);
                     totalBytes += appendStreamToHash(s, hasher, buffer);
                 }
 
@@ -540,13 +746,14 @@ namespace osu.Game.Database
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(buffer);
+                if (buffer != null)
+                    ArrayPool<byte>.Shared.Return(buffer);
             }
 
             return item.Hash;
         }
 
-        private string computeHashFast(ArchiveReader reader)
+        private string computeHashFast(ArchiveReader reader, Dictionary<string, byte[]>? capturedBytes = null)
         {
             var matchingFiles = new List<string>();
 
@@ -563,14 +770,43 @@ namespace osu.Game.Database
                 matchingFiles.Sort(Comparer<string>.Default);
 
             using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
+            byte[]? buffer = null;
             long totalBytes = 0;
 
             try
             {
                 for (int i = 0; i < matchingFiles.Count; i++)
                 {
-                    using Stream s = reader.GetStream(matchingFiles[i]);
+                    string filename = matchingFiles[i];
+                    using Stream s = reader.GetStream(filename);
+
+                    if (capturedBytes != null)
+                    {
+                        byte[] bytes = readStreamBytes(s);
+                        capturedBytes[filename] = bytes;
+
+                        if (bytes.Length > 0)
+                        {
+                            hasher.AppendData(bytes);
+                            totalBytes += bytes.Length;
+                        }
+
+                        continue;
+                    }
+
+                    if (s is IHasMemoryBuffer hasBuffer)
+                    {
+                        var span = hasBuffer.Buffer.Span;
+                        if (!span.IsEmpty)
+                        {
+                            hasher.AppendData(span);
+                            totalBytes += span.Length;
+                        }
+
+                        continue;
+                    }
+
+                    buffer ??= ArrayPool<byte>.Shared.Rent(81920);
                     totalBytes += appendStreamToHash(s, hasher, buffer);
                 }
 
@@ -583,7 +819,8 @@ namespace osu.Game.Database
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(buffer);
+                if (buffer != null)
+                    ArrayPool<byte>.Shared.Return(buffer);
             }
 
             return reader.Name.ComputeSHA2Hash();
