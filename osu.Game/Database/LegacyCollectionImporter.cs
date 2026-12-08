@@ -36,7 +36,7 @@ namespace osu.Game.Database
             return Task.Run(() =>
             {
                 using (var stream = storage.GetStream(database_name))
-                    return readCollections(stream).Count;
+                    return countCollections(stream);
             });
         }
 
@@ -84,20 +84,30 @@ namespace osu.Game.Database
             {
                 realm.Write(r =>
                 {
+                    var existingByName = new Dictionary<string, BeatmapCollection>();
+
+                    foreach (var existingCollection in r.All<BeatmapCollection>())
+                        existingByName.TryAdd(existingCollection.Name, existingCollection);
+
                     foreach (var collection in newCollections)
                     {
-                        var existing = r.All<BeatmapCollection>().FirstOrDefault(c => c.Name == collection.Name);
-
-                        if (existing != null)
+                        if (existingByName.TryGetValue(collection.Name, out var existing))
                         {
+                            var existingHashes = new HashSet<string>(existing.BeatmapMD5Hashes.Count, StringComparer.Ordinal);
+                            foreach (string hash in existing.BeatmapMD5Hashes)
+                                existingHashes.Add(hash);
+
                             foreach (string newBeatmap in collection.BeatmapMD5Hashes)
                             {
-                                if (!existing.BeatmapMD5Hashes.Contains(newBeatmap))
+                                if (existingHashes.Add(newBeatmap))
                                     existing.BeatmapMD5Hashes.Add(newBeatmap);
                             }
                         }
                         else
+                        {
                             r.Add(collection);
+                            existingByName.TryAdd(collection.Name, collection);
+                        }
                     }
                 });
 
@@ -139,6 +149,9 @@ namespace osu.Game.Database
                         var collection = new BeatmapCollection(sr.ReadString());
                         int mapCount = sr.ReadInt32();
 
+                        if (mapCount > 0 && collection.BeatmapMD5Hashes is List<string> hashList)
+                            hashList.Capacity = mapCount;
+
                         for (int j = 0; j < mapCount; j++)
                         {
                             if (notification?.CancellationToken.IsCancellationRequested == true)
@@ -165,6 +178,61 @@ namespace osu.Game.Database
             }
 
             return result;
+        }
+
+        private static int countCollections(Stream stream)
+        {
+            int count = 0;
+
+            try
+            {
+                using (var sr = new SerializationReader(stream))
+                {
+                    sr.ReadInt32(); // Version
+
+                    int collectionCount = sr.ReadInt32();
+
+                    for (int i = 0; i < collectionCount; i++)
+                    {
+                        skipLegacyString(sr);
+                        int mapCount = sr.ReadInt32();
+
+                        for (int j = 0; j < mapCount; j++)
+                            skipLegacyString(sr);
+
+                        count++;
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.Error(e, "Failed to read collection database.");
+            }
+
+            return count;
+        }
+
+        private static void skipLegacyString(SerializationReader sr)
+        {
+            if (sr.ReadByte() == 0)
+                return;
+
+            int byteLength = sr.Read7BitEncodedInt();
+            if (byteLength <= 0)
+                return;
+
+            if (sr.BaseStream.CanSeek)
+            {
+                long target = sr.BaseStream.Position + byteLength;
+                if (target > sr.BaseStream.Length)
+                    throw new EndOfStreamException();
+
+                sr.BaseStream.Position = target;
+            }
+            else
+            {
+                sr.ReadBytes(byteLength);
+            }
         }
     }
 }

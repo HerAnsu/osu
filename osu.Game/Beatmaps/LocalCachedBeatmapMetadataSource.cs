@@ -30,6 +30,13 @@ namespace osu.Game.Beatmaps
 
         private const string cache_database_name = @"online.db";
 
+        private readonly object queryLock = new object();
+        private SqliteConnection? cachedConnection;
+        private int? cachedSchemaVersion;
+        private SqliteCommand? cachedChecksumCommand;
+        private SqliteCommand? cachedFilenameCommand;
+        private SqliteCommand? cachedTagsCommand;
+
         public LocalCachedBeatmapMetadataSource(Storage storage)
         {
             try
@@ -76,8 +83,8 @@ namespace osu.Game.Beatmaps
         public bool Available =>
             // no download in progress.
             cacheDownloadRequest == null
-            // cached database exists on disk.
-            && storage.Exists(cache_database_name);
+            // cached database exists on disk (skip filesystem stat if already open).
+            && (cachedConnection != null || storage.Exists(cache_database_name));
 
         public bool TryLookup(BeatmapInfo beatmapInfo, [NotNullWhen(true)] out OnlineBeatmapMetadata? onlineMetadata)
         {
@@ -98,18 +105,24 @@ namespace osu.Game.Beatmaps
 
             try
             {
-                using (var db = getConnection())
+                lock (queryLock)
                 {
-                    db.Open();
+                    if (!Available)
+                    {
+                        onlineMetadata = null;
+                        return false;
+                    }
 
-                    switch (getCacheVersion(db))
+                    ensureConnection();
+
+                    switch (cachedSchemaVersion)
                     {
                         // can be removed 20270527
                         case 3:
-                            return queryCacheVersion3(db, beatmapInfo, out onlineMetadata);
+                            return queryPreparedCache(beatmapInfo, version4: false, out onlineMetadata);
 
                         case 4:
-                            return queryCacheVersion4(db, beatmapInfo, out onlineMetadata);
+                            return queryPreparedCache(beatmapInfo, version4: true, out onlineMetadata);
                     }
                 }
 
@@ -146,12 +159,85 @@ namespace osu.Game.Beatmaps
             }
         }
 
+        private void invalidateCachedConnection()
+        {
+            lock (queryLock)
+            {
+                cachedChecksumCommand?.Dispose();
+                cachedChecksumCommand = null;
+
+                cachedFilenameCommand?.Dispose();
+                cachedFilenameCommand = null;
+
+                cachedTagsCommand?.Dispose();
+                cachedTagsCommand = null;
+
+                cachedConnection?.Dispose();
+                cachedConnection = null;
+
+                cachedSchemaVersion = null;
+            }
+        }
+
+        private void ensureConnection()
+        {
+            if (cachedConnection != null && cachedSchemaVersion != null)
+                return;
+
+            var db = getConnection();
+
+            try
+            {
+                db.Open();
+                int version = getCacheVersion(db);
+
+                if (version is 3 or 4)
+                {
+                    string selectClause = version == 4
+                        ? "SELECT `b`.`beatmapset_id`, `b`.`beatmap_id`, `b`.`approved`, `b`.`user_id`, `b`.`checksum`, `b`.`last_update`, `s`.`submit_date`, `s`.`approved_date`, `s`.`offset` "
+                        : "SELECT `b`.`beatmapset_id`, `b`.`beatmap_id`, `b`.`approved`, `b`.`user_id`, `b`.`checksum`, `b`.`last_update`, `s`.`submit_date`, `s`.`approved_date` ";
+
+                    const string from_join = "FROM `osu_beatmaps` AS `b` JOIN `osu_beatmapsets` AS `s` ON `s`.`beatmapset_id` = `b`.`beatmapset_id` ";
+
+                    var checksumCmd = db.CreateCommand();
+                    checksumCmd.CommandText = selectClause + from_join + "WHERE `b`.`checksum` = @MD5Hash LIMIT 1";
+                    checksumCmd.Parameters.Add("@MD5Hash", SqliteType.Text);
+                    checksumCmd.Prepare();
+
+                    var filenameCmd = db.CreateCommand();
+                    filenameCmd.CommandText = selectClause + from_join + "WHERE `b`.`filename` = @Path LIMIT 1";
+                    filenameCmd.Parameters.Add("@Path", SqliteType.Text);
+                    filenameCmd.Prepare();
+
+                    var tagsCmd = db.CreateCommand();
+                    tagsCmd.CommandText = "SELECT `name` FROM `tags` WHERE `id` IN (SELECT `tag_id` FROM `beatmap_tags` WHERE `beatmap_id` = @BeatmapID)";
+                    tagsCmd.Parameters.Add("@BeatmapID", SqliteType.Integer);
+                    tagsCmd.Prepare();
+
+                    cachedChecksumCommand = checksumCmd;
+                    cachedFilenameCommand = filenameCmd;
+                    cachedTagsCommand = tagsCmd;
+                }
+
+                cachedConnection = db;
+                cachedSchemaVersion = version;
+            }
+            catch
+            {
+                db.Dispose();
+                invalidateCachedConnection();
+                throw;
+            }
+        }
+
         private void tryPurgeCache()
         {
             log(@"Local metadata cache is corrupted; attempting purge.");
 
             try
             {
+                invalidateCachedConnection();
+                SqliteConnection.ClearAllPools();
                 File.Delete(storage.GetFullPath(cache_database_name));
             }
             catch (Exception ex)
@@ -163,7 +249,7 @@ namespace osu.Game.Beatmaps
         }
 
         private SqliteConnection getConnection() =>
-            new SqliteConnection(string.Concat(@"Data Source=", storage.GetFullPath(@"online.db", true)));
+            new SqliteConnection(string.Concat(@"Data Source=", storage.GetFullPath(@"online.db", true), @";Mode=ReadOnly"));
 
         /// <summary>
         /// Force an immediate fetch of the latest cache database.
@@ -205,6 +291,7 @@ namespace osu.Game.Beatmaps
                     // this means that overwriting the file may fail if the pools are not cleared before trying.
                     // this fails especially loudly on Windows because of Windows file delete semantics being exclusive-write
                     // rather than Unix's "file is marked for deletion after last reader closes the fd".
+                    invalidateCachedConnection();
                     SqliteConnection.ClearAllPools();
 
                     using (var stream = File.OpenRead(cacheDownloadRequest.Filename))
@@ -302,119 +389,61 @@ namespace osu.Game.Beatmaps
             return file.LastWriteTime;
         }
 
-        private bool queryCacheVersion3(SqliteConnection db, BeatmapInfo beatmapInfo, out OnlineBeatmapMetadata? onlineMetadata)
+        private bool queryPreparedCache(BeatmapInfo beatmapInfo, bool version4, out OnlineBeatmapMetadata? onlineMetadata)
         {
             Debug.Assert(beatmapInfo.BeatmapSet != null);
+            Debug.Assert(cachedChecksumCommand != null && cachedFilenameCommand != null && cachedTagsCommand != null);
 
-            using (var cmd = db.CreateCommand())
+            onlineMetadata = null;
+
+            if (!string.IsNullOrEmpty(beatmapInfo.MD5Hash))
             {
-                cmd.CommandText =
-                    """
-                    SELECT `b`.`beatmapset_id`, `b`.`beatmap_id`, `b`.`approved`, `b`.`user_id`, `b`.`checksum`, `b`.`last_update`, `s`.`submit_date`, `s`.`approved_date`
-                    FROM `osu_beatmaps` AS `b`
-                    JOIN `osu_beatmapsets` AS `s` ON `s`.`beatmapset_id` = `b`.`beatmapset_id`
-                    WHERE (`b`.`checksum` = @MD5Hash OR `b`.`filename` = @Path)
-                    """;
-
-                cmd.Parameters.Add(new SqliteParameter(@"@MD5Hash", beatmapInfo.MD5Hash));
-                cmd.Parameters.Add(new SqliteParameter(@"@Path", beatmapInfo.Path));
-
-                using (var reader = cmd.ExecuteReader())
-                {
-                    if (!reader.Read())
-                    {
-                        onlineMetadata = null;
-                        return false;
-                    }
-
-                    logForModel(beatmapInfo.BeatmapSet, $@"Cached local retrieval for {beatmapInfo} (cache version 3).");
-
-                    onlineMetadata = new OnlineBeatmapMetadata
-                    {
-                        BeatmapSetID = reader.GetInt32(0),
-                        BeatmapID = reader.GetInt32(1),
-                        BeatmapStatus = (BeatmapOnlineStatus)reader.GetByte(2),
-                        BeatmapSetStatus = (BeatmapOnlineStatus)reader.GetByte(2),
-                        AuthorID = reader.GetInt32(3),
-                        MD5Hash = reader.GetString(4),
-                        LastUpdated = reader.GetDateTimeOffset(5),
-                        DateSubmitted = reader.GetDateTimeOffset(6),
-                        DateRanked = reader.GetDateTimeOffset(7),
-                    };
-                }
+                cachedChecksumCommand.Parameters[0].Value = beatmapInfo.MD5Hash;
+                onlineMetadata = readMetadataRow(cachedChecksumCommand, beatmapInfo, version4);
             }
 
-            using (var tagsCommand = db.CreateCommand())
+            if (onlineMetadata == null && !string.IsNullOrEmpty(beatmapInfo.Path))
             {
-                tagsCommand.CommandText = "SELECT `name` FROM `tags` WHERE `id` IN (SELECT `tag_id` FROM `beatmap_tags` WHERE `beatmap_id` = @BeatmapID)";
-                tagsCommand.Parameters.Add(new SqliteParameter(@"@BeatmapID", onlineMetadata.BeatmapID));
+                cachedFilenameCommand.Parameters[0].Value = beatmapInfo.Path;
+                onlineMetadata = readMetadataRow(cachedFilenameCommand, beatmapInfo, version4);
+            }
 
-                using (var tagsReader = tagsCommand.ExecuteReader())
-                {
-                    while (tagsReader.Read())
-                        onlineMetadata.UserTags.Add(tagsReader.GetString(0));
-                }
+            if (onlineMetadata == null)
+                return false;
+
+            cachedTagsCommand.Parameters[0].Value = onlineMetadata.BeatmapID;
+
+            using (var tagsReader = cachedTagsCommand.ExecuteReader())
+            {
+                while (tagsReader.Read())
+                    onlineMetadata.UserTags.Add(tagsReader.GetString(0));
             }
 
             return true;
         }
 
-        private bool queryCacheVersion4(SqliteConnection db, BeatmapInfo beatmapInfo, out OnlineBeatmapMetadata? onlineMetadata)
+        private OnlineBeatmapMetadata? readMetadataRow(SqliteCommand cmd, BeatmapInfo beatmapInfo, bool version4)
         {
-            Debug.Assert(beatmapInfo.BeatmapSet != null);
+            using var reader = cmd.ExecuteReader();
 
-            using (var cmd = db.CreateCommand())
+            if (!reader.Read())
+                return null;
+
+            logForModel(beatmapInfo.BeatmapSet!, $@"Cached local retrieval for {beatmapInfo} (cache version {(version4 ? 4 : 3)}).");
+
+            return new OnlineBeatmapMetadata
             {
-                cmd.CommandText =
-                    """
-                    SELECT `b`.`beatmapset_id`, `b`.`beatmap_id`, `b`.`approved`, `b`.`user_id`, `b`.`checksum`, `b`.`last_update`, `s`.`submit_date`, `s`.`approved_date`, `s`.`offset`
-                    FROM `osu_beatmaps` AS `b`
-                    JOIN `osu_beatmapsets` AS `s` ON `s`.`beatmapset_id` = `b`.`beatmapset_id`
-                    WHERE (`b`.`checksum` = @MD5Hash OR `b`.`filename` = @Path)
-                    """;
-
-                cmd.Parameters.Add(new SqliteParameter(@"@MD5Hash", beatmapInfo.MD5Hash));
-                cmd.Parameters.Add(new SqliteParameter(@"@Path", beatmapInfo.Path));
-
-                using (var reader = cmd.ExecuteReader())
-                {
-                    if (!reader.Read())
-                    {
-                        onlineMetadata = null;
-                        return false;
-                    }
-
-                    logForModel(beatmapInfo.BeatmapSet, $@"Cached local retrieval for {beatmapInfo} (cache version 3).");
-
-                    onlineMetadata = new OnlineBeatmapMetadata
-                    {
-                        BeatmapSetID = reader.GetInt32(0),
-                        BeatmapID = reader.GetInt32(1),
-                        BeatmapStatus = (BeatmapOnlineStatus)reader.GetByte(2),
-                        BeatmapSetStatus = (BeatmapOnlineStatus)reader.GetByte(2),
-                        AuthorID = reader.GetInt32(3),
-                        MD5Hash = reader.GetString(4),
-                        LastUpdated = reader.GetDateTimeOffset(5),
-                        DateSubmitted = reader.GetDateTimeOffset(6),
-                        DateRanked = reader.GetDateTimeOffset(7),
-                        OnlineOffset = reader.GetInt16(8),
-                    };
-                }
-            }
-
-            using (var tagsCommand = db.CreateCommand())
-            {
-                tagsCommand.CommandText = "SELECT `name` FROM `tags` WHERE `id` IN (SELECT `tag_id` FROM `beatmap_tags` WHERE `beatmap_id` = @BeatmapID)";
-                tagsCommand.Parameters.Add(new SqliteParameter(@"@BeatmapID", onlineMetadata.BeatmapID));
-
-                using (var tagsReader = tagsCommand.ExecuteReader())
-                {
-                    while (tagsReader.Read())
-                        onlineMetadata.UserTags.Add(tagsReader.GetString(0));
-                }
-            }
-
-            return true;
+                BeatmapSetID = reader.GetInt32(0),
+                BeatmapID = reader.GetInt32(1),
+                BeatmapStatus = (BeatmapOnlineStatus)reader.GetByte(2),
+                BeatmapSetStatus = (BeatmapOnlineStatus)reader.GetByte(2),
+                AuthorID = reader.GetInt32(3),
+                MD5Hash = reader.GetString(4),
+                LastUpdated = reader.GetDateTimeOffset(5),
+                DateSubmitted = reader.GetDateTimeOffset(6),
+                DateRanked = reader.GetDateTimeOffset(7),
+                OnlineOffset = version4 ? reader.GetInt16(8) : (short)0,
+            };
         }
 
         private static void log(string message)
@@ -425,6 +454,7 @@ namespace osu.Game.Beatmaps
 
         public void Dispose()
         {
+            invalidateCachedConnection();
             cacheDownloadRequest?.Dispose();
         }
     }

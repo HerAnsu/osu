@@ -2,10 +2,13 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Numerics;
+using System.Security.Cryptography;
 using System.Text;
 using osu.Framework.Extensions;
 using osu.Game.Beatmaps;
@@ -103,7 +106,7 @@ namespace osu.Game.Scoring.Legacy
                 sw.Write(score.ScoreInfo.TotalScoreVersion);
                 sw.Write(score.ScoreInfo.BeatmapInfo!.MD5Hash);
                 sw.Write(score.ScoreInfo.User.Username);
-                sw.Write(FormattableString.Invariant($"lazer-{score.ScoreInfo.User.Username}-{score.ScoreInfo.Date}").ComputeMD5Hash());
+                sw.Write(computeScoreHash(score.ScoreInfo.User.Username, score.ScoreInfo.Date));
                 sw.Write((ushort)(score.ScoreInfo.GetCount300() ?? 0));
                 sw.Write((ushort)(score.ScoreInfo.GetCount100() ?? 0));
                 sw.Write((ushort)(score.ScoreInfo.GetCount50() ?? 0));
@@ -113,14 +116,32 @@ namespace osu.Game.Scoring.Legacy
                 sw.Write((int)(score.ScoreInfo.TotalScore));
                 sw.Write((ushort)score.ScoreInfo.MaxCombo);
                 sw.Write(score.ScoreInfo.IsPerfect());
-                sw.Write((int)score.ScoreInfo.Ruleset.CreateInstance().ConvertToLegacyMods(score.ScoreInfo.Mods));
+                sw.Write((int)(score.ScoreInfo.Ruleset.GetCachedInstance() ?? score.ScoreInfo.Ruleset.CreateInstance()).ConvertToLegacyMods(score.ScoreInfo.Mods));
 
                 sw.Write(getHpGraphFormatted());
                 sw.Write(score.ScoreInfo.Date.DateTime);
-                sw.WriteByteArray(createReplayData());
+                writeCompressedStringBuilder(sw, buildReplayStringBuilder());
                 sw.Write(score.ScoreInfo.LegacyOnlineID);
                 writeModSpecificData(score.ScoreInfo, sw);
-                sw.WriteByteArray(createScoreInfoData());
+                writeCompressedString(sw, LegacyReplaySoloScoreInfo.FromScore(score.ScoreInfo).Serialize());
+            }
+        }
+
+        private static string computeScoreHash(string username, DateTimeOffset date)
+        {
+            string input = string.Create(CultureInfo.InvariantCulture, $"lazer-{username}-{date}");
+            byte[] rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(input.Length));
+
+            try
+            {
+                int byteCount = Encoding.UTF8.GetBytes(input, rented);
+                Span<byte> md5 = stackalloc byte[MD5.HashSizeInBytes];
+                MD5.HashData(rented.AsSpan(0, byteCount), md5);
+                return Convert.ToHexStringLower(md5);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
             }
         }
 
@@ -128,17 +149,51 @@ namespace osu.Game.Scoring.Legacy
         {
         }
 
-        private byte[] createReplayData() => compress(replayStringContent);
-
-        private byte[] createScoreInfoData() => compress(LegacyReplaySoloScoreInfo.FromScore(score.ScoreInfo).Serialize());
-
-        private byte[] compress(string data)
+        private static void writeCompressedString(SerializationWriter sw, string data)
         {
-            byte[] content = new ASCIIEncoding().GetBytes(data);
+            int maxBytes = Encoding.ASCII.GetMaxByteCount(data.Length);
+            byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
 
-            using (var outStream = new MemoryStream())
+            try
             {
-                using (var lzma = LzmaStream.Create(new LzmaEncoderProperties(false, 1 << 21, 255), false, outStream))
+                int byteCount = Encoding.ASCII.GetBytes(data, rented);
+                writeCompressedBytes(sw, rented.AsSpan(0, byteCount));
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+
+        private static void writeCompressedStringBuilder(SerializationWriter sw, StringBuilder builder)
+        {
+            int byteLength = builder.Length;
+            byte[] rented = ArrayPool<byte>.Shared.Rent(byteLength);
+
+            try
+            {
+                int offset = 0;
+
+                foreach (ReadOnlyMemory<char> chunk in builder.GetChunks())
+                    offset += Encoding.ASCII.GetBytes(chunk.Span, rented.AsSpan(offset));
+
+                writeCompressedBytes(sw, rented.AsSpan(0, offset));
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+
+        private static void writeCompressedBytes(SerializationWriter sw, ReadOnlySpan<byte> content)
+        {
+            // Size the LZMA dictionary to the actual payload length (capped at 2 MB) to avoid allocating
+            // megabytes of match-finder tables for small score metadata or short replays.
+            int dictSize = Math.Clamp((int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(content.Length, 4096)), 1 << 12, 1 << 21);
+
+            using (var outStream = new MemoryStream(Math.Max(256, content.Length / 4)))
+            {
+                using (var lzma = LzmaStream.Create(new LzmaEncoderProperties(false, dictSize, 64), false, outStream))
                 {
                     outStream.Write(lzma.Properties);
 
@@ -149,39 +204,49 @@ namespace osu.Game.Scoring.Legacy
                     lzma.Write(content);
                 }
 
-                return outStream.ToArray();
+                if (outStream.TryGetBuffer(out ArraySegment<byte> segment))
+                {
+                    int len = (int)outStream.Length;
+                    sw.Write(len);
+                    if (len > 0)
+                        sw.Write(segment.AsSpan(0, len));
+                }
+                else
+                {
+                    sw.WriteByteArray(outStream.ToArray());
+                }
             }
         }
 
-        private string replayStringContent
+        private StringBuilder buildReplayStringBuilder()
         {
-            get
+            int frameCount = score.Replay?.Frames.Count ?? 0;
+            StringBuilder replayData = new StringBuilder(frameCount * 24 + 16);
+
+            // As this is baked into hitobject timing (see `LegacyBeatmapDecoder`) we also need to apply this to replay frame timing.
+            double offset = beatmap?.BeatmapVersion < 5 ? -LegacyBeatmapDecoder.EARLY_VERSION_TIMING_OFFSET : 0;
+
+            int lastTime = 0;
+
+            if (score.Replay != null)
             {
-                StringBuilder replayData = new StringBuilder();
+                var frames = score.Replay.Frames;
 
-                // As this is baked into hitobject timing (see `LegacyBeatmapDecoder`) we also need to apply this to replay frame timing.
-                double offset = beatmap?.BeatmapVersion < 5 ? -LegacyBeatmapDecoder.EARLY_VERSION_TIMING_OFFSET : 0;
-
-                int lastTime = 0;
-
-                if (score.Replay != null)
+                for (int i = 0; i < frames.Count; i++)
                 {
-                    foreach (var f in score.Replay.Frames)
-                    {
-                        var legacyFrame = getLegacyFrame(f);
+                    var legacyFrame = getLegacyFrame(frames[i]);
 
-                        // Rounding because stable could only parse integral values
-                        int time = (int)Math.Round(legacyFrame.Time + offset);
-                        replayData.Append(FormattableString.Invariant($"{time - lastTime}|{legacyFrame.MouseX ?? 0}|{legacyFrame.MouseY ?? 0}|{(int)legacyFrame.ButtonState},"));
-                        lastTime = time;
-                    }
+                    // Rounding because stable could only parse integral values
+                    int time = (int)Math.Round(legacyFrame.Time + offset);
+                    replayData.Append(CultureInfo.InvariantCulture, $"{time - lastTime}|{legacyFrame.MouseX ?? 0}|{legacyFrame.MouseY ?? 0}|{(int)legacyFrame.ButtonState},");
+                    lastTime = time;
                 }
-
-                // Warning: this is purposefully hardcoded as a string rather than interpolating, as in some cultures the minus sign is not encoded as the standard ASCII U+00C2 codepoint,
-                // which then would break decoding.
-                replayData.Append(@"-12345|0|0|0");
-                return replayData.ToString();
             }
+
+            // Warning: this is purposefully hardcoded as a string rather than interpolating, as in some cultures the minus sign is not encoded as the standard ASCII U+00C2 codepoint,
+            // which then would break decoding.
+            replayData.Append(@"-12345|0|0|0");
+            return replayData;
         }
 
         private LegacyReplayFrame getLegacyFrame(ReplayFrame replayFrame)
@@ -203,22 +268,23 @@ namespace osu.Game.Scoring.Legacy
         // https://github.com/peppy/osu-stable-reference/blob/6b3838c41c4b8005cadf7db0b503ae967776d9f9/osu!/GameplayElements/Scoring/Score.cs#L374-L401
         private string getHpGraphFormatted()
         {
-            if (score.ScoreInfo.HealthGraph.Count == 0)
+            var healthGraph = score.ScoreInfo.HealthGraph;
+            int count = healthGraph.Count;
+
+            if (count == 0)
                 return string.Empty;
 
-            var graphData = new StringBuilder();
+            var graphData = new StringBuilder(Math.Min(count, 256) * 14);
             double lastTime = double.MinValue;
 
-            for (int i = 0; i < score.ScoreInfo.HealthGraph.Count; ++i)
+            for (int i = 0; i < count; ++i)
             {
-                var point = score.ScoreInfo.HealthGraph[i];
+                var point = healthGraph[i];
 
-                if (i == 0 || i == score.ScoreInfo.HealthGraph.Count - 1 || point.Time - lastTime > 2000)
+                if (i == 0 || i == count - 1 || point.Time - lastTime > 2000)
                 {
                     lastTime = point.Time;
-                    graphData.AppendFormat(@"{0}|{1},",
-                        Math.Round(point.Time, 2).ToString(CultureInfo.InvariantCulture),
-                        Math.Round(point.Health, 2).ToString(CultureInfo.InvariantCulture));
+                    graphData.Append(CultureInfo.InvariantCulture, $"{Math.Round(point.Time, 2)}|{Math.Round(point.Health, 2)},");
                 }
             }
 

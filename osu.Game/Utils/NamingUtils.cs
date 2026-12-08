@@ -1,9 +1,11 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
-using System.Text.RegularExpressions;
+using System.Numerics;
 
 namespace osu.Game.Utils
 {
@@ -29,14 +31,11 @@ namespace osu.Game.Utils
         /// </remarks>
         public static string GetNextBestName(IEnumerable<string> existingNames, string desiredName)
         {
-            string pattern = $@"^{getBaselineNameDetectingPattern(desiredName)}$";
-            var regex = new Regex(pattern, RegexOptions.Compiled);
-
-            int bestNumber = findBestNumber(existingNames, regex);
+            int bestNumber = findBestNumber(existingNames, desiredName.AsSpan(), ReadOnlySpan<char>.Empty);
 
             return bestNumber == 0
                 ? desiredName
-                : $"{desiredName} ({bestNumber.ToString()})";
+                : $"{desiredName} ({bestNumber})";
         }
 
         /// <summary>
@@ -45,59 +44,86 @@ namespace osu.Game.Utils
         /// </summary>
         public static string GetNextBestFilename(IEnumerable<string> existingFilenames, string desiredFilename)
         {
-            string name = Path.GetFileNameWithoutExtension(desiredFilename);
-            string extension = Path.GetExtension(desiredFilename);
+            ReadOnlySpan<char> desiredSpan = desiredFilename.AsSpan();
+            ReadOnlySpan<char> name = Path.GetFileNameWithoutExtension(desiredSpan);
+            ReadOnlySpan<char> extension = Path.GetExtension(desiredSpan);
 
-            string pattern = $@"^{getBaselineNameDetectingPattern(name)}(?i){Regex.Escape(extension)}(?-i)$";
-            var regex = new Regex(pattern, RegexOptions.Compiled);
-
-            int bestNumber = findBestNumber(existingFilenames, regex);
+            int bestNumber = findBestNumber(existingFilenames, name, extension);
 
             return bestNumber == 0
                 ? desiredFilename
-                : $"{name} ({bestNumber.ToString()}){extension}";
+                : $"{name} ({bestNumber}){extension}";
         }
 
-        /// <summary>
-        /// Generates a basic regex pattern that will match all possible conflicting filenames when picking the best available name, given the <paramref name="desiredName"/>.
-        /// The generated pattern can be composed into more complicated regexes for particular uses, such as picking filenames, which need additional file extension handling.
-        /// </summary>
-        /// <remarks>
-        /// The regex shall detect:
-        /// <list type="bullet">
-        /// <item>all strings that are equal to <paramref name="desiredName"/>,</item>
-        /// <item>all strings of the format <c>desiredName (number)</c>, where <c>number</c> is a number written using Arabic numerals.</item>
-        /// </list>
-        /// All comparisons are made in a case-insensitive manner.
-        /// If a number is detected in the matches, it will be output to the <c>copyNumber</c> named group.
-        /// </remarks>
-        private static string getBaselineNameDetectingPattern(string desiredName)
-            => $@"(?i){Regex.Escape(desiredName)}(?-i)( \((?<copyNumber>[1-9][0-9]*)\))?";
-
-        private static int findBestNumber(IEnumerable<string> existingNames, Regex regex)
+        private static int findBestNumber(IEnumerable<string> existingNames, ReadOnlySpan<char> baseName, ReadOnlySpan<char> extension)
         {
-            var takenNumbers = new HashSet<int>();
+            // Track copy numbers 0..63 in a single register bitmask to avoid allocating a HashSet in common cases.
+            ulong smallTakenMask = 0;
+            HashSet<int>? largeTaken = null;
+            int minLength = baseName.Length + extension.Length;
 
-            foreach (string name in existingNames)
+            foreach (string existing in existingNames)
             {
-                var match = regex.Match(name);
-                if (!match.Success)
+                if (existing.Length < minLength)
                     continue;
 
-                string copyNumberString = match.Groups[@"copyNumber"].Value;
+                ReadOnlySpan<char> span = existing.AsSpan();
 
-                if (string.IsNullOrEmpty(copyNumberString))
+                if (!span.StartsWith(baseName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (!extension.IsEmpty && !span.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                ReadOnlySpan<char> middle = span.Slice(baseName.Length, span.Length - minLength);
+
+                if (middle.IsEmpty)
                 {
-                    takenNumbers.Add(0);
+                    smallTakenMask |= 1UL;
                     continue;
                 }
 
-                takenNumbers.Add(int.Parse(copyNumberString));
+                // Match " ([1-9][0-9]*)"
+                if (middle.Length < 4 || middle[0] != ' ' || middle[1] != '(' || middle[^1] != ')')
+                    continue;
+
+                ReadOnlySpan<char> digits = middle.Slice(2, middle.Length - 3);
+                if (digits[0] < '1' || digits[0] > '9')
+                    continue;
+
+                bool allDigits = true;
+                for (int i = 1; i < digits.Length; i++)
+                {
+                    char c = digits[i];
+                    if (c < '0' || c > '9')
+                    {
+                        allDigits = false;
+                        break;
+                    }
+                }
+
+                if (!allDigits)
+                    continue;
+
+                int copyNumber = int.Parse(digits, CultureInfo.InvariantCulture);
+
+                if ((uint)copyNumber < 64)
+                {
+                    smallTakenMask |= 1UL << copyNumber;
+                }
+                else
+                {
+                    largeTaken ??= new HashSet<int>();
+                    largeTaken.Add(copyNumber);
+                }
             }
 
-            int bestNumber = 0;
-            while (takenNumbers.Contains(bestNumber))
-                bestNumber += 1;
+            if (smallTakenMask != ulong.MaxValue)
+                return BitOperations.TrailingZeroCount(~smallTakenMask);
+
+            int bestNumber = 64;
+            while (largeTaken != null && largeTaken.Contains(bestNumber))
+                bestNumber++;
 
             return bestNumber;
         }

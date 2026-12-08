@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using osu.Framework.Logging;
 using osu.Framework.Platform;
@@ -29,24 +30,29 @@ namespace osu.Game.Database
             {
                 foreach (string directory in storage.GetDirectories(string.Empty))
                 {
-                    var directoryStorage = storage.GetStorageForDirectory(directory);
+                    string fullDirectoryPath = storage.GetFullPath(directory);
 
                     try
                     {
-                        if (!directoryStorage.GetFiles(string.Empty, "*.osu").Any())
+                        bool hasBeatmaps = Directory.Exists(fullDirectoryPath)
+                            ? Directory.EnumerateFiles(fullDirectoryPath, "*.osu").Any()
+                            : storage.GetStorageForDirectory(directory).GetFiles(string.Empty, "*.osu").Any();
+
+                        if (!hasBeatmaps)
                         {
                             // if a directory doesn't contain any beatmap files, look for further nested beatmap directories.
                             // this is a special behaviour in stable for beatmaps only, see https://github.com/ppy/osu/issues/18615.
+                            var directoryStorage = storage.GetStorageForDirectory(directory);
                             foreach (string subDirectory in GetStableImportPaths(directoryStorage))
                                 paths.Add(subDirectory);
                         }
                         else
-                            paths.Add(storage.GetFullPath(directory));
+                            paths.Add(fullDirectoryPath);
                     }
                     catch (Exception e)
                     {
                         // Catch any errors when enumerating files
-                        Logger.Log($"Error when enumerating files in {directoryStorage.GetFullPath(string.Empty)}: {e}");
+                        Logger.Log($"Error when enumerating files in {fullDirectoryPath}: {e}");
                     }
                 }
             }
