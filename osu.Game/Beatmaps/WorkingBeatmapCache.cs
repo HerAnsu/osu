@@ -38,7 +38,7 @@ namespace osu.Game.Beatmaps
         private readonly WeakList<BeatmapManagerWorkingBeatmap> workingCache = new WeakList<BeatmapManagerWorkingBeatmap>();
         private readonly System.Collections.Generic.Dictionary<Guid, WeakReference<BeatmapManagerWorkingBeatmap>> fastWorkingCache = new System.Collections.Generic.Dictionary<Guid, WeakReference<BeatmapManagerWorkingBeatmap>>();
         private int missCounter;
-        private const int max_strong_cache_size = 24;
+        private const int max_strong_cache_size = 64;
         private readonly System.Collections.Generic.List<BeatmapManagerWorkingBeatmap> strongCache = new System.Collections.Generic.List<BeatmapManagerWorkingBeatmap>(max_strong_cache_size);
 
         private void touchStrongCache(BeatmapManagerWorkingBeatmap working)
@@ -85,7 +85,7 @@ namespace osu.Game.Beatmaps
             this.host = host;
             this.files = files;
             largeTextureStore = new RetainingLargeTextureStore(host?.Renderer ?? new DummyRenderer(), host?.CreateTextureLoaderStore(files), capacity: 16);
-            beatmapPanelTextureStore = new RetainingLargeTextureStore(host?.Renderer ?? new DummyRenderer(), new BeatmapPanelBackgroundTextureLoaderStore(host?.CreateTextureLoaderStore(files)), capacity: 128);
+            beatmapPanelTextureStore = new RetainingLargeTextureStore(host?.Renderer ?? new DummyRenderer(), new BeatmapPanelBackgroundTextureLoaderStore(host?.CreateTextureLoaderStore(files)), capacity: 256);
             this.trackStore = trackStore;
             this.realm = realm;
         }
@@ -453,6 +453,22 @@ namespace osu.Game.Beatmaps
             }
 
             public override Texture GetPanelBackground() => getBackgroundFromStore(resources.BeatmapPanelTextureStore);
+
+            public override Texture TryGetCachedPanelBackground()
+            {
+                if (string.IsNullOrEmpty(Metadata?.BackgroundFile))
+                    return null;
+
+                string fileStorePath = getBackgroundStoragePath();
+                if (string.IsNullOrEmpty(fileStorePath))
+                    return null;
+
+                if (resources.BeatmapPanelTextureStore is RetainingLargeTextureStore retainingStore
+                    && retainingStore.TryGetRetainedOrCached(fileStorePath, out var cached))
+                    return cached;
+
+                return null;
+            }
 
             public override Texture GetBackground() => getBackgroundFromStore(resources.LargeTextureStore);
 

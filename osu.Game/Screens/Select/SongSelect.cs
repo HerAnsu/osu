@@ -476,6 +476,8 @@ namespace osu.Game.Screens.Select
 
         private BeatmapInfo? debounceQueuedSelection;
         private double debounceElapsedTime;
+        private double lastSelectionQueueTime = -10000;
+        private bool isRapidSelectionTraversal;
         private WorkingBeatmap? preloadedBeatmap;
 
         private void debounceQueueSelection(BeatmapInfo beatmap, bool instant = false)
@@ -486,15 +488,19 @@ namespace osu.Game.Screens.Select
             if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
                 preloadedBeatmap.CancelAsyncLoad();
 
+            double now = Time.Current;
+            isRapidSelectionTraversal = !instant && (now - lastSelectionQueueTime < 180);
+            lastSelectionQueueTime = now;
+
             debounceQueuedSelection = beatmap;
             debounceElapsedTime = 0;
 
-            bool isFastNavigation = !instant && (carousel.IsScrollingFast || carousel.AbsoluteScrolling || carousel.IsLargeKeyboardTraversal);
+            bool isFastNavigation = !instant && (carousel.AbsoluteScrolling || carousel.IsLargeKeyboardTraversal || (carousel.IsUserScrollingFast && !carousel.IsKeyboardTraversal));
 
-            if (!isFastNavigation)
+            if (!isFastNavigation && !isRapidSelectionTraversal)
             {
-                // On arrow keys, low velocity, or direct click, load the beatmap background asynchronously
-                // without waiting for the stop debounce ("по мере возможности").
+                // On deliberate single-step navigation or direct click, begin async preloading immediately
+                // without waiting for scroll settling or debounce.
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(beatmap);
                 preloadedBeatmap.BeginAsyncLoad();
 
@@ -512,12 +518,13 @@ namespace osu.Game.Screens.Select
 
             double elapsed = Clock.ElapsedFrameTime;
 
-            // Check if the user is navigating fast (e.g. RMB carousel dragging, scrollbar drag, PageDown/PageUp jump, high velocity scroll).
-            bool isFastNavigation = carousel.IsScrollingFast || carousel.AbsoluteScrolling || carousel.IsLargeKeyboardTraversal;
+            // Only suppress selection updates during genuine fast user navigation (RMB drag, PageUp/PageDown jump, fast manual scroll).
+            // Never let the carousel's own ScrollToSelection() animation cancel or stall an intentional selection.
+            bool isFastNavigation = carousel.AbsoluteScrolling || carousel.IsLargeKeyboardTraversal || (carousel.IsUserScrollingFast && !carousel.IsKeyboardTraversal);
 
             if (isFastNavigation)
             {
-                // While moving fast, suppress background preloading and defer debounce until velocity drops / motion settles.
+                // While moving fast, suppress background preloading and defer debounce until motion settles.
                 if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
                 {
                     preloadedBeatmap.CancelAsyncLoad();
@@ -528,9 +535,9 @@ namespace osu.Game.Screens.Select
                 return;
             }
 
-            // When a key is being held, assume the user is traversing the carousel using key repeat.
-            // We want to change panels less often in this state (basically making debounce longer than initial key repeat, at least).
-            double debounceInterval = inputManager.CurrentState.Keyboard.Keys.HasAnyButtonPressed ? SELECTION_DEBOUNCE : ADAPTIVE_SELECTION_DEBOUNCE;
+            // Use the longer debounce only when selections are arriving rapidly (e.g. holding arrow keys / key repeat),
+            // rather than whenever any unrelated key (such as Shift/Ctrl) is pressed.
+            double debounceInterval = isRapidSelectionTraversal ? SELECTION_DEBOUNCE : ADAPTIVE_SELECTION_DEBOUNCE;
 
             // avoid debounce running early if there's a single long frame.
             if (!DebugUtils.IsNUnitRunning && Clock.FramesPerSecond > 0)
@@ -542,7 +549,7 @@ namespace osu.Game.Screens.Select
             {
                 performDebounceSelection();
             }
-            else if (preloadedBeatmap == null)
+            else if (preloadedBeatmap == null && !isRapidSelectionTraversal)
             {
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
                 preloadedBeatmap.BeginAsyncLoad();
@@ -588,6 +595,7 @@ namespace osu.Game.Screens.Select
             preloadedBeatmap = null;
             debounceQueuedSelection = null;
             debounceElapsedTime = 0;
+            isRapidSelectionTraversal = false;
         }
 
         #endregion
@@ -1022,7 +1030,7 @@ namespace osu.Game.Screens.Select
         /// </summary>
         public bool IsFiltering => carousel.IsFiltering || filterDebounce?.State == ScheduledDelegate.RunState.Waiting;
 
-        private const double filter_delay = 250;
+        private const double filter_delay = 100;
         public const double REVEAL_BACKGROUND_DELAY = 200;
 
         private ScheduledDelegate? filterDebounce;
@@ -1111,7 +1119,7 @@ namespace osu.Game.Screens.Select
             if (!this.IsCurrentScreen())
                 return base.OnMouseDown(e);
 
-            var containingInputManager = GetContainingInputManager();
+            var containingInputManager = inputManager ?? GetContainingInputManager();
 
             // I don't know why this works, but it does.
             // If the carousel panels are hovered, hovered no longer contains the screen.

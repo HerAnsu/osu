@@ -119,7 +119,7 @@ namespace osu.Game.Tests.NonVisual.Textures
 
             for (int i = 0; i < task_count; i++)
             {
-                tasks[i] = Task.Run(() => store.Get("concurrent_test"));
+                tasks[i] = Task.Run<Texture?>(() => store.Get("concurrent_test"));
             }
 
             var results = await Task.WhenAll(tasks);
@@ -158,6 +158,26 @@ namespace osu.Game.Tests.NonVisual.Textures
             }
 
             Assert.That(mockSource.GetLookupCount("concurrent_async_test"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TestTryGetRetainedOrCachedDoesNotTriggerStoreLookupOnMiss()
+        {
+            var mockSource = new MockTextureUploadStore();
+            using var store = new RetainingLargeTextureStore(new DummyRenderer(), mockSource, capacity: 4);
+
+            Assert.That(store.TryGetRetainedOrCached("missing_key", out var missing), Is.False);
+            Assert.That(missing, Is.Null);
+            Assert.That(mockSource.GetLookupCount("missing_key"), Is.EqualTo(0));
+
+            using (store.Get("cached_key")) { }
+            Assert.That(mockSource.GetLookupCount("cached_key"), Is.EqualTo(1));
+
+            Assert.That(store.TryGetRetainedOrCached("cached_key", out var hit), Is.True);
+            Assert.That(hit, Is.Not.Null);
+            Assert.That(hit!.Available, Is.True);
+            Assert.That(mockSource.GetLookupCount("cached_key"), Is.EqualTo(1));
+            hit.Dispose();
         }
 
         private class MockTextureUploadStore : IResourceStore<TextureUpload>

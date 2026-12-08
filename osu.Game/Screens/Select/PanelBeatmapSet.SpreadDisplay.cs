@@ -105,9 +105,10 @@ namespace osu.Game.Screens.Select
             {
                 base.LoadComplete();
 
-                BeatmapSet.BindValueChanged(_ => updateBeatmapSet());
-                VisibleBeatmaps.BindValueChanged(_ => updateBeatmapSet());
-                showConvertedBeatmaps.BindValueChanged(_ => updateBeatmapSet(), true);
+                BeatmapSet.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmapSet));
+                VisibleBeatmaps.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmapSet));
+                showConvertedBeatmaps.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmapSet));
+                updateBeatmapSet();
                 Expanded.BindValueChanged(_ => updateEnabled());
                 scopedBeatmapSet.BindValueChanged(_ => updateEnabled(), true);
                 scopedBeatmapSet.BindDisabledChanged(_ => updateEnabled(), true);
@@ -170,7 +171,8 @@ namespace osu.Game.Screens.Select
                     if (childIdx < flow.Count && flow[childIdx] is RulesetIcon existingIcon && existingIcon.RulesetId == rulesetId)
                     {
                         existingIcon.Margin = desiredMargin;
-                        existingIcon.Show();
+                        existingIcon.ClearTransforms();
+                        existingIcon.Alpha = 1;
                     }
                     else
                     {
@@ -215,11 +217,11 @@ namespace osu.Game.Screens.Select
 
                             if (childIdx < flow.Count && flow[childIdx] is Circle existingCircle)
                             {
+                                existingCircle.ClearTransforms();
                                 existingCircle.Size = targetSize;
                                 existingCircle.Alpha = targetAlpha;
                                 existingCircle.Colour = targetColour;
                                 existingCircle.Margin = targetMargin;
-                                existingCircle.Show();
                             }
                             else
                             {
@@ -263,9 +265,9 @@ namespace osu.Game.Screens.Select
                         var text = overflowVisible.ToLocalisableString();
                         if (childIdx < flow.Count && flow[childIdx] is OsuSpriteText existingText)
                         {
+                            existingText.ClearTransforms();
                             existingText.Text = text;
                             existingText.Alpha = 1;
-                            existingText.Show();
                         }
                         else
                         {
@@ -295,9 +297,9 @@ namespace osu.Game.Screens.Select
                         var text = LocalisableString.Interpolate($@"+{overflowHidden}");
                         if (childIdx < flow.Count && flow[childIdx] is OsuSpriteText existingText)
                         {
+                            existingText.ClearTransforms();
                             existingText.Text = text;
                             existingText.Alpha = 0.7f;
-                            existingText.Show();
                         }
                         else
                         {
@@ -324,9 +326,15 @@ namespace osu.Game.Screens.Select
                     }
                 }
 
-                while (flow.Count > childIdx)
-                {
+                const int max_cached_children = 16;
+
+                while (flow.Count > max_cached_children && flow.Count > childIdx)
                     flow.Remove(flow[^1], true);
+
+                for (int i = childIdx; i < flow.Count; i++)
+                {
+                    flow[i].ClearTransforms();
+                    flow[i].Alpha = 0;
                 }
 
                 Action = () => songSelect?.ScopeToBeatmapSet(BeatmapSet.Value);

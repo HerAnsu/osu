@@ -110,7 +110,7 @@ namespace osu.Game.Screens.Select
 
         public BeatmapCarousel()
         {
-            DebounceDelay = 100;
+            DebounceDelay = 40;
             DistanceOffscreenToPreload = 240;
 
             // Account for the osu! logo being in the way.
@@ -967,15 +967,15 @@ namespace osu.Game.Screens.Select
                 {
                     case GroupDefinition:
                         sampleToggleGroup?.Play();
-                        return;
+                        break;
 
                     case GroupedBeatmapSet:
                         sampleChangeSet?.Play();
-                        return;
+                        break;
 
                     case GroupedBeatmap:
                         sampleChangeDifficulty?.Play();
-                        return;
+                        break;
                 }
 
                 audioFeedbackLastPlaybackTime = Time.Current;
@@ -1108,10 +1108,10 @@ namespace osu.Game.Screens.Select
 
         #region Drawable pooling
 
-        private readonly DrawablePool<PanelBeatmap> beatmapPanelPool = new DrawablePool<PanelBeatmap>(100);
-        private readonly DrawablePool<PanelBeatmapStandalone> standalonePanelPool = new DrawablePool<PanelBeatmapStandalone>(100);
-        private readonly DrawablePool<PanelBeatmapSet> setPanelPool = new DrawablePool<PanelBeatmapSet>(100);
-        private readonly DrawablePool<PanelGroup> groupPanelPool = new DrawablePool<PanelGroup>(100);
+        private readonly DrawablePool<PanelBeatmap> beatmapPanelPool = new DrawablePool<PanelBeatmap>(32, 100);
+        private readonly DrawablePool<PanelBeatmapStandalone> standalonePanelPool = new DrawablePool<PanelBeatmapStandalone>(16, 100);
+        private readonly DrawablePool<PanelBeatmapSet> setPanelPool = new DrawablePool<PanelBeatmapSet>(32, 100);
+        private readonly DrawablePool<PanelGroup> groupPanelPool = new DrawablePool<PanelGroup>(24, 100);
         private readonly DrawablePool<PanelGroupStarDifficulty> starsGroupPanelPool = new DrawablePool<PanelGroupStarDifficulty>(11);
         private readonly DrawablePool<PanelGroupRankDisplay> ranksGroupPanelPool = new DrawablePool<PanelGroupRankDisplay>(9);
         private readonly DrawablePool<PanelGroupRankedStatus> statusGroupPanelPool = new DrawablePool<PanelGroupRankedStatus>(8);

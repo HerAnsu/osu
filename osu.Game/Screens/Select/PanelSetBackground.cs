@@ -3,15 +3,17 @@
 
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using osu.Framework.Allocation;
+using osu.Framework.Development;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Extensions.PolygonExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
-using osu.Framework.Graphics.Primitives;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Graphics.Textures;
 using osu.Game.Beatmaps;
 using osu.Game.Overlays;
 using osuTK;
@@ -21,6 +23,24 @@ namespace osu.Game.Screens.Select
 {
     public partial class PanelSetBackground : Container
     {
+        /// <summary>
+        /// Limits concurrent background image decodes across all carousel panels so stopping a scroll
+        /// does not flood the ThreadPool with 15-20 simultaneous ImageSharp decodes.
+        /// </summary>
+        private static readonly SemaphoreSlim load_semaphore = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 2, 2, 4));
+
+        /// <summary>
+        /// Tracks active on-screen panel loads so off-screen preloads yield decode slots to visible panels.
+        /// </summary>
+        private static int active_visible_loads;
+
+        /// <summary>
+        /// Spreads newly decoded texture applications across frames to keep GPU upload frametime smooth.
+        /// </summary>
+        private const int max_applies_per_frame = 3;
+        private static double last_apply_frame_time = double.NaN;
+        private static int applies_this_frame;
+
         [Resolved]
         private BeatmapCarousel? beatmapCarousel { get; set; }
 
@@ -29,6 +49,8 @@ namespace osu.Game.Screens.Select
         private WorkingBeatmap? working;
 
         private CancellationTokenSource? loadCancellation;
+
+        private bool hasNoBackground;
 
         public WorkingBeatmap? Beatmap
         {
@@ -41,10 +63,8 @@ namespace osu.Game.Screens.Select
                 if (value == null)
                 {
                     working = null;
-
-                    loadCancellation?.Cancel();
-                    loadCancellation?.Dispose();
-                    loadCancellation = null;
+                    hasNoBackground = false;
+                    cancelActiveLoad();
 
                     if (sprite != null)
                     {
@@ -79,10 +99,8 @@ namespace osu.Game.Screens.Select
                 }
 
                 working = value;
-
-                loadCancellation?.Cancel();
-                loadCancellation?.Dispose();
-                loadCancellation = null;
+                hasNoBackground = string.IsNullOrEmpty(value.Metadata?.BackgroundFile);
+                cancelActiveLoad();
 
                 if (sprite != null)
                 {
@@ -111,14 +129,19 @@ namespace osu.Game.Screens.Select
         {
             base.Update();
 
+            if (sprite == null || sprite.Texture != null || working == null || hasNoBackground)
+                return;
+
+            // Always apply an already-cached VRAM texture immediately, even during fast scrolling.
+            if (tryApplyCachedTexture())
+                return;
+
             if (beatmapCarousel?.IsScrollingFast == true)
             {
-                if (loadCancellation != null && sprite?.Texture == null)
-                {
-                    loadCancellation.Cancel();
-                    loadCancellation.Dispose();
-                    loadCancellation = null;
-                }
+                // Only cancel queued off-screen loads while scrolling fast; let visible panels already decoding finish cleanly.
+                if (loadCancellation != null && !isSpriteOnScreen())
+                    cancelActiveLoad();
+
                 return;
             }
 
@@ -181,59 +204,165 @@ namespace osu.Game.Screens.Select
             loadContentIfRequired();
         }
 
+        private bool isSpriteOnScreen() =>
+            sprite != null && beatmapCarousel?.ScreenSpaceDrawQuad.Intersects(sprite.ScreenSpaceDrawQuad) != false;
+
+        private bool tryApplyCachedTexture()
+        {
+            if (sprite == null || sprite.Texture != null || working == null || hasNoBackground)
+                return false;
+
+            var cached = working.TryGetCachedPanelBackground();
+            if (cached == null)
+                return false;
+
+            cancelActiveLoad();
+            applyTexture(cached, isCacheHit: true);
+            return true;
+        }
+
+        private void applyTexture(Texture texture, bool isCacheHit)
+        {
+            if (sprite == null)
+                return;
+
+            sprite.Texture = texture;
+
+            if (isSpriteOnScreen())
+                sprite.FadeInFromZero(isCacheHit ? 100 : 220, Easing.OutQuint);
+            else
+                sprite.Alpha = 1;
+        }
+
+        private void scheduleBudgetedApply(WorkingBeatmap target, CancellationToken token, Texture texture)
+        {
+            Schedule(() =>
+            {
+                if (token.IsCancellationRequested || target != working || sprite == null)
+                {
+                    texture.Dispose();
+                    return;
+                }
+
+                double frameTime = Time.Current;
+                if (frameTime != last_apply_frame_time)
+                {
+                    last_apply_frame_time = frameTime;
+                    applies_this_frame = 0;
+                }
+
+                if (!DebugUtils.IsNUnitRunning && applies_this_frame >= max_applies_per_frame)
+                {
+                    scheduleBudgetedApply(target, token, texture);
+                    return;
+                }
+
+                applies_this_frame++;
+                applyTexture(texture, isCacheHit: false);
+            });
+        }
+
         private void loadContentIfRequired()
         {
             // A load is already in progress if the cancellation token is non-null, or already loaded.
-            if (sprite == null || sprite.Texture != null || loadCancellation != null || working == null)
+            if (sprite == null || sprite.Texture != null || working == null || hasNoBackground)
+                return;
+
+            // Instant VRAM fast-path: bypasses fast-scroll suppression and ThreadPool completely.
+            if (tryApplyCachedTexture())
+                return;
+
+            if (loadCancellation != null)
                 return;
 
             if (beatmapCarousel?.IsScrollingFast == true)
                 return;
 
+            bool onScreen = isSpriteOnScreen();
+
+            // Prioritise visible panels over off-screen preloads so visible covers always appear first.
+            if (!onScreen && Volatile.Read(ref active_visible_loads) > 0)
+                return;
+
             var cts = loadCancellation = new CancellationTokenSource();
+            var token = cts.Token;
             var target = working;
 
-            System.Threading.Tasks.Task.Run(() =>
+            if (onScreen)
+                Interlocked.Increment(ref active_visible_loads);
+
+            Task.Run(async () =>
             {
-                osu.Framework.Graphics.Textures.Texture? texture = null;
+                bool acquired = false;
+                Texture? texture = null;
 
                 try
                 {
+                    await load_semaphore.WaitAsync(token).ConfigureAwait(false);
+                    acquired = true;
+
+                    if (token.IsCancellationRequested)
+                        return;
+
                     texture = target.GetPanelBackground();
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
                 }
                 catch
                 {
                 }
-
-                if (cts.IsCancellationRequested || texture == null)
-                    return;
-
-                Schedule(() =>
+                finally
                 {
-                    if (cts.IsCancellationRequested || target != working || sprite == null)
-                        return;
+                    if (acquired)
+                        load_semaphore.Release();
 
-                    sprite.Texture = texture;
-                    bool spriteOnScreen = beatmapCarousel?.ScreenSpaceDrawQuad.Intersects(sprite.ScreenSpaceDrawQuad) != false;
-                    sprite.FadeInFromZero(spriteOnScreen ? 400 : 0, Easing.OutQuint);
-                });
-            }, cts.Token);
+                    if (onScreen)
+                        Interlocked.Decrement(ref active_visible_loads);
+                }
+
+                if (token.IsCancellationRequested)
+                {
+                    texture?.Dispose();
+                    return;
+                }
+
+                if (texture == null)
+                {
+                    Schedule(() =>
+                    {
+                        if (target == working)
+                            hasNoBackground = true;
+                    });
+                    return;
+                }
+
+                scheduleBudgetedApply(target, token, texture);
+            }, token);
         }
 
-        protected override void Dispose(bool isDisposing)
+        private void cancelActiveLoad()
         {
-            base.Dispose(isDisposing);
+            if (loadCancellation == null)
+                return;
 
             try
             {
-                loadCancellation?.Cancel();
-                loadCancellation?.Dispose();
+                loadCancellation.Cancel();
+                loadCancellation.Dispose();
             }
             catch (ObjectDisposedException)
             {
             }
 
             loadCancellation = null;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+            cancelActiveLoad();
         }
 
         public partial class PanelBeatmapBackground : Sprite

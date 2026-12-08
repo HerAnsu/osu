@@ -83,6 +83,12 @@ namespace osu.Game.Graphics.Carousel
         public bool IsScrollingFast { get; private set; }
 
         /// <summary>
+        /// Whether the user is actively driving a fast scroll (absolute scroll or fast manual scroll/scrollbar drag),
+        /// distinct from programmatic <see cref="ScrollToSelection"/> animations.
+        /// </summary>
+        public bool IsUserScrollingFast => AbsoluteScrolling || (Scroll.UserScrolling && IsScrollingFast);
+
+        /// <summary>
         /// Request selection with a random navigation hint, allowing large distance scroll capping.
         /// </summary>
         public bool IsRandomNavigation { get; set; }
@@ -95,9 +101,10 @@ namespace osu.Game.Graphics.Carousel
         /// <summary>
         /// Whether a large keyboard traversal (e.g. PageUp/PageDown, Home/End) was initiated recently.
         /// </summary>
-        public bool IsLargeKeyboardTraversal => Time.Current - lastLargeJumpTime < 250;
+        public bool IsLargeKeyboardTraversal => Time.Current - lastLargeJumpTime < 200;
 
         private double lastScrollCurrent;
+        private double smoothedScrollVelocity;
         private double lastFastScrollTime = -10000;
         private double lastLargeJumpTime = -10000;
 
@@ -1175,14 +1182,23 @@ namespace osu.Game.Graphics.Carousel
             visibleHalfHeight = (DrawHeight + BleedBottom + BleedTop) / 2;
 
             double scrollDelta = Math.Abs(Scroll.Current - lastScrollCurrent);
-            double velocity = Time.Elapsed > 0 ? (scrollDelta / Time.Elapsed) * 1000 : 0;
+            double instantVelocity = Time.Elapsed > 0 ? (scrollDelta / Time.Elapsed) * 1000 : 0;
             lastScrollCurrent = Scroll.Current;
 
-            bool currentlyFast = velocity > 300 || Math.Abs(Scroll.Current - Scroll.Target) > 100;
+            // Smooth velocity so single-frame timing jitter doesn't flicker fast-scroll state.
+            smoothedScrollVelocity = Time.Elapsed > 0
+                ? Interpolation.DampContinuously(smoothedScrollVelocity, instantVelocity, 35, Time.Elapsed)
+                : instantVelocity;
+
+            // Only engage fast-scroll suppression during genuinely rapid motion (absolute scroll, >~20 panels/s, or large jumps).
+            // Normal wheel notches and short ScrollToSelection() animations stay smooth without cancelling panel loads.
+            bool currentlyFast = AbsoluteScrolling
+                                 || smoothedScrollVelocity > 1600
+                                 || Math.Abs(Scroll.Current - Scroll.Target) > 650;
             if (currentlyFast)
                 lastFastScrollTime = Time.Current;
 
-            IsScrollingFast = currentlyFast || (Time.Current - lastFastScrollTime < 75);
+            IsScrollingFast = currentlyFast || (Time.Current - lastFastScrollTime < 40);
 
             if (!selectionValid.IsValid)
             {

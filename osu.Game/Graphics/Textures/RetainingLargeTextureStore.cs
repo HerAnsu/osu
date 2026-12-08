@@ -23,6 +23,8 @@ namespace osu.Game.Graphics.Textures
     {
         private readonly int capacity;
         private readonly Dictionary<string, (Texture texture, LinkedListNode<string> node)> retainedTextures = new Dictionary<string, (Texture, LinkedListNode<string>)>();
+        // Fast zero-allocation cache mapping raw resource name -> default WrapMode.None full key.
+        private readonly Dictionary<string, string> defaultKeyCache = new Dictionary<string, string>();
         private readonly LinkedList<string> lruList = new LinkedList<string>();
         private readonly object lruLock = new object();
 
@@ -35,6 +37,52 @@ namespace osu.Game.Graphics.Textures
             : base(renderer, store, filteringMode, manualMipmaps)
         {
             this.capacity = capacity;
+        }
+
+        private string getOrBuildKey(string name, WrapMode wrapModeS, WrapMode wrapModeT)
+        {
+            if (wrapModeS == WrapMode.None && wrapModeT == WrapMode.None)
+            {
+                lock (lruLock)
+                {
+                    if (defaultKeyCache.TryGetValue(name, out string? existingKey))
+                        return existingKey;
+
+                    string created = string.Concat(name, ":wrap-0-0");
+                    if (defaultKeyCache.Count < Math.Max(capacity * 4, 256))
+                        defaultKeyCache[name] = created;
+                    return created;
+                }
+            }
+
+            return $"{name}:wrap-{(int)wrapModeS}-{(int)wrapModeT}";
+        }
+
+        /// <summary>
+        /// Attempts to retrieve an already-cached texture from the LRU or underlying store without performing I/O or blocking.
+        /// </summary>
+        public bool TryGetRetainedOrCached(string name, out Texture? texture, WrapMode wrapModeS = WrapMode.None, WrapMode wrapModeT = WrapMode.None)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                texture = null;
+                return false;
+            }
+
+            string key = getOrBuildKey(name, wrapModeS, wrapModeT);
+
+            if (tryGetRetained(key, out texture))
+                return true;
+
+            if (TryGetCached(key, out texture))
+            {
+                if (capacity > 0)
+                    retain(key);
+                return true;
+            }
+
+            texture = null;
+            return false;
         }
 
         private bool tryGetRetained(string key, out Texture? texture)
@@ -71,7 +119,7 @@ namespace osu.Game.Graphics.Textures
             if (string.IsNullOrEmpty(name))
                 return null;
 
-            string key = $"{name}:wrap-{(int)wrapModeS}-{(int)wrapModeT}";
+            string key = getOrBuildKey(name, wrapModeS, wrapModeT);
 
             if (tryGetRetained(key, out var cached))
                 return cached;
@@ -147,7 +195,7 @@ namespace osu.Game.Graphics.Textures
             if (string.IsNullOrEmpty(name))
                 return null;
 
-            string key = $"{name}:wrap-{(int)wrapModeS}-{(int)wrapModeT}";
+            string key = getOrBuildKey(name, wrapModeS, wrapModeT);
 
             if (tryGetRetained(key, out var cached))
                 return cached;
@@ -322,6 +370,7 @@ namespace osu.Game.Graphics.Textures
             {
                 toDispose = retainedTextures.Values.Select(v => v.texture).ToList();
                 retainedTextures.Clear();
+                defaultKeyCache.Clear();
                 lruList.Clear();
             }
 
