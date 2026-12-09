@@ -66,8 +66,6 @@ namespace osu.Game.Rulesets.UI
         [Resolved]
         private OsuGame? game { get; set; }
 
-        private readonly Stopwatch stopwatch = new Stopwatch();
-
         /// <summary>
         /// The current direction of playback to be exposed to frame stable children.
         /// </summary>
@@ -106,9 +104,9 @@ namespace osu.Game.Rulesets.UI
 
         public override bool UpdateSubTree()
         {
-            stopwatch.Restart();
+            long catchUpStartTimestamp = 0;
 
-            do
+            while (true)
             {
                 // update clock is always trying to approach the aim time.
                 // it should be provided as the original value each loop.
@@ -119,7 +117,15 @@ namespace osu.Game.Rulesets.UI
 
                 base.UpdateSubTree();
                 UpdateSubTreeMasking();
-            } while (state == PlaybackState.RequiresCatchUp && stopwatch.ElapsedMilliseconds < max_catchup_milliseconds);
+
+                if (state != PlaybackState.RequiresCatchUp)
+                    break;
+
+                if (catchUpStartTimestamp == 0)
+                    catchUpStartTimestamp = Stopwatch.GetTimestamp();
+                else if (Stopwatch.GetElapsedTime(catchUpStartTimestamp).TotalMilliseconds >= max_catchup_milliseconds)
+                    break;
+            }
 
             return true;
         }

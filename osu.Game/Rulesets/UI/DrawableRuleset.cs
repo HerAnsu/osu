@@ -391,11 +391,17 @@ namespace osu.Game.Rulesets.UI
             if (mods == null)
                 return;
 
-            foreach (var mod in mods.OfType<IApplicableToDrawableRuleset<TObject>>())
-                mod.ApplyToDrawableRuleset(this);
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is IApplicableToDrawableRuleset<TObject> applicable)
+                    applicable.ApplyToDrawableRuleset(this);
+            }
 
-            foreach (var mod in mods.OfType<IReadFromConfig>())
-                mod.ReadFromConfig(config);
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i] is IReadFromConfig readFromConfig)
+                    readFromConfig.ReadFromConfig(config);
+            }
         }
 
         #region IProvideCursor
@@ -552,15 +558,36 @@ namespace osu.Game.Rulesets.UI
         {
             get
             {
+                if (Objects is IReadOnlyList<HitObject> list)
+                {
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        var hitObject = list[i];
+
+                        if (hitObject.HitWindows.WindowFor(HitResult.Miss) > 0)
+                            return hitObject.HitWindows;
+
+                        var nestedObjects = hitObject.NestedHitObjects;
+                        for (int j = 0; j < nestedObjects.Count; j++)
+                        {
+                            if (nestedObjects[j].HitWindows.WindowFor(HitResult.Miss) > 0)
+                                return nestedObjects[j].HitWindows;
+                        }
+                    }
+
+                    return null;
+                }
+
                 foreach (var hitObject in Objects)
                 {
                     if (hitObject.HitWindows.WindowFor(HitResult.Miss) > 0)
                         return hitObject.HitWindows;
 
-                    foreach (var nested in hitObject.NestedHitObjects)
+                    var nestedObjects = hitObject.NestedHitObjects;
+                    for (int j = 0; j < nestedObjects.Count; j++)
                     {
-                        if (nested.HitWindows.WindowFor(HitResult.Miss) > 0)
-                            return nested.HitWindows;
+                        if (nestedObjects[j].HitWindows.WindowFor(HitResult.Miss) > 0)
+                            return nestedObjects[j].HitWindows;
                     }
                 }
 

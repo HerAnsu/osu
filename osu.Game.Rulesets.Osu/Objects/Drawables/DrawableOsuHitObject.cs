@@ -6,7 +6,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -74,29 +73,42 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             ScaleBindable.UnbindFrom(HitObject.ScaleBindable);
         }
 
-        protected virtual IEnumerable<Drawable> DimmablePieces => Enumerable.Empty<Drawable>();
+        protected virtual IEnumerable<Drawable> DimmablePieces => Array.Empty<Drawable>();
 
         protected override void UpdateInitialTransforms()
         {
             base.UpdateInitialTransforms();
 
-            foreach (var piece in DimmablePieces)
-            {
-                // if the specified dimmable piece is a DHO, it is generally not safe to tack transforms onto it directly
-                // as they may be cleared via the `updateState()` DHO flow,
-                // so use `ApplyCustomUpdateState` instead. which does not have this pitfall.
-                if (piece is DrawableHitObject drawableObjectPiece)
-                {
-                    // this method can be called multiple times, and we don't want to subscribe to the event more than once,
-                    // so this is what it is going to have to be...
-                    drawableObjectPiece.ApplyCustomUpdateState -= applyDimToDrawableHitObject;
-                    drawableObjectPiece.ApplyCustomUpdateState += applyDimToDrawableHitObject;
-                }
+            var pieces = DimmablePieces;
 
-                // but at the end apply the transforms now regardless of whether this is a DHO or not.
-                // the above is just to ensure they don't get overwritten later.
-                applyDim(piece);
+            if (pieces is Drawable[] array)
+            {
+                for (int i = 0; i < array.Length; i++)
+                    applyInitialDim(array[i]);
             }
+            else
+            {
+                foreach (var piece in pieces)
+                    applyInitialDim(piece);
+            }
+        }
+
+        private void applyInitialDim(Drawable piece)
+        {
+            // if the specified dimmable piece is a DHO, it is generally not safe to tack transforms onto it directly
+            // as they may be cleared via the `updateState()` DHO flow,
+            // so use `ApplyCustomUpdateState` instead. which does not have this pitfall.
+            if (piece is DrawableHitObject drawableObjectPiece)
+            {
+                // this method can be called multiple times, and we don't want to subscribe to the event more than once,
+                // so this is what it is going to have to be...
+                drawableObjectPiece.ApplyCustomUpdateState -= applyDimToDrawableHitObject;
+                drawableObjectPiece.ApplyCustomUpdateState += applyDimToDrawableHitObject;
+            }
+
+            // but at the end apply the transforms now regardless of whether this is a DHO or not.
+            // the above is just to ensure they don't get overwritten later.
+            applyDim(piece);
         }
 
         protected override void ClearNestedHitObjects()
@@ -108,8 +120,24 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             // and because of separate pooling of parent and child objects, there is no guarantee that the pieces will be associated with `this` again on re-use.
             // therefore, clean up the subscription here to avoid crosstalk.
             // not doing so can result in the callback attempting to read things from `this` when it is in a completely bogus state (not in use or similar).
-            foreach (var piece in DimmablePieces.OfType<DrawableHitObject>())
-                piece.ApplyCustomUpdateState -= applyDimToDrawableHitObject;
+            var pieces = DimmablePieces;
+
+            if (pieces is Drawable[] array)
+            {
+                for (int i = 0; i < array.Length; i++)
+                {
+                    if (array[i] is DrawableHitObject dho)
+                        dho.ApplyCustomUpdateState -= applyDimToDrawableHitObject;
+                }
+            }
+            else
+            {
+                foreach (var piece in pieces)
+                {
+                    if (piece is DrawableHitObject dho)
+                        dho.ApplyCustomUpdateState -= applyDimToDrawableHitObject;
+                }
+            }
         }
 
         private void applyDim(Drawable piece)

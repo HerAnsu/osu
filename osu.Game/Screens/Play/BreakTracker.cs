@@ -77,7 +77,9 @@ namespace osu.Game.Screens.Play
             }
             else
             {
-                CurrentPeriod.Value = null;
+                if (CurrentPeriod.Value != null)
+                    CurrentPeriod.Value = null;
+
                 isBreakTime.Value = time < gameplayStartTime || scoreProcessor.HasCompleted.Value;
             }
         }

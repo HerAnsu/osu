@@ -6,7 +6,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using JetBrains.Annotations;
@@ -45,6 +44,7 @@ namespace osu.Game.Screens.Play.HUD
         private JudgementResult lastJudgement;
         private PerformanceCalculator performanceCalculator;
         private ScoreInfo scoreInfo;
+        private int lastAttribIndex = -1;
 
         private Mod[] clonedMods;
 
@@ -54,7 +54,11 @@ namespace osu.Game.Screens.Play.HUD
             if (gameplayState != null)
             {
                 performanceCalculator = gameplayState.Ruleset.CreatePerformanceCalculator();
-                clonedMods = gameplayState.Mods.Select(m => m.DeepClone()).ToArray();
+
+                var sourceMods = gameplayState.Mods;
+                clonedMods = new Mod[sourceMods.Count];
+                for (int i = 0; i < sourceMods.Count; i++)
+                    clonedMods[i] = sourceMods[i].DeepClone();
 
                 scoreInfo = new ScoreInfo(gameplayState.Score.ScoreInfo.BeatmapInfo, gameplayState.Score.ScoreInfo.Ruleset) { Mods = clonedMods };
 
@@ -63,6 +67,7 @@ namespace osu.Game.Screens.Play.HUD
                                .ContinueWith(task => Schedule(() =>
                                {
                                    timedAttributes = task.GetResultSafely();
+                                   lastAttribIndex = -1;
 
                                    IsValid = true;
 
@@ -111,11 +116,45 @@ namespace osu.Game.Screens.Play.HUD
             if (timedAttributes == null || timedAttributes.Count == 0)
                 return null;
 
-            int attribIndex = timedAttributes.BinarySearch(new TimedDifficultyAttributes(judgement.HitObject.GetEndTime(), null));
-            if (attribIndex < 0)
-                attribIndex = ~attribIndex - 1;
+            double time = judgement.HitObject.GetEndTime();
+            int count = timedAttributes.Count;
 
-            return timedAttributes[Math.Clamp(attribIndex, 0, timedAttributes.Count - 1)].Attributes;
+            // Fast-path chronological forward progression without allocating a search key or running a full binary search.
+            if (lastAttribIndex >= 0 && lastAttribIndex < count && timedAttributes[lastAttribIndex].Time <= time)
+            {
+                int idx = lastAttribIndex;
+
+                while (idx + 1 < count && timedAttributes[idx + 1].Time <= time)
+                    idx++;
+
+                lastAttribIndex = idx;
+                return timedAttributes[idx].Attributes;
+            }
+
+            // Zero-allocation binary search finding the last entry with Time <= time (matching List.BinarySearch semantics).
+            int lo = 0;
+            int hi = count - 1;
+            int found = -1;
+
+            while (lo <= hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                double midTime = timedAttributes[mid].Time;
+
+                if (midTime <= time)
+                {
+                    found = mid;
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+
+            int clamped = Math.Clamp(found, 0, count - 1);
+            lastAttribIndex = clamped;
+            return timedAttributes[clamped].Attributes;
         }
 
         protected override void Dispose(bool isDisposing)

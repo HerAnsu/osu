@@ -123,11 +123,10 @@ namespace osu.Game.Rulesets.Objects.Pooling
         private void entryBecameDead(LifetimeEntry lifetimeEntry)
         {
             var entry = (TEntry)lifetimeEntry;
-            Debug.Assert(aliveDrawableMap.ContainsKey(entry));
+            bool removed = aliveDrawableMap.Remove(entry, out TDrawable? drawable);
+            Debug.Assert(removed);
 
-            TDrawable drawable = aliveDrawableMap[entry];
-            aliveDrawableMap.Remove(entry);
-            RemoveDrawable(entry, drawable);
+            RemoveDrawable(entry, drawable!);
         }
 
         /// <summary>

@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using osu.Framework.Allocation;
+using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Game.Configuration;
 using osu.Game.Rulesets.Judgements;
@@ -21,11 +22,14 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         [Resolved]
         private OsuConfigManager config { get; set; } = null!;
 
+        private Bindable<bool> hitLighting = null!;
         private Vector2? screenSpacePosition;
 
         [BackgroundDependencyLoader]
         private void load()
         {
+            hitLighting = config.GetBindable<bool>(OsuSetting.HitLighting);
+
             AddInternal(Lighting = new SkinnableLighting
             {
                 Anchor = Anchor.Centre,
@@ -56,7 +60,9 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                     break;
             }
 
-            Scale = new Vector2(osuObject.HitObject.Scale);
+            float scale = osuObject.HitObject.Scale;
+            if (Scale.X != scale || Scale.Y != scale)
+                Scale = new Vector2(scale);
         }
 
         protected override void PrepareForUse()
@@ -72,7 +78,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         protected override void ApplyHitAnimations()
         {
-            bool hitLightingEnabled = config.Get<bool>(OsuSetting.HitLighting);
+            bool hitLightingEnabled = hitLighting.Value;
 
             Lighting.Alpha = 0;
 

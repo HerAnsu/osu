@@ -243,6 +243,11 @@ namespace osu.Game.Screens.Play
             Scheduler.AddDelayed(() => ModDisplay.ExpansionMode = ExpansionMode.ExpandOnHover, 1200);
         }
 
+        private bool hasLastPlayfieldLayout;
+        private Quad lastPlayfieldQuad;
+        private float lastPlayfieldRotation;
+        private Matrix3 lastHudInverseMatrix;
+
         protected override void Update()
         {
             base.Update();
@@ -250,11 +255,35 @@ namespace osu.Game.Screens.Play
             if (drawableRuleset != null)
             {
                 Quad playfieldScreenSpaceDrawQuad = drawableRuleset.Playfield.SkinnableComponentScreenSpaceDrawQuad;
+                float playfieldRotation = drawableRuleset.PlayfieldAdjustmentContainer.Rotation;
+                Matrix3 inverseMatrix = DrawInfo.MatrixInverse;
 
-                PlayfieldSkinLayer.Position = ToLocalSpace(playfieldScreenSpaceDrawQuad.TopLeft);
-                PlayfieldSkinLayer.Width = (ToLocalSpace(playfieldScreenSpaceDrawQuad.TopRight) - ToLocalSpace(playfieldScreenSpaceDrawQuad.TopLeft)).Length;
-                PlayfieldSkinLayer.Height = (ToLocalSpace(playfieldScreenSpaceDrawQuad.BottomLeft) - ToLocalSpace(playfieldScreenSpaceDrawQuad.TopLeft)).Length;
-                PlayfieldSkinLayer.Rotation = drawableRuleset.PlayfieldAdjustmentContainer.Rotation;
+                if (!hasLastPlayfieldLayout
+                    || !playfieldScreenSpaceDrawQuad.Equals(lastPlayfieldQuad)
+                    || playfieldRotation != lastPlayfieldRotation
+                    || inverseMatrix != lastHudInverseMatrix)
+                {
+                    hasLastPlayfieldLayout = true;
+                    lastPlayfieldQuad = playfieldScreenSpaceDrawQuad;
+                    lastPlayfieldRotation = playfieldRotation;
+                    lastHudInverseMatrix = inverseMatrix;
+
+                    Vector2 localTopLeft = ToLocalSpace(playfieldScreenSpaceDrawQuad.TopLeft);
+                    float newWidth = (ToLocalSpace(playfieldScreenSpaceDrawQuad.TopRight) - localTopLeft).Length;
+                    float newHeight = (ToLocalSpace(playfieldScreenSpaceDrawQuad.BottomLeft) - localTopLeft).Length;
+
+                    if (PlayfieldSkinLayer.Position != localTopLeft)
+                        PlayfieldSkinLayer.Position = localTopLeft;
+
+                    if (PlayfieldSkinLayer.Width != newWidth)
+                        PlayfieldSkinLayer.Width = newWidth;
+
+                    if (PlayfieldSkinLayer.Height != newHeight)
+                        PlayfieldSkinLayer.Height = newHeight;
+
+                    if (PlayfieldSkinLayer.Rotation != playfieldRotation)
+                        PlayfieldSkinLayer.Rotation = playfieldRotation;
+                }
             }
 
             float? lowestTopScreenSpaceLeft = null;
@@ -267,36 +296,43 @@ namespace osu.Game.Screens.Play
             if (rulesetComponents != null)
                 processDrawables(rulesetComponents);
 
-            if (lowestTopScreenSpaceRight.HasValue && DrawHeight - TopRightElements.DrawHeight > 0)
-                TopRightElements.Y = Math.Clamp(ToLocalSpace(new Vector2(0, lowestTopScreenSpaceRight.Value)).Y, 0, DrawHeight - TopRightElements.DrawHeight);
-            else
-                TopRightElements.Y = 0;
+            float drawHeight = DrawHeight;
 
-            if (lowestTopScreenSpaceLeft.HasValue && DrawHeight - TopLeftElements.DrawHeight > 0)
-                TopLeftElements.Y = Math.Clamp(ToLocalSpace(new Vector2(0, lowestTopScreenSpaceLeft.Value)).Y, 0, DrawHeight - TopLeftElements.DrawHeight);
-            else
-                TopLeftElements.Y = 0;
+            float topRightY = lowestTopScreenSpaceRight.HasValue && drawHeight - TopRightElements.DrawHeight > 0
+                ? Math.Clamp(ToLocalSpace(new Vector2(0, lowestTopScreenSpaceRight.Value)).Y, 0, drawHeight - TopRightElements.DrawHeight)
+                : 0;
+            if (TopRightElements.Y != topRightY)
+                TopRightElements.Y = topRightY;
 
-            if (highestBottomScreenSpace.HasValue && DrawHeight - BottomRightElements.DrawHeight > 0)
-                BottomRightElements.Y = -Math.Clamp(DrawHeight - ToLocalSpace(highestBottomScreenSpace.Value).Y, 0, DrawHeight - BottomRightElements.DrawHeight);
-            else
-                BottomRightElements.Y = 0;
+            float topLeftY = lowestTopScreenSpaceLeft.HasValue && drawHeight - TopLeftElements.DrawHeight > 0
+                ? Math.Clamp(ToLocalSpace(new Vector2(0, lowestTopScreenSpaceLeft.Value)).Y, 0, drawHeight - TopLeftElements.DrawHeight)
+                : 0;
+            if (TopLeftElements.Y != topLeftY)
+                TopLeftElements.Y = topLeftY;
+
+            float bottomRightY = highestBottomScreenSpace.HasValue && drawHeight - BottomRightElements.DrawHeight > 0
+                ? -Math.Clamp(drawHeight - ToLocalSpace(highestBottomScreenSpace.Value).Y, 0, drawHeight - BottomRightElements.DrawHeight)
+                : 0;
+            if (BottomRightElements.Y != bottomRightY)
+                BottomRightElements.Y = bottomRightY;
 
             void processDrawables(SkinnableContainer components)
             {
                 // Avoid using foreach due to missing GetEnumerator implementation.
                 // See https://github.com/ppy/osu-framework/blob/e10051e6643731e393b09de40a3a3d209a545031/osu.Framework/Bindables/IBindableList.cs#L41-L44.
-                for (int i = 0; i < components.Components.Count; i++)
-                    processDrawable(components.Components[i]);
+                var list = components.Components;
+                for (int i = 0; i < list.Count; i++)
+                    processDrawable(list[i]);
             }
 
             void processDrawable(ISerialisableDrawable element)
             {
                 // Cast can be removed when IDrawable interface includes Anchor / RelativeSizeAxes.
                 Drawable drawable = (Drawable)element;
+                Anchor anchor = drawable.Anchor;
 
                 // for now align some top components with the bottom-edge of the lowest top-anchored hud element.
-                if (drawable.Anchor.HasFlag(Anchor.y0))
+                if ((anchor & Anchor.y0) == Anchor.y0)
                 {
                     // health bars are excluded for the sake of hacky legacy skins which extend the health bar to take up the full screen area.
                     if (element is LegacyHealthDisplay)
@@ -308,20 +344,20 @@ namespace osu.Game.Screens.Play
 
                     bool isRelativeX = drawable.RelativeSizeAxes == Axes.X;
 
-                    if (drawable.Anchor.HasFlag(Anchor.TopRight) || isRelativeX)
+                    if ((anchor & Anchor.TopRight) == Anchor.TopRight || isRelativeX)
                     {
                         if (lowestTopScreenSpaceRight == null || bottom > lowestTopScreenSpaceRight.Value)
                             lowestTopScreenSpaceRight = bottom;
                     }
 
-                    if (drawable.Anchor.HasFlag(Anchor.TopLeft) || isRelativeX)
+                    if ((anchor & Anchor.TopLeft) == Anchor.TopLeft || isRelativeX)
                     {
                         if (lowestTopScreenSpaceLeft == null || bottom > lowestTopScreenSpaceLeft.Value)
                             lowestTopScreenSpaceLeft = bottom;
                     }
                 }
                 // and align bottom-right components with the top-edge of the highest bottom-anchored hud element.
-                else if (drawable.Anchor.HasFlag(Anchor.BottomRight) || (drawable.Anchor.HasFlag(Anchor.y2) && drawable.RelativeSizeAxes == Axes.X))
+                else if ((anchor & Anchor.BottomRight) == Anchor.BottomRight || ((anchor & Anchor.y2) == Anchor.y2 && drawable.RelativeSizeAxes == Axes.X))
                 {
                     var topLeft = element.ScreenSpaceDrawQuad.AABBFloat.TopLeft;
                     if (highestBottomScreenSpace == null || topLeft.Y < highestBottomScreenSpace.Value.Y)

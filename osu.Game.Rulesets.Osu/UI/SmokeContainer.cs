@@ -36,7 +36,9 @@ namespace osu.Game.Rulesets.Osu.UI
         {
             if (e.Action == OsuAction.Smoke)
             {
-                AddInternal(currentSegmentSkinnable = segmentPool.Get(segment => segment.Segment?.StartDrawing(Time.Current)));
+                var segment = segmentPool.Get();
+                segment.Segment?.StartDrawing(Time.Current);
+                AddInternal(currentSegmentSkinnable = segment);
 
                 // Add initial position immediately.
                 addPosition();

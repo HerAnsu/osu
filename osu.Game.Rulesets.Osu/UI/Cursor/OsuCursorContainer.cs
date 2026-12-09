@@ -30,6 +30,7 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
         private readonly Bindable<bool> showTrail = new Bindable<bool>(true);
 
         private readonly SkinnableDrawable cursorTrail;
+        private CursorTrail cachedCursorTrail;
 
         private readonly CursorRippleVisualiser rippleVisualiser;
 
@@ -71,7 +72,10 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
 
         private void updateTrailScale()
         {
-            if (cursorTrail.Drawable is CursorTrail trail) trail.CursorScale = new Vector2(ActiveCursor.CursorScale.Value);
+            cachedCursorTrail = cursorTrail.Drawable as CursorTrail;
+
+            if (cachedCursorTrail != null)
+                cachedCursorTrail.CursorScale = new Vector2(ActiveCursor.CursorScale.Value);
         }
 
         private int downCount;
@@ -88,10 +92,10 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
         {
             base.Update();
 
-            if (cursorTrail.Drawable is CursorTrail trail)
+            if (cachedCursorTrail != null)
             {
-                trail.NewPartScale = ActiveCursor.CurrentExpandedScale;
-                trail.PartRotation = ActiveCursor.CurrentRotation;
+                cachedCursorTrail.NewPartScale = ActiveCursor.CurrentExpandedScale;
+                cachedCursorTrail.PartRotation = ActiveCursor.CurrentRotation;
             }
         }
 

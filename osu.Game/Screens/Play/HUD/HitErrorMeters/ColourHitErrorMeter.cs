@@ -64,7 +64,9 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
             if (!judgement.Type.IsScorable() || judgement.Type.IsBonus())
                 return;
 
-            judgementsFlow.Push(judgementShapePool.Get(shape => shape.Colour = GetColourForHitResult(judgement.Type)));
+            var shape = judgementShapePool.Get();
+            shape.Colour = GetColourForHitResult(judgement.Type);
+            judgementsFlow.Push(shape);
         }
 
         public override void Clear()
@@ -115,10 +117,30 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
 
             private void removeExtraJudgements()
             {
-                var remainingChildren = Children.Where(c => !c.IsRemoved);
+                int activeCount = 0;
+                int childCount = Children.Count;
 
-                while (remainingChildren.Count() > JudgementCount.Value)
-                    remainingChildren.First().Remove();
+                for (int i = 0; i < childCount; i++)
+                {
+                    if (!Children[i].IsRemoved)
+                        activeCount++;
+                }
+
+                int excess = activeCount - JudgementCount.Value;
+
+                if (excess <= 0)
+                    return;
+
+                for (int i = 0; i < childCount && excess > 0; i++)
+                {
+                    var child = Children[i];
+
+                    if (!child.IsRemoved)
+                    {
+                        child.Remove();
+                        excess--;
+                    }
+                }
             }
 
             private void updateMetrics()

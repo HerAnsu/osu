@@ -35,7 +35,8 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         public HitReceptor HitArea { get; private set; } = null!;
         public SkinnableDrawable CirclePiece { get; private set; } = null!;
 
-        protected override IEnumerable<Drawable> DimmablePieces => new[] { CirclePiece };
+        private Drawable[]? dimmablePieces;
+        protected override IEnumerable<Drawable> DimmablePieces => dimmablePieces ??= new Drawable[] { CirclePiece };
 
         Drawable IHasApproachCircle.ApproachCircle => ApproachCircle;
 
@@ -285,8 +286,9 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                     case OsuAction.RightButton:
                         if (ClosestPressPosition is Vector2 curClosest)
                         {
-                            float oldDist = Vector2.DistanceSquared(curClosest, ScreenSpaceDrawQuad.Centre);
-                            float newDist = Vector2.DistanceSquared(e.ScreenSpaceMousePosition, ScreenSpaceDrawQuad.Centre);
+                            Vector2 centre = ScreenSpaceDrawQuad.Centre;
+                            float oldDist = Vector2.DistanceSquared(curClosest, centre);
+                            float newDist = Vector2.DistanceSquared(e.ScreenSpaceMousePosition, centre);
 
                             if (newDist < oldDist)
                                 ClosestPressPosition = e.ScreenSpaceMousePosition;

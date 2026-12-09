@@ -41,13 +41,19 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         private ShakeContainer shakeContainer;
 
-        protected override IEnumerable<Drawable> DimmablePieces => new Drawable[]
+        private readonly Drawable[] dimmablePieces = new Drawable[3];
+
+        protected override IEnumerable<Drawable> DimmablePieces
         {
-            // HeadCircle should not be added to this list, as it handles dimming itself
-            TailCircle,
-            repeatContainer,
-            Body,
-        };
+            get
+            {
+                // HeadCircle should not be added to this list, as it handles dimming itself
+                dimmablePieces[0] = TailCircle;
+                dimmablePieces[1] = repeatContainer;
+                dimmablePieces[2] = Body;
+                return dimmablePieces;
+            }
+        }
 
         /// <summary>
         /// A target container which can be used to add top level elements to the slider's display.

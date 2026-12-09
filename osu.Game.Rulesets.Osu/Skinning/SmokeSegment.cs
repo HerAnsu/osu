@@ -88,6 +88,7 @@ namespace osu.Game.Rulesets.Osu.Skinning
             SmokePoints.Clear();
             lastPosition = null;
             totalDistance = pointInterval;
+            Invalidate(Invalidation.DrawNode);
         }
 
         public void AddPosition(Vector2 position, double time)
@@ -143,7 +144,8 @@ namespace osu.Game.Rulesets.Osu.Skinning
         {
             base.Update();
 
-            Invalidate(Invalidation.DrawNode);
+            if (SmokePoints.Count > 0)
+                Invalidate(Invalidation.DrawNode);
         }
 
         protected struct SmokePoint
@@ -229,11 +231,18 @@ namespace osu.Game.Rulesets.Osu.Skinning
                 reFadeInTime = CurrentTime - initialFadeOutDurationTrunc - firstVisiblePointTimeAfterSmokeEnded * (1 - 1 / re_fade_in_speed);
                 finalFadeOutTime = CurrentTime - initialFadeOutDurationTrunc - firstVisiblePointTimeAfterSmokeEnded * (1 - 1 / final_fade_out_speed);
 
+                points.Clear();
+
+                if (Source.SmokePoints.Count == 0)
+                {
+                    firstVisiblePointIndex = 0;
+                    return;
+                }
+
                 double firstVisiblePointTime = Math.Min(SmokeEndTime, CurrentTime) - initialFadeOutDurationTrunc;
                 firstVisiblePointIndex = ~Source.SmokePoints.BinarySearch(new SmokePoint { Time = firstVisiblePointTime }, new SmokePoint.LowerBoundComparer());
                 int futurePointIndex = ~Source.SmokePoints.BinarySearch(new SmokePoint { Time = CurrentTime }, new SmokePoint.UpperBoundComparer());
 
-                points.Clear();
                 int count = futurePointIndex - firstVisiblePointIndex;
 
                 if (count > 0)
@@ -268,10 +277,13 @@ namespace osu.Game.Rulesets.Osu.Skinning
 
                 texture.Bind();
 
+                bool hasSingleColour = DrawColourInfo.Colour.HasSingleColour;
+                Color4 singleLinearColour = hasSingleColour ? ((SRGBColour)DrawColourInfo.Colour).Linear : default;
+
                 ReadOnlySpan<SmokePoint> pointsSpan = CollectionsMarshal.AsSpan(points);
 
                 for (int i = 0; i < pointsSpan.Length; i++)
-                    drawPointQuad(renderer, pointsSpan[i], textureRect, i + firstVisiblePointIndex);
+                    drawPointQuad(renderer, pointsSpan[i], textureRect, i + firstVisiblePointIndex, hasSingleColour, singleLinearColour);
 
                 UnbindTextureShader(renderer);
                 renderer.PopLocalMatrix();
@@ -347,7 +359,7 @@ namespace osu.Game.Rulesets.Osu.Skinning
 
             private float getRotation(int index) => max_rotation * (StatelessRNG.NextSingle(rotationSeed, index) * 2 - 1);
 
-            private void drawPointQuad(IRenderer renderer, SmokePoint point, RectangleF textureRect, int index)
+            private void drawPointQuad(IRenderer renderer, SmokePoint point, RectangleF textureRect, int index, bool hasSingleColour, Color4 singleLinearColour)
             {
                 Debug.Assert(quadBatch != null);
 
@@ -369,30 +381,62 @@ namespace osu.Game.Rulesets.Osu.Skinning
                 var localBotLeft = point.Position + ortho - dir;
                 var localBotRight = point.Position + ortho + dir;
 
-                quadBatch.Add(new TexturedVertex2D(renderer)
+                if (hasSingleColour)
                 {
-                    Position = localTopLeft,
-                    TexturePosition = textureRect.TopLeft,
-                    Colour = Color4Extensions.Multiply(ColourAtPosition(localTopLeft), colour),
-                });
-                quadBatch.Add(new TexturedVertex2D(renderer)
+                    Color4 vertexColour = Color4Extensions.Multiply(singleLinearColour, colour);
+
+                    quadBatch.Add(new TexturedVertex2D(renderer)
+                    {
+                        Position = localTopLeft,
+                        TexturePosition = textureRect.TopLeft,
+                        Colour = vertexColour,
+                    });
+                    quadBatch.Add(new TexturedVertex2D(renderer)
+                    {
+                        Position = localTopRight,
+                        TexturePosition = textureRect.TopRight,
+                        Colour = vertexColour,
+                    });
+                    quadBatch.Add(new TexturedVertex2D(renderer)
+                    {
+                        Position = localBotRight,
+                        TexturePosition = textureRect.BottomRight,
+                        Colour = vertexColour,
+                    });
+                    quadBatch.Add(new TexturedVertex2D(renderer)
+                    {
+                        Position = localBotLeft,
+                        TexturePosition = textureRect.BottomLeft,
+                        Colour = vertexColour,
+                    });
+                }
+                else
                 {
-                    Position = localTopRight,
-                    TexturePosition = textureRect.TopRight,
-                    Colour = Color4Extensions.Multiply(ColourAtPosition(localTopRight), colour),
-                });
-                quadBatch.Add(new TexturedVertex2D(renderer)
-                {
-                    Position = localBotRight,
-                    TexturePosition = textureRect.BottomRight,
-                    Colour = Color4Extensions.Multiply(ColourAtPosition(localBotRight), colour),
-                });
-                quadBatch.Add(new TexturedVertex2D(renderer)
-                {
-                    Position = localBotLeft,
-                    TexturePosition = textureRect.BottomLeft,
-                    Colour = Color4Extensions.Multiply(ColourAtPosition(localBotLeft), colour),
-                });
+                    quadBatch.Add(new TexturedVertex2D(renderer)
+                    {
+                        Position = localTopLeft,
+                        TexturePosition = textureRect.TopLeft,
+                        Colour = Color4Extensions.Multiply(ColourAtPosition(localTopLeft), colour),
+                    });
+                    quadBatch.Add(new TexturedVertex2D(renderer)
+                    {
+                        Position = localTopRight,
+                        TexturePosition = textureRect.TopRight,
+                        Colour = Color4Extensions.Multiply(ColourAtPosition(localTopRight), colour),
+                    });
+                    quadBatch.Add(new TexturedVertex2D(renderer)
+                    {
+                        Position = localBotRight,
+                        TexturePosition = textureRect.BottomRight,
+                        Colour = Color4Extensions.Multiply(ColourAtPosition(localBotRight), colour),
+                    });
+                    quadBatch.Add(new TexturedVertex2D(renderer)
+                    {
+                        Position = localBotLeft,
+                        TexturePosition = textureRect.BottomLeft,
+                        Colour = Color4Extensions.Multiply(ColourAtPosition(localBotLeft), colour),
+                    });
+                }
             }
 
             protected override void Dispose(bool isDisposing)

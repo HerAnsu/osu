@@ -40,17 +40,16 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
 
         public bool OnPressed(KeyBindingPressEvent<OsuAction> e)
         {
+            if (!showRipples.Value)
+                return false;
+
             if ((Clock as IGameplayClock)?.IsRewinding == true)
                 return false;
 
-            if (showRipples.Value)
-            {
-                AddInternal(ripplePool.Get(r =>
-                {
-                    r.Position = e.MousePosition;
-                    r.Scale = CursorScale;
-                }));
-            }
+            var ripple = ripplePool.Get();
+            ripple.Position = e.MousePosition;
+            ripple.Scale = CursorScale;
+            AddInternal(ripple);
 
             return false;
         }
