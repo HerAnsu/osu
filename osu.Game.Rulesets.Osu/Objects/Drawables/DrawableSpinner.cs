@@ -202,10 +202,15 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             isSpinning?.TriggerChange();
         }
 
+        private int nextUnjudgedNestedIndex;
+        private int nextUnjudgedTickIndex;
+
         protected override void ClearNestedHitObjects()
         {
             base.ClearNestedHitObjects();
             ticks.Clear(false);
+            nextUnjudgedNestedIndex = 0;
+            nextUnjudgedTickIndex = 0;
         }
 
         protected override DrawableHitObject CreateNestedHitObject(HitObject hitObject)
@@ -259,8 +264,12 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                 return;
 
             // Trigger a miss result for remaining ticks to avoid infinite gameplay.
-            foreach (var tick in ticks.Where(t => !t.Result.HasResult))
-                tick.TriggerResult(false);
+            for (int i = 0; i < ticks.Count; i++)
+            {
+                var tick = ticks[i];
+                if (!tick.Result.HasResult)
+                    tick.TriggerResult(false);
+            }
 
             ApplyResult(static (r, hitObject) =>
             {
@@ -283,22 +292,40 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             if (HandleUserInput)
                 RotationTracker.Tracking = RotationTracker.IsSpinnableTime && !Result.HasResult && correctButtonPressed();
 
-            spinningSample?.Frequency.Value = spinnerFrequencyModulate
-                ? Math.Min(spinning_sample_modulated_max_frequency, spinning_sample_modulated_base_frequency + progressUnclamped * spinning_sample_modulaton_ratio)
-                : 1;
+            if (spinningSample != null)
+            {
+                double targetFreq = spinnerFrequencyModulate
+                    ? Math.Min(spinning_sample_modulated_max_frequency, spinning_sample_modulated_base_frequency + progressUnclamped * spinning_sample_modulaton_ratio)
+                    : 1;
+
+                if (spinningSample.Frequency.Value != targetFreq)
+                    spinningSample.Frequency.Value = targetFreq;
+            }
 
             // Ticks can theoretically be judged at any point in the spinner's duration.
             // A tick must be alive to correctly play back samples,
             // but for performance reasons, we only want to keep the next tick alive.
+            var nestedHitObjects = NestedHitObjects;
+            int nestedCount = nestedHitObjects.Count;
+
+            if (nextUnjudgedNestedIndex > nestedCount
+                || (nextUnjudgedNestedIndex > 0 && !nestedHitObjects[nextUnjudgedNestedIndex - 1].Judged))
+            {
+                nextUnjudgedNestedIndex = 0;
+            }
+
             DrawableHitObject nextTick = null;
 
-            foreach (var nested in NestedHitObjects)
+            while (nextUnjudgedNestedIndex < nestedCount)
             {
+                var nested = nestedHitObjects[nextUnjudgedNestedIndex];
                 if (!nested.Judged)
                 {
                     nextTick = nested;
                     break;
                 }
+
+                nextUnjudgedNestedIndex++;
             }
 
             // See default `LifetimeStart` as set in `DrawableSpinnerTick`.
@@ -348,12 +375,33 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             {
                 // rewinding, silently handle
                 completedFullSpins.Value = spins;
+                nextUnjudgedTickIndex = 0;
+                nextUnjudgedNestedIndex = 0;
                 return;
+            }
+
+            if (nextUnjudgedTickIndex > ticks.Count
+                || (nextUnjudgedTickIndex > 0 && !ticks[nextUnjudgedTickIndex - 1].Result.HasResult))
+            {
+                nextUnjudgedTickIndex = 0;
             }
 
             while (completedFullSpins.Value != spins)
             {
-                var tick = ticks.FirstOrDefault(t => !t.Result.HasResult);
+                DrawableSpinnerTick tick = null;
+
+                while (nextUnjudgedTickIndex < ticks.Count)
+                {
+                    var candidate = ticks[nextUnjudgedTickIndex];
+                    if (!candidate.Result.HasResult)
+                    {
+                        tick = candidate;
+                        nextUnjudgedTickIndex++;
+                        break;
+                    }
+
+                    nextUnjudgedTickIndex++;
+                }
 
                 // tick may be null if we've hit the spin limit.
                 if (tick == null)

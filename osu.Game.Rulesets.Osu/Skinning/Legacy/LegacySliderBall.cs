@@ -29,6 +29,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
         private TextureAnimation ballAnimation = null!;
         private Texture[] ballTextures = null!;
+        private double lastFrameDelay = double.NaN;
 
         public Color4 BallColour => ballAnimation.Colour;
 
@@ -101,10 +102,13 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             base.UpdateAfterChildren();
 
             //undo rotation on layers which should not be rotated.
-            float appliedRotation = Parent!.Rotation;
+            float targetRotation = -Parent!.Rotation;
 
-            layerNd.Rotation = -appliedRotation;
-            layerSpec.Rotation = -appliedRotation;
+            if (layerNd.Rotation != targetRotation)
+                layerNd.Rotation = targetRotation;
+
+            if (layerSpec.Rotation != targetRotation)
+                layerSpec.Rotation = targetRotation;
         }
 
         private void onHitObjectApplied(DrawableHitObject? drawableObject = null)
@@ -122,9 +126,14 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             else
                 frameDelay = LegacySkinExtensions.SIXTY_FRAME_TIME;
 
+            if (frameDelay == lastFrameDelay)
+                return;
+
+            lastFrameDelay = frameDelay;
+
             ballAnimation.ClearFrames();
-            foreach (var texture in ballTextures)
-                ballAnimation.AddFrame(texture, frameDelay);
+            for (int i = 0; i < ballTextures.Length; i++)
+                ballAnimation.AddFrame(ballTextures[i], frameDelay);
         }
 
         private void updateStateTransforms(DrawableHitObject drawableObject, ArmedState _)

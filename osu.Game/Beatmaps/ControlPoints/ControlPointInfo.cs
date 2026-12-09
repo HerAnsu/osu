@@ -48,7 +48,11 @@ namespace osu.Game.Beatmaps.ControlPoints
                 group.ItemRemoved -= groupItemRemovedHandler;
         }
 
-        internal int Version { get; private set; }
+        /// <summary>
+        /// Monotonically incremented whenever the set or properties of control points change.
+        /// </summary>
+        [JsonIgnore]
+        public int Version { get; private set; }
 
         private void raiseControlPointsChanged([CanBeNull] ControlPoint _ = null)
         {
@@ -111,7 +115,8 @@ namespace osu.Game.Beatmaps.ControlPoints
         [NotNull]
         public EffectControlPoint EffectPointAt(double time) => BinarySearchWithFallback(effectPoints, time, EffectControlPoint.DEFAULT);
 
-        internal EffectControlPoint EffectPointAt(double time, out double validFrom, out double validUntil)
+        [NotNull]
+        public EffectControlPoint EffectPointAt(double time, out double validFrom, out double validUntil)
         {
             if (effectPoints.Count == 0)
             {
@@ -131,7 +136,8 @@ namespace osu.Game.Beatmaps.ControlPoints
         [NotNull]
         public TimingControlPoint TimingPointAt(double time) => BinarySearchWithFallback(timingPoints, time, timingPoints.Count > 0 ? timingPoints[0] : TimingControlPoint.DEFAULT);
 
-        internal TimingControlPoint TimingPointAt(double time, out double validFrom, out double validUntil)
+        [NotNull]
+        public TimingControlPoint TimingPointAt(double time, out double validFrom, out double validUntil)
         {
             int count = timingPoints.Count;
 

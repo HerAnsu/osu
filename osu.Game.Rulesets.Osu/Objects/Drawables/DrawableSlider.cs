@@ -180,8 +180,21 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         {
             // Note: base.LoadSamples() isn't called since the slider plays the tail's hitsounds for the time being.
 
-            Samples.Samples = HitObject.TailSamples.Cast<ISampleInfo>().ToArray();
-            slidingSample.Samples = HitObject.CreateSlidingSamples().Cast<ISampleInfo>().ToArray();
+            Samples.Samples = toSampleInfoArray(HitObject.TailSamples);
+            slidingSample.Samples = toSampleInfoArray(HitObject.CreateSlidingSamples());
+        }
+
+        private static ISampleInfo[] toSampleInfoArray(IList<HitSampleInfo> samples)
+        {
+            int count = samples.Count;
+            if (count == 0)
+                return Array.Empty<ISampleInfo>();
+
+            var array = new ISampleInfo[count];
+            for (int i = 0; i < count; i++)
+                array[i] = samples[i];
+
+            return array;
         }
 
         public override void StopAllSamples()

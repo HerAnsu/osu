@@ -84,27 +84,39 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
         {
             base.Update();
 
-            if (Time.Current >= drawableRepeat.HitStateUpdateTime && drawableRepeat.State.Value == ArmedState.Hit)
+            double currentTime = Time.Current;
+
+            if (currentTime >= drawableRepeat.HitStateUpdateTime && drawableRepeat.State.Value == ArmedState.Hit)
             {
                 double animDuration = Math.Min(300, drawableRepeat.HitObject.SpanDuration);
-                arrow.Scale = new Vector2(Interpolation.ValueAt(Time.Current, 1, 1.4f, drawableRepeat.HitStateUpdateTime, drawableRepeat.HitStateUpdateTime + animDuration, Easing.Out));
+                float hitScale = Interpolation.ValueAt(currentTime, 1, 1.4f, drawableRepeat.HitStateUpdateTime, drawableRepeat.HitStateUpdateTime + animDuration, Easing.Out);
+                if (arrow.Scale.X != hitScale || arrow.Scale.Y != hitScale)
+                    arrow.Scale = new Vector2(hitScale);
             }
             else
             {
                 const double duration = 300;
                 const float rotation = 5.625f;
 
-                double loopCurrentTime = (Time.Current - drawableRepeat.AnimationStartTime.Value) % duration;
+                double delta = currentTime - drawableRepeat.AnimationStartTime.Value;
+                double loopCurrentTime = delta - Math.Truncate(delta / duration) * duration;
 
                 // Reference: https://github.com/peppy/osu-stable-reference/blob/2280c4c436f80d04f9c79d3c905db00ac2902273/osu!/GameplayElements/HitObjects/Osu/HitCircleSliderEnd.cs#L79-L96
                 if (shouldRotate)
                 {
-                    arrow.Rotation = Interpolation.ValueAt(loopCurrentTime, rotation, -rotation, 0, duration);
-                    arrow.Scale = new Vector2(Interpolation.ValueAt(loopCurrentTime, 1.3f, 1, 0, duration));
+                    float targetRotation = Interpolation.ValueAt(loopCurrentTime, rotation, -rotation, 0, duration);
+                    if (arrow.Rotation != targetRotation)
+                        arrow.Rotation = targetRotation;
+
+                    float targetScale = Interpolation.ValueAt(loopCurrentTime, 1.3f, 1, 0, duration);
+                    if (arrow.Scale.X != targetScale || arrow.Scale.Y != targetScale)
+                        arrow.Scale = new Vector2(targetScale);
                 }
                 else
                 {
-                    arrow.Scale = new Vector2(Interpolation.ValueAt(loopCurrentTime, 1.3f, 1, 0, duration, Easing.Out));
+                    float targetScale = Interpolation.ValueAt(loopCurrentTime, 1.3f, 1, 0, duration, Easing.Out);
+                    if (arrow.Scale.X != targetScale || arrow.Scale.Y != targetScale)
+                        arrow.Scale = new Vector2(targetScale);
                 }
             }
         }

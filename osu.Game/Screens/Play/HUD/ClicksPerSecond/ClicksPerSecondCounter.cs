@@ -34,12 +34,27 @@ namespace osu.Game.Screens.Play.HUD.ClicksPerSecond
             Colour = colours.BlueLighter;
         }
 
+        private static readonly string[] cps_strings = createCpsStrings();
+
+        private static string[] createCpsStrings()
+        {
+            string[] result = new string[201];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = i.ToString();
+            return result;
+        }
+
         protected override void Update()
         {
             base.Update();
 
-            Current.Value = controller.Value;
+            int value = controller.Value;
+            if (Current.Value != value)
+                Current.Value = value;
         }
+
+        protected override LocalisableString FormatCount(int count)
+            => (uint)count < (uint)cps_strings.Length ? cps_strings[count] : count.ToString();
 
         protected override IHasText CreateText() => new TextComponent();
 

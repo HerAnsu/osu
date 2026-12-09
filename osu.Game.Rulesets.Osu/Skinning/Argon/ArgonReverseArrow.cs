@@ -81,16 +81,21 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
         {
             base.Update();
 
-            if (Time.Current >= drawableRepeat.HitStateUpdateTime && drawableRepeat.State.Value == ArmedState.Hit)
+            double currentTime = Time.Current;
+
+            if (currentTime >= drawableRepeat.HitStateUpdateTime && drawableRepeat.State.Value == ArmedState.Hit)
             {
                 double animDuration = Math.Min(300, drawableRepeat.HitObject.SpanDuration);
-                Scale = new Vector2(Interpolation.ValueAt(Time.Current, 1, 1.5f, drawableRepeat.HitStateUpdateTime, drawableRepeat.HitStateUpdateTime + animDuration, Easing.Out));
+                float hitScale = Interpolation.ValueAt(currentTime, 1, 1.5f, drawableRepeat.HitStateUpdateTime, drawableRepeat.HitStateUpdateTime + animDuration, Easing.Out);
+                if (Scale.X != hitScale || Scale.Y != hitScale)
+                    Scale = new Vector2(hitScale);
 
                 // When hit, don't animate further. This avoids a scale being applied on a scale and looking very weird.
                 return;
             }
 
-            Scale = Vector2.One;
+            if (Scale != Vector2.One)
+                Scale = Vector2.One;
 
             const float move_distance = -12;
             const float scale_amount = 1.3f;
@@ -99,17 +104,28 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
             const double move_in_duration = 250;
             const double total = 300;
 
-            double loopCurrentTime = (Time.Current - drawableRepeat.AnimationStartTime.Value) % total;
+            double delta = currentTime - drawableRepeat.AnimationStartTime.Value;
+            double loopCurrentTime = delta - Math.Truncate(delta / total) * total;
+
+            float targetMainScale;
+            float targetSideX;
 
             if (loopCurrentTime < move_out_duration)
-                main.Scale = new Vector2(Interpolation.ValueAt(loopCurrentTime, 1, scale_amount, 0, move_out_duration, Easing.Out));
+            {
+                targetMainScale = Interpolation.ValueAt(loopCurrentTime, 1, scale_amount, 0, move_out_duration, Easing.Out);
+                targetSideX = Interpolation.ValueAt(loopCurrentTime, 0, move_distance, 0, move_out_duration, Easing.Out);
+            }
             else
-                main.Scale = new Vector2(Interpolation.ValueAt(loopCurrentTime, scale_amount, 1f, move_out_duration, move_out_duration + move_in_duration, Easing.Out));
+            {
+                targetMainScale = Interpolation.ValueAt(loopCurrentTime, scale_amount, 1f, move_out_duration, move_out_duration + move_in_duration, Easing.Out);
+                targetSideX = Interpolation.ValueAt(loopCurrentTime, move_distance, 0, move_out_duration, move_out_duration + move_in_duration, Easing.Out);
+            }
 
-            if (loopCurrentTime < move_out_duration)
-                side.X = Interpolation.ValueAt(loopCurrentTime, 0, move_distance, 0, move_out_duration, Easing.Out);
-            else
-                side.X = Interpolation.ValueAt(loopCurrentTime, move_distance, 0, move_out_duration, move_out_duration + move_in_duration, Easing.Out);
+            if (main.Scale.X != targetMainScale || main.Scale.Y != targetMainScale)
+                main.Scale = new Vector2(targetMainScale);
+
+            if (side.X != targetSideX)
+                side.X = targetSideX;
         }
     }
 }

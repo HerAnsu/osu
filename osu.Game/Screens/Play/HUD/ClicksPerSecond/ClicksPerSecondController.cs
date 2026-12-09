@@ -11,6 +11,7 @@ namespace osu.Game.Screens.Play.HUD.ClicksPerSecond
     public partial class ClicksPerSecondController : Component
     {
         private readonly List<double> timestamps = new List<double>();
+        private bool isMonotonic = true;
 
         [Resolved]
         private IGameplayClock gameplayClock { get; set; } = null!;
@@ -27,7 +28,14 @@ namespace osu.Game.Screens.Play.HUD.ClicksPerSecond
             RelativeSizeAxes = Axes.Both;
         }
 
-        public void AddInputTimestamp() => timestamps.Add(clock.CurrentTime);
+        public void AddInputTimestamp()
+        {
+            double now = clock.CurrentTime;
+            if (timestamps.Count > 0 && now < timestamps[^1])
+                isMonotonic = false;
+
+            timestamps.Add(now);
+        }
 
         protected override void Update()
         {
@@ -38,17 +46,37 @@ namespace osu.Game.Screens.Play.HUD.ClicksPerSecond
 
             int count = 0;
 
-            for (int i = timestamps.Count - 1; i >= 0; i--)
+            if (isMonotonic)
             {
-                // handle rewinding by removing future timestamps as we go
-                if (timestamps[i] > latestValidTime)
-                {
-                    timestamps.RemoveAt(i);
-                    continue;
-                }
+                int trimCount = 0;
+                for (int i = timestamps.Count - 1; i >= 0 && timestamps[i] > latestValidTime; i--)
+                    trimCount++;
 
-                if (timestamps[i] >= earliestTimeValid)
+                if (trimCount > 0)
+                    timestamps.RemoveRange(timestamps.Count - trimCount, trimCount);
+
+                for (int i = timestamps.Count - 1; i >= 0; i--)
+                {
+                    if (timestamps[i] < earliestTimeValid)
+                        break;
+
                     count++;
+                }
+            }
+            else
+            {
+                for (int i = timestamps.Count - 1; i >= 0; i--)
+                {
+                    // handle rewinding by removing future timestamps as we go
+                    if (timestamps[i] > latestValidTime)
+                    {
+                        timestamps.RemoveAt(i);
+                        continue;
+                    }
+
+                    if (timestamps[i] >= earliestTimeValid)
+                        count++;
+                }
             }
 
             Value = count;

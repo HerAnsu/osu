@@ -2,7 +2,6 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -12,6 +11,7 @@ using osu.Framework.Input;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
 using osu.Framework.Utils;
+using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Graphics;
 using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Objects.Drawables;
@@ -69,17 +69,49 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
                 ((IBindable<bool>)breakSpewer.Active).BindTo(player.IsBreakTime);
         }
 
+        private ControlPointInfo? cachedControlPoints;
+        private int cachedControlPointsVersion;
+        private EffectControlPoint cachedEffectPoint = EffectControlPoint.DEFAULT;
+        private double cachedEffectValidFrom = double.PositiveInfinity;
+        private double cachedEffectValidUntil = double.NegativeInfinity;
+
         protected override void Update()
         {
             if (playfield == null || gameplayState == null) return;
 
-            DrawableHitObject? kiaiHitObject = null;
+            var controlPoints = gameplayState.Beatmap.ControlPointInfo;
+            double currentTime = Time.Current;
+            int version = controlPoints.Version;
+
+            if (!ReferenceEquals(controlPoints, cachedControlPoints) || version != cachedControlPointsVersion)
+            {
+                cachedControlPoints = controlPoints;
+                cachedControlPointsVersion = version;
+                cachedEffectValidFrom = double.PositiveInfinity;
+                cachedEffectValidUntil = double.NegativeInfinity;
+            }
+
+            if (!(currentTime >= cachedEffectValidFrom && currentTime < cachedEffectValidUntil))
+                cachedEffectPoint = controlPoints.EffectPointAt(currentTime, out cachedEffectValidFrom, out cachedEffectValidUntil);
+
+            bool hasTrackingKiaiObject = false;
 
             // Check whether currently in a kiai section first. This is only done as an optimisation to avoid enumerating AliveObjects when not necessary.
-            if (gameplayState.Beatmap.ControlPointInfo.EffectPointAt(Time.Current).KiaiMode)
-                kiaiHitObject = playfield.HitObjectContainer.AliveObjects.FirstOrDefault(isTracking);
+            if (cachedEffectPoint.KiaiMode)
+            {
+                var aliveObjects = playfield.HitObjectContainer.AliveObjects;
+                for (int i = 0; i < aliveObjects.Count; i++)
+                {
+                    if (isTracking(aliveObjects[i]))
+                    {
+                        hasTrackingKiaiObject = true;
+                        break;
+                    }
+                }
+            }
 
-            kiaiSpewer.Active.Value = kiaiHitObject != null;
+            if (kiaiSpewer.Active.Value != hasTrackingKiaiObject)
+                kiaiSpewer.Active.Value = hasTrackingKiaiObject;
         }
 
         private bool isTracking(DrawableHitObject h)

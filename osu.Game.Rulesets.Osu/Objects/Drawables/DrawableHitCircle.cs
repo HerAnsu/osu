@@ -142,7 +142,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             {
                 if (!HitObject.HitWindows.CanBeHit(timeOffset))
                 {
-                    ApplyResult((r, position) =>
+                    ApplyResult(static (r, position) =>
                     {
                         var circleResult = (OsuHitCircleJudgementResult)r;
 
@@ -163,7 +163,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             if (result == HitResult.None || clickAction != ClickAction.Hit)
                 return;
 
-            ApplyResult<(HitResult result, Vector2? position)>((r, state) =>
+            ApplyResult<(HitResult result, Vector2? position)>(static (r, state) =>
             {
                 var circleResult = (OsuHitCircleJudgementResult)r;
 

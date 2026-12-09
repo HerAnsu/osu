@@ -352,8 +352,9 @@ namespace osu.Game.Rulesets.Objects.Drawables
             samplesLoaded = false;
             Samples?.ClearSamples();
 
-            foreach (var obj in nestedHitObjects)
+            for (int i = 0; i < nestedHitObjects.Count; i++)
             {
+                var obj = nestedHitObjects[i];
                 obj.OnNewResult -= onNewResult;
                 obj.OnRevertResult -= onNestedRevertResult;
                 obj.ApplyCustomUpdateState -= onApplyCustomUpdateState;
@@ -361,7 +362,12 @@ namespace osu.Game.Rulesets.Objects.Drawables
 
             nestedHitObjects.Clear();
             // clean up synthetic entries manually added in `Apply()`.
-            Entry.NestedEntries.RemoveAll(nestedEntry => nestedEntry is SyntheticHitObjectEntry);
+            var nestedEntries = Entry.NestedEntries;
+            for (int i = nestedEntries.Count - 1; i >= 0; i--)
+            {
+                if (nestedEntries[i] is SyntheticHitObjectEntry)
+                    nestedEntries.RemoveAt(i);
+            }
             ClearNestedHitObjects();
 
             // Changes to `HitObject` properties trigger default application, which triggers `State` updates.
@@ -399,12 +405,30 @@ namespace osu.Game.Rulesets.Objects.Drawables
         /// </summary>
         protected virtual void LoadSamples()
         {
-            var samples = GetSamples().ToArray();
+            var rawSamples = GetSamples();
 
-            if (samples.Length <= 0)
+            if (rawSamples is IReadOnlyList<HitSampleInfo> list)
+            {
+                int count = list.Count;
+                if (count <= 0)
+                    return;
+
+                var array = new ISampleInfo[count];
+                for (int i = 0; i < count; i++)
+                    array[i] = list[i];
+
+                Samples.Samples = array;
+                return;
+            }
+
+            var fallbackList = new List<ISampleInfo>();
+            foreach (var sample in rawSamples)
+                fallbackList.Add(sample);
+
+            if (fallbackList.Count <= 0)
                 return;
 
-            Samples.Samples = samples.Cast<ISampleInfo>().ToArray();
+            Samples.Samples = fallbackList.ToArray();
         }
 
         private void onNewResult(DrawableHitObject drawableHitObject, JudgementResult result) => OnNewResult?.Invoke(drawableHitObject, result);
@@ -709,8 +733,8 @@ namespace osu.Game.Rulesets.Objects.Drawables
         /// </summary>
         public virtual void OnKilled()
         {
-            foreach (var nested in NestedHitObjects)
-                nested.OnKilled();
+            for (int i = 0; i < nestedHitObjects.Count; i++)
+                nestedHitObjects[i].OnKilled();
 
             // failsafe to ensure looping samples don't get stuck in a playing state.
             // this could occur in a non-frame-stable context where DrawableHitObjects get killed before a SkinnableSound has the chance to be stopped.
@@ -719,8 +743,8 @@ namespace osu.Game.Rulesets.Objects.Drawables
             UpdateResult(false);
         }
 
-        protected void ApplyMaxResult() => ApplyResult((r, _) => r.Type = r.Judgement.MaxResult);
-        protected void ApplyMinResult() => ApplyResult((r, _) => r.Type = r.Judgement.MinResult);
+        protected void ApplyMaxResult() => ApplyResult(static (r, _) => r.Type = r.Judgement.MaxResult);
+        protected void ApplyMinResult() => ApplyResult(static (r, _) => r.Type = r.Judgement.MinResult);
 
         protected void ApplyResult(HitResult type) => ApplyResult(static (result, state) => result.Type = state, type);
 
@@ -769,11 +793,11 @@ namespace osu.Game.Rulesets.Objects.Drawables
         /// <returns>Whether a scoring result has occurred from this <see cref="DrawableHitObject"/> or any nested <see cref="DrawableHitObject"/>.</returns>
         protected bool UpdateResult(bool userTriggered)
         {
-            // It's possible for input to get into a bad state when rewinding gameplay, so results should not be processed
-            if ((Clock as IGameplayClock)?.IsRewinding == true)
+            if (Judged)
                 return false;
 
-            if (Judged)
+            // It's possible for input to get into a bad state when rewinding gameplay, so results should not be processed
+            if ((Clock as IGameplayClock)?.IsRewinding == true)
                 return false;
 
             CheckForResult(userTriggered, Time.Current - HitObject.GetEndTime());
