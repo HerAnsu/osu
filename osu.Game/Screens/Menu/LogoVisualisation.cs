@@ -66,12 +66,13 @@ namespace osu.Game.Screens.Menu
 
         static LogoVisualisation()
         {
-            const int total = (int)visualiser_rounds * bars_per_visualiser;
+            const int rounds = (int)visualiser_rounds;
+            const int total = rounds * bars_per_visualiser;
             precomputed_bar_geometry = new (Vector2, Vector2)[total];
 
-            for (int j = 0; j < (int)visualiser_rounds; j++)
+            for (int i = 0; i < bars_per_visualiser; i++)
             {
-                for (int i = 0; i < bars_per_visualiser; i++)
+                for (int j = 0; j < rounds; j++)
                 {
                     float rotation = float.DegreesToRadians(i / (float)bars_per_visualiser * 360f + j * 360f / visualiser_rounds);
                     (float rotationSin, float rotationCos) = MathF.SinCos(rotation);
@@ -79,12 +80,13 @@ namespace osu.Game.Screens.Menu
                     var unitBarPos = new Vector2(rotationCos * 0.5f + 0.5f, rotationSin * 0.5f + 0.5f);
                     var dirCosSin = new Vector2(rotationCos, rotationSin);
 
-                    precomputed_bar_geometry[j * bars_per_visualiser + i] = (unitBarPos, dirCosSin);
+                    precomputed_bar_geometry[i * rounds + j] = (unitBarPos, dirCosSin);
                 }
             }
         }
 
         private int indexOffset;
+        private bool hasActiveAmplitudes;
 
         /// <summary>
         /// The relative movement of bars based on input amplification. Defaults to 1.
@@ -122,22 +124,35 @@ namespace osu.Game.Screens.Menu
 
         private void updateAmplitudes()
         {
-            for (int i = 0; i < temporalAmplitudes.Length; i++)
-                temporalAmplitudes[i] = 0;
+            Array.Clear(temporalAmplitudes);
 
             addAmplitudesFromSource(beatSyncProvider);
 
-            foreach (var source in amplitudeSources)
-                addAmplitudesFromSource(source);
+            for (int i = 0; i < amplitudeSources.Count; i++)
+                addAmplitudesFromSource(amplitudeSources[i]);
 
             float kiaiMultiplier = beatSyncProvider.CheckIsKiaiTime() ? 1 : 0.5f;
+            bool updatedAny = false;
 
             for (int i = 0; i < bars_per_visualiser; i++)
             {
-                float targetAmplitude = (temporalAmplitudes[(i + indexOffset) % bars_per_visualiser]) * kiaiMultiplier;
+                int srcIndex = i + indexOffset;
+                if (srcIndex >= bars_per_visualiser)
+                    srcIndex -= bars_per_visualiser;
+
+                float targetAmplitude = temporalAmplitudes[srcIndex] * kiaiMultiplier;
 
                 if (targetAmplitude > frequencyAmplitudes[i])
+                {
                     frequencyAmplitudes[i] = targetAmplitude;
+                    updatedAny = true;
+                }
+            }
+
+            if (updatedAny)
+            {
+                hasActiveAmplitudes = true;
+                Invalidate(Invalidation.DrawNode);
             }
 
             indexOffset = (indexOffset + index_change) % bars_per_visualiser;
@@ -155,16 +170,37 @@ namespace osu.Game.Screens.Menu
         {
             base.Update();
 
+            if (!hasActiveAmplitudes)
+                return;
+
             float decayFactor = (float)Time.Elapsed * decay_per_millisecond;
+            if (decayFactor == 0)
+                return;
+
+            float decayMultiplier = 1f - decayFactor;
+            float decayOffset = 0.03f * decayFactor;
+            bool anyRemaining = false;
 
             for (int i = 0; i < bars_per_visualiser; i++)
             {
-                //3% of extra bar length to make it a little faster when bar is almost at it's minimum
-                frequencyAmplitudes[i] -= decayFactor * (frequencyAmplitudes[i] + 0.03f);
-                if (frequencyAmplitudes[i] < 0)
+                float amp = frequencyAmplitudes[i];
+                if (amp <= 0)
+                    continue;
+
+                // 3% of extra bar length to make it a little faster when bar is almost at its minimum
+                amp = amp * decayMultiplier - decayOffset;
+                if (amp > 0)
+                {
+                    frequencyAmplitudes[i] = amp;
+                    anyRemaining = true;
+                }
+                else
+                {
                     frequencyAmplitudes[i] = 0;
+                }
             }
 
+            hasActiveAmplitudes = anyRemaining;
             Invalidate(Invalidation.DrawNode);
         }
 
@@ -175,12 +211,10 @@ namespace osu.Game.Screens.Menu
             ArgumentNullException.ThrowIfNull(source);
 
             var amplitudes = source.CurrentAmplitudes.FrequencyAmplitudes.Span;
+            int length = Math.Min(amplitudes.Length, temporalAmplitudes.Length);
 
-            for (int i = 0; i < amplitudes.Length; i++)
-            {
-                if (i < temporalAmplitudes.Length)
-                    temporalAmplitudes[i] += amplitudes[i];
-            }
+            for (int i = 0; i < length; i++)
+                temporalAmplitudes[i] += amplitudes[i];
         }
 
         private class VisualisationDrawNode : DrawNode
@@ -195,7 +229,8 @@ namespace osu.Game.Screens.Menu
 
             private static readonly Color4 transparent_white = Color4.White.Opacity(0.2f);
 
-            private readonly float[] audioData = new float[256];
+            private readonly float[] audioData = new float[bars_per_visualiser];
+            private bool hasVisibleBars;
 
             private IVertexBatch<TexturedVertex2D>? vertexBatch;
 
@@ -212,30 +247,37 @@ namespace osu.Game.Screens.Menu
                 texture = Source.texture;
                 size = Source.DrawSize.X;
 
-                Source.frequencyAmplitudes.AsSpan().CopyTo(audioData);
+                if (!Source.hasActiveAmplitudes)
+                {
+                    hasVisibleBars = false;
+                    return;
+                }
+
+                var srcSpan = Source.frequencyAmplitudes.AsSpan(0, bars_per_visualiser);
+                srcSpan.CopyTo(audioData);
+
+                bool visible = false;
+                for (int i = 0; i < bars_per_visualiser; i++)
+                {
+                    if (audioData[i] >= amplitude_dead_zone)
+                    {
+                        visible = true;
+                        break;
+                    }
+                }
+
+                hasVisibleBars = visible;
             }
 
             protected override void Draw(IRenderer renderer)
             {
                 base.Draw(renderer);
 
-                if (size <= 0)
+                if (size <= 0 || !hasVisibleBars)
                     return;
 
-                bool hasActiveBars = false;
-                for (int i = 0; i < bars_per_visualiser; i++)
-                {
-                    if (audioData[i] >= amplitude_dead_zone)
-                    {
-                        hasActiveBars = true;
-                        break;
-                    }
-                }
-
-                if (!hasActiveBars)
-                    return;
-
-                vertexBatch ??= renderer.CreateQuadBatch<TexturedVertex2D>(bars_per_visualiser * (int)visualiser_rounds, 1);
+                const int rounds = (int)visualiser_rounds;
+                vertexBatch ??= renderer.CreateQuadBatch<TexturedVertex2D>(bars_per_visualiser * rounds, 1);
 
                 shader.Bind();
 
@@ -246,35 +288,48 @@ namespace osu.Game.Screens.Menu
 
                 float barWidth = size * bar_width_factor;
                 float halfBarWidth = barWidth * 0.5f;
+                float inflationOverBarWidth = inflation.Y / barWidth;
+
                 var matrix = DrawInfo.Matrix;
+                Vector2 origin = Vector2Extensions.Transform(Vector2.Zero, matrix);
+                Vector2 xAxis = Vector2Extensions.Transform(Vector2.UnitX, matrix) - origin;
+                Vector2 yAxis = Vector2Extensions.Transform(Vector2.UnitY, matrix) - origin;
+                Vector2 sizeXAxis = xAxis * size;
+                Vector2 sizeYAxis = yAxis * size;
+
                 var addAction = vertexBatch.AddAction;
+                var geometry = precomputed_bar_geometry;
 
-                int geomIndex = 0;
-
-                for (int j = 0; j < (int)visualiser_rounds; j++)
+                for (int i = 0; i < bars_per_visualiser; i++)
                 {
-                    for (int i = 0; i < bars_per_visualiser; i++, geomIndex++)
+                    float amp = audioData[i];
+                    if (amp < amplitude_dead_zone)
+                        continue;
+
+                    float barHeight = bar_length * amp;
+                    // barSize by itself will make it smooth more in the X axis than in the Y axis, this reverts that.
+                    var inflationPercentage = new Vector2(inflation.X / barHeight, inflationOverBarWidth);
+
+                    int baseGeomIndex = i * rounds;
+
+                    for (int j = 0; j < rounds; j++)
                     {
-                        float amp = audioData[i];
-                        if (amp < amplitude_dead_zone)
-                            continue;
+                        ref readonly var geom = ref geometry[baseGeomIndex + j];
 
-                        ref readonly var geom = ref precomputed_bar_geometry[geomIndex];
-                        var barPosition = geom.UnitBarPosition * size;
+                        Vector2 tPos = origin + sizeXAxis * geom.UnitBarPosition.X + sizeYAxis * geom.UnitBarPosition.Y;
+                        Vector2 dir = geom.DirectionCosSin;
+                        Vector2 tDir = xAxis * dir.X + yAxis * dir.Y;
+                        Vector2 tPerp = xAxis * (-dir.Y) + yAxis * dir.X;
 
-                        float barHeight = bar_length * amp;
-                        var barSize = new Vector2(barWidth, barHeight);
                         // The distance between the position and the sides of the bar.
-                        var bottomOffset = new Vector2(-geom.DirectionCosSin.Y * halfBarWidth, geom.DirectionCosSin.X * halfBarWidth);
+                        Vector2 tBottomOffset = tPerp * halfBarWidth;
                         // The distance between the bottom side of the bar and the top side.
-                        var amplitudeOffset = geom.DirectionCosSin * barHeight;
+                        Vector2 tAmplitudeOffset = tDir * barHeight;
 
-                        var rectangle = new Quad(
-                            Vector2Extensions.Transform(barPosition - bottomOffset, matrix),
-                            Vector2Extensions.Transform(barPosition - bottomOffset + amplitudeOffset, matrix),
-                            Vector2Extensions.Transform(barPosition + bottomOffset, matrix),
-                            Vector2Extensions.Transform(barPosition + bottomOffset + amplitudeOffset, matrix)
-                        );
+                        Vector2 p0 = tPos - tBottomOffset;
+                        Vector2 p2 = tPos + tBottomOffset;
+
+                        var rectangle = new Quad(p0, p0 + tAmplitudeOffset, p2, p2 + tAmplitudeOffset);
 
                         renderer.DrawQuad(
                             texture,
@@ -282,8 +337,7 @@ namespace osu.Game.Screens.Menu
                             colourInfo,
                             null,
                             addAction,
-                            // barSize by itself will make it smooth more in the X axis than in the Y axis, this reverts that.
-                            Vector2.Divide(inflation, barSize.Yx));
+                            inflationPercentage);
                     }
                 }
 

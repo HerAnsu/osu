@@ -367,16 +367,44 @@ namespace osu.Game.Screens.Menu
 
             const float scale_adjust_cutoff = 0.4f;
 
-            if (musicController.CurrentTrack.IsRunning)
-            {
-                float maxAmplitude = lastBeatIndex >= 0 ? musicController.CurrentTrack.CurrentAmplitudes.Maximum : 0;
-                logoAmplitudeContainer.Scale = new Vector2((float)Interpolation.Damp(logoAmplitudeContainer.Scale.X, 1 - Math.Max(0, maxAmplitude - scale_adjust_cutoff) * 0.04f, 0.9f, Time.Elapsed));
+            var currentTrack = musicController.CurrentTrack;
 
-                triangles.Velocity = (float)Interpolation.Damp(triangles.Velocity, triangles_paused_velocity * (IsKiaiTime ? 4 : 2), 0.995f, Time.Elapsed);
+            if (currentTrack.IsRunning)
+            {
+                float maxAmplitude = lastBeatIndex >= 0 ? currentTrack.CurrentAmplitudes.Maximum : 0;
+                float targetScale = 1 - Math.Max(0, maxAmplitude - scale_adjust_cutoff) * 0.04f;
+                float currentScale = logoAmplitudeContainer.Scale.X;
+
+                if (currentScale != targetScale)
+                {
+                    float newScale = Precision.AlmostEquals(currentScale, targetScale, 1e-5f)
+                        ? targetScale
+                        : (float)Interpolation.Damp(currentScale, targetScale, 0.9f, Time.Elapsed);
+
+                    if (newScale != currentScale)
+                        logoAmplitudeContainer.Scale = new Vector2(newScale);
+                }
+
+                float targetVelocity = triangles_paused_velocity * (IsKiaiTime ? 4 : 2);
+                float currentVelocity = triangles.Velocity;
+
+                if (currentVelocity != targetVelocity)
+                {
+                    triangles.Velocity = Precision.AlmostEquals(currentVelocity, targetVelocity, 1e-4f)
+                        ? targetVelocity
+                        : (float)Interpolation.Damp(currentVelocity, targetVelocity, 0.995f, Time.Elapsed);
+                }
             }
             else
             {
-                triangles.Velocity = (float)Interpolation.Damp(triangles.Velocity, triangles_paused_velocity, 0.9f, Time.Elapsed);
+                float currentVelocity = triangles.Velocity;
+
+                if (currentVelocity != triangles_paused_velocity)
+                {
+                    triangles.Velocity = Precision.AlmostEquals(currentVelocity, triangles_paused_velocity, 1e-4f)
+                        ? triangles_paused_velocity
+                        : (float)Interpolation.Damp(currentVelocity, triangles_paused_velocity, 0.9f, Time.Elapsed);
+                }
             }
         }
 

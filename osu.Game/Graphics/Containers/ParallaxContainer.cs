@@ -9,6 +9,7 @@ using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Input;
+using osu.Framework.Layout;
 using osu.Framework.Utils;
 using osu.Game.Configuration;
 using osuTK;
@@ -27,6 +28,14 @@ namespace osu.Game.Graphics.Containers
         private Bindable<float> parallaxScale;
 
         private const float parallax_duration = 100;
+        private static readonly double log_base_factor = Math.Log(0.999f);
+
+        private bool geometryDirty = true;
+        private float lastAmount = float.NaN;
+        private bool lastHasMouse;
+        private Vector2 lastMousePosition;
+        private Vector2 targetOffset;
+        private Vector2 targetScale = Vector2.One;
 
         public ParallaxContainer()
         {
@@ -56,6 +65,14 @@ namespace osu.Game.Graphics.Containers
             input = GetContainingInputManager();
         }
 
+        protected override bool OnInvalidate(Invalidation invalidation, InvalidationSource source)
+        {
+            if (source != InvalidationSource.Child && (invalidation & (Invalidation.DrawInfo | Invalidation.DrawSize)) != 0)
+                geometryDirty = true;
+
+            return base.OnInvalidate(invalidation, source);
+        }
+
         protected override void Update()
         {
             base.Update();
@@ -63,33 +80,84 @@ namespace osu.Game.Graphics.Containers
             float amount = ParallaxAmount * parallaxScale.Value;
 
             if (amount == 0 && content.Position == Vector2.Zero && content.Scale == Vector2.One)
-                return;
-
-            Vector2 offset = Vector2.Zero;
-            Vector2 scale = new Vector2(1 + Math.Abs(amount));
-
-            if (input.CurrentState.Mouse != null)
             {
-                Vector2 sizeDiv2 = DrawSize / 2;
-                Vector2 relativeAmount = ToLocalSpace(input.CurrentState.Mouse.Position) - sizeDiv2;
-
-                const float base_factor = 0.999f;
-
-                relativeAmount.X = (float)(Math.Sign(relativeAmount.X) * Interpolation.Damp(0, 1, base_factor, Math.Abs(relativeAmount.X)));
-                relativeAmount.Y = (float)(Math.Sign(relativeAmount.Y) * Interpolation.Damp(0, 1, base_factor, Math.Abs(relativeAmount.Y)));
-
-                offset = relativeAmount * sizeDiv2 * amount;
+                lastAmount = 0;
+                targetOffset = Vector2.Zero;
+                targetScale = Vector2.One;
+                return;
             }
+
+            var mouse = input?.CurrentState.Mouse;
+            bool hasMouse = mouse != null;
+            Vector2 mousePosition = hasMouse ? mouse.Position : Vector2.Zero;
+
+            if (geometryDirty
+                || amount != lastAmount
+                || hasMouse != lastHasMouse
+                || (hasMouse && mousePosition != lastMousePosition))
+            {
+                geometryDirty = false;
+                lastAmount = amount;
+                lastHasMouse = hasMouse;
+                lastMousePosition = mousePosition;
+
+                targetScale = new Vector2(1 + Math.Abs(amount));
+
+                if (amount != 0 && hasMouse && DrawSize.X > 0 && DrawSize.Y > 0)
+                {
+                    Vector2 sizeDiv2 = DrawSize * 0.5f;
+                    Vector2 relativeAmount = ToLocalSpace(mousePosition) - sizeDiv2;
+
+                    if (float.IsFinite(relativeAmount.X) && float.IsFinite(relativeAmount.Y))
+                    {
+                        float x = relativeAmount.X;
+                        if (x != 0)
+                        {
+                            double dampX = 1 - Math.Exp(Math.Abs(x) * log_base_factor);
+                            relativeAmount.X = (float)(x > 0 ? dampX : -dampX);
+                        }
+
+                        float y = relativeAmount.Y;
+                        if (y != 0)
+                        {
+                            double dampY = 1 - Math.Exp(Math.Abs(y) * log_base_factor);
+                            relativeAmount.Y = (float)(y > 0 ? dampY : -dampY);
+                        }
+
+                        targetOffset = relativeAmount * sizeDiv2 * amount;
+                    }
+                    else
+                    {
+                        targetOffset = Vector2.Zero;
+                    }
+                }
+                else
+                {
+                    targetOffset = Vector2.Zero;
+                }
+            }
+
+            Vector2 currentPosition = content.Position;
+            Vector2 currentScale = content.Scale;
+
+            if (currentPosition == targetOffset && currentScale == targetScale)
+                return;
 
             double elapsed = Math.Clamp(Clock.ElapsedFrameTime, 0, parallax_duration);
 
-            content.Position = Precision.AlmostEquals(content.Position, offset)
-                ? offset
-                : Interpolation.ValueAt(elapsed, content.Position, offset, 0, parallax_duration, Easing.OutQuint);
+            if (currentPosition != targetOffset)
+            {
+                content.Position = Precision.AlmostEquals(currentPosition, targetOffset)
+                    ? targetOffset
+                    : Interpolation.ValueAt(elapsed, currentPosition, targetOffset, 0, parallax_duration, Easing.OutQuint);
+            }
 
-            content.Scale = Precision.AlmostEquals(content.Scale, scale)
-                ? scale
-                : Interpolation.ValueAt(elapsed, content.Scale, scale, 0, 1000, Easing.OutQuint);
+            if (currentScale != targetScale)
+            {
+                content.Scale = Precision.AlmostEquals(currentScale, targetScale)
+                    ? targetScale
+                    : Interpolation.ValueAt(elapsed, currentScale, targetScale, 0, 1000, Easing.OutQuint);
+            }
         }
     }
 }

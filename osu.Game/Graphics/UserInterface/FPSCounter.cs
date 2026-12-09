@@ -2,10 +2,11 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
-using osu.Framework.Graphics.Colour;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Shapes;
@@ -16,6 +17,7 @@ using osu.Framework.Utils;
 using osu.Game.Configuration;
 using osu.Game.Graphics.Sprites;
 using osuTK;
+using osuTK.Graphics;
 
 namespace osu.Game.Graphics.UserInterface
 {
@@ -36,6 +38,9 @@ namespace osu.Game.Graphics.UserInterface
 
         private const float idle_background_alpha = 0.4f;
 
+        private const int max_fps_cache_entries = 512;
+        private const int max_frame_time_cache_entries = 256;
+
         private readonly BindableBool showFpsDisplay = new BindableBool(true);
 
         private double displayedFpsCount;
@@ -50,6 +55,20 @@ namespace osu.Game.Graphics.UserInterface
         private ThrottledFrameClock drawClock = null!;
         private ThrottledFrameClock updateClock = null!;
         private ThrottledFrameClock inputClock = null!;
+
+        private CultureInfo? lastCulture;
+
+        private long lastDisplayedFps = long.MinValue;
+        private Color4 lastFpsColour;
+        private bool hasFpsColour;
+        private readonly Dictionary<long, string> fpsTextCache = new Dictionary<long, string>();
+
+        private long lastDisplayedFrameTimeKey = long.MinValue;
+        private bool lastDisplayedFrameTimeSub5;
+        private Color4 lastFrameTimeColour;
+        private bool hasFrameTimeColour;
+        private readonly string?[] frameTimeSub5Cache = new string?[51];
+        private readonly Dictionary<long, string> frameTimeIntCache = new Dictionary<long, string>();
 
         /// <summary>
         /// The last time value where the display was required (due to a significant change or hovering).
@@ -175,7 +194,9 @@ namespace osu.Game.Graphics.UserInterface
             if (elapsedUpdateFrameTime > 10000)
                 return;
 
-            mainContent.Width = Math.Max(mainContent.Width, counters.DrawWidth);
+            float countersWidth = counters.DrawWidth;
+            if (countersWidth > mainContent.Width)
+                mainContent.Width = countersWidth;
 
             // Handle the case where the window has become inactive or the user changed the
             // frame limiter (we want to show the FPS as it's changing, even if it isn't an outlier).
@@ -187,7 +208,9 @@ namespace osu.Game.Graphics.UserInterface
 
             const float damp_time = 100;
 
-            displayedFrameTime = Interpolation.DampContinuously(displayedFrameTime, elapsedUpdateFrameTime, hasUpdateSpike ? 0 : damp_time, elapsedUpdateFrameTime);
+            displayedFrameTime = hasUpdateSpike
+                ? elapsedUpdateFrameTime
+                : Interpolation.DampContinuously(displayedFrameTime, elapsedUpdateFrameTime, damp_time, elapsedUpdateFrameTime);
 
             if (hasDrawSpike)
                 // show spike time using raw elapsed value, to account for `FramesPerSecond` being so averaged spike frames don't show.
@@ -197,6 +220,17 @@ namespace osu.Game.Graphics.UserInterface
 
             if (Time.Current - lastUpdate > min_time_between_updates)
             {
+                var currentCulture = CultureInfo.CurrentCulture;
+                if (!ReferenceEquals(currentCulture, lastCulture))
+                {
+                    lastCulture = currentCulture;
+                    fpsTextCache.Clear();
+                    Array.Clear(frameTimeSub5Cache);
+                    frameTimeIntCache.Clear();
+                    lastDisplayedFps = long.MinValue;
+                    lastDisplayedFrameTimeKey = long.MinValue;
+                }
+
                 updateFpsDisplay();
                 updateFrameTimeDisplay();
 
@@ -231,17 +265,92 @@ namespace osu.Game.Graphics.UserInterface
 
         private void updateFpsDisplay()
         {
-            counterDrawFPS.Colour = getColour(displayedFpsCount / aimDrawFPS);
-            counterDrawFPS.Text = $"{displayedFpsCount:#,0} fps";
+            Color4 newColour = getColour(displayedFpsCount / aimDrawFPS);
+            if (!hasFpsColour || newColour != lastFpsColour)
+            {
+                lastFpsColour = newColour;
+                hasFpsColour = true;
+                counterDrawFPS.Colour = newColour;
+            }
+
+            if (displayedFpsCount >= 0 && displayedFpsCount <= 1_000_000_000)
+            {
+                long roundedFps = (long)Math.Round(displayedFpsCount, MidpointRounding.ToEven);
+
+                if (roundedFps != lastDisplayedFps)
+                {
+                    lastDisplayedFps = roundedFps;
+
+                    if (!fpsTextCache.TryGetValue(roundedFps, out string? text))
+                    {
+                        text = $"{roundedFps:#,0} fps";
+                        if (fpsTextCache.Count < max_fps_cache_entries)
+                            fpsTextCache[roundedFps] = text;
+                    }
+
+                    counterDrawFPS.Text = text;
+                }
+            }
+            else
+            {
+                lastDisplayedFps = long.MinValue;
+                counterDrawFPS.Text = $"{displayedFpsCount:#,0} fps";
+            }
         }
 
         private void updateFrameTimeDisplay()
         {
-            counterUpdateFrameTime.Text = displayedFrameTime < 5
-                ? $"{displayedFrameTime:N1} ms"
-                : $"{displayedFrameTime:N0} ms";
+            if (displayedFrameTime >= 0 && displayedFrameTime <= 1_000_000_000)
+            {
+                bool isSub5 = displayedFrameTime < 5;
+                long key = isSub5
+                    ? (long)Math.Round(displayedFrameTime * 10, MidpointRounding.ToEven)
+                    : (long)Math.Round(displayedFrameTime, MidpointRounding.ToEven);
 
-            counterUpdateFrameTime.Colour = getColour((1000 / displayedFrameTime) / aimUpdateFPS);
+                if (key != lastDisplayedFrameTimeKey || isSub5 != lastDisplayedFrameTimeSub5)
+                {
+                    lastDisplayedFrameTimeKey = key;
+                    lastDisplayedFrameTimeSub5 = isSub5;
+
+                    string text;
+
+                    if (isSub5)
+                    {
+                        if ((ulong)key < (ulong)frameTimeSub5Cache.Length)
+                            text = frameTimeSub5Cache[key] ??= $"{key / 10.0:N1} ms";
+                        else
+                            text = $"{displayedFrameTime:N1} ms";
+                    }
+                    else
+                    {
+                        if (!frameTimeIntCache.TryGetValue(key, out string? cached))
+                        {
+                            cached = $"{key:N0} ms";
+                            if (frameTimeIntCache.Count < max_frame_time_cache_entries)
+                                frameTimeIntCache[key] = cached;
+                        }
+
+                        text = cached;
+                    }
+
+                    counterUpdateFrameTime.Text = text;
+                }
+            }
+            else
+            {
+                lastDisplayedFrameTimeKey = long.MinValue;
+                counterUpdateFrameTime.Text = displayedFrameTime < 5
+                    ? $"{displayedFrameTime:N1} ms"
+                    : $"{displayedFrameTime:N0} ms";
+            }
+
+            Color4 newColour = getColour((1000 / displayedFrameTime) / aimUpdateFPS);
+            if (!hasFrameTimeColour || newColour != lastFrameTimeColour)
+            {
+                lastFrameTimeColour = newColour;
+                hasFrameTimeColour = true;
+                counterUpdateFrameTime.Colour = newColour;
+            }
         }
 
         private bool updateAimFPS()
@@ -272,9 +381,15 @@ namespace osu.Game.Graphics.UserInterface
             return false;
         }
 
-        private ColourInfo getColour(double performanceRatio)
+        private Color4 getColour(double performanceRatio)
         {
-            if (performanceRatio < 0.5f)
+            if (performanceRatio >= 0.9)
+                return colours.Lime0;
+
+            if (performanceRatio <= 0)
+                return colours.Red;
+
+            if (performanceRatio < 0.5)
                 return Interpolation.ValueAt(performanceRatio, colours.Red, colours.Orange2, 0, 0.5);
 
             return Interpolation.ValueAt(performanceRatio, colours.Orange2, colours.Lime0, 0.5, 0.9);

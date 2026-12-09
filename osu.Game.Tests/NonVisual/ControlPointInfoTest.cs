@@ -344,5 +344,69 @@ namespace osu.Game.Tests.NonVisual
             var items = values.Select(t => new TimingControlPoint { Time = t }).ToArray();
             Assert.That(ControlPointInfo.BinarySearch(items, search, EqualitySelection.Rightmost), Is.EqualTo(expectedIndex));
         }
+
+        [Test]
+        public void TestRangeLookupsMatchPointAtAndTrackVersion()
+        {
+            var cpi = new ControlPointInfo();
+            int initialVersion = cpi.Version;
+
+            // Empty
+            var tEmpty = cpi.TimingPointAt(500, out double tFrom, out double tUntil);
+            Assert.That(tEmpty, Is.SameAs(TimingControlPoint.DEFAULT));
+            Assert.That(tFrom, Is.EqualTo(double.NegativeInfinity));
+            Assert.That(tUntil, Is.EqualTo(double.PositiveInfinity));
+
+            var eEmpty = cpi.EffectPointAt(500, out double eFrom, out double eUntil);
+            Assert.That(eEmpty, Is.SameAs(EffectControlPoint.DEFAULT));
+            Assert.That(eFrom, Is.EqualTo(double.NegativeInfinity));
+            Assert.That(eUntil, Is.EqualTo(double.PositiveInfinity));
+
+            // Single timing + single effect point
+            var t1 = new TimingControlPoint { BeatLength = 500 };
+            var e1 = new EffectControlPoint { KiaiMode = true };
+            cpi.Add(1000, t1);
+            cpi.Add(2000, e1);
+            Assert.That(cpi.Version, Is.GreaterThan(initialVersion));
+
+            // Single timing point is valid for all times
+            Assert.That(cpi.TimingPointAt(0, out tFrom, out tUntil), Is.SameAs(t1));
+            Assert.That(tFrom, Is.EqualTo(double.NegativeInfinity));
+            Assert.That(tUntil, Is.EqualTo(double.PositiveInfinity));
+
+            // Effect point before first -> DEFAULT valid until 2000
+            Assert.That(cpi.EffectPointAt(0, out eFrom, out eUntil), Is.SameAs(EffectControlPoint.DEFAULT));
+            Assert.That(eFrom, Is.EqualTo(double.NegativeInfinity));
+            Assert.That(eUntil, Is.EqualTo(2000));
+
+            // Multiple points
+            var t2 = new TimingControlPoint { BeatLength = 250 };
+            var t3 = new TimingControlPoint { BeatLength = 400 };
+            var e2 = new EffectControlPoint { KiaiMode = false };
+            cpi.Add(3000, t2);
+            cpi.Add(6000, t3);
+            cpi.Add(5000, e2);
+
+            double[] probes = [-1000, 0, 999.9, 1000, 1500, 1999.9, 2000, 2999.9, 3000, 4500, 5000, 5999.9, 6000, 10000];
+            foreach (double probe in probes)
+            {
+                var tp = cpi.TimingPointAt(probe, out tFrom, out tUntil);
+                Assert.That(tp, Is.SameAs(cpi.TimingPointAt(probe)));
+                Assert.That(probe >= tFrom && probe < tUntil, Is.True);
+
+                var ep = cpi.EffectPointAt(probe, out eFrom, out eUntil);
+                Assert.That(ep, Is.SameAs(cpi.EffectPointAt(probe)));
+                Assert.That(probe >= eFrom && probe < eUntil, Is.True);
+            }
+
+            // Mutating property or clearing bumps Version
+            int vBeforeEdit = cpi.Version;
+            t2.BeatLength = 300;
+            Assert.That(cpi.Version, Is.GreaterThan(vBeforeEdit));
+
+            int vBeforeClear = cpi.Version;
+            cpi.Clear();
+            Assert.That(cpi.Version, Is.GreaterThan(vBeforeClear));
+        }
     }
 }

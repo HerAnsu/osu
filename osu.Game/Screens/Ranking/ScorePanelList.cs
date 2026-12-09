@@ -44,7 +44,19 @@ namespace osu.Game.Screens.Ranking
         /// </summary>
         public bool IsScrolledToEnd => flow.Count > 0 && AllPanelsVisible && scroll.ScrollableExtent > 0 && scroll.IsScrolledToEnd(scroll_endpoint_distance);
 
-        public bool AllPanelsVisible => flow.All(p => p.IsPresent);
+        public bool AllPanelsVisible
+        {
+            get
+            {
+                for (int i = 0; i < flow.Count; i++)
+                {
+                    if (!flow[i].IsPresent)
+                        return false;
+                }
+
+                return true;
+            }
+        }
 
         public bool IsEmpty => flow.Count == 0;
 
@@ -69,6 +81,7 @@ namespace osu.Game.Screens.Ranking
         private readonly Flow flow;
         private readonly Scroll scroll;
         private ScorePanel? expandedPanel;
+        private float lastHorizontalPadding = float.NaN;
 
         /// <summary>
         /// Creates a new <see cref="ScorePanelList"/>.
@@ -144,7 +157,7 @@ namespace osu.Game.Screens.Ranking
 
             var score = trackingContainer.Panel.Score;
 
-            flow.SetLayoutPosition(trackingContainer, score.TotalScore);
+            flow.SetScoreLayoutPosition(trackingContainer, score.TotalScore);
 
             trackingContainer.Show();
 
@@ -177,15 +190,32 @@ namespace osu.Game.Screens.Ranking
             if (score.OldValue != null && !score.OldValue.Equals(score.NewValue))
             {
                 // Contract the old panel.
-                foreach (var t in flow.Where(t => t.Panel.Score.Equals(score.OldValue)))
+                for (int i = 0; i < flow.Count; i++)
                 {
-                    t.Panel.State = PanelState.Contracted;
-                    t.Margin = new MarginPadding();
+                    var t = flow[i];
+                    if (t.Panel.Score.Equals(score.OldValue))
+                    {
+                        t.Panel.State = PanelState.Contracted;
+                        t.Margin = new MarginPadding();
+                    }
                 }
             }
 
             // Find the panel corresponding to the new score.
-            var expandedTrackingComponent = flow.SingleOrDefault(t => t.Panel.Score.Equals(score.NewValue));
+            ScorePanelTrackingContainer? expandedTrackingComponent = null;
+            if (score.NewValue != null)
+            {
+                for (int i = 0; i < flow.Count; i++)
+                {
+                    var t = flow[i];
+                    if (t.Panel.Score.Equals(score.NewValue))
+                    {
+                        expandedTrackingComponent = t;
+                        break;
+                    }
+                }
+            }
+
             expandedPanel = expandedTrackingComponent?.Panel;
 
             if (expandedPanel == null)
@@ -225,7 +255,11 @@ namespace osu.Game.Screens.Ranking
             else
                 offset -= ScorePanel.CONTRACTED_WIDTH / 2f;
 
-            flow.Padding = new MarginPadding { Horizontal = offset };
+            if (offset != lastHorizontalPadding)
+            {
+                lastHorizontalPadding = offset;
+                flow.Padding = new MarginPadding { Horizontal = offset };
+            }
         }
 
         private bool handleInput = true;
@@ -258,7 +292,17 @@ namespace osu.Game.Screens.Ranking
         /// </summary>
         /// <param name="score">The <see cref="ScoreInfo"/> to find the corresponding <see cref="ScorePanel"/> for.</param>
         /// <returns>The <see cref="ScorePanel"/>.</returns>
-        public ScorePanel GetPanelForScore(ScoreInfo score) => flow.Single(t => t.Panel.Score.Equals(score)).Panel;
+        public ScorePanel GetPanelForScore(ScoreInfo score)
+        {
+            for (int i = 0; i < flow.Count; i++)
+            {
+                var panel = flow[i].Panel;
+                if (panel.Score.Equals(score))
+                    return panel;
+            }
+
+            throw new InvalidOperationException("Score is not contained by the score panel list.");
+        }
 
         /// <summary>
         /// Detaches a <see cref="ScorePanel"/> from its <see cref="ScorePanelTrackingContainer"/>, allowing the panel to be moved elsewhere in the hierarchy.
@@ -267,7 +311,7 @@ namespace osu.Game.Screens.Ranking
         /// <exception cref="InvalidOperationException">If <paramref name="panel"/> is not a part of this <see cref="ScorePanelList"/>.</exception>
         public void Detach(ScorePanel panel)
         {
-            var container = flow.SingleOrDefault(t => t.Panel == panel);
+            var container = findContainer(panel);
             if (container == null)
                 throw new InvalidOperationException("Panel is not contained by the score panel list.");
 
@@ -281,11 +325,23 @@ namespace osu.Game.Screens.Ranking
         /// <exception cref="InvalidOperationException">If <paramref name="panel"/> is not a part of this <see cref="ScorePanelList"/>.</exception>
         public void Attach(ScorePanel panel)
         {
-            var container = flow.SingleOrDefault(t => t.Panel == panel);
+            var container = findContainer(panel);
             if (container == null)
                 throw new InvalidOperationException("Panel is not contained by the score panel list.");
 
             container.Attach();
+        }
+
+        private ScorePanelTrackingContainer? findContainer(ScorePanel panel)
+        {
+            for (int i = 0; i < flow.Count; i++)
+            {
+                var container = flow[i];
+                if (container.Panel == panel)
+                    return container;
+            }
+
+            return null;
         }
 
         protected override bool OnKeyDown(KeyDownEvent e)
@@ -319,17 +375,121 @@ namespace osu.Game.Screens.Ranking
 
         private partial class Flow : FillFlowContainer<ScorePanelTrackingContainer>
         {
-            public override IEnumerable<Drawable> FlowingChildren => applySorting(AliveInternalChildren);
+            private readonly List<ScorePanelTrackingContainer> sortedChildren = new List<ScorePanelTrackingContainer>();
+            private readonly List<ScorePanelTrackingContainer> aliveSortedChildren = new List<ScorePanelTrackingContainer>();
+            private bool sortedDirty = true;
 
-            public int GetPanelIndex(ScoreInfo score) => applySorting(Children).TakeWhile(s => !s.Panel.Score.Equals(score)).Count();
+            public override void Add(ScorePanelTrackingContainer drawable)
+            {
+                base.Add(drawable);
+                sortedDirty = true;
+            }
 
-            public ScoreInfo? GetPreviousScore(ScoreInfo score) => applySorting(Children).TakeWhile(s => !s.Panel.Score.Equals(score)).LastOrDefault()?.Panel.Score;
+            public override bool Remove(ScorePanelTrackingContainer drawable, bool disposeImmediately)
+            {
+                bool removed = base.Remove(drawable, disposeImmediately);
+                if (removed)
+                    sortedDirty = true;
+                return removed;
+            }
 
-            public ScoreInfo? GetNextScore(ScoreInfo score) => applySorting(Children).SkipWhile(s => !s.Panel.Score.Equals(score)).ElementAtOrDefault(1)?.Panel.Score;
+            public override void Clear(bool disposeChildren)
+            {
+                base.Clear(disposeChildren);
+                sortedDirty = true;
+            }
 
-            private IEnumerable<ScorePanelTrackingContainer> applySorting(IEnumerable<Drawable> drawables) => drawables.OfType<ScorePanelTrackingContainer>()
-                                                                                                                       .OrderByDescending(GetLayoutPosition)
-                                                                                                                       .ThenBy(s => s.Panel.Score.OnlineID);
+            public void SetScoreLayoutPosition(ScorePanelTrackingContainer drawable, float position)
+            {
+                SetLayoutPosition(drawable, position);
+                sortedDirty = true;
+            }
+
+            public override IEnumerable<Drawable> FlowingChildren
+            {
+                get
+                {
+                    var sorted = getSortedChildren();
+
+                    if (AliveInternalChildren.Count == sorted.Count)
+                        return sorted;
+
+                    aliveSortedChildren.Clear();
+                    for (int i = 0; i < sorted.Count; i++)
+                    {
+                        var child = sorted[i];
+                        if (child.IsAlive)
+                            aliveSortedChildren.Add(child);
+                    }
+
+                    return aliveSortedChildren;
+                }
+            }
+
+            public int GetPanelIndex(ScoreInfo score)
+            {
+                var sorted = getSortedChildren();
+
+                for (int i = 0; i < sorted.Count; i++)
+                {
+                    if (sorted[i].Panel.Score.Equals(score))
+                        return i;
+                }
+
+                return sorted.Count;
+            }
+
+            public ScoreInfo? GetPreviousScore(ScoreInfo score)
+            {
+                int index = GetPanelIndex(score);
+                return index > 0 && index <= sortedChildren.Count ? sortedChildren[index - 1].Panel.Score : null;
+            }
+
+            public ScoreInfo? GetNextScore(ScoreInfo score)
+            {
+                int index = GetPanelIndex(score);
+                return index + 1 < sortedChildren.Count ? sortedChildren[index + 1].Panel.Score : null;
+            }
+
+            private List<ScorePanelTrackingContainer> getSortedChildren()
+            {
+                if (!sortedDirty && sortedChildren.Count == Count)
+                    return sortedChildren;
+
+                sortedDirty = false;
+                sortedChildren.Clear();
+
+                for (int i = 0; i < Count; i++)
+                    sortedChildren.Add(this[i]);
+
+                // Stable insertion sort matching OrderByDescending(GetLayoutPosition).ThenBy(s => s.Panel.Score.OnlineID).
+                for (int i = 1; i < sortedChildren.Count; i++)
+                {
+                    var item = sortedChildren[i];
+                    float itemPos = GetLayoutPosition(item);
+                    long itemId = item.Panel.Score.OnlineID;
+                    int j = i - 1;
+
+                    while (j >= 0 && compare(sortedChildren[j], itemPos, itemId) > 0)
+                    {
+                        sortedChildren[j + 1] = sortedChildren[j];
+                        j--;
+                    }
+
+                    sortedChildren[j + 1] = item;
+                }
+
+                return sortedChildren;
+            }
+
+            private int compare(ScorePanelTrackingContainer existing, float itemPos, long itemId)
+            {
+                int posComparison = itemPos.CompareTo(GetLayoutPosition(existing));
+                if (posComparison != 0)
+                    return posComparison;
+
+                return existing.Panel.Score.OnlineID.CompareTo(itemId);
+            }
         }
 
         private partial class Scroll : OsuScrollContainer

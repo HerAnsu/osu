@@ -1,21 +1,29 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
-using System.Linq;
+using System;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Cursor;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Platform;
+using osu.Framework.Threading;
 using osu.Game.Graphics.Containers;
+using osu.Game.Graphics.Sprites;
 using osuTK;
 
 namespace osu.Game.Graphics.UserInterface
 {
     public partial class FPSCounterTooltip : CompositeDrawable, ITooltip
     {
-        private OsuTextFlowContainer textFlow = null!;
+        private GameThread[] threads = Array.Empty<GameThread>();
+        private OsuSpriteText[] threadValueTexts = Array.Empty<OsuSpriteText>();
+        private long[] lastFpsValues = Array.Empty<long>();
+        private long[] lastFrameTimeCentis = Array.Empty<long>();
+        private bool[] lastThrottling = Array.Empty<bool>();
+        private double[] lastMaxHz = Array.Empty<double>();
+        private string[] cachedMaxStrings = Array.Empty<string>();
 
         [Resolved]
         private GameHost gameHost { get; set; } = null!;
@@ -27,6 +35,42 @@ namespace osu.Game.Graphics.UserInterface
 
             CornerRadius = 15;
             Masking = true;
+
+            int threadCount = 0;
+            foreach (var _ in gameHost.Threads)
+                threadCount++;
+
+            threads = new GameThread[threadCount];
+            threadValueTexts = new OsuSpriteText[threadCount];
+            lastFpsValues = new long[threadCount];
+            lastFrameTimeCentis = new long[threadCount];
+            lastThrottling = new bool[threadCount];
+            lastMaxHz = new double[threadCount];
+            cachedMaxStrings = new string[threadCount];
+
+            string[] threadNames = new string[threadCount];
+            var valueFont = OsuFont.Default.With(fixedWidth: true, weight: FontWeight.Regular);
+
+            int index = 0;
+            foreach (var thread in gameHost.Threads)
+            {
+                threads[index] = thread;
+                threadNames[index] = thread.Name;
+                lastFpsValues[index] = long.MinValue;
+                lastFrameTimeCentis[index] = long.MinValue;
+                lastMaxHz[index] = double.NaN;
+                cachedMaxStrings[index] = string.Empty;
+
+                threadValueTexts[index] = new OsuSpriteText
+                {
+                    Anchor = Anchor.TopRight,
+                    Origin = Anchor.TopRight,
+                    Font = valueFont,
+                    Spacing = new Vector2(-1),
+                };
+
+                index++;
+            }
 
             InternalChildren = new Drawable[]
             {
@@ -44,45 +88,57 @@ namespace osu.Game.Graphics.UserInterface
                     AutoSizeAxes = Axes.Both,
                     TextAnchor = Anchor.TopRight,
                     Margin = new MarginPadding { Left = 5, Vertical = 10 },
-                    Text = string.Join('\n', gameHost.Threads.Select(t => t.Name)),
+                    Text = string.Join('\n', threadNames),
                     ParagraphSpacing = 0,
                 },
-                textFlow = new OsuTextFlowContainer(cp =>
+                new FillFlowContainer<OsuSpriteText>
                 {
-                    cp.Font = OsuFont.Default.With(fixedWidth: true, weight: FontWeight.Regular);
-                    cp.Spacing = new Vector2(-1);
-                })
-                {
+                    Direction = FillDirection.Vertical,
                     Width = 190,
                     Margin = new MarginPadding { Left = 35, Right = 10, Vertical = 10 },
                     AutoSizeAxes = Axes.Y,
-                    TextAnchor = Anchor.TopRight,
-                    ParagraphSpacing = 0,
+                    Children = threadValueTexts,
                 },
             };
         }
 
-        private int lastUpdate;
+        private int lastUpdate = int.MinValue;
 
         protected override void Update()
         {
-            int currentSecond = (int)(Clock.CurrentTime / 100);
+            int currentDecisecond = (int)(Clock.CurrentTime / 100);
 
-            if (currentSecond != lastUpdate)
+            if (currentDecisecond != lastUpdate)
             {
-                lastUpdate = currentSecond;
+                lastUpdate = currentDecisecond;
 
-                textFlow.Clear();
-
-                foreach (var thread in gameHost.Threads)
+                for (int i = 0; i < threads.Length; i++)
                 {
-                    var clock = thread.Clock;
+                    var clock = threads[i].Clock;
+                    double fps = clock.FramesPerSecond;
+                    double elapsed = clock.ElapsedFrameTime;
+                    bool throttling = clock.Throttling;
+                    double maxHz = clock.MaximumUpdateHz;
 
-                    string maximum = clock.Throttling
-                        ? $"/{(clock.MaximumUpdateHz > 0 && clock.MaximumUpdateHz < 10000 ? clock.MaximumUpdateHz.ToString("0") : "∞"),4}"
-                        : string.Empty;
+                    bool maxChanged = throttling != lastThrottling[i] || maxHz != lastMaxHz[i];
+                    if (maxChanged)
+                    {
+                        lastThrottling[i] = throttling;
+                        lastMaxHz[i] = maxHz;
+                        cachedMaxStrings[i] = throttling
+                            ? $"/{(maxHz > 0 && maxHz < 10000 ? maxHz.ToString("0") : "∞"),4}"
+                            : string.Empty;
+                    }
 
-                    textFlow.AddParagraph($"{clock.FramesPerSecond:0}{maximum} fps ({clock.ElapsedFrameTime:0.00} ms)");
+                    long fpsKey = fps >= 0 && fps <= 1_000_000_000 ? (long)Math.Round(fps, MidpointRounding.ToEven) : long.MinValue;
+                    long elapsedKey = elapsed >= 0 && elapsed <= 1_000_000_000 ? (long)Math.Round(elapsed * 100, MidpointRounding.ToEven) : long.MinValue;
+
+                    if (maxChanged || fpsKey != lastFpsValues[i] || elapsedKey != lastFrameTimeCentis[i] || fpsKey == long.MinValue || elapsedKey == long.MinValue)
+                    {
+                        lastFpsValues[i] = fpsKey;
+                        lastFrameTimeCentis[i] = elapsedKey;
+                        threadValueTexts[i].Text = $"{fps:0}{cachedMaxStrings[i]} fps ({elapsed:0.00} ms)";
+                    }
                 }
             }
         }

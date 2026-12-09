@@ -77,11 +77,24 @@ namespace osu.Game.Graphics.Backgrounds
             set => triangleScale.Value = value;
         }
 
+        private Axes clampAxes = Axes.Both;
+
         /// <summary>
         /// Controls on which <see cref="Axes"/> the portion of triangles that falls within this <see cref="Drawable"/>'s
         /// shape is drawn to the screen. Default is Axes.Both.
         /// </summary>
-        public Axes ClampAxes { get; set; } = Axes.Both;
+        public Axes ClampAxes
+        {
+            get => clampAxes;
+            set
+            {
+                if (clampAxes == value)
+                    return;
+
+                clampAxes = value;
+                Invalidate(Invalidation.DrawNode);
+            }
+        }
 
         /// <summary>
         /// Whether we should drop-off alpha values of triangles more quickly to improve
@@ -97,6 +110,7 @@ namespace osu.Game.Graphics.Backgrounds
 
         private readonly List<TriangleParticle> parts = new List<TriangleParticle>();
 
+        private float lastAdjustedAlpha = float.NaN;
         private Random stableRandom;
         private IShader shader;
         private Texture texture;
@@ -128,34 +142,59 @@ namespace osu.Game.Graphics.Backgrounds
         {
             base.Update();
 
-            float adjustedAlpha = HideAlphaDiscrepancies
-                // Cubically scale alpha to make it drop off more sharply.
-                ? MathF.Pow(DrawColourInfo.Colour.AverageColour.Linear.A, 3)
-                : 1;
+            if (parts.Count == 0)
+                return;
 
             float elapsedSeconds = (float)Time.Elapsed / 1000;
 
             if (elapsedSeconds == 0)
                 return;
 
+            float adjustedAlpha;
+            if (HideAlphaDiscrepancies)
+            {
+                // Cubically scale alpha to make it drop off more sharply.
+                float alpha = DrawColourInfo.Colour.AverageColour.Linear.A;
+                adjustedAlpha = alpha * alpha * alpha;
+            }
+            else
+            {
+                adjustedAlpha = 1;
+            }
+
+            float drawHeight = DrawHeight;
+            if (drawHeight <= 0)
+                return;
+
+            if (Velocity == 0 && adjustedAlpha == lastAdjustedAlpha)
+                return;
+
+            lastAdjustedAlpha = adjustedAlpha;
+
             // Since position is relative, the velocity needs to scale inversely with DrawHeight.
             // Since we will later multiply by the scale of individual triangles we normalize by
             // dividing by triangleScale.
-            float movedDistance = -elapsedSeconds * Velocity * base_velocity / (DrawHeight * TriangleScale);
+            float invDrawHeight = 1f / drawHeight;
+            float movedDistance = -elapsedSeconds * Velocity * base_velocity * invDrawHeight / TriangleScale;
+            float bottomFactor = triangle_size * equilateral_triangle_ratio * invDrawHeight;
+            bool createNew = CreateNewTriangles;
 
-            for (int i = parts.Count - 1; i >= 0; i--)
+            var span = CollectionsMarshal.AsSpan(parts);
+            int removeCount = 0;
+
+            for (int i = 0; i < span.Length; i++)
             {
-                TriangleParticle particle = parts[i];
+                ref var particle = ref span[i];
 
                 // Scale moved distance by the size of the triangle. Smaller triangles should move more slowly.
                 float newY = particle.Position.Y + Math.Max(0.5f, particle.Scale) * movedDistance;
-                float bottomY = newY + triangle_size * particle.Scale * equilateral_triangle_ratio / DrawHeight;
+                float bottomY = newY + particle.Scale * bottomFactor;
 
                 if (bottomY < 0)
                 {
-                    if (!CreateNewTriangles)
+                    if (!createNew)
                     {
-                        parts.RemoveAt(i);
+                        removeCount++;
                         continue;
                     }
 
@@ -167,8 +206,13 @@ namespace osu.Game.Graphics.Backgrounds
                 }
 
                 particle.Colour.A = adjustedAlpha;
-                parts[i] = particle;
+
+                if (removeCount > 0)
+                    span[i - removeCount] = particle;
             }
+
+            if (removeCount > 0)
+                parts.RemoveRange(parts.Count - removeCount, removeCount);
 
             Invalidate(Invalidation.DrawNode);
         }
@@ -204,6 +248,7 @@ namespace osu.Game.Graphics.Backgrounds
                 parts.Sort(Comparer<TriangleParticle>.Default);
             }
 
+            lastAdjustedAlpha = float.NaN;
             Invalidate(Invalidation.DrawNode);
         }
 
@@ -259,12 +304,12 @@ namespace osu.Game.Graphics.Backgrounds
 
         private void updateColours()
         {
-            for (int i = 0; i < parts.Count; i++)
-            {
-                TriangleParticle newParticle = parts[i];
-                newParticle.Colour = CreateTriangleShade(newParticle.ColourShade);
-                parts[i] = newParticle;
-            }
+            var span = CollectionsMarshal.AsSpan(parts);
+            for (int i = 0; i < span.Length; i++)
+                span[i].Colour = CreateTriangleShade(span[i].ColourShade);
+
+            lastAdjustedAlpha = float.NaN;
+            Invalidate(Invalidation.DrawNode);
         }
 
         private float nextRandom() => (float)(stableRandom?.NextDouble() ?? RNG.NextSingle());
@@ -304,6 +349,16 @@ namespace osu.Game.Graphics.Backgrounds
                 parts.AddRange(CollectionsMarshal.AsSpan(Source.parts));
             }
 
+            private static readonly RectangleF unit_rect = new RectangleF(0, 0, 1, 1);
+
+            private static readonly TriangleBorderData default_border_data = new TriangleBorderData
+            {
+                Thickness = fill,
+                // Due to triangles having various sizes we would need to set a different "TexelSize" value for each of them, which is insanely expensive, thus we should use one single value.
+                // TexelSize computed for an average triangle (size 100) will result in big triangles becoming blurry, so we may just use 0 for all of them.
+                TexelSize = 0
+            };
+
             private IUniformBuffer<TriangleBorderData> borderDataBuffer;
 
             protected override void Draw(IRenderer renderer)
@@ -314,83 +369,89 @@ namespace osu.Game.Graphics.Backgrounds
                     return;
 
                 borderDataBuffer ??= renderer.CreateUniformBuffer<TriangleBorderData>();
-                var newBorderData = new TriangleBorderData
-                {
-                    Thickness = fill,
-                    // Due to triangles having various sizes we would need to set a different "TexelSize" value for each of them, which is insanely expensive, thus we should use one single value.
-                    // TexelSize computed for an average triangle (size 100) will result in big triangles becoming blurry, so we may just use 0 for all of them.
-                    TexelSize = 0
-                };
-                if (!borderDataBuffer.Data.Equals(newBorderData))
-                    borderDataBuffer.Data = newBorderData;
+                if (!borderDataBuffer.Data.Equals(default_border_data))
+                    borderDataBuffer.Data = default_border_data;
 
                 shader.Bind();
                 shader.BindUniformBlock(@"m_BorderData", borderDataBuffer);
 
                 var matrix = DrawInfo.Matrix;
+                Vector2 origin = Vector2Extensions.Transform(Vector2.Zero, matrix);
+                Vector2 xBasis = Vector2Extensions.Transform(new Vector2(size.X, 0f), matrix) - origin;
+                Vector2 yBasis = Vector2Extensions.Transform(new Vector2(0f, size.Y), matrix) - origin;
+
                 var baseColour = DrawColourInfo.Colour;
+                float baseRelX = triangleSize.X / size.X;
+                float baseRelY = triangleSize.Y / size.Y;
+                float invBaseRelX = size.X / triangleSize.X;
+                float invBaseRelY = size.Y / triangleSize.Y;
+                bool clampX = (clampAxes & Axes.X) != 0;
+                bool clampY = (clampAxes & Axes.Y) != 0;
 
                 ReadOnlySpan<TriangleParticle> partsSpan = CollectionsMarshal.AsSpan(parts);
 
                 for (int i = 0; i < partsSpan.Length; i++)
                 {
                     ref readonly var particle = ref partsSpan[i];
-                    Vector2 relativeSize = Vector2.Divide(triangleSize * particle.Scale, size);
+                    float scale = particle.Scale;
+                    float relW = baseRelX * scale;
+                    float relH = baseRelY * scale;
 
-                    Vector2 topLeft = particle.Position - new Vector2(relativeSize.X * 0.5f, 0f);
+                    float tlX = particle.Position.X - relW * 0.5f;
+                    float tlY = particle.Position.Y;
 
-                    Quad triangleQuad = getClampedQuad(clampAxes, topLeft, relativeSize);
-                    if (triangleQuad.Width <= 0f || triangleQuad.Height <= 0f)
+                    float cx = tlX;
+                    float cw = relW;
+                    if (clampX)
+                    {
+                        cx = Math.Clamp(tlX, 0f, 1f);
+                        cw = Math.Clamp(tlX + relW, 0f, 1f) - cx;
+                        if (cw <= 0f)
+                            continue;
+                    }
+                    else if (cw <= 0f)
+                    {
                         continue;
+                    }
 
-                    float x0 = triangleQuad.TopLeft.X * size.X;
-                    float x1 = (triangleQuad.TopLeft.X + triangleQuad.Width) * size.X;
-                    float y0 = triangleQuad.TopLeft.Y * size.Y;
-                    float y1 = (triangleQuad.TopLeft.Y + triangleQuad.Height) * size.Y;
+                    float cy = tlY;
+                    float ch = relH;
+                    if (clampY)
+                    {
+                        cy = Math.Clamp(tlY, 0f, 1f);
+                        ch = Math.Clamp(tlY + relH, 0f, 1f) - cy;
+                        if (ch <= 0f)
+                            continue;
+                    }
+                    else if (ch <= 0f)
+                    {
+                        continue;
+                    }
 
-                    var drawQuad = new Quad(
-                        Vector2Extensions.Transform(new Vector2(x0, y0), matrix),
-                        Vector2Extensions.Transform(new Vector2(x1, y0), matrix),
-                        Vector2Extensions.Transform(new Vector2(x0, y1), matrix),
-                        Vector2Extensions.Transform(new Vector2(x1, y1), matrix)
-                    );
+                    Vector2 tl = origin + xBasis * cx + yBasis * cy;
+                    Vector2 dx = xBasis * cw;
+                    Vector2 dy = yBasis * ch;
+
+                    var drawQuad = new Quad(tl, tl + dx, tl + dy, tl + dx + dy);
 
                     ColourInfo colourInfo = baseColour;
                     colourInfo.ApplyChild(particle.Colour);
 
-                    float invRelX = 1f / relativeSize.X;
-                    float invRelY = 1f / relativeSize.Y;
+                    float invScale = 1f / scale;
+                    float invRelX = invBaseRelX * invScale;
+                    float invRelY = invBaseRelY * invScale;
 
                     RectangleF textureCoords = new RectangleF(
-                        (triangleQuad.TopLeft.X - topLeft.X) * invRelX,
-                        (triangleQuad.TopLeft.Y - topLeft.Y) * invRelY,
-                        triangleQuad.Width * invRelX,
-                        triangleQuad.Height * invRelY
+                        (cx - tlX) * invRelX,
+                        (cy - tlY) * invRelY,
+                        cw * invRelX,
+                        ch * invRelY
                     );
 
-                    renderer.DrawQuad(texture, drawQuad, colourInfo, new RectangleF(0, 0, 1, 1), textureCoords: textureCoords);
+                    renderer.DrawQuad(texture, drawQuad, colourInfo, unit_rect, textureCoords: textureCoords);
                 }
 
                 shader.Unbind();
-            }
-
-            private static Quad getClampedQuad(Axes clampAxes, Vector2 topLeft, Vector2 size)
-            {
-                Vector2 clampedTopLeft = topLeft;
-
-                if (clampAxes == Axes.X || clampAxes == Axes.Both)
-                {
-                    clampedTopLeft.X = Math.Clamp(topLeft.X, 0f, 1f);
-                    size.X = Math.Clamp(topLeft.X + size.X, 0f, 1f) - clampedTopLeft.X;
-                }
-
-                if (clampAxes == Axes.Y || clampAxes == Axes.Both)
-                {
-                    clampedTopLeft.Y = Math.Clamp(topLeft.Y, 0f, 1f);
-                    size.Y = Math.Clamp(topLeft.Y + size.Y, 0f, 1f) - clampedTopLeft.Y;
-                }
-
-                return new Quad(clampedTopLeft.X, clampedTopLeft.Y, size.X, size.Y);
             }
 
             protected override void Dispose(bool isDisposing)

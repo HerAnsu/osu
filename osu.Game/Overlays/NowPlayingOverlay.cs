@@ -303,11 +303,17 @@ namespace osu.Game.Overlays
             dragContainer.ScaleTo(0.9f, transition_length, Easing.OutQuint);
         }
 
+        private bool? lastPlayButtonIsPlaying;
+        private double lastProgressEndTime = double.NaN;
+        private double lastProgressCurrentTime = double.NaN;
+
         protected override void UpdateAfterChildren()
         {
             base.UpdateAfterChildren();
 
-            playlistContainer.Height = MathF.Min(Parent!.DrawHeight - margin * 3 - player_height, PlaylistOverlay.PLAYLIST_HEIGHT);
+            float targetPlaylistHeight = MathF.Min(Parent!.DrawHeight - margin * 3 - player_height, PlaylistOverlay.PLAYLIST_HEIGHT);
+            if (playlistContainer.Height != targetPlaylistHeight)
+                playlistContainer.Height = targetPlaylistHeight;
 
             float height = player_height;
 
@@ -318,7 +324,11 @@ namespace osu.Game.Overlays
                     height += margin;
             }
 
-            Height = dragContainer.Height = height;
+            if (dragContainer.Height != height)
+                dragContainer.Height = height;
+
+            if (Height != height)
+                Height = height;
         }
 
         protected override void Update()
@@ -335,19 +345,44 @@ namespace osu.Game.Overlays
 
             if (!progressBar.Seeking)
             {
+                double endTime;
+                double currentTime;
+                bool isPlaying;
+
                 if (!track.IsDummyDevice)
                 {
-                    progressBar.EndTime = track.Length;
-                    progressBar.CurrentTime = track.CurrentTime;
-
-                    playButton.Icon = track.IsRunning ? FontAwesome.Regular.PauseCircle : FontAwesome.Regular.PlayCircle;
+                    endTime = track.Length;
+                    currentTime = track.CurrentTime;
+                    isPlaying = track.IsRunning;
                 }
                 else
                 {
-                    progressBar.CurrentTime = 0;
-                    progressBar.EndTime = 1;
-                    playButton.Icon = FontAwesome.Regular.PlayCircle;
+                    endTime = 1;
+                    currentTime = 0;
+                    isPlaying = false;
                 }
+
+                if (endTime != lastProgressEndTime)
+                {
+                    lastProgressEndTime = endTime;
+                    progressBar.EndTime = endTime;
+                }
+
+                if (currentTime != lastProgressCurrentTime)
+                {
+                    lastProgressCurrentTime = currentTime;
+                    progressBar.CurrentTime = currentTime;
+                }
+
+                if (isPlaying != lastPlayButtonIsPlaying)
+                {
+                    lastPlayButtonIsPlaying = isPlaying;
+                    playButton.Icon = isPlaying ? FontAwesome.Regular.PauseCircle : FontAwesome.Regular.PlayCircle;
+                }
+            }
+            else
+            {
+                lastProgressCurrentTime = double.NaN;
             }
         }
 

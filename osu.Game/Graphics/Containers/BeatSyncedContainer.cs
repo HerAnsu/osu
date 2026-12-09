@@ -27,6 +27,22 @@ namespace osu.Game.Graphics.Containers
 
         private TimingControlPoint? lastTimingPoint { get; set; }
 
+        private ControlPointInfo? cachedControlPoints;
+        private int cachedControlPointsVersion;
+
+        private TimingControlPoint cachedTimingPoint = TimingControlPoint.DEFAULT;
+        private double cachedTimingValidFrom = double.PositiveInfinity;
+        private double cachedTimingValidUntil = double.NegativeInfinity;
+
+        private EffectControlPoint cachedEffectPoint = EffectControlPoint.DEFAULT;
+        private double cachedEffectValidFrom = double.PositiveInfinity;
+        private double cachedEffectValidUntil = double.NegativeInfinity;
+
+        private double cachedRawBeatLength = double.NaN;
+        private int cachedDivisor;
+        private double cachedMinimumBeatLength = double.NaN;
+        private double cachedBeatLength;
+
         protected bool IsKiaiTime { get; private set; }
 
         /// <summary>
@@ -95,7 +111,10 @@ namespace osu.Game.Graphics.Containers
 
         protected override void Update()
         {
-            IsBeatSyncedWithTrack = BeatSyncSource.Clock.IsRunning;
+            var beatSyncClock = BeatSyncSource.Clock;
+            var clock = Clock;
+
+            IsBeatSyncedWithTrack = beatSyncClock.IsRunning;
 
             double currentTrackTime;
 
@@ -107,40 +126,87 @@ namespace osu.Game.Graphics.Containers
                 // This means that the amount of early adjustment is adjusted in line with audio track rate changes.
                 // But other cases like the osu! logo at the main menu won't correctly have this rate information.
                 // We can adjust here to ensure the applied early activation always matches expectations.
-                if (Clock.Rate > 0)
-                    early *= BeatSyncSource.Clock.Rate / Clock.Rate;
+                if (clock.Rate > 0)
+                    early *= beatSyncClock.Rate / clock.Rate;
 
-                currentTrackTime = BeatSyncSource.Clock.CurrentTime + early;
+                currentTrackTime = beatSyncClock.CurrentTime + early;
 
-                TimingPoint = BeatSyncSource.ControlPoints?.TimingPointAt(currentTrackTime) ?? TimingControlPoint.DEFAULT;
-                EffectPoint = BeatSyncSource.ControlPoints?.EffectPointAt(currentTrackTime) ?? EffectControlPoint.DEFAULT;
+                var controlPoints = BeatSyncSource.ControlPoints;
+
+                if (controlPoints == null)
+                {
+                    TimingPoint = TimingControlPoint.DEFAULT;
+                    EffectPoint = EffectControlPoint.DEFAULT;
+                }
+                else
+                {
+                    int version = controlPoints.Version;
+
+                    if (!ReferenceEquals(controlPoints, cachedControlPoints) || version != cachedControlPointsVersion)
+                    {
+                        cachedControlPoints = controlPoints;
+                        cachedControlPointsVersion = version;
+                        cachedTimingValidFrom = double.PositiveInfinity;
+                        cachedTimingValidUntil = double.NegativeInfinity;
+                        cachedEffectValidFrom = double.PositiveInfinity;
+                        cachedEffectValidUntil = double.NegativeInfinity;
+                    }
+
+                    if (!(currentTrackTime >= cachedTimingValidFrom && currentTrackTime < cachedTimingValidUntil))
+                        cachedTimingPoint = controlPoints.TimingPointAt(currentTrackTime, out cachedTimingValidFrom, out cachedTimingValidUntil);
+
+                    if (!(currentTrackTime >= cachedEffectValidFrom && currentTrackTime < cachedEffectValidUntil))
+                        cachedEffectPoint = controlPoints.EffectPointAt(currentTrackTime, out cachedEffectValidFrom, out cachedEffectValidUntil);
+
+                    TimingPoint = cachedTimingPoint;
+                    EffectPoint = cachedEffectPoint;
+                }
             }
             else
             {
                 // this may be the case where the beat syncing clock has been paused.
                 // we still want to show an idle animation, so use this container's time instead.
-                currentTrackTime = Clock.CurrentTime + EarlyActivationMilliseconds;
+                currentTrackTime = clock.CurrentTime + EarlyActivationMilliseconds;
 
                 TimingPoint = TimingControlPoint.DEFAULT;
                 EffectPoint = EffectControlPoint.DEFAULT;
             }
 
-            double beatLength = TimingPoint.BeatLength / Divisor;
+            double rawBeatLength = TimingPoint.BeatLength;
+            int divisor = Divisor;
+            double minimumBeatLength = MinimumBeatLength;
 
-            while (beatLength < MinimumBeatLength)
-                beatLength *= 2;
+            if (rawBeatLength != cachedRawBeatLength || divisor != cachedDivisor || minimumBeatLength != cachedMinimumBeatLength)
+            {
+                double adjustedBeatLength = rawBeatLength / divisor;
 
-            int beatIndex = (int)((currentTrackTime - TimingPoint.Time) / beatLength) - (TimingPoint.OmitFirstBarLine ? 1 : 0);
+                while (adjustedBeatLength < minimumBeatLength)
+                    adjustedBeatLength *= 2;
+
+                cachedRawBeatLength = rawBeatLength;
+                cachedDivisor = divisor;
+                cachedMinimumBeatLength = minimumBeatLength;
+                cachedBeatLength = adjustedBeatLength;
+            }
+
+            double beatLength = cachedBeatLength;
+            double delta = currentTrackTime - TimingPoint.Time;
+            double rawBeats = delta / beatLength;
+
+            int beatIndex = (int)rawBeats - (TimingPoint.OmitFirstBarLine ? 1 : 0);
 
             // The beats before the start of the first control point are off by 1, this should do the trick
-            if (currentTrackTime < TimingPoint.Time)
+            if (delta < 0)
                 beatIndex--;
 
-            TimeUntilNextBeat = (TimingPoint.Time - currentTrackTime) % beatLength;
-            if (TimeUntilNextBeat <= 0)
-                TimeUntilNextBeat += beatLength;
+            double timeUntilNext = beatLength - (delta - Math.Floor(rawBeats) * beatLength);
+            if (timeUntilNext <= 0)
+                timeUntilNext += beatLength;
+            else if (timeUntilNext > beatLength)
+                timeUntilNext -= beatLength;
 
-            TimeSinceLastBeat = beatLength - TimeUntilNextBeat;
+            TimeUntilNextBeat = timeUntilNext;
+            TimeSinceLastBeat = beatLength - timeUntilNext;
 
             if (ReferenceEquals(TimingPoint, lastTimingPoint) && beatIndex == lastBeat)
                 return;

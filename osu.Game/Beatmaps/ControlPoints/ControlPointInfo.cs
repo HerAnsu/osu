@@ -48,7 +48,13 @@ namespace osu.Game.Beatmaps.ControlPoints
                 group.ItemRemoved -= groupItemRemovedHandler;
         }
 
-        private void raiseControlPointsChanged([CanBeNull] ControlPoint _ = null) => ControlPointsChanged?.Invoke();
+        internal int Version { get; private set; }
+
+        private void raiseControlPointsChanged([CanBeNull] ControlPoint _ = null)
+        {
+            Version++;
+            ControlPointsChanged?.Invoke();
+        }
 
         /// <summary>
         /// All control points grouped by time.
@@ -105,6 +111,18 @@ namespace osu.Game.Beatmaps.ControlPoints
         [NotNull]
         public EffectControlPoint EffectPointAt(double time) => BinarySearchWithFallback(effectPoints, time, EffectControlPoint.DEFAULT);
 
+        internal EffectControlPoint EffectPointAt(double time, out double validFrom, out double validUntil)
+        {
+            if (effectPoints.Count == 0)
+            {
+                validFrom = double.NegativeInfinity;
+                validUntil = double.PositiveInfinity;
+                return EffectControlPoint.DEFAULT;
+            }
+
+            return binarySearchWithRange(effectPoints, time, EffectControlPoint.DEFAULT, out validFrom, out validUntil);
+        }
+
         /// <summary>
         /// Finds the timing control point that is active at <paramref name="time"/>.
         /// </summary>
@@ -112,6 +130,73 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// <returns>The timing control point.</returns>
         [NotNull]
         public TimingControlPoint TimingPointAt(double time) => BinarySearchWithFallback(timingPoints, time, timingPoints.Count > 0 ? timingPoints[0] : TimingControlPoint.DEFAULT);
+
+        internal TimingControlPoint TimingPointAt(double time, out double validFrom, out double validUntil)
+        {
+            int count = timingPoints.Count;
+
+            if (count == 0)
+            {
+                validFrom = double.NegativeInfinity;
+                validUntil = double.PositiveInfinity;
+                return TimingControlPoint.DEFAULT;
+            }
+
+            if (count == 1)
+            {
+                validFrom = double.NegativeInfinity;
+                validUntil = double.PositiveInfinity;
+                return timingPoints[0];
+            }
+
+            return binarySearchWithRange(timingPoints, time, timingPoints[0], out validFrom, out validUntil);
+        }
+
+        private static T binarySearchWithRange<T>(SortedList<T> list, double time, T fallback, out double validFrom, out double validUntil)
+            where T : class, IControlPoint
+        {
+            int count = list.Count;
+
+            double firstTime = list[0].Time;
+            if (time < firstTime)
+            {
+                validFrom = double.NegativeInfinity;
+                validUntil = firstTime;
+                return fallback;
+            }
+
+            double lastTime = list[^1].Time;
+            if (time >= lastTime)
+            {
+                validFrom = lastTime;
+                validUntil = double.PositiveInfinity;
+                return list[^1];
+            }
+
+            if (count == 1)
+            {
+                validFrom = double.PositiveInfinity;
+                validUntil = double.NegativeInfinity;
+                return fallback;
+            }
+
+            int index = BinarySearch(list, time, EqualitySelection.Rightmost);
+
+            if (index < 0)
+                index = ~index - 1;
+
+            if ((uint)index < (uint)count)
+            {
+                var point = list[index];
+                validFrom = point.Time;
+                validUntil = index + 1 < count ? list[index + 1].Time : double.PositiveInfinity;
+                return point;
+            }
+
+            validFrom = double.PositiveInfinity;
+            validUntil = double.NegativeInfinity;
+            return fallback;
+        }
 
         /// <summary>
         /// Finds the first timing point that is active strictly after <paramref name="time"/>, or null if no such point exists.
@@ -179,6 +264,7 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// </summary>
         public virtual void Clear()
         {
+            Version++;
             groups.Clear();
             timingPoints.Clear();
             effectPoints.Clear();
@@ -258,6 +344,7 @@ namespace osu.Game.Beatmaps.ControlPoints
             detachGroupHandlers(group);
 
             groups.Remove(group);
+            Version++;
         }
 
         /// <summary>

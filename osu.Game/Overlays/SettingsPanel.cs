@@ -53,6 +53,8 @@ namespace osu.Game.Overlays
 
         protected SettingsSidebar Sidebar;
         private SidebarIconButton selectedSidebarButton;
+        private readonly Dictionary<SettingsSection, SidebarIconButton> sidebarButtonsBySection = new Dictionary<SettingsSection, SidebarIconButton>();
+        private float lastSidebarWidth = float.NaN;
 
         public SettingsSectionsContainer SectionsContainer { get; private set; }
 
@@ -177,7 +179,8 @@ namespace osu.Game.Overlays
             // this is done as there is still a brief stutter during load completion which is more visible if the transition is in progress.
             // the eventual goal would be to remove the need for this by splitting up load into smaller work pieces, or fixing the remaining
             // load complete overheads.
-            Scheduler.AddDelayed(loadSections, TRANSITION_LENGTH / 3);
+            if (sectionsLoadingTask == null)
+                Scheduler.AddDelayed(loadSections, TRANSITION_LENGTH / 3);
 
             Sidebar?.MoveToX(0, TRANSITION_LENGTH, Easing.OutQuint);
             this.FadeTo(1, TRANSITION_LENGTH / 2, Easing.OutQuint);
@@ -215,7 +218,12 @@ namespace osu.Game.Overlays
         {
             base.UpdateAfterChildren();
 
-            ContentContainer.Margin = new MarginPadding { Left = Sidebar?.DrawWidth ?? 0 };
+            float sidebarWidth = Sidebar?.DrawWidth ?? 0;
+            if (sidebarWidth != lastSidebarWidth)
+            {
+                lastSidebarWidth = sidebarWidth;
+                ContentContainer.Margin = new MarginPadding { Left = sidebarWidth };
+            }
         }
 
         private const double fade_in_duration = 500;
@@ -233,7 +241,12 @@ namespace osu.Game.Overlays
 
                 loading.Hide();
 
-                SearchTextBox.Current.BindValueChanged(term => SectionsContainer.SearchTerm = term.NewValue, true);
+                SearchTextBox.Current.BindValueChanged(term =>
+                {
+                    string newTerm = term.NewValue ?? string.Empty;
+                    if (!string.Equals(SectionsContainer.SearchTerm, newTerm, StringComparison.Ordinal))
+                        SectionsContainer.SearchTerm = newTerm;
+                }, true);
 
                 loadSidebarButtons();
             });
@@ -248,8 +261,11 @@ namespace osu.Game.Overlays
             {
                 float delay = 0;
 
+                sidebarButtonsBySection.Clear();
+
                 foreach (var button in buttons)
                 {
+                    sidebarButtonsBySection[button.Section] = button;
                     Sidebar.Add(button);
 
                     button.FadeOut()
@@ -261,11 +277,15 @@ namespace osu.Game.Overlays
 
                 SectionsContainer.SelectedSection.BindValueChanged(section =>
                 {
-                    selectedSidebarButton?.Selected = false;
+                    if (selectedSidebarButton != null)
+                        selectedSidebarButton.Selected = false;
 
-                    selectedSidebarButton = Sidebar.Children.OfType<SidebarIconButton>().FirstOrDefault(b => b.Section == section.NewValue);
+                    selectedSidebarButton = section.NewValue != null && sidebarButtonsBySection.TryGetValue(section.NewValue, out var matchedButton)
+                        ? matchedButton
+                        : null;
 
-                    selectedSidebarButton?.Selected = true;
+                    if (selectedSidebarButton != null)
+                        selectedSidebarButton.Selected = true;
                 }, true);
             });
         }
@@ -324,12 +344,19 @@ namespace osu.Game.Overlays
                 SearchContainer.FilterCompleted += InvalidateScrollPosition;
             }
 
+            private float lastHeaderBackgroundAlpha = float.NaN;
+
             protected override void UpdateAfterChildren()
             {
                 base.UpdateAfterChildren();
 
                 // no null check because the usage of this class is strict
-                HeaderBackground!.Alpha = -ExpandableHeader!.Y / ExpandableHeader.LayoutSize.Y;
+                float targetAlpha = -ExpandableHeader!.Y / ExpandableHeader.LayoutSize.Y;
+                if (targetAlpha != lastHeaderBackgroundAlpha)
+                {
+                    lastHeaderBackgroundAlpha = targetAlpha;
+                    HeaderBackground!.Alpha = targetAlpha;
+                }
             }
         }
     }

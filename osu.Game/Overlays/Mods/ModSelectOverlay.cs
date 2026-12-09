@@ -15,6 +15,7 @@ using osu.Framework.Graphics.Cursor;
 using osu.Framework.Input;
 using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
+using osu.Framework.Layout;
 using osu.Framework.Localisation;
 using osu.Framework.Utils;
 using osu.Game.Audio;
@@ -243,8 +244,8 @@ namespace osu.Game.Overlays.Mods
 
             SearchTextBox.Current.BindValueChanged(query =>
             {
-                foreach (var column in columnFlow.Columns)
-                    column.SearchTerm = query.NewValue;
+                for (int i = 0; i < columnFlow.Count; i++)
+                    columnFlow[i].Column.SearchTerm = query.NewValue;
 
                 if (SearchTextBox.HasFocus)
                     preselectMod();
@@ -261,22 +262,59 @@ namespace osu.Game.Overlays.Mods
 
         private void preselectMod()
         {
-            var visibleMods = columnFlow.Columns.OfType<ModColumn>().Where(c => c.IsPresent).SelectMany(c => c.AvailableMods.Where(m => m.Visible));
+            ModState? exactMatch = null;
+            ModState? firstVisible = null;
+            string searchTerm = SearchTerm;
+
+            for (int i = 0; i < columnFlow.Count; i++)
+            {
+                if (columnFlow[i].Column is not ModColumn modColumn || !modColumn.IsPresent)
+                    continue;
+
+                var mods = modColumn.AvailableMods;
+
+                for (int j = 0; j < mods.Count; j++)
+                {
+                    var modState = mods[j];
+                    if (!modState.Visible)
+                        continue;
+
+                    firstVisible ??= modState;
+
+                    if (exactMatch == null
+                        && (modState.Mod.Acronym.Equals(searchTerm, StringComparison.OrdinalIgnoreCase)
+                            || modState.Mod.Name.Equals(searchTerm, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        exactMatch = modState;
+                        break;
+                    }
+                }
+
+                if (exactMatch != null)
+                    break;
+            }
 
             // Search for an exact acronym or name match, or otherwise default to the first visible mod.
-            ModState? matchingMod =
-                visibleMods.FirstOrDefault(m => m.Mod.Acronym.Equals(SearchTerm, StringComparison.OrdinalIgnoreCase) || m.Mod.Name.Equals(SearchTerm, StringComparison.OrdinalIgnoreCase))
-                ?? visibleMods.FirstOrDefault();
-            var preselectedMod = matchingMod;
+            var preselectedMod = exactMatch ?? firstVisible;
+            bool hasSearchText = SearchTextBox.Current.Value.Length > 0;
 
-            foreach (var mod in AllAvailableMods)
-                mod.Preselected.Value = mod == preselectedMod && SearchTextBox.Current.Value.Length > 0;
+            foreach (var mods in AvailableMods.Value.Values)
+            {
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    var mod = mods[i];
+                    mod.Preselected.Value = mod == preselectedMod && hasSearchText;
+                }
+            }
         }
 
         private void clearPreselection()
         {
-            foreach (var mod in AllAvailableMods)
-                mod.Preselected.Value = false;
+            foreach (var mods in AvailableMods.Value.Values)
+            {
+                for (int i = 0; i < mods.Count; i++)
+                    mods[i].Preselected.Value = false;
+            }
         }
 
         public new ModSelectFooterContent? DisplayedFooterContent => base.DisplayedFooterContent as ModSelectFooterContent;
@@ -291,12 +329,26 @@ namespace osu.Game.Overlays.Mods
         private static readonly LocalisableString input_search_placeholder = Resources.Localisation.Web.CommonStrings.InputSearch;
         private static readonly LocalisableString tab_to_search_placeholder = ModSelectOverlayStrings.TabToSearch;
 
+        private bool? lastSearchBoxHasFocus;
+        private bool? lastFooterStackedVertically;
+
         protected override void Update()
         {
             base.Update();
 
-            SearchTextBox.PlaceholderText = SearchTextBox.HasFocus ? input_search_placeholder : tab_to_search_placeholder;
-            aboveColumnsContent.Padding = aboveColumnsContent.Padding with { Bottom = DisplayedFooterContent?.DisplaysStackedVertically == true ? 75f : 15f };
+            bool searchBoxHasFocus = SearchTextBox.HasFocus;
+            if (searchBoxHasFocus != lastSearchBoxHasFocus)
+            {
+                lastSearchBoxHasFocus = searchBoxHasFocus;
+                SearchTextBox.PlaceholderText = searchBoxHasFocus ? input_search_placeholder : tab_to_search_placeholder;
+            }
+
+            bool footerStackedVertically = DisplayedFooterContent?.DisplaysStackedVertically == true;
+            if (footerStackedVertically != lastFooterStackedVertically)
+            {
+                lastFooterStackedVertically = footerStackedVertically;
+                aboveColumnsContent.Padding = aboveColumnsContent.Padding with { Bottom = footerStackedVertically ? 75f : 15f };
+            }
         }
 
         /// <summary>
@@ -304,8 +356,11 @@ namespace osu.Game.Overlays.Mods
         /// </summary>
         public void SelectAll()
         {
-            foreach (var column in columnFlow.Columns.OfType<ModColumn>())
-                column.SelectAll();
+            for (int i = 0; i < columnFlow.Count; i++)
+            {
+                if (columnFlow[i].Column is ModColumn column)
+                    column.SelectAll();
+            }
         }
 
         /// <summary>
@@ -313,8 +368,11 @@ namespace osu.Game.Overlays.Mods
         /// </summary>
         public void DeselectAll()
         {
-            foreach (var column in columnFlow.Columns.OfType<ModColumn>())
-                column.DeselectAll();
+            for (int i = 0; i < columnFlow.Count; i++)
+            {
+                if (columnFlow[i].Column is ModColumn column)
+                    column.DeselectAll();
+            }
         }
 
         private IEnumerable<ColumnDimContainer> createColumns()
@@ -373,8 +431,14 @@ namespace osu.Game.Overlays.Mods
 
         private void filterMods()
         {
-            foreach (var modState in AllAvailableMods)
-                modState.ValidForSelection.Value = modState.Mod.Type != ModType.System && modState.Mod.HasImplementation && IsValidMod.Invoke(modState.Mod);
+            foreach (var mods in AvailableMods.Value.Values)
+            {
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    var modState = mods[i];
+                    modState.ValidForSelection.Value = modState.Mod.Type != ModType.System && modState.Mod.HasImplementation && IsValidMod.Invoke(modState.Mod);
+                }
+            }
         }
 
         private void updateCustomisation()
@@ -385,11 +449,17 @@ namespace osu.Game.Overlays.Mods
             bool anyCustomisableModActive = false;
             bool anyModPendingConfiguration = false;
 
-            foreach (var modState in AllAvailableMods)
+            foreach (var mods in AvailableMods.Value.Values)
             {
-                anyCustomisableModActive |= modState.Active.Value && modState.Mod.GetSettingsSourceProperties().Any();
-                anyModPendingConfiguration |= modState.PendingConfiguration;
-                modState.PendingConfiguration = false;
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    var modState = mods[i];
+                    if (!anyCustomisableModActive && modState.Active.Value && modState.Mod.GetSettingsSourceProperties().Any())
+                        anyCustomisableModActive = true;
+
+                    anyModPendingConfiguration |= modState.PendingConfiguration;
+                    modState.PendingConfiguration = false;
+                }
             }
 
             if (anyCustomisableModActive)
@@ -436,22 +506,37 @@ namespace osu.Game.Overlays.Mods
 
             externalSelectionUpdateInProgress = true;
 
-            var newSelection = new List<Mod>();
+            var selectedMods = SelectedMods.Value;
+            var newSelection = new List<Mod>(selectedMods.Count);
 
-            foreach (var modState in AllAvailableMods)
+            foreach (var mods in AvailableMods.Value.Values)
             {
-                var matchingSelectedMod = SelectedMods.Value.SingleOrDefault(selected => selected.GetType() == modState.Mod.GetType());
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    var modState = mods[i];
+                    var modType = modState.Mod.GetType();
+                    Mod? matchingSelectedMod = null;
 
-                if (matchingSelectedMod != null)
-                {
-                    modState.Mod.CopyFrom(matchingSelectedMod);
-                    modState.Active.Value = true;
-                    newSelection.Add(modState.Mod);
-                }
-                else
-                {
-                    modState.Mod.ResetSettingsToDefaults();
-                    modState.Active.Value = false;
+                    for (int j = 0; j < selectedMods.Count; j++)
+                    {
+                        if (selectedMods[j].GetType() == modType)
+                        {
+                            matchingSelectedMod = selectedMods[j];
+                            break;
+                        }
+                    }
+
+                    if (matchingSelectedMod != null)
+                    {
+                        modState.Mod.CopyFrom(matchingSelectedMod);
+                        modState.Active.Value = true;
+                        newSelection.Add(modState.Mod);
+                    }
+                    else
+                    {
+                        modState.Mod.ResetSettingsToDefaults();
+                        modState.Active.Value = false;
+                    }
                 }
             }
 
@@ -465,9 +550,17 @@ namespace osu.Game.Overlays.Mods
             if (externalSelectionUpdateInProgress)
                 return;
 
-            var candidateSelection = AllAvailableMods.Where(modState => modState.Active.Value)
-                                                     .Select(modState => modState.Mod)
-                                                     .ToArray();
+            var candidateSelection = new List<Mod>();
+
+            foreach (var mods in AvailableMods.Value.Values)
+            {
+                for (int i = 0; i < mods.Count; i++)
+                {
+                    var modState = mods[i];
+                    if (modState.Active.Value)
+                        candidateSelection.Add(modState.Mod);
+                }
+            }
 
             SelectedMods.Value = ComputeNewModsFromSelection(SelectedMods.Value, candidateSelection);
         }
@@ -492,7 +585,7 @@ namespace osu.Game.Overlays.Mods
             {
                 var column = columnFlow[i].Column;
 
-                bool allFiltered = column is ModColumn modColumn && modColumn.AvailableMods.All(modState => !modState.Visible);
+                bool allFiltered = column is ModColumn modColumn && areAllModsFiltered(modColumn.AvailableMods);
 
                 double delay = allFiltered ? 0 : nonFilteredColumnCount * 30;
                 double duration = allFiltered ? 0 : fade_in_duration;
@@ -556,7 +649,7 @@ namespace osu.Game.Overlays.Mods
 
                 if (column is ModColumn modColumn)
                 {
-                    allFiltered = modColumn.AvailableMods.All(modState => !modState.Visible);
+                    allFiltered = areAllModsFiltered(modColumn.AvailableMods);
                     modColumn.FlushPendingSelections();
                 }
 
@@ -574,6 +667,17 @@ namespace osu.Game.Overlays.Mods
             }
 
             customisationPanel.ExpandedState.Value = ModCustomisationPanel.ModCustomisationPanelState.Collapsed;
+        }
+
+        private static bool areAllModsFiltered(IReadOnlyList<ModState> mods)
+        {
+            for (int i = 0; i < mods.Count; i++)
+            {
+                if (mods[i].Visible)
+                    return false;
+            }
+
+            return true;
         }
 
         #endregion
@@ -705,14 +809,69 @@ namespace osu.Game.Overlays.Mods
         {
             public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => true;
 
+            private bool geometryDirty = true;
+            private double lastCurrent = double.NaN;
+            private double lastTarget = double.NaN;
+            private double lastScrollableExtent = double.NaN;
+            private float lastDrawWidth = float.NaN;
+            private float lastDrawHeight = float.NaN;
+            private Vector2 lastChildDrawSize = new Vector2(float.NaN);
+            private (Vector2 Position, Vector2 Size)[] lastColumnBounds = Array.Empty<(Vector2, Vector2)>();
+
             public ColumnScrollContainer()
                 : base(Direction.Horizontal)
             {
             }
 
+            protected override bool OnInvalidate(Invalidation invalidation, InvalidationSource source)
+            {
+                if ((invalidation & (Invalidation.DrawInfo | Invalidation.DrawSize)) != 0)
+                    geometryDirty = true;
+
+                return base.OnInvalidate(invalidation, source);
+            }
+
             protected override void Update()
             {
                 base.Update();
+
+                int columnCount = Child.Count;
+                bool boundsChanged = geometryDirty
+                                     || Current != lastCurrent
+                                     || Target != lastTarget
+                                     || ScrollableExtent != lastScrollableExtent
+                                     || DrawWidth != lastDrawWidth
+                                     || DrawHeight != lastDrawHeight
+                                     || Child.DrawSize != lastChildDrawSize
+                                     || lastColumnBounds.Length != columnCount;
+
+                if (!boundsChanged)
+                {
+                    for (int i = 0; i < columnCount; i++)
+                    {
+                        var col = Child[i];
+                        var prev = lastColumnBounds[i];
+                        if (col.DrawPosition != prev.Position || col.DrawSize != prev.Size)
+                        {
+                            boundsChanged = true;
+                            break;
+                        }
+                    }
+
+                    if (!boundsChanged)
+                        return;
+                }
+
+                geometryDirty = false;
+                lastCurrent = Current;
+                lastTarget = Target;
+                lastScrollableExtent = ScrollableExtent;
+                lastDrawWidth = DrawWidth;
+                lastDrawHeight = DrawHeight;
+                lastChildDrawSize = Child.DrawSize;
+
+                if (lastColumnBounds.Length != columnCount)
+                    lastColumnBounds = new (Vector2, Vector2)[columnCount];
 
                 // the bounds below represent the horizontal range of scroll items to be considered fully visible/active, in the scroll's internal coordinate space.
                 // note that clamping is applied to the left scroll bound to ensure scrolling past extents does not change the set of active columns.
@@ -724,8 +883,11 @@ namespace osu.Game.Overlays.Mods
                 double leftMovementBound = Math.Min(Current, Target);
                 double rightMovementBound = Math.Max(Current, Target) + DrawWidth;
 
-                foreach (var column in Child)
+                for (int i = 0; i < columnCount; i++)
                 {
+                    var column = Child[i];
+                    lastColumnBounds[i] = (column.DrawPosition, column.DrawSize);
+
                     // DrawWidth/DrawPosition do not include shear effects, and we want to know the full extents of the columns post-shear,
                     // so we have to manually compensate.
                     var topLeft = column.ToSpaceOfOtherDrawable(Vector2.Zero, ScrollContent);

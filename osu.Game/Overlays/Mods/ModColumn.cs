@@ -30,6 +30,7 @@ namespace osu.Game.Overlays.Mods
         public readonly ModType ModType;
 
         private IReadOnlyList<ModState> availableMods = Array.Empty<ModState>();
+        private Action<ValueChangedEvent<bool>>? onModStateChanged;
 
         /// <summary>
         /// Sets the list of mods to show in this column.
@@ -41,13 +42,27 @@ namespace osu.Game.Overlays.Mods
             {
                 Debug.Assert(value.All(mod => mod.Mod.Type == ModType));
 
+                if (onModStateChanged != null)
+                {
+                    for (int i = 0; i < availableMods.Count; i++)
+                    {
+                        var mod = availableMods[i];
+                        mod.Active.ValueChanged -= onModStateChanged;
+                        mod.MatchingTextFilter.ValueChanged -= onModStateChanged;
+                        mod.ValidForSelection.ValueChanged -= onModStateChanged;
+                    }
+                }
+
                 availableMods = value;
 
-                foreach (var mod in availableMods)
+                onModStateChanged ??= _ => Scheduler.AddOnce(updateState);
+
+                for (int i = 0; i < availableMods.Count; i++)
                 {
-                    mod.Active.BindValueChanged(_ => updateState());
-                    mod.MatchingTextFilter.BindValueChanged(_ => updateState());
-                    mod.ValidForSelection.BindValueChanged(_ => updateState());
+                    var mod = availableMods[i];
+                    mod.Active.ValueChanged += onModStateChanged;
+                    mod.MatchingTextFilter.ValueChanged += onModStateChanged;
+                    mod.ValidForSelection.ValueChanged += onModStateChanged;
                 }
 
                 updateState();
@@ -164,17 +179,33 @@ namespace osu.Game.Overlays.Mods
 
         private void updateState()
         {
-            Alpha = availableMods.All(mod => !mod.Visible) ? 0 : 1;
+            bool anyVisible = false;
+            bool allVisibleActive = true;
+
+            for (int i = 0; i < availableMods.Count; i++)
+            {
+                var mod = availableMods[i];
+                if (!mod.Visible)
+                    continue;
+
+                anyVisible = true;
+
+                if (!mod.Active.Value)
+                    allVisibleActive = false;
+            }
+
+            float targetAlpha = anyVisible ? 1 : 0;
+            if (Alpha != targetAlpha)
+                Alpha = targetAlpha;
 
             if (toggleAllCheckbox != null && !SelectionAnimationRunning)
             {
-                bool anyPanelsVisible = availableMods.Any(panel => panel.Visible);
+                if (toggleAllCheckbox.Alpha != targetAlpha)
+                    toggleAllCheckbox.Alpha = targetAlpha;
 
-                toggleAllCheckbox.Alpha = anyPanelsVisible ? 1 : 0;
-
-                // checking `anyPanelsVisible` is important since `.All()` returns `true` for empty enumerables.
-                if (anyPanelsVisible)
-                    toggleAllCheckbox.Current.Value = availableMods.Where(panel => panel.Visible).All(panel => panel.Active.Value);
+                // checking `anyVisible` is important since `.All()` returns `true` for empty enumerables.
+                if (anyVisible && toggleAllCheckbox.Current.Value != allVisibleActive)
+                    toggleAllCheckbox.Current.Value = allVisibleActive;
             }
         }
 
@@ -202,22 +233,20 @@ namespace osu.Game.Overlays.Mods
                 Invalidate(Invalidation.Presence);
             wasPresent = IsPresent;
 
-            if (selectionDelay == initial_multiple_selection_delay || Time.Current - lastSelection >= selectionDelay)
+            if (pendingSelectionOperations.Count == 0)
             {
-                if (pendingSelectionOperations.TryDequeue(out var dequeuedAction))
-                {
-                    dequeuedAction();
+                // reset the selection delay after all animations have been completed.
+                // this will cause the next action to be immediately performed.
+                selectionDelay = initial_multiple_selection_delay;
+            }
+            else if (selectionDelay == initial_multiple_selection_delay || Time.Current - lastSelection >= selectionDelay)
+            {
+                var dequeuedAction = pendingSelectionOperations.Dequeue();
+                dequeuedAction();
 
-                    // each time we play an animation, we decrease the time until the next animation (to ramp the visual and audible elements).
-                    selectionDelay = Math.Max(ModSelectPanel.SAMPLE_PLAYBACK_DELAY, selectionDelay * 0.8f);
-                    lastSelection = Time.Current;
-                }
-                else
-                {
-                    // reset the selection delay after all animations have been completed.
-                    // this will cause the next action to be immediately performed.
-                    selectionDelay = initial_multiple_selection_delay;
-                }
+                // each time we play an animation, we decrease the time until the next animation (to ramp the visual and audible elements).
+                selectionDelay = Math.Max(ModSelectPanel.SAMPLE_PLAYBACK_DELAY, selectionDelay * 0.8f);
+                lastSelection = Time.Current;
             }
         }
 
@@ -228,8 +257,12 @@ namespace osu.Game.Overlays.Mods
         {
             pendingSelectionOperations.Clear();
 
-            foreach (var button in availableMods.Where(b => !b.Active.Value && b.Visible))
-                pendingSelectionOperations.Enqueue(() => button.Active.Value = true);
+            for (int i = 0; i < availableMods.Count; i++)
+            {
+                var button = availableMods[i];
+                if (!button.Active.Value && button.Visible)
+                    pendingSelectionOperations.Enqueue(() => button.Active.Value = true);
+            }
         }
 
         /// <summary>
@@ -239,8 +272,12 @@ namespace osu.Game.Overlays.Mods
         {
             pendingSelectionOperations.Clear();
 
-            foreach (var button in availableMods.Where(b => b.Active.Value))
+            for (int i = 0; i < availableMods.Count; i++)
             {
+                var button = availableMods[i];
+                if (!button.Active.Value)
+                    continue;
+
                 if (!button.Visible)
                     button.Active.Value = false;
                 else

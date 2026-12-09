@@ -38,6 +38,7 @@ namespace osu.Game.Overlays.Toolbar
         }
 
         private bool use24HourDisplay;
+        private long lastRuntimeSeconds = long.MinValue;
 
         public bool Use24HourDisplay
         {
@@ -50,7 +51,8 @@ namespace osu.Game.Overlays.Toolbar
                 use24HourDisplay = value;
 
                 updateMetrics();
-                UpdateDisplay(DateTimeOffset.Now); //Update realTime.Text immediately instead of waiting until next second
+                if (realTime != null)
+                    updateRealTime(DateTimeOffset.Now); //Update realTime.Text immediately instead of waiting until next second
             }
         }
 
@@ -94,13 +96,33 @@ namespace osu.Game.Overlays.Toolbar
 
         protected override void UpdateDisplay(DateTimeOffset now)
         {
+            updateRealTime(now);
+
+            if (showRuntime)
+                updateRuntime();
+        }
+
+        private void updateRealTime(DateTimeOffset now)
+        {
             realTime.Text = now.ToLocalisableString(use24HourDisplay ? @"HH:mm:ss" : @"h:mm:ss tt");
-            gameTime.Text = $"{new TimeSpan(TimeSpan.TicksPerSecond * (int)(Clock.CurrentTime / 1000)):c}";
+        }
+
+        private void updateRuntime()
+        {
+            long runtimeSeconds = (long)(Clock.CurrentTime / 1000);
+            if (runtimeSeconds == lastRuntimeSeconds)
+                return;
+
+            lastRuntimeSeconds = runtimeSeconds;
+            gameTime.Text = $"{new TimeSpan(TimeSpan.TicksPerSecond * runtimeSeconds):c}";
         }
 
         private void updateMetrics()
         {
             runningText.FadeTo(showRuntime ? 1 : 0);
+
+            if (showRuntime && gameTime != null && Clock != null)
+                updateRuntime();
         }
     }
 }
