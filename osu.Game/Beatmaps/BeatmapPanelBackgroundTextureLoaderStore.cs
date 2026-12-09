@@ -59,7 +59,8 @@ namespace osu.Game.Beatmaps
             if (textureUpload == null)
                 return null!;
 
-            return await Task.Run(() => limitTextureUploadSize(textureUpload), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return limitTextureUploadSize(textureUpload);
         }
 
         private TextureUpload limitTextureUploadSize(TextureUpload textureUpload)
@@ -79,35 +80,46 @@ namespace osu.Game.Beatmaps
             if (!needsVerticalCrop && !needsDownscale)
                 return textureUpload;
 
-            int cropY = needsVerticalCrop ? (height - usableHeight) / 2 : 0;
-            var croppedData = textureUpload.Data.Slice(cropY * width, usableHeight * width);
-
-            if (!needsDownscale)
+            try
             {
-                var croppedImage = Image.LoadPixelData(croppedData, width, usableHeight);
-                textureUpload.Dispose();
-                return new TextureUpload(croppedImage);
+                int cropY = needsVerticalCrop ? (height - usableHeight) / 2 : 0;
+                var croppedData = textureUpload.Data.Slice(cropY * width, usableHeight * width);
+
+                if (!needsDownscale)
+                {
+                    var croppedImage = new Image<Rgba32>(width, usableHeight);
+                    if (croppedImage.DangerousTryGetSinglePixelMemory(out var cropDest))
+                    {
+                        croppedData.CopyTo(cropDest.Span);
+                        return new TextureUpload(croppedImage);
+                    }
+
+                    croppedImage.Dispose();
+                    return new TextureUpload(Image.LoadPixelData(croppedData, width, usableHeight));
+                }
+
+                int targetHeight = Math.Max(1, (int)Math.Round(usableHeight * ((double)max_panel_width / width)));
+                var downscaledImage = new Image<Rgba32>(max_panel_width, targetHeight);
+
+                if (downscaledImage.DangerousTryGetSinglePixelMemory(out var destMemory))
+                {
+                    DownsampleToSpan(croppedData, width, usableHeight, destMemory.Span, max_panel_width, targetHeight);
+                    return new TextureUpload(downscaledImage);
+                }
+
+                // Fallback if ImageSharp allocated discontiguous rows.
+                downscaledImage.Dispose();
+                var fallbackImage = Image.LoadPixelData(croppedData, width, usableHeight);
+                fallbackImage.Mutate(ctx => ctx.Resize(max_panel_width, targetHeight, KnownResamplers.Triangle));
+                return new TextureUpload(fallbackImage);
             }
-
-            int targetHeight = Math.Max(1, (int)Math.Round(usableHeight * ((double)max_panel_width / width)));
-            var downscaledImage = new Image<Rgba32>(max_panel_width, targetHeight);
-
-            if (downscaledImage.DangerousTryGetSinglePixelMemory(out var destMemory))
+            finally
             {
-                downsampleToSpan(croppedData, width, usableHeight, destMemory.Span, max_panel_width, targetHeight);
                 textureUpload.Dispose();
-                return new TextureUpload(downscaledImage);
             }
-
-            // Fallback if ImageSharp allocated discontiguous rows.
-            downscaledImage.Dispose();
-            var fallbackImage = Image.LoadPixelData(croppedData, width, usableHeight);
-            textureUpload.Dispose();
-            fallbackImage.Mutate(ctx => ctx.Resize(max_panel_width, targetHeight, KnownResamplers.Triangle));
-            return new TextureUpload(fallbackImage);
         }
 
-        private static void downsampleToSpan(ReadOnlySpan<Rgba32> src, int srcWidth, int srcHeight, Span<Rgba32> dst, int dstWidth, int dstHeight)
+        internal static void DownsampleToSpan(ReadOnlySpan<Rgba32> src, int srcWidth, int srcHeight, Span<Rgba32> dst, int dstWidth, int dstHeight)
         {
             // Fixed-point 16.8 pixel center mapping: maps dst pixel center (x + 0.5) to src coordinate.
             long scaleX = ((long)srcWidth << 8) / dstWidth;

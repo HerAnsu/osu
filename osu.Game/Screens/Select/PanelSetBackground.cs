@@ -15,6 +15,7 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Graphics.Textures;
 using osu.Game.Beatmaps;
+using osu.Game.Graphics.Textures;
 using osu.Game.Overlays;
 using osuTK;
 using osuTK.Graphics;
@@ -68,8 +69,10 @@ namespace osu.Game.Screens.Select
 
                     if (sprite != null)
                     {
+                        var oldTexture = sprite.Texture;
                         sprite.Texture = null;
                         sprite.Alpha = 0;
+                        RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
                     }
 
                     return;
@@ -104,8 +107,10 @@ namespace osu.Game.Screens.Select
 
                 if (sprite != null)
                 {
+                    var oldTexture = sprite.Texture;
                     sprite.Texture = null;
                     sprite.Alpha = 0;
+                    RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
                 }
 
                 loadContentIfRequired();
@@ -224,9 +229,15 @@ namespace osu.Game.Screens.Select
         private void applyTexture(Texture texture, bool isCacheHit)
         {
             if (sprite == null)
+            {
+                RetainingLargeTextureStore.DisposeIfRefCounted(texture);
                 return;
+            }
 
+            var oldTexture = sprite.Texture;
             sprite.Texture = texture;
+            if (!ReferenceEquals(oldTexture, texture))
+                RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
 
             if (isSpriteOnScreen())
                 sprite.FadeInFromZero(isCacheHit ? 100 : 220, Easing.OutQuint);
@@ -363,6 +374,13 @@ namespace osu.Game.Screens.Select
         {
             base.Dispose(isDisposing);
             cancelActiveLoad();
+
+            if (sprite != null)
+            {
+                var oldTexture = sprite.Texture;
+                sprite.Texture = null;
+                RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
+            }
         }
 
         public partial class PanelBeatmapBackground : Sprite
@@ -385,6 +403,15 @@ namespace osu.Game.Screens.Select
                     return;
 
                 Texture = working.GetPanelBackground();
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                var oldTexture = Texture;
+                Texture = null;
+                RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
+
+                base.Dispose(isDisposing);
             }
         }
     }

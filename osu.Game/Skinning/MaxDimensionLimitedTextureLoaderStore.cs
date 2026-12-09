@@ -8,7 +8,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Graphics.Textures;
 using osu.Framework.IO.Stores;
+using osu.Game.Beatmaps;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 
 namespace osu.Game.Skinning
@@ -49,7 +51,8 @@ namespace osu.Game.Skinning
             if (textureUpload == null)
                 return null!;
 
-            return await Task.Run(() => limitTextureUploadSize(textureUpload), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return limitTextureUploadSize(textureUpload);
         }
 
         private TextureUpload limitTextureUploadSize(TextureUpload textureUpload)
@@ -59,19 +62,32 @@ namespace osu.Game.Skinning
             // To work around this, let's look out for any stupid images and shrink them down into a usable size.
             const int max_supported_texture_size = 8192;
 
-            if (textureUpload.Height > max_supported_texture_size || textureUpload.Width > max_supported_texture_size)
+            int width = textureUpload.Width;
+            int height = textureUpload.Height;
+
+            if (height > max_supported_texture_size || width > max_supported_texture_size)
             {
-                var image = Image.LoadPixelData(textureUpload.Data, textureUpload.Width, textureUpload.Height);
+                try
+                {
+                    int targetWidth = Math.Min(width, max_supported_texture_size);
+                    int targetHeight = Math.Min(height, max_supported_texture_size);
 
-                // The original texture upload will no longer be returned or used.
-                textureUpload.Dispose();
+                    var downscaled = new Image<Rgba32>(targetWidth, targetHeight);
+                    if (downscaled.DangerousTryGetSinglePixelMemory(out var destMemory))
+                    {
+                        BeatmapPanelBackgroundTextureLoaderStore.DownsampleToSpan(textureUpload.Data, width, height, destMemory.Span, targetWidth, targetHeight);
+                        return new TextureUpload(downscaled);
+                    }
 
-                image.Mutate(i => i.Resize(new Size(
-                    Math.Min(textureUpload.Width, max_supported_texture_size),
-                    Math.Min(textureUpload.Height, max_supported_texture_size)
-                )));
-
-                return new TextureUpload(image);
+                    downscaled.Dispose();
+                    var fallback = Image.LoadPixelData(textureUpload.Data, width, height);
+                    fallback.Mutate(i => i.Resize(new Size(targetWidth, targetHeight)));
+                    return new TextureUpload(fallback);
+                }
+                finally
+                {
+                    textureUpload.Dispose();
+                }
             }
 
             return textureUpload;

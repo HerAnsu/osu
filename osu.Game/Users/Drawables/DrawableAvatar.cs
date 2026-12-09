@@ -8,6 +8,7 @@ using osu.Framework.Graphics;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Graphics.Textures;
 using osu.Game.Graphics;
+using osu.Game.Graphics.Textures;
 using osu.Game.Online.API.Requests.Responses;
 
 namespace osu.Game.Users.Drawables
@@ -46,6 +47,15 @@ namespace osu.Game.Users.Drawables
         {
             base.LoadComplete();
             this.FadeInFromZero(300, Easing.OutQuint);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            var oldTexture = Texture;
+            Texture = null;
+            RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
+
+            base.Dispose(isDisposing);
         }
     }
 }

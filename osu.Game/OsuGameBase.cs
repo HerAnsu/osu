@@ -259,8 +259,19 @@ namespace osu.Game
         /// </remarks>
         protected virtual int UnhandledExceptionsBeforeCrash => DebugUtils.IsDebugBuild ? 0 : 1;
 
+        private static int image_sharp_pool_configured;
+
         public OsuGameBase()
         {
+            if (Interlocked.Exchange(ref image_sharp_pool_configured, 1) == 0)
+            {
+                SixLabors.ImageSharp.Configuration.Default.MemoryAllocator =
+                    SixLabors.ImageSharp.Memory.MemoryAllocator.Create(new SixLabors.ImageSharp.Memory.MemoryAllocatorOptions
+                    {
+                        MaximumPoolSizeMegabytes = 32,
+                    });
+            }
+
             Name = GAME_NAME;
 
             allowableExceptions = UnhandledExceptionsBeforeCrash;

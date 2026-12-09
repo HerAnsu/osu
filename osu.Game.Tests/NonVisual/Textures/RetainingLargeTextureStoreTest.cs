@@ -180,6 +180,66 @@ namespace osu.Game.Tests.NonVisual.Textures
             hit.Dispose();
         }
 
+        [Test]
+        public void TestByteBudgetEvictsOldestBeforeCapacityReached()
+        {
+            var mockSource = new MockTextureUploadStore();
+            // Each 16x16 RGBA32 texture with mipmaps = 1024 + 341 = 1365 bytes.
+            // Budget of 2800 bytes allows 2 retained textures even though capacity is 10.
+            using var store = new RetainingLargeTextureStore(new DummyRenderer(), mockSource, capacity: 10, maxRetainedBytes: 2800);
+
+            using (store.Get("tex1")) { }
+            using (store.Get("tex2")) { }
+            Assert.That(store.RetainedCount, Is.EqualTo(2));
+            Assert.That(store.RetainedBytes, Is.LessThanOrEqualTo(2800));
+
+            using (store.Get("tex3")) { }
+            Assert.That(store.RetainedCount, Is.EqualTo(2));
+            Assert.That(store.RetainedBytes, Is.LessThanOrEqualTo(2800));
+
+            // tex1 was evicted by byte budget; tex2 and tex3 remain cached.
+            Assert.That(store.TryGetRetainedOrCached("tex1", out _), Is.False);
+
+            Assert.That(store.TryGetRetainedOrCached("tex2", out var t2), Is.True);
+            t2?.Dispose();
+            Assert.That(store.TryGetRetainedOrCached("tex3", out var t3), Is.True);
+            t3?.Dispose();
+
+            store.ClearRetained();
+            Assert.That(store.RetainedBytes, Is.EqualTo(0));
+            Assert.That(store.RetainedCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void TestDisposeIfRefCountedOnlyDisposesRefCountedTextures()
+        {
+            var renderer = new DummyRenderer();
+            var mockSource = new MockTextureUploadStore();
+            using var store = new RetainingLargeTextureStore(renderer, mockSource, capacity: 0);
+
+            var refCounted = store.Get("ref_test");
+            Assert.That(refCounted, Is.Not.Null);
+            Assert.That(RetainingLargeTextureStore.IsRefCountedTexture(refCounted), Is.True, $"Unexpected runtime type: {refCounted!.GetType().FullName}");
+            Assert.That(mockSource.GetLookupCount("ref_test"), Is.EqualTo(1));
+
+            // While held, the cache still has it.
+            Assert.That(store.TryGetRetainedOrCached("ref_test", out var secondRef), Is.True);
+            RetainingLargeTextureStore.DisposeIfRefCounted(secondRef);
+
+            // Disposing the last ref-counted wrapper releases it from LargeTextureStore immediately.
+            RetainingLargeTextureStore.DisposeIfRefCounted(refCounted);
+            Assert.That(store.TryGetRetainedOrCached("ref_test", out _), Is.False);
+
+            using (store.Get("ref_test")) { }
+            Assert.That(mockSource.GetLookupCount("ref_test"), Is.EqualTo(2));
+
+            // Shared non-ref-counted textures (e.g. atlas / WhitePixel) must NOT be disposed.
+            var whitePixel = renderer.WhitePixel;
+            Assert.That(RetainingLargeTextureStore.IsRefCountedTexture(whitePixel), Is.False);
+            RetainingLargeTextureStore.DisposeIfRefCounted(whitePixel);
+            Assert.That(whitePixel.Available, Is.True);
+        }
+
         private class MockTextureUploadStore : IResourceStore<TextureUpload>
         {
             private readonly Dictionary<string, int> lookupCounts = new Dictionary<string, int>();

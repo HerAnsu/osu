@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Graphics.Rendering;
@@ -22,7 +23,10 @@ namespace osu.Game.Graphics.Textures
     public class RetainingLargeTextureStore : LargeTextureStore
     {
         private readonly int capacity;
-        private readonly Dictionary<string, (Texture texture, LinkedListNode<string> node)> retainedTextures = new Dictionary<string, (Texture, LinkedListNode<string>)>();
+        private readonly long maxRetainedBytes;
+        private readonly bool usesMipmaps;
+        private long retainedBytes;
+        private readonly Dictionary<string, (Texture texture, LinkedListNode<string> node, long bytes)> retainedTextures = new Dictionary<string, (Texture, LinkedListNode<string>, long)>();
         // Fast zero-allocation cache mapping raw resource name -> default WrapMode.None full key.
         private readonly Dictionary<string, string> defaultKeyCache = new Dictionary<string, string>();
         private readonly LinkedList<string> lruList = new LinkedList<string>();
@@ -33,10 +37,53 @@ namespace osu.Game.Graphics.Textures
         private readonly Dictionary<string, TaskCompletionSource<Texture?>> inFlightLookups = new Dictionary<string, TaskCompletionSource<Texture?>>();
         private readonly object inFlightLock = new object();
 
-        public RetainingLargeTextureStore(IRenderer renderer, IResourceStore<TextureUpload>? store = null, int capacity = 128, TextureFilteringMode filteringMode = TextureFilteringMode.Linear, bool manualMipmaps = true)
+        internal long RetainedBytes
+        {
+            get
+            {
+                lock (lruLock)
+                    return retainedBytes;
+            }
+        }
+
+        internal int RetainedCount
+        {
+            get
+            {
+                lock (lruLock)
+                    return retainedTextures.Count;
+            }
+        }
+
+        private static readonly Type? ref_counted_texture_type =
+            typeof(LargeTextureStore).Assembly.GetType("osu.Framework.Graphics.Textures.TextureWithRefCount")
+            ?? typeof(LargeTextureStore).GetNestedType("TextureWithRefCount", BindingFlags.Public | BindingFlags.NonPublic);
+
+        internal static bool IsRefCountedTexture(Texture? texture)
+            => texture != null && ref_counted_texture_type != null && ReferenceEquals(texture.GetType(), ref_counted_texture_type);
+
+        /// <summary>
+        /// Safely disposes a <see cref="Texture"/> if and only if it is a per-caller ref-counted wrapper
+        /// from a <see cref="LargeTextureStore"/>, avoiding accidental disposal of shared atlas textures.
+        /// </summary>
+        internal static void DisposeIfRefCounted(Texture? texture)
+        {
+            if (IsRefCountedTexture(texture))
+                texture!.Dispose();
+        }
+
+        public RetainingLargeTextureStore(IRenderer renderer, IResourceStore<TextureUpload>? store = null, int capacity = 128, TextureFilteringMode filteringMode = TextureFilteringMode.Linear, bool manualMipmaps = true, long maxRetainedBytes = long.MaxValue)
             : base(renderer, store, filteringMode, manualMipmaps)
         {
             this.capacity = capacity;
+            this.maxRetainedBytes = maxRetainedBytes;
+            usesMipmaps = manualMipmaps;
+        }
+
+        private long estimateTextureBytes(Texture texture)
+        {
+            long baseBytes = (long)Math.Max(1, texture.Width) * Math.Max(1, texture.Height) * 4;
+            return usesMipmaps ? baseBytes + (baseBytes / 3) : baseBytes;
         }
 
         private string getOrBuildKey(string name, WrapMode wrapModeS, WrapMode wrapModeT)
@@ -106,6 +153,7 @@ namespace osu.Game.Graphics.Textures
                     {
                         retainedTextures.Remove(key);
                         lruList.Remove(existing.node);
+                        retainedBytes -= existing.bytes;
                     }
                 }
             }
@@ -286,6 +334,7 @@ namespace osu.Game.Graphics.Textures
 
                     retainedTextures.Remove(key);
                     lruList.Remove(existing.node);
+                    retainedBytes -= existing.bytes;
                 }
             }
 
@@ -293,7 +342,9 @@ namespace osu.Game.Graphics.Textures
             if (!TryGetCached(key, out var retentionRef) || retentionRef == null)
                 return;
 
-            Texture? toDispose = null;
+            long entryBytes = estimateTextureBytes(retentionRef);
+            Texture? singleToDispose = null;
+            List<Texture>? multipleToDispose = null;
 
             lock (lruLock)
             {
@@ -303,32 +354,63 @@ namespace osu.Game.Graphics.Textures
                     {
                         lruList.Remove(existing.node);
                         lruList.AddFirst(existing.node);
-                        toDispose = retentionRef;
+                        singleToDispose = retentionRef;
                     }
                     else
                     {
                         retainedTextures.Remove(key);
                         lruList.Remove(existing.node);
+                        retainedBytes -= existing.bytes;
                         var node = lruList.AddFirst(key);
-                        retainedTextures[key] = (retentionRef, node);
+                        retainedTextures[key] = (retentionRef, node, entryBytes);
+                        retainedBytes += entryBytes;
                     }
                 }
                 else
                 {
                     var node = lruList.AddFirst(key);
-                    retainedTextures[key] = (retentionRef, node);
+                    retainedTextures[key] = (retentionRef, node, entryBytes);
+                    retainedBytes += entryBytes;
 
-                    if (retainedTextures.Count > capacity)
+                    while (retainedTextures.Count > capacity || (retainedBytes > maxRetainedBytes && retainedTextures.Count > 1))
                     {
                         var oldestKey = lruList.Last!.Value;
                         lruList.RemoveLast();
+
                         if (retainedTextures.Remove(oldestKey, out var evicted))
-                            toDispose = evicted.texture;
+                        {
+                            retainedBytes -= evicted.bytes;
+
+                            if (singleToDispose == null && multipleToDispose == null)
+                            {
+                                singleToDispose = evicted.texture;
+                            }
+                            else
+                            {
+                                if (multipleToDispose == null)
+                                {
+                                    multipleToDispose = new List<Texture>(4);
+                                    if (singleToDispose != null)
+                                    {
+                                        multipleToDispose.Add(singleToDispose);
+                                        singleToDispose = null;
+                                    }
+                                }
+
+                                multipleToDispose.Add(evicted.texture);
+                            }
+                        }
                     }
                 }
             }
 
-            toDispose?.Dispose();
+            singleToDispose?.Dispose();
+
+            if (multipleToDispose != null)
+            {
+                for (int i = 0; i < multipleToDispose.Count; i++)
+                    multipleToDispose[i].Dispose();
+            }
         }
 
         /// <summary>
@@ -339,24 +421,37 @@ namespace osu.Game.Graphics.Textures
             if (string.IsNullOrEmpty(name))
                 return;
 
-            List<Texture> toDispose = new List<Texture>();
+            List<Texture>? toDispose = null;
 
             lock (lruLock)
             {
-                var keysToRemove = retainedTextures.Keys.Where(k => k.StartsWith(name, StringComparison.Ordinal)).ToList();
+                var node = lruList.First;
 
-                foreach (var key in keysToRemove)
+                while (node != null)
                 {
-                    if (retainedTextures.Remove(key, out var item))
+                    var next = node.Next;
+                    string key = node.Value;
+
+                    if (key.StartsWith(name, StringComparison.Ordinal))
                     {
-                        lruList.Remove(item.node);
-                        toDispose.Add(item.texture);
+                        lruList.Remove(node);
+
+                        if (retainedTextures.Remove(key, out var item))
+                        {
+                            retainedBytes -= item.bytes;
+                            (toDispose ??= new List<Texture>(2)).Add(item.texture);
+                        }
                     }
+
+                    node = next;
                 }
             }
 
-            foreach (var tex in toDispose)
-                tex.Dispose();
+            if (toDispose != null)
+            {
+                for (int i = 0; i < toDispose.Count; i++)
+                    toDispose[i].Dispose();
+            }
         }
 
         /// <summary>
@@ -364,14 +459,23 @@ namespace osu.Game.Graphics.Textures
         /// </summary>
         public void ClearRetained()
         {
-            List<Texture> toDispose;
+            Texture[]? toDispose = null;
 
             lock (lruLock)
             {
-                toDispose = retainedTextures.Values.Select(v => v.texture).ToList();
+                int count = retainedTextures.Count;
+                if (count > 0)
+                {
+                    toDispose = new Texture[count];
+                    int idx = 0;
+                    foreach (var entry in retainedTextures.Values)
+                        toDispose[idx++] = entry.texture;
+                }
+
                 retainedTextures.Clear();
                 defaultKeyCache.Clear();
                 lruList.Clear();
+                retainedBytes = 0;
             }
 
             lock (inFlightLock)
@@ -379,8 +483,11 @@ namespace osu.Game.Graphics.Textures
                 inFlightLookups.Clear();
             }
 
-            foreach (var tex in toDispose)
-                tex.Dispose();
+            if (toDispose != null)
+            {
+                for (int i = 0; i < toDispose.Length; i++)
+                    toDispose[i].Dispose();
+            }
         }
 
         protected override void Dispose(bool disposing)

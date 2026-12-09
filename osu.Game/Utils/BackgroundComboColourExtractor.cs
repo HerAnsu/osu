@@ -30,11 +30,14 @@ namespace osu.Game.Utils
         {
             using var image = Image.Load<Rgba32>(imageStream);
 
-            image.Mutate(context => context.Resize(new ResizeOptions
+            if (image.Width > max_dimension || image.Height > max_dimension)
             {
-                Size = new Size(max_dimension, max_dimension),
-                Mode = ResizeMode.Max,
-            }));
+                image.Mutate(context => context.Resize(new ResizeOptions
+                {
+                    Size = new Size(max_dimension, max_dimension),
+                    Mode = ResizeMode.Max,
+                }));
+            }
 
             var quantizer = new WuQuantizer(new QuantizerOptions
             {
@@ -44,10 +47,29 @@ namespace osu.Game.Utils
             using var frameQuantizer = quantizer.CreatePixelSpecificQuantizer<Rgba32>(SixLabors.ImageSharp.Configuration.Default);
             using var result = frameQuantizer.BuildPaletteAndQuantizeFrame(image.Frames.RootFrame, image.Bounds);
 
-            return result.Palette.ToArray()
-                         .Where(p => p.A >= 128)
-                         .Select(p => clampLightness(new Colour4(p.R, p.G, p.B, 255)))
-                         .ToArray();
+            var palette = result.Palette.Span;
+            int validCount = 0;
+
+            for (int i = 0; i < palette.Length; i++)
+            {
+                if (palette[i].A >= 128)
+                    validCount++;
+            }
+
+            if (validCount == 0)
+                return Array.Empty<Colour4>();
+
+            var colours = new Colour4[validCount];
+            int idx = 0;
+
+            for (int i = 0; i < palette.Length; i++)
+            {
+                var p = palette[i];
+                if (p.A >= 128)
+                    colours[idx++] = clampLightness(new Colour4(p.R, p.G, p.B, 255));
+            }
+
+            return colours;
         }
 
         private static Colour4 clampLightness(Colour4 colour)

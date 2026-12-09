@@ -103,16 +103,18 @@ namespace osu.Game.Storyboards.Drawables
             });
         }
 
+        private TextureStore? textureStore;
+
         [BackgroundDependencyLoader]
         private void load(IGameplayClock? clock, CancellationToken? cancellationToken, GameplayState? gameplayState)
         {
             if (clock != null)
                 Clock = clock;
 
-            dependencies.CacheAs(typeof(TextureStore),
-                new TextureStore(host.Renderer, host.CreateTextureLoaderStore(
-                    CreateResourceLookupStore()
-                ), false, scaleAdjust: 1));
+            textureStore = new TextureStore(host.Renderer, host.CreateTextureLoaderStore(
+                CreateResourceLookupStore()
+            ), false, scaleAdjust: 1);
+            dependencies.CacheAs(typeof(TextureStore), textureStore);
 
             foreach (var layer in Storyboard.Layers)
             {
@@ -167,6 +169,14 @@ namespace osu.Game.Storyboards.Drawables
         {
             foreach (var layer in Children)
                 layer.Enabled = passing.Value ? layer.Layer.VisibleWhenPassing : layer.Layer.VisibleWhenFailing;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            base.Dispose(isDisposing);
+
+            textureStore?.Dispose();
+            textureStore = null;
         }
 
         public class StoryboardResourceLookupStore : IResourceStore<byte[]>

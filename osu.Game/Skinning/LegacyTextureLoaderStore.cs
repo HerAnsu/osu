@@ -42,22 +42,25 @@ namespace osu.Game.Skinning
                 : textureUpload;
         }
 
-        public Task<TextureUpload> GetAsync(string name, CancellationToken cancellationToken = new CancellationToken())
+        public async Task<TextureUpload> GetAsync(string name, CancellationToken cancellationToken = new CancellationToken())
         {
             switch (name)
             {
                 case @"button":
-                    return Task.Run(() => spliceHorizontalSprites(name), cancellationToken)!;
+                    return (await Task.Run(() => spliceHorizontalSprites(name), cancellationToken).ConfigureAwait(false))!;
             }
 
-            var textureUpload = wrappedStore?.Get(name);
+            if (wrappedStore == null)
+                return null!;
+
+            var textureUpload = await wrappedStore.GetAsync(name, cancellationToken).ConfigureAwait(false);
 
             if (textureUpload == null)
                 return null!;
 
             return shouldConvertToGrayscale(name)
-                ? Task.Run(() => convertToGrayscale(textureUpload), cancellationToken)
-                : Task.FromResult(textureUpload);
+                ? convertToGrayscale(textureUpload)
+                : textureUpload;
         }
 
         // https://github.com/peppy/osu-stable-reference/blob/013c3010a9d495e3471a9c59518de17006f9ad89/osu!/Graphics/Textures/TextureManager.cs#L91-L96
@@ -69,17 +72,16 @@ namespace osu.Game.Skinning
             @"taikohitcircleoverlay"
         };
 
-        private bool shouldConvertToGrayscale(string name)
+        private static bool shouldConvertToGrayscale(string name)
         {
-            foreach (string grayscaleSprite in grayscale_sprites)
+            ReadOnlySpan<char> span = name.AsSpan();
+            if (span.EndsWith(@"@2x", StringComparison.OrdinalIgnoreCase))
+                span = span[..^3];
+
+            for (int i = 0; i < grayscale_sprites.Length; i++)
             {
-                // unfortunately at this level of lookup we can encounter `@2x` scale suffixes in the name,
-                // so straight equality cannot be used.
-                if (name.Equals(grayscaleSprite, StringComparison.OrdinalIgnoreCase)
-                    || name.Equals($@"{grayscaleSprite}@2x", StringComparison.OrdinalIgnoreCase))
-                {
+                if (span.Equals(grayscale_sprites[i].AsSpan(), StringComparison.OrdinalIgnoreCase))
                     return true;
-                }
             }
 
             return false;
@@ -102,44 +104,116 @@ namespace osu.Game.Skinning
                 right = wrappedStore?.Get($@"{name}-right");
             }
 
-            if (left == null && middle == null && right == null)
-                return null;
-
-            var spliced = new Image<Rgba32>((left?.Width ?? 0) + (middle?.Width ?? 0) + (right?.Width ?? 0), Math.Max(Math.Max(left?.Height ?? 0, middle?.Height ?? 0), right?.Height ?? 0));
-            if (spliced.Width == 0 || spliced.Height == 0)
-                return null;
-
-            if (left != null)
+            try
             {
-                var leftPixels = Image.LoadPixelData(left.Data, left.Width, left.Height);
-                spliced.Mutate(t => t.DrawImage(leftPixels, new Point(), 1));
-            }
+                if (left == null && middle == null && right == null)
+                    return null;
 
-            if (middle != null)
+                int totalWidth = (left?.Width ?? 0) + (middle?.Width ?? 0) + (right?.Width ?? 0);
+                int maxHeight = Math.Max(Math.Max(left?.Height ?? 0, middle?.Height ?? 0), right?.Height ?? 0);
+
+                if (totalWidth == 0 || maxHeight == 0)
+                    return null;
+
+                var spliced = new Image<Rgba32>(totalWidth, maxHeight);
+
+                if (spliced.DangerousTryGetSinglePixelMemory(out var destMemory))
+                {
+                    var destSpan = destMemory.Span;
+                    int xOffset = 0;
+
+                    if (left != null)
+                    {
+                        blitUpload(left, destSpan, totalWidth, xOffset);
+                        xOffset += left.Width;
+                    }
+
+                    if (middle != null)
+                    {
+                        blitUpload(middle, destSpan, totalWidth, xOffset);
+                        xOffset += middle.Width;
+                    }
+
+                    if (right != null)
+                        blitUpload(right, destSpan, totalWidth, xOffset);
+
+                    return new TextureUpload(spliced);
+                }
+
+                if (left != null)
+                {
+                    using var leftPixels = Image.LoadPixelData(left.Data, left.Width, left.Height);
+                    spliced.Mutate(t => t.DrawImage(leftPixels, new Point(), 1));
+                }
+
+                if (middle != null)
+                {
+                    using var middlePixels = Image.LoadPixelData(middle.Data, middle.Width, middle.Height);
+                    spliced.Mutate(t => t.DrawImage(middlePixels, new Point(left?.Width ?? 0, 0), 1));
+                }
+
+                if (right != null)
+                {
+                    using var rightPixels = Image.LoadPixelData(right.Data, right.Width, right.Height);
+                    spliced.Mutate(t => t.DrawImage(rightPixels, new Point((left?.Width ?? 0) + (middle?.Width ?? 0), 0), 1));
+                }
+
+                return new TextureUpload(spliced);
+            }
+            finally
             {
-                var middlePixels = Image.LoadPixelData(middle.Data, middle.Width, middle.Height);
-                spliced.Mutate(t => t.DrawImage(middlePixels, new Point(left?.Width ?? 0, 0), 1));
+                left?.Dispose();
+                middle?.Dispose();
+                right?.Dispose();
             }
-
-            if (right != null)
-            {
-                var rightPixels = Image.LoadPixelData(right.Data, right.Width, right.Height);
-                spliced.Mutate(t => t.DrawImage(rightPixels, new Point((left?.Width ?? 0) + (middle?.Width ?? 0), 0), 1));
-            }
-
-            return new TextureUpload(spliced);
         }
 
-        private TextureUpload convertToGrayscale(TextureUpload textureUpload)
+        private static void blitUpload(TextureUpload src, Span<Rgba32> dst, int dstWidth, int dstX)
         {
-            var image = Image.LoadPixelData(textureUpload.Data, textureUpload.Width, textureUpload.Height);
+            var srcData = src.Data;
+            int srcWidth = src.Width;
+            int srcHeight = src.Height;
 
-            // stable uses `0.299 * r + 0.587 * g + 0.114 * b`
-            // (https://github.com/peppy/osu-stable-reference/blob/013c3010a9d495e3471a9c59518de17006f9ad89/osu!/Graphics/Textures/pTexture.cs#L138-L153)
-            // which matches mode BT.601 (https://en.wikipedia.org/wiki/Grayscale#Luma_coding_in_video_systems)
-            image.Mutate(i => i.Grayscale(GrayscaleMode.Bt601));
+            for (int y = 0; y < srcHeight; y++)
+                srcData.Slice(y * srcWidth, srcWidth).CopyTo(dst.Slice(y * dstWidth + dstX, srcWidth));
+        }
 
-            return new TextureUpload(image);
+        private static TextureUpload convertToGrayscale(TextureUpload textureUpload)
+        {
+            try
+            {
+                int width = textureUpload.Width;
+                int height = textureUpload.Height;
+                var src = textureUpload.Data;
+
+                var image = new Image<Rgba32>(width, height);
+
+                if (image.DangerousTryGetSinglePixelMemory(out var destMemory))
+                {
+                    var dst = destMemory.Span;
+
+                    // stable uses `0.299 * r + 0.587 * g + 0.114 * b`
+                    // (https://github.com/peppy/osu-stable-reference/blob/013c3010a9d495e3471a9c59518de17006f9ad89/osu!/Graphics/Textures/pTexture.cs#L138-L153)
+                    // which matches mode BT.601 (https://en.wikipedia.org/wiki/Grayscale#Luma_coding_in_video_systems)
+                    for (int i = 0; i < src.Length; i++)
+                    {
+                        Rgba32 p = src[i];
+                        byte luma = (byte)MathF.Round(0.299f * p.R + 0.587f * p.G + 0.114f * p.B);
+                        dst[i] = new Rgba32(luma, luma, luma, p.A);
+                    }
+
+                    return new TextureUpload(image);
+                }
+
+                image.Dispose();
+                var fallback = Image.LoadPixelData(src, width, height);
+                fallback.Mutate(i => i.Grayscale(GrayscaleMode.Bt601));
+                return new TextureUpload(fallback);
+            }
+            finally
+            {
+                textureUpload.Dispose();
+            }
         }
 
         public Stream? GetStream(string name) => wrappedStore?.GetStream(name);

@@ -4,6 +4,7 @@
 using System;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics.Sprites;
+using osu.Game.Graphics.Textures;
 
 namespace osu.Game.Beatmaps.Drawables
 {
@@ -24,6 +25,15 @@ namespace osu.Game.Beatmaps.Drawables
             var background = working.GetBackground();
             if (background != null)
                 Texture = background;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            var oldTexture = Texture;
+            Texture = null;
+            RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
+
+            base.Dispose(isDisposing);
         }
     }
 }

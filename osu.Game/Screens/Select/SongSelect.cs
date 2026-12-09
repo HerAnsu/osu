@@ -946,6 +946,9 @@ namespace osu.Game.Screens.Select
             updateWedgeVisibility();
 
             endLooping();
+
+            // Release idle ImageSharp LOH decode buffers accumulated while scrolling song select.
+            SixLabors.ImageSharp.Configuration.Default.MemoryAllocator.ReleaseRetainedResources();
         }
 
         protected override void LogoArriving(OsuLogo logo, bool resuming)

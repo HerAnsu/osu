@@ -16,6 +16,7 @@ using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Graphics.Backgrounds;
 using osu.Game.Graphics.Containers;
+using osu.Game.Graphics.Textures;
 using osu.Game.Screens.Play;
 using osuTK;
 
@@ -264,7 +265,11 @@ namespace osu.Game.Screens.Backgrounds
                 if (ReferenceEquals(previous?.Sprite.Texture, texture))
                     return;
 
+                var oldNextTexture = next.Sprite.Texture;
                 next.Sprite.Texture = texture;
+                if (!ReferenceEquals(oldNextTexture, texture))
+                    RetainingLargeTextureStore.DisposeIfRefCounted(oldNextTexture);
+
                 next.ForceRedraw();
                 next.BlurTo(blurTarget, 0);
 
@@ -272,7 +277,16 @@ namespace osu.Game.Screens.Backgrounds
                 {
                     base.ChangeChildDepth(next, -1);
                     base.ChangeChildDepth(previous, 0);
-                    previous.FadeOut(duration > 0 ? duration : 250, Easing.OutQuint);
+                    previous.FadeOut(duration > 0 ? duration : 250, Easing.OutQuint)
+                            .OnComplete(bg =>
+                            {
+                                if (ReferenceEquals(bg, currentBackground))
+                                    return;
+
+                                var fadedTexture = bg.Sprite.Texture;
+                                bg.Sprite.Texture = null;
+                                RetainingLargeTextureStore.DisposeIfRefCounted(fadedTexture);
+                            });
                 }
 
                 if (duration > 0)
@@ -281,6 +295,25 @@ namespace osu.Game.Screens.Backgrounds
                     next.FadeIn();
 
                 currentBackground = next;
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                if (backgroundA != null)
+                {
+                    var texA = backgroundA.Sprite.Texture;
+                    backgroundA.Sprite.Texture = null;
+                    RetainingLargeTextureStore.DisposeIfRefCounted(texA);
+                }
+
+                if (backgroundB != null)
+                {
+                    var texB = backgroundB.Sprite.Texture;
+                    backgroundB.Sprite.Texture = null;
+                    RetainingLargeTextureStore.DisposeIfRefCounted(texB);
+                }
+
+                base.Dispose(isDisposing);
             }
 
             private Bindable<double> userBlurLevel { get; set; }
