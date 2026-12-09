@@ -57,6 +57,9 @@ namespace osu.Game.Screens.Play.HUD
 
         private double healthBarValue;
 
+        private Vector2 lastMainProgressRange = new Vector2(float.NaN);
+        private Vector2 lastGlowProgressRange = new Vector2(float.NaN);
+
         public const float MAIN_PATH_RADIUS = 10f;
         private const float padding = MAIN_PATH_RADIUS * 2;
         private const float glow_path_radius = 40f;
@@ -154,12 +157,37 @@ namespace osu.Game.Screens.Play.HUD
                 drawSizeLayout.Validate();
             }
 
-            healthBarValue = Interpolation.DampContinuously(healthBarValue, Current.Value, 50, Time.Elapsed);
-            if (!displayingMiss)
-                glowBarValue = Interpolation.DampContinuously(glowBarValue, Current.Value, 50, Time.Elapsed);
+            double targetHealth = Current.Value;
 
-            mainBar.Alpha = (float)Interpolation.DampContinuously(mainBar.Alpha, Current.Value > 0 ? 1 : 0, 40, Time.Elapsed);
-            glowBar.Alpha = (float)Interpolation.DampContinuously(glowBar.Alpha, glowBarValue > 0 ? 1 : 0, 40, Time.Elapsed);
+            if (healthBarValue != targetHealth)
+            {
+                healthBarValue = Precision.AlmostEquals(healthBarValue, targetHealth, 1e-5)
+                    ? targetHealth
+                    : Interpolation.DampContinuously(healthBarValue, targetHealth, 50, Time.Elapsed);
+            }
+
+            if (!displayingMiss && glowBarValue != targetHealth)
+            {
+                glowBarValue = Precision.AlmostEquals(glowBarValue, targetHealth, 1e-5)
+                    ? targetHealth
+                    : Interpolation.DampContinuously(glowBarValue, targetHealth, 50, Time.Elapsed);
+            }
+
+            float targetMainAlpha = targetHealth > 0 ? 1f : 0f;
+            if (mainBar.Alpha != targetMainAlpha)
+            {
+                mainBar.Alpha = Precision.AlmostEquals(mainBar.Alpha, targetMainAlpha, 1e-4f)
+                    ? targetMainAlpha
+                    : (float)Interpolation.DampContinuously(mainBar.Alpha, targetMainAlpha, 40, Time.Elapsed);
+            }
+
+            float targetGlowAlpha = glowBarValue > 0 ? 1f : 0f;
+            if (glowBar.Alpha != targetGlowAlpha)
+            {
+                glowBar.Alpha = Precision.AlmostEquals(glowBar.Alpha, targetGlowAlpha, 1e-4f)
+                    ? targetGlowAlpha
+                    : (float)Interpolation.DampContinuously(glowBar.Alpha, targetGlowAlpha, 40, Time.Elapsed);
+            }
 
             updatePathProgress();
         }
@@ -254,8 +282,19 @@ namespace osu.Game.Screens.Play.HUD
 
         private void updatePathProgress()
         {
-            mainBar.ProgressRange = new Vector2(0f, (float)healthBarValue);
-            glowBar.ProgressRange = new Vector2((float)healthBarValue, (float)Math.Max(glowBarValue, healthBarValue));
+            var mainRange = new Vector2(0f, (float)healthBarValue);
+            if (mainRange != lastMainProgressRange)
+            {
+                lastMainProgressRange = mainRange;
+                mainBar.ProgressRange = mainRange;
+            }
+
+            var glowRange = new Vector2((float)healthBarValue, (float)Math.Max(glowBarValue, healthBarValue));
+            if (glowRange != lastGlowProgressRange)
+            {
+                lastGlowProgressRange = glowRange;
+                glowBar.ProgressRange = glowRange;
+            }
         }
 
         protected override void Dispose(bool isDisposing)

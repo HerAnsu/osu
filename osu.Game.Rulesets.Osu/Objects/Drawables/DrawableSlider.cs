@@ -73,6 +73,15 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         private readonly LayoutValue relativeAnchorPositionLayout;
 
+        private double lastBallProgress = double.NaN;
+        private int lastProcessedPathVersion = int.MinValue;
+        private PlaySliderBody lastSliderBody;
+        private double lastRepeatSnakedStart = double.NaN;
+        private double lastRepeatSnakedEnd = double.NaN;
+        private Vector2 cachedRepeatStartPos;
+        private Vector2 cachedRepeatEndPos;
+        private bool anyRepeatRotating = true;
+
         public DrawableSlider()
             : this(null)
         {
@@ -144,6 +153,13 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         {
             base.OnApply();
 
+            lastBallProgress = double.NaN;
+            lastProcessedPathVersion = int.MinValue;
+            lastSliderBody = null;
+            lastRepeatSnakedStart = double.NaN;
+            lastRepeatSnakedEnd = double.NaN;
+            anyRepeatRotating = true;
+
             // Ensure that the version will change after the upcoming BindTo().
             pathVersion.Value = int.MaxValue;
             PathVersion.BindTo(HitObject.Path.Version);
@@ -194,6 +210,9 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
                 case DrawableSliderRepeat repeat:
                     repeatContainer.Add(repeat);
+                    lastRepeatSnakedStart = double.NaN;
+                    lastRepeatSnakedEnd = double.NaN;
+                    anyRepeatRotating = true;
                     break;
             }
 
@@ -263,21 +282,60 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             // to update its Size and PathOffset beforehand, ensuring correct placement.
 
             double completionProgress = Math.Clamp((Time.Current - HitObject.StartTime) / HitObject.Duration, 0, 1);
+            var sliderBody = SliderBody;
+            int currentPathVersion = pathVersion.Value;
+            bool geometryChanged = currentPathVersion != lastProcessedPathVersion || !ReferenceEquals(sliderBody, lastSliderBody);
 
-            Ball.UpdateProgress(completionProgress);
-            SliderBody?.UpdateProgress(HeadCircle.IsHit ? completionProgress : 0);
+            if (geometryChanged || completionProgress != lastBallProgress)
+            {
+                lastBallProgress = completionProgress;
+                Ball.UpdateProgress(completionProgress);
+            }
 
-            foreach (DrawableSliderRepeat repeat in repeatContainer)
-                repeat.UpdateSnakingPosition(HitObject.Path.PositionAt(SliderBody?.SnakedStart ?? 0), HitObject.Path.PositionAt(SliderBody?.SnakedEnd ?? 0));
+            sliderBody?.UpdateProgress(HeadCircle.IsHit ? completionProgress : 0);
 
-            Size = SliderBody?.Size ?? Vector2.Zero;
-            OriginPosition = SliderBody?.PathOffset ?? Vector2.Zero;
+            int repeatCount = repeatContainer.Count;
+            if (repeatCount > 0)
+            {
+                double snakedStart = sliderBody?.SnakedStart ?? 0;
+                double snakedEnd = sliderBody?.SnakedEnd ?? 0;
+                bool snakingChanged = geometryChanged || snakedStart != lastRepeatSnakedStart || snakedEnd != lastRepeatSnakedEnd;
+
+                if (snakingChanged || anyRepeatRotating)
+                {
+                    if (snakingChanged)
+                    {
+                        lastRepeatSnakedStart = snakedStart;
+                        lastRepeatSnakedEnd = snakedEnd;
+                        cachedRepeatStartPos = HitObject.Path.PositionAt(snakedStart);
+                        cachedRepeatEndPos = HitObject.Path.PositionAt(snakedEnd);
+                    }
+
+                    bool stillRotating = false;
+                    for (int i = 0; i < repeatCount; i++)
+                        stillRotating |= repeatContainer[i].UpdateSnakingPosition(cachedRepeatStartPos, cachedRepeatEndPos, snakingChanged);
+
+                    anyRepeatRotating = stillRotating;
+                }
+            }
+
+            lastProcessedPathVersion = currentPathVersion;
+            lastSliderBody = sliderBody;
+
+            Vector2 targetSize = sliderBody?.Size ?? Vector2.Zero;
+            if (Size != targetSize)
+                Size = targetSize;
+
+            Vector2 targetOrigin = sliderBody?.PathOffset ?? Vector2.Zero;
+            if (OriginPosition != targetOrigin)
+                OriginPosition = targetOrigin;
 
             if (!relativeAnchorPositionLayout.IsValid)
             {
                 Vector2 pos = Vector2.Divide(OriginPosition, DrawSize);
-                foreach (var obj in NestedHitObjects)
-                    obj.RelativeAnchorPosition = pos;
+                var nested = NestedHitObjects;
+                for (int i = 0; i < nested.Count; i++)
+                    nested[i].RelativeAnchorPosition = pos;
                 Ball.RelativeAnchorPosition = pos;
 
                 relativeAnchorPositionLayout.Validate();
@@ -300,8 +358,14 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                 // Classic behaviour means a slider is judged proportionally to the number of nested hitobjects hit. This is the classic osu!stable scoring.
                 ApplyResult(static (r, hitObject) =>
                 {
-                    int totalTicks = hitObject.NestedHitObjects.Count;
-                    int hitTicks = hitObject.NestedHitObjects.Count(h => h.IsHit);
+                    var nested = hitObject.NestedHitObjects;
+                    int totalTicks = nested.Count;
+                    int hitTicks = 0;
+                    for (int i = 0; i < totalTicks; i++)
+                    {
+                        if (nested[i].IsHit)
+                            hitTicks++;
+                    }
 
                     if (hitTicks == totalTicks)
                         r.Type = HitResult.Great;

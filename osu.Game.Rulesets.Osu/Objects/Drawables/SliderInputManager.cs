@@ -72,7 +72,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         protected override void Update()
         {
             base.Update();
-            updateTracking(IsMouseInFollowArea(Tracking));
+            updateTracking(null);
         }
 
         public void PostProcessHeadJudgement(DrawableSliderHead head)
@@ -92,9 +92,15 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             // - If the cursor has at some point left the expanded follow area, miss those nested objects instead.
 
             bool allTicksInRange = true;
+            var nestedHitObjects = slider.NestedHitObjects;
+            float radius = getFollowRadius(true);
+            float radiusSq = radius * radius;
 
-            foreach (var nested in slider.NestedHitObjects.OfType<DrawableOsuHitObject>())
+            for (int i = 0; i < nestedHitObjects.Count; i++)
             {
+                if (nestedHitObjects[i] is not DrawableOsuHitObject nested)
+                    continue;
+
                 // Skip nested objects that are already judged.
                 if (nested.Judged)
                     continue;
@@ -103,22 +109,24 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                 if (nested.HitObject.StartTime > Time.Current)
                     break;
 
-                float radius = getFollowRadius(true);
                 double objectProgress = Math.Clamp((nested.HitObject.StartTime - slider.HitObject.StartTime) / slider.HitObject.Duration, 0, 1);
                 Vector2 objectPosition = slider.HitObject.CurvePositionAt(objectProgress);
 
                 // When the first nested object that is further outside the follow area is reached,
                 // forcefully miss all other nested objects that would otherwise be valid to be hit.
                 // This covers a case of a slider overlapping itself that requires tracking to a tick on an outer edge.
-                if ((objectPosition - mousePositionInSlider).LengthSquared > radius * radius)
+                if ((objectPosition - mousePositionInSlider).LengthSquared > radiusSq)
                 {
                     allTicksInRange = false;
                     break;
                 }
             }
 
-            foreach (var nested in slider.NestedHitObjects.OfType<DrawableOsuHitObject>())
+            for (int i = 0; i < nestedHitObjects.Count; i++)
             {
+                if (nestedHitObjects[i] is not DrawableOsuHitObject nested)
+                    continue;
+
                 // Skip nested objects that are already judged.
                 if (nested.Judged)
                     continue;
@@ -158,7 +166,18 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                     //
                     // This covers the edge case where the lenience may allow the tail to activate before
                     // the last tick, changing ordering of score/combo awarding.
-                    var lastTick = slider.NestedHitObjects.LastOrDefault(o => o.HitObject is SliderTick || o.HitObject is SliderRepeat);
+                    DrawableHitObject? lastTick = null;
+                    var nestedHitObjects = slider.NestedHitObjects;
+                    for (int i = nestedHitObjects.Count - 1; i >= 0; i--)
+                    {
+                        var ho = nestedHitObjects[i].HitObject;
+                        if (ho is SliderTick || ho is SliderRepeat)
+                        {
+                            lastTick = nestedHitObjects[i];
+                            break;
+                        }
+                    }
+
                     if (lastTick?.Judged == false)
                         return;
 
@@ -212,8 +231,11 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         /// <summary>
         /// Updates the tracking state.
         /// </summary>
-        /// <param name="isValidTrackingPosition">Whether the current mouse position is valid to begin tracking.</param>
-        private void updateTracking(bool isValidTrackingPosition)
+        /// <param name="knownValidTrackingPosition">
+        /// Optional pre-computed result of whether the current mouse position is valid to begin tracking.
+        /// When <c>null</c>, <see cref="IsMouseInFollowArea"/> is evaluated lazily only when a valid tracking action is pressed.
+        /// </param>
+        private void updateTracking(bool? knownValidTrackingPosition)
         {
             if (gameplayClock?.IsRewinding == true)
             {
@@ -261,13 +283,13 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             }
 
             Tracking =
+                // valid action
+                validTrackingAction
                 // even in an edge case where current time has exceeded the slider's time, we may not have finished judging.
                 // we don't want to potentially update from Tracking=true to Tracking=false at this point.
-                (!slider.AllJudged || Time.Current <= slider.HitObject.GetEndTime())
-                // in valid position range
-                && isValidTrackingPosition
-                // valid action
-                && validTrackingAction;
+                && (!slider.AllJudged || Time.Current <= slider.HitObject.GetEndTime())
+                // in valid position range (evaluated lazily to avoid CurvePositionAt/ToLocalSpace when no valid key is held)
+                && (knownValidTrackingPosition ?? IsMouseInFollowArea(wasTracking));
 
             if (wasTracking != Tracking)
                 slider.Result.TrackingHistory.Push((Time.Current, Tracking));

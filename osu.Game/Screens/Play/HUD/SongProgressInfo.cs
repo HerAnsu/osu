@@ -138,6 +138,16 @@ namespace osu.Game.Screens.Play.HUD
             };
         }
 
+        private static readonly string[] percent_strings = createPercentStrings();
+
+        private static string[] createPercentStrings()
+        {
+            string[] result = new string[101];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = $"{i}%";
+            return result;
+        }
+
         protected override void Update()
         {
             base.Update();
@@ -150,7 +160,7 @@ namespace osu.Game.Screens.Play.HUD
 
             if (currentPercent != previousPercent)
             {
-                progress.Text = $@"{currentPercent}%";
+                progress.Text = percent_strings[currentPercent];
                 previousPercent = currentPercent;
             }
 

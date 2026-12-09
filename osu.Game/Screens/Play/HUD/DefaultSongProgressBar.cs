@@ -100,11 +100,20 @@ namespace osu.Game.Screens.Play.HUD
         {
             base.Update();
 
-            handleBase.Height = Height - handleContainer.Height;
-            float newX = (float)Interpolation.Lerp(handleBase.X, AudioProgress * DrawWidth, Math.Clamp(Time.Elapsed / 40, 0, 1));
+            float targetHandleHeight = Height - handleContainer.Height;
+            if (handleBase.Height != targetHandleHeight)
+                handleBase.Height = targetHandleHeight;
 
-            fill.Width = newX;
-            handleBase.X = newX;
+            float targetX = (float)(AudioProgress * DrawWidth);
+            if (handleBase.X != targetX)
+            {
+                float newX = Precision.AlmostEquals(handleBase.X, targetX, 1e-4f)
+                    ? targetX
+                    : (float)Interpolation.Lerp(handleBase.X, targetX, Math.Clamp(Time.Elapsed / 40, 0, 1));
+
+                fill.Width = newX;
+                handleBase.X = newX;
+            }
         }
     }
 }

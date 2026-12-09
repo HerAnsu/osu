@@ -102,9 +102,14 @@ namespace osu.Game.Screens.Play.HUD
         {
             base.Update();
 
-            double target = Math.Clamp(max_alpha * (1 - Current.Value / low_health_threshold), 0, max_alpha);
+            float target = (float)Math.Clamp(max_alpha * (1 - Current.Value / low_health_threshold), 0, max_alpha);
 
-            boxes.Alpha = (float)Interpolation.Lerp(boxes.Alpha, target, Clock.ElapsedFrameTime * 0.01f);
+            if (boxes.Alpha != target)
+            {
+                boxes.Alpha = Precision.AlmostEquals(boxes.Alpha, target, 1e-4f)
+                    ? target
+                    : (float)Interpolation.Lerp(boxes.Alpha, target, Math.Clamp(Clock.ElapsedFrameTime * 0.01f, 0, 1));
+            }
         }
     }
 }

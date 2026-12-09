@@ -77,6 +77,9 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
         private readonly TrailPart[] parts = new TrailPart[max_sprites];
         private Anchor trailOrigin = Anchor.Centre;
         private int currentIndex;
+        private int oldestActiveIndex;
+        private int activeCount;
+        private bool hadActivePartsLastFrame;
         private IShader shader;
         private double timeOffset;
         private float time;
@@ -134,23 +137,42 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
         {
             base.Update();
 
-            Invalidate(Invalidation.DrawNode);
-
             const int fade_clock_reset_threshold = 1000000;
 
             time = (float)((Time.Current - timeOffset) / FadeDuration);
+
+            // Prune expired parts from the head of the ring buffer before copying or resetting time.
+            while (activeCount > 0 && time - parts[oldestActiveIndex].Time >= 1)
+            {
+                parts[oldestActiveIndex].InvalidationID = -1;
+                oldestActiveIndex = (oldestActiveIndex + 1) & (max_sprites - 1);
+                activeCount--;
+            }
+
             if (time > fade_clock_reset_threshold)
                 resetTime();
+
+            if (activeCount > 0)
+            {
+                hadActivePartsLastFrame = true;
+                Invalidate(Invalidation.DrawNode);
+            }
+            else if (hadActivePartsLastFrame)
+            {
+                hadActivePartsLastFrame = false;
+                Invalidate(Invalidation.DrawNode);
+            }
         }
 
         private void resetTime()
         {
-            for (int i = 0; i < parts.Length; ++i)
+            for (int i = 0; i < activeCount; ++i)
             {
-                parts[i].Time -= time;
+                int idx = (oldestActiveIndex + i) & (max_sprites - 1);
+                parts[idx].Time -= time;
 
-                if (parts[i].InvalidationID != -1)
-                    ++parts[i].InvalidationID;
+                if (parts[idx].InvalidationID != -1)
+                    ++parts[idx].InvalidationID;
             }
 
             time = 0;
@@ -222,7 +244,15 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
             parts[currentIndex].Scale = NewPartScale;
             ++parts[currentIndex].InvalidationID;
 
-            currentIndex = (currentIndex + 1) % max_sprites;
+            currentIndex = (currentIndex + 1) & (max_sprites - 1);
+
+            if (activeCount < max_sprites)
+                activeCount++;
+            else
+                oldestActiveIndex = currentIndex;
+
+            hadActivePartsLastFrame = true;
+            Invalidate(Invalidation.DrawNode);
         }
 
         protected override DrawNode CreateDrawNode() => new TrailDrawNode(this);
@@ -248,6 +278,7 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
             private Vector2 cursorScale;
 
             private readonly TrailPart[] parts = new TrailPart[max_sprites];
+            private int partCount;
             private Vector2 originPosition;
 
             private IVertexBatch<TexturedTrailVertex> vertexBatch;
@@ -280,7 +311,18 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
                 else if (Source.TrailOrigin.HasFlag(Anchor.y2))
                     originPosition.Y = 1f;
 
-                Source.parts.CopyTo(parts, 0);
+                partCount = Source.activeCount;
+
+                if (partCount > 0)
+                {
+                    int start = Source.oldestActiveIndex;
+                    int firstLen = Math.Min(partCount, max_sprites - start);
+                    Array.Copy(Source.parts, start, parts, 0, firstLen);
+
+                    int remaining = partCount - firstLen;
+                    if (remaining > 0)
+                        Array.Copy(Source.parts, 0, parts, firstLen, remaining);
+                }
             }
 
             private IUniformBuffer<CursorTrailParameters> cursorTrailParameters;
@@ -289,8 +331,11 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
             {
                 base.Draw(renderer);
 
+                if (partCount == 0)
+                    return;
+
                 bool hasActiveParts = false;
-                for (int i = 0; i < parts.Length; i++)
+                for (int i = 0; i < partCount; i++)
                 {
                     ref readonly var part = ref parts[i];
                     if (part.InvalidationID != -1 && time - part.Time < 1)
@@ -344,7 +389,7 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
 
                 if (angle == 0)
                 {
-                    for (int i = 0; i < parts.Length; i++)
+                    for (int i = 0; i < partCount; i++)
                     {
                         ref readonly var part = ref parts[i];
                         if (part.InvalidationID == -1 || time - part.Time >= 1)
@@ -402,7 +447,7 @@ namespace osu.Game.Rulesets.Osu.UI.Cursor
                 {
                     (float sin, float cos) = MathF.SinCos(angle);
 
-                    for (int i = 0; i < parts.Length; i++)
+                    for (int i = 0; i < partCount; i++)
                     {
                         ref readonly var part = ref parts[i];
                         if (part.InvalidationID == -1 || time - part.Time >= 1)

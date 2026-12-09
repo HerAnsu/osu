@@ -128,27 +128,52 @@ namespace osu.Game.Screens.Play.HUD
             base.OnHoverLost(e);
         }
 
+        private float lastAudioColourDelta = float.NaN;
+
         protected override void Update()
         {
             base.Update();
 
-            playfieldBar.Length = (float)Interpolation.Lerp(playfieldBar.Length, Progress, Math.Clamp(Time.Elapsed / 40, 0, 1));
-            audioBar.Length = (float)Interpolation.Lerp(audioBar.Length, AudioProgress, Math.Clamp(Time.Elapsed / 40, 0, 1));
+            double lerpFactor = Math.Clamp(Time.Elapsed / 40, 0, 1);
 
-            float targetDepth = trackTime > AudioTime ? -1 : 1;
+            float targetProgress = (float)Progress;
+            if (playfieldBar.Length != targetProgress)
+            {
+                playfieldBar.Length = Precision.AlmostEquals(playfieldBar.Length, targetProgress, 1e-5f)
+                    ? targetProgress
+                    : (float)Interpolation.Lerp(playfieldBar.Length, Progress, lerpFactor);
+            }
+
+            float targetAudioProgress = (float)AudioProgress;
+            if (audioBar.Length != targetAudioProgress)
+            {
+                audioBar.Length = Precision.AlmostEquals(audioBar.Length, targetAudioProgress, 1e-5f)
+                    ? targetAudioProgress
+                    : (float)Interpolation.Lerp(audioBar.Length, AudioProgress, lerpFactor);
+            }
+
+            double currentTrackTime = trackTime;
+            double currentAudioTime = AudioTime;
+
+            float targetDepth = currentTrackTime > currentAudioTime ? -1 : 1;
             if (audioBar.Depth != targetDepth)
                 ChangeInternalChildDepth(audioBar, targetDepth);
 
-            float timeDelta = (float)Math.Abs(AudioTime - trackTime);
-
             const float colour_transition_threshold = 20000;
+            float clampedDelta = Math.Min((float)Math.Abs(currentAudioTime - currentTrackTime), colour_transition_threshold);
 
-            audioBar.AccentColour = Interpolation.ValueAt(
-                Math.Min(timeDelta, colour_transition_threshold),
-                mainColour,
-                catchUpColour,
-                0, colour_transition_threshold,
-                Easing.OutQuint);
+            if (clampedDelta != lastAudioColourDelta)
+            {
+                lastAudioColourDelta = clampedDelta;
+                audioBar.AccentColour = clampedDelta == 0
+                    ? mainColour
+                    : Interpolation.ValueAt(
+                        clampedDelta,
+                        mainColour,
+                        catchUpColour,
+                        0, colour_transition_threshold,
+                        Easing.OutQuint);
+            }
         }
 
         private partial class RoundedBar : Container

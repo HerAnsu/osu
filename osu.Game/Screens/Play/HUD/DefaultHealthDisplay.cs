@@ -129,9 +129,15 @@ namespace osu.Game.Screens.Play.HUD
         {
             base.Update();
 
-            fill.Width = Interpolation.ValueAt(
-                Math.Clamp(Clock.ElapsedFrameTime, 0, 200),
-                fill.Width, (float)Current.Value, 0, 200, Easing.OutQuint);
+            float targetWidth = (float)Current.Value;
+            if (fill.Width != targetWidth)
+            {
+                fill.Width = Precision.AlmostEquals(fill.Width, targetWidth, 1e-4f)
+                    ? targetWidth
+                    : Interpolation.ValueAt(
+                        Math.Clamp(Clock.ElapsedFrameTime, 0, 200),
+                        fill.Width, targetWidth, 0, 200, Easing.OutQuint);
+            }
         }
     }
 }

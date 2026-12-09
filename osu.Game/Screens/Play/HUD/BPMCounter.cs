@@ -10,6 +10,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Localisation;
 using osu.Game.Beatmaps;
+using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
@@ -37,12 +38,35 @@ namespace osu.Game.Screens.Play.HUD
             Current.Value = DisplayedCount = 0;
         }
 
+        private ControlPointInfo? cachedControlPoints;
+        private int cachedControlPointsVersion;
+        private TimingControlPoint cachedTimingPoint = TimingControlPoint.DEFAULT;
+        private double cachedValidFrom = double.PositiveInfinity;
+        private double cachedValidUntil = double.NegativeInfinity;
+
         protected override void Update()
         {
             base.Update();
 
+            var controlPoints = beatmap.Value.Beatmap.ControlPointInfo;
+            double currentTime = gameplayClock.CurrentTime;
+            int version = controlPoints.Version;
+
+            if (!ReferenceEquals(controlPoints, cachedControlPoints) || version != cachedControlPointsVersion)
+            {
+                cachedControlPoints = controlPoints;
+                cachedControlPointsVersion = version;
+                cachedValidFrom = double.PositiveInfinity;
+                cachedValidUntil = double.NegativeInfinity;
+            }
+
+            if (!(currentTime >= cachedValidFrom && currentTime < cachedValidUntil))
+                cachedTimingPoint = controlPoints.TimingPointAt(currentTime, out cachedValidFrom, out cachedValidUntil);
+
             // We want to check Rate every update to cover windup/down
-            Current.Value = beatmap.Value.Beatmap.ControlPointInfo.TimingPointAt(gameplayClock.CurrentTime).BPM * gameplayClock.GetTrueGameplayRate();
+            double targetBpm = cachedTimingPoint.BPM * gameplayClock.GetTrueGameplayRate();
+            if (Current.Value != targetBpm)
+                Current.Value = targetBpm;
         }
 
         protected override OsuSpriteText CreateSpriteText()

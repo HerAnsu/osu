@@ -114,50 +114,70 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         }
 
         private bool hasRotation;
+        private float cachedAimRotation;
 
-        public void UpdateSnakingPosition(Vector2 start, Vector2 end)
+        public void UpdateSnakingPosition(Vector2 start, Vector2 end) => UpdateSnakingPosition(start, end, snakingChanged: true);
+
+        internal bool UpdateSnakingPosition(Vector2 start, Vector2 end, bool snakingChanged)
         {
             // When the repeat is hit, the arrow should fade out on spot rather than following the slider
-            if (IsHit) return;
+            if (IsHit) return false;
 
-            bool isRepeatAtEnd = HitObject.RepeatIndex % 2 == 0;
-            List<Vector2> curve = ((PlaySliderBody)DrawableSlider.Body.Drawable).CurrentCurve;
-
-            Position = isRepeatAtEnd ? end : start;
-
-            if (curve.Count < 2)
-                return;
-
-            int searchStart = isRepeatAtEnd ? curve.Count - 1 : 0;
-            int direction = isRepeatAtEnd ? -1 : 1;
-
-            Vector2 aimRotationVector = Vector2.Zero;
-
-            // find the next vector2 in the curve which is not equal to our current position to infer a rotation.
-            for (int i = searchStart; i >= 0 && i < curve.Count; i += direction)
+            if (!hasRotation || snakingChanged)
             {
-                if (Precision.AlmostEquals(curve[i], Position))
-                    continue;
+                bool isRepeatAtEnd = HitObject.RepeatIndex % 2 == 0;
+                List<Vector2> curve = ((PlaySliderBody)DrawableSlider.Body.Drawable).CurrentCurve;
 
-                aimRotationVector = curve[i];
-                break;
+                Vector2 targetPos = isRepeatAtEnd ? end : start;
+                if (Position != targetPos)
+                    Position = targetPos;
+
+                if (curve.Count < 2)
+                    return false;
+
+                int searchStart = isRepeatAtEnd ? curve.Count - 1 : 0;
+                int direction = isRepeatAtEnd ? -1 : 1;
+
+                Vector2 aimRotationVector = Vector2.Zero;
+
+                // find the next vector2 in the curve which is not equal to our current position to infer a rotation.
+                for (int i = searchStart; i >= 0 && i < curve.Count; i += direction)
+                {
+                    if (Precision.AlmostEquals(curve[i], Position))
+                        continue;
+
+                    aimRotationVector = curve[i];
+                    break;
+                }
+
+                float aimRotation = float.RadiansToDegrees(MathF.Atan2(aimRotationVector.Y - Position.Y, aimRotationVector.X - Position.X));
+                while (Math.Abs(aimRotation - Arrow.Rotation) > 180)
+                    aimRotation += aimRotation < Arrow.Rotation ? 360 : -360;
+
+                cachedAimRotation = aimRotation;
             }
-
-            float aimRotation = float.RadiansToDegrees(MathF.Atan2(aimRotationVector.Y - Position.Y, aimRotationVector.X - Position.X));
-            while (Math.Abs(aimRotation - Arrow.Rotation) > 180)
-                aimRotation += aimRotation < Arrow.Rotation ? 360 : -360;
 
             // The clock may be paused in a scenario like the editor.
             if (!hasRotation || !Clock.IsRunning)
             {
-                Arrow.Rotation = aimRotation;
+                if (Arrow.Rotation != cachedAimRotation)
+                    Arrow.Rotation = cachedAimRotation;
+
                 hasRotation = true;
+                return false;
             }
-            else
+
+            if (Precision.AlmostEquals(Arrow.Rotation, cachedAimRotation, 1e-3f))
             {
-                // If we're already snaking, interpolate to smooth out sharp curves (linear sliders, mainly).
-                Arrow.Rotation = Interpolation.ValueAt(Math.Clamp(Clock.ElapsedFrameTime, 0, 100), Arrow.Rotation, aimRotation, 0, 50, Easing.OutQuint);
+                if (Arrow.Rotation != cachedAimRotation)
+                    Arrow.Rotation = cachedAimRotation;
+
+                return false;
             }
+
+            // If we're already snaking, interpolate to smooth out sharp curves (linear sliders, mainly).
+            Arrow.Rotation = Interpolation.ValueAt(Math.Clamp(Clock.ElapsedFrameTime, 0, 100), Arrow.Rotation, cachedAimRotation, 0, 50, Easing.OutQuint);
+            return true;
         }
 
         #region FOR EDITOR USE ONLY, DO NOT USE FOR ANY OTHER PURPOSE

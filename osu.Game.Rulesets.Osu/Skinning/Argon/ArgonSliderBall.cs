@@ -109,9 +109,9 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
             base.Update();
 
             //undo rotation on layers which should not be rotated.
-            float appliedRotation = Parent!.Rotation;
-
-            fill.Rotation = -appliedRotation;
+            float targetRotation = -Parent!.Rotation;
+            if (fill.Rotation != targetRotation)
+                fill.Rotation = targetRotation;
         }
 
         protected override void Dispose(bool isDisposing)
