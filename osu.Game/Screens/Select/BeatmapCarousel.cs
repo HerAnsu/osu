@@ -1088,42 +1088,112 @@ namespace osu.Game.Screens.Select
         /// </remarks>
         protected virtual List<BeatmapCollection> GetAllCollections() => realm.Run(r => r.All<BeatmapCollection>().OrderBy(c => c.Name).AsEnumerable().Detach());
 
+        private static readonly string ruleset_short_name_filter = $@"{nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $0";
+
+        private readonly System.Threading.Lock topRankFetchLock = new System.Threading.Lock();
+        private readonly Dictionary<Guid, (ScoreRank rank, long totalScore, long utcTicks)> reusableBestScores = new Dictionary<Guid, (ScoreRank, long, long)>();
+        private readonly Dictionary<Guid, ScoreRank>[] topRankMapBuffers = [new Dictionary<Guid, ScoreRank>(), new Dictionary<Guid, ScoreRank>()];
+        private int nextTopRankMapIndex;
+
+        private readonly System.Threading.Lock favouriteSetsLock = new System.Threading.Lock();
+        private readonly HashSet<int>[] favouriteBeatmapSetBuffers = [new HashSet<int>(), new HashSet<int>()];
+        private int nextFavouriteSetsIndex;
+
         protected virtual Dictionary<Guid, ScoreRank> GetBeatmapInfoGuidToTopRankMapping(FilterCriteria criteria) => realm.Run(r =>
         {
-            var bestScores = new Dictionary<Guid, (ScoreRank rank, long totalScore, long utcTicks)>();
+            bool acquired = topRankFetchLock.TryEnter();
+            Dictionary<Guid, (ScoreRank rank, long totalScore, long utcTicks)> bestScores;
+            Dictionary<Guid, ScoreRank> topRankMapping;
 
-            var allLocalScores = r.GetAllLocalScoresForUser(criteria.LocalUserId)
-                                  .Filter($@"{nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $0", criteria.Ruleset?.ShortName);
-
-            foreach (var score in allLocalScores)
+            if (acquired)
             {
-                Debug.Assert(score.BeatmapInfo != null);
-
-                Guid beatmapId = score.BeatmapInfo.ID;
-                long totalScore = score.TotalScore;
-                long utcTicks = score.Date.UtcTicks;
-
-                if (!bestScores.TryGetValue(beatmapId, out var existing)
-                    || totalScore > existing.totalScore
-                    || (totalScore == existing.totalScore && utcTicks < existing.utcTicks))
-                {
-                    bestScores[beatmapId] = (score.Rank, totalScore, utcTicks);
-                }
+                bestScores = reusableBestScores;
+                bestScores.Clear();
+                int idx = nextTopRankMapIndex;
+                nextTopRankMapIndex = (idx + 1) % topRankMapBuffers.Length;
+                topRankMapping = topRankMapBuffers[idx];
+                topRankMapping.Clear();
+            }
+            else
+            {
+                bestScores = new Dictionary<Guid, (ScoreRank, long, long)>();
+                topRankMapping = new Dictionary<Guid, ScoreRank>();
             }
 
-            var topRankMapping = new Dictionary<Guid, ScoreRank>(bestScores.Count);
-            foreach (var (id, entry) in bestScores)
-                topRankMapping[id] = entry.rank;
+            try
+            {
+                var allLocalScores = r.GetAllLocalScoresForUser(criteria.LocalUserId)
+                                      .Filter(ruleset_short_name_filter, criteria.Ruleset?.ShortName);
 
-            return topRankMapping;
+                foreach (var score in allLocalScores)
+                {
+                    Debug.Assert(score.BeatmapInfo != null);
+
+                    Guid beatmapId = score.BeatmapInfo.ID;
+                    long totalScore = score.TotalScore;
+                    long utcTicks = score.Date.UtcTicks;
+
+                    if (!bestScores.TryGetValue(beatmapId, out var existing)
+                        || totalScore > existing.totalScore
+                        || (totalScore == existing.totalScore && utcTicks < existing.utcTicks))
+                    {
+                        bestScores[beatmapId] = (score.Rank, totalScore, utcTicks);
+                    }
+                }
+
+                topRankMapping.EnsureCapacity(bestScores.Count);
+                foreach (var (id, entry) in bestScores)
+                    topRankMapping[id] = entry.rank;
+
+                return topRankMapping;
+            }
+            finally
+            {
+                if (acquired)
+                {
+                    bestScores.Clear();
+                    topRankFetchLock.Exit();
+                }
+            }
         });
 
         /// <remarks>
-        /// Note that calling <c>.ToHashSet()</c> below has two purposes:
+        /// Note that copying to a <see cref="HashSet{T}"/> below has two purposes:
         /// one being performance of contain checks in filtering code,
         /// another being slightly better thread safety (as <see cref="ILocalUserState.FavouriteBeatmapSets"/> could be mutated during async filtering).
         /// </remarks>
-        protected HashSet<int> GetFavouriteBeatmapSets() => api.LocalUserState.FavouriteBeatmapSets.ToHashSet();
+        protected HashSet<int> GetFavouriteBeatmapSets()
+        {
+            var favourites = api.LocalUserState.FavouriteBeatmapSets;
+            bool acquired = favouriteSetsLock.TryEnter();
+            HashSet<int> result;
+
+            if (acquired)
+            {
+                int idx = nextFavouriteSetsIndex;
+                nextFavouriteSetsIndex = (idx + 1) % favouriteBeatmapSetBuffers.Length;
+                result = favouriteBeatmapSetBuffers[idx];
+                result.Clear();
+                result.EnsureCapacity(favourites.Count);
+            }
+            else
+            {
+                result = new HashSet<int>(favourites.Count);
+            }
+
+            try
+            {
+                for (int i = 0; i < favourites.Count; i++)
+                    result.Add(favourites[i]);
+
+                return result;
+            }
+            finally
+            {
+                if (acquired)
+                    favouriteSetsLock.Exit();
+            }
+        }
 
         #endregion
 

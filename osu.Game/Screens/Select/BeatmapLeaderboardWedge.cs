@@ -264,6 +264,10 @@ namespace osu.Game.Screens.Select
         private bool initialFetchComplete;
 
         private ScheduledDelegate? refetchOperation;
+        private Action? performRefetchAction;
+        private Action? playSwishSampleAction;
+        private Action? showLoadingAction;
+        private Action<ScoreInfo>? showReplayAction;
 
         public void RefetchScores()
         {
@@ -286,32 +290,47 @@ namespace osu.Game.Screens.Select
 
             var fetchScope = Scope.Value;
 
-            refetchOperation = Scheduler.AddDelayed(() =>
-            {
-                cancellationTokenSource?.Cancel();
-                scoresContainer.FadeTo(0.4f, 200, Easing.OutQuint);
-                SetState(LeaderboardState.Retrieving);
-                var fetchBeatmapInfo = beatmap.Value.BeatmapInfo;
-                var fetchRuleset = ruleset.Value ?? fetchBeatmapInfo.Ruleset;
-                var fetchSorting = fetchScope == BeatmapLeaderboardScope.Local ? Sorting.Value : LeaderboardSortMode.Score;
-
-                // For now, we forcefully refresh to keep things simple.
-                // In the future, removing this requirement may be deemed useful, but will need ample testing of edge case scenarios
-                // (like returning from gameplay after setting a new score, returning to song select after main menu).
-                leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, FilterBySelectedMods.Value ? (mods.Value.Count == 0 ? Array.Empty<Mod>() : (mods.Value as Mod[] ?? mods.Value.ToArray())) : null, fetchSorting),
-                    forceRefresh: true);
-
-                if (!initialFetchComplete)
-                {
-                    // only bind this after the first fetch to avoid reading stale scores.
-                    fetchedScores.BindTo(leaderboardManager.Scores);
-
-                    // Schedule is important here to avoid handling changes after this drawable is disposed.
-                    fetchedScores.BindValueChanged(_ => Schedule(updateScores), true);
-                    initialFetchComplete = true;
-                }
-            }, initialFetchComplete ? (fetchScope != BeatmapLeaderboardScope.Local ? 250 : 50) : 0);
+            refetchOperation = Scheduler.AddDelayed(performRefetchAction ??= performRefetchScores, initialFetchComplete ? (fetchScope != BeatmapLeaderboardScope.Local ? 250 : 50) : 0);
         }
+
+        private void performRefetchScores()
+        {
+            var fetchScope = Scope.Value;
+            cancellationTokenSource?.Cancel();
+            scoresContainer.FadeTo(0.4f, 200, Easing.OutQuint);
+            SetState(LeaderboardState.Retrieving);
+            var fetchBeatmapInfo = beatmap.Value.BeatmapInfo;
+            var fetchRuleset = ruleset.Value ?? fetchBeatmapInfo.Ruleset;
+            var fetchSorting = fetchScope == BeatmapLeaderboardScope.Local ? Sorting.Value : LeaderboardSortMode.Score;
+
+            // For now, we forcefully refresh to keep things simple.
+            // In the future, removing this requirement may be deemed useful, but will need ample testing of edge case scenarios
+            // (like returning from gameplay after setting a new score, returning to song select after main menu).
+            leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, FilterBySelectedMods.Value ? (mods.Value.Count == 0 ? Array.Empty<Mod>() : (mods.Value as Mod[] ?? mods.Value.ToArray())) : null, fetchSorting),
+                forceRefresh: true);
+
+            if (!initialFetchComplete)
+            {
+                // only bind this after the first fetch to avoid reading stale scores.
+                fetchedScores.BindTo(leaderboardManager.Scores);
+
+                // Schedule is important here to avoid handling changes after this drawable is disposed.
+                fetchedScores.BindValueChanged(_ => Schedule(updateScores), true);
+                initialFetchComplete = true;
+            }
+        }
+
+        private void playSwishSample()
+        {
+            var chan = swishSample?.GetChannel();
+            if (chan == null) return;
+
+            chan.Balance.Value = -OsuGameBase.SFX_STEREO_STRENGTH / 2;
+            chan.Frequency.Value = 0.98f + RNG.NextDouble(0.04f);
+            chan.Play();
+        }
+
+        private void onShowReplay(ScoreInfo info) => songSelect?.PresentScore(info, ScorePresentType.Gameplay);
 
         private void updateScores()
         {
@@ -422,6 +441,9 @@ namespace osu.Game.Screens.Select
 
             var componentsToLoad = new BeatmapLeaderboardScore[scoreList.Count];
 
+            bool canPresent = songSelect?.CanPresentScore == true;
+            var replayCallback = canPresent ? (showReplayAction ??= onShowReplay) : null;
+
             for (int i = 0; i < scoreList.Count; i++)
             {
                 var s = scoreList[i];
@@ -437,12 +459,10 @@ namespace osu.Game.Screens.Select
                     Rank = i + 1,
                     Highlight = highlightType,
                     SelectedMods = { BindTarget = mods },
-                    Action = songSelect?.CanPresentScore == true
-                        ? () => songSelect.PresentScore(s)
+                    Action = canPresent
+                        ? () => songSelect!.PresentScore(s)
                         : null,
-                    ShowReplay = songSelect?.CanPresentScore == true
-                        ? info => songSelect.PresentScore(info, ScorePresentType.Gameplay)
-                        : null
+                    ShowReplay = replayCallback
                 };
             }
 
@@ -479,15 +499,7 @@ namespace osu.Game.Screens.Select
 
                     if (d.Y < scoresScroll.DrawHeight)
                     {
-                        var del = Scheduler.AddDelayed(() =>
-                        {
-                            var chan = swishSample?.GetChannel();
-                            if (chan == null) return;
-
-                            chan.Balance.Value = -OsuGameBase.SFX_STEREO_STRENGTH / 2;
-                            chan.Frequency.Value = 0.98f + RNG.NextDouble(0.04f);
-                            chan.Play();
-                        }, delay);
+                        var del = Scheduler.AddDelayed(playSwishSampleAction ??= playSwishSample, delay);
 
                         scoreSfxDelegates.Add(del);
                     }
@@ -616,7 +628,7 @@ namespace osu.Game.Screens.Select
             if (state == LeaderboardState.Retrieving)
             {
                 // Slight delay so this doesn't display for a few silly frames for local score retrievals.
-                loadingShowDelegate ??= Scheduler.AddDelayed(() => loading.Show(), 250);
+                loadingShowDelegate ??= Scheduler.AddDelayed(showLoadingAction ??= loading.Show, 250);
             }
             else
             {

@@ -266,13 +266,14 @@ namespace osu.Game.Screens.Select
             searchTextBox.Current.BindValueChanged(_ => updateCriteria());
 
             ScheduledDelegate? sliderDebounce = null;
+            Action debouncedCriteriaAction = () => updateCriteria();
 
             // For slider dragging (where input events can arrive very often), even creating criteria can have
             // overhead, especially when a collection is selected (see ToImmutableHashSet() call).
             void debouncedUpdateCriteria()
             {
                 sliderDebounce?.Cancel();
-                sliderDebounce = Scheduler.AddDelayed(() => updateCriteria(), 50);
+                sliderDebounce = Scheduler.AddDelayed(debouncedCriteriaAction, 50);
             }
 
             difficultyRangeSlider.LowerBound.BindValueChanged(_ => debouncedUpdateCriteria());
@@ -405,7 +406,7 @@ namespace osu.Game.Screens.Select
 
             searchTextBox.Current.Value = string.IsNullOrWhiteSpace(existingQuery)
                 ? query
-                : string.Join(' ', existingQuery.Trim(), query);
+                : $"{existingQuery.AsSpan().Trim()} {query}";
         }
 
         protected override void PopIn()
@@ -499,34 +500,35 @@ namespace osu.Game.Screens.Select
             private void updateAvailableItems()
             {
                 var rulesetInstance = ruleset.Value.GetCachedInstance() ?? ruleset.Value.CreateInstance();
-                var items = new List<GroupModeDropdownItem>(all_group_modes.Length);
+
+                int variantCount = 0;
+                foreach (int _ in rulesetInstance.GameplayVariants)
+                {
+                    if (++variantCount > 1)
+                        break;
+                }
+
+                bool hasVariants = variantCount > 1;
+                var items = new GroupModeDropdownItem[hasVariants ? all_group_modes.Length : all_group_modes.Length - 1];
+                int writeIndex = 0;
 
                 for (int i = 0; i < all_group_modes.Length; i++)
                 {
                     var item = all_group_modes[i];
-                    switch (item)
+                    if (item == GroupMode.Variant)
                     {
-                        default:
-                            items.Add(new GroupModeDropdownItem(item, item.GetLocalisableDescription()));
-                            break;
+                        if (!hasVariants)
+                            continue;
 
-                        case GroupMode.Variant:
-                            int variantCount = 0;
-                            foreach (int _ in rulesetInstance.GameplayVariants)
-                            {
-                                if (++variantCount > 1)
-                                    break;
-                            }
-
-                            if (variantCount <= 1)
-                                break;
-
-                            items.Add(new GroupModeDropdownItem(GroupMode.Variant, rulesetInstance.VariantDescription));
-                            break;
+                        items[writeIndex++] = new GroupModeDropdownItem(GroupMode.Variant, rulesetInstance.VariantDescription);
+                    }
+                    else
+                    {
+                        items[writeIndex++] = new GroupModeDropdownItem(item, item.GetLocalisableDescription());
                     }
                 }
 
-                Items = items.ToArray();
+                Items = items;
             }
 
             private bool synchronisingBindables;

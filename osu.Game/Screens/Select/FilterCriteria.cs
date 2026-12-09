@@ -362,7 +362,7 @@ namespace osu.Game.Screens.Select
                         // length check ensures that the quote character in the `StartsWith()` check above and the `EndsWith()` check below is not the same character.
                         if (searchTerm.EndsWith("\"!", StringComparison.Ordinal) && searchTerm.Length >= 3)
                         {
-                            searchTerm = searchTerm.TrimEnd('!').Trim('\"');
+                            searchTerm = searchTerm.AsSpan().TrimEnd('!').Trim('\"').ToString();
                             MatchMode = MatchMode.FullPhrase;
                         }
                         else

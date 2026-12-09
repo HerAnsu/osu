@@ -80,25 +80,45 @@ namespace osu.Game.Screens.Select
             {
                 filters.Clear();
                 filters.Add(allBeatmapsItem);
-                filters.AddRange(collections.Select(c => new CollectionFilterMenuItem(c.ToLive(realm))));
+                for (int i = 0; i < collections.Count; i++)
+                    filters.Add(new CollectionFilterMenuItem(collections[i].ToLive(realm)));
                 if (ShowManageCollectionsItem)
                     filters.Add(new ManageCollectionsFilterMenuItem());
 
-                Guid? targetGuid = Guid.TryParse(configCollectionFilter.Value, out var parsedGuid) ? parsedGuid : null;
-                Current.Value = (targetGuid != null ? filters.FirstOrDefault(item => item.Collection?.ID == targetGuid) : null) ?? allBeatmapsItem;
+                CollectionFilterMenuItem? matched = null;
+                if (Guid.TryParse(configCollectionFilter.Value, out var parsedGuid))
+                {
+                    for (int i = 0; i < filters.Count; i++)
+                    {
+                        if (filters[i].Collection?.ID == parsedGuid)
+                        {
+                            matched = filters[i];
+                            break;
+                        }
+                    }
+                }
+
+                Current.Value = matched ?? allBeatmapsItem;
             }
             else
             {
-                foreach (int i in changes.DeletedIndices.OrderDescending())
-                    filters.RemoveAt(i + 1);
+                int[] deleted = changes.DeletedIndices;
+                for (int idx = deleted.Length - 1; idx >= 0; idx--)
+                    filters.RemoveAt(deleted[idx] + 1);
 
-                foreach (int i in changes.InsertedIndices)
+                int[] inserted = changes.InsertedIndices;
+                for (int idx = 0; idx < inserted.Length; idx++)
+                {
+                    int i = inserted[idx];
                     filters.Insert(i + 1, new CollectionFilterMenuItem(collections[i].ToLive(realm)));
+                }
 
                 var selectedItem = SelectedItem?.Value;
+                int[] modified = changes.NewModifiedIndices;
 
-                foreach (int i in changes.NewModifiedIndices)
+                for (int idx = 0; idx < modified.Length; idx++)
                 {
+                    int i = modified[idx];
                     var updatedItem = collections[i];
 
                     // This is responsible for updating the state of the +/- button and the collection's name.
@@ -108,6 +128,7 @@ namespace osu.Game.Screens.Select
 
                     if (updatedItem.ID == selectedItem?.Collection?.ID)
                     {
+                        Guid targetId = selectedItem.Collection.ID;
                         // This current update and schedule is required to work around dropdown headers not updating text even when the selected item
                         // changes. It's not great but honestly the whole dropdown menu structure isn't great. This needs to be fixed, but I'll issue
                         // a warning that it's going to be a frustrating journey.
@@ -118,7 +139,17 @@ namespace osu.Game.Screens.Select
                             if (Current.Value != allBeatmapsItem)
                                 return;
 
-                            Current.Value = filters.SingleOrDefault(f => f.Collection?.ID == selectedItem.Collection?.ID) ?? filters[0];
+                            CollectionFilterMenuItem? found = null;
+                            for (int j = 0; j < filters.Count; j++)
+                            {
+                                if (filters[j].Collection?.ID == targetId)
+                                {
+                                    found = filters[j];
+                                    break;
+                                }
+                            }
+
+                            Current.Value = found ?? filters[0];
                         });
 
                         break;
@@ -166,23 +197,26 @@ namespace osu.Game.Screens.Select
 
         protected partial class ShearedCollectionDropdownMenu : ShearedDropdownMenu
         {
+            private readonly Func<bool> isMenuOpenFunc;
+
             public ShearedCollectionDropdownMenu()
             {
+                isMenuOpenFunc = () => State == MenuState.Open;
                 MaxHeight = 200;
                 StateChanged += state =>
                 {
                     if (state == MenuState.Open)
                     {
-                        foreach (var drawableItem in ItemsContainer)
+                        for (int i = 0; i < ItemsContainer.Count; i++)
                         {
-                            if (drawableItem is DrawableCollectionMenuItem item)
+                            if (ItemsContainer[i] is DrawableCollectionMenuItem item)
                                 item.UpdateCollectionStatusIfDirty();
                         }
                     }
                 };
             }
 
-            protected override DrawableDropdownMenuItem CreateDrawableDropdownMenuItem(MenuItem item) => new DrawableCollectionMenuItem(item, () => State == MenuState.Open)
+            protected override DrawableDropdownMenuItem CreateDrawableDropdownMenuItem(MenuItem item) => new DrawableCollectionMenuItem(item, isMenuOpenFunc)
             {
                 BackgroundColourHover = HoverColour,
                 BackgroundColourSelected = SelectionColour

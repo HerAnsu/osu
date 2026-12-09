@@ -190,9 +190,6 @@ namespace osu.Game.Screens.Select
             spreadDisplay.Expanded.Value = Expanded.Value;
         }
 
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BeatmapSetInfo, BeatmapInfo> lowest_beatmap_cache =
-            new System.Runtime.CompilerServices.ConditionalWeakTable<BeatmapSetInfo, BeatmapInfo>();
-
         protected override void PrepareForUse()
         {
             base.PrepareForUse();
@@ -221,7 +218,8 @@ namespace osu.Game.Screens.Select
 
         private static BeatmapInfo? getLowestOnlineIDBeatmap(BeatmapSetInfo set)
         {
-            if (lowest_beatmap_cache.TryGetValue(set, out var cached))
+            var cached = set.CachedLowestOnlineIDBeatmap;
+            if (cached != null)
                 return cached;
 
             var list = set.Beatmaps;
@@ -235,8 +233,7 @@ namespace osu.Game.Screens.Select
                     min = b;
             }
 
-            lowest_beatmap_cache.AddOrUpdate(set, min);
-            return min;
+            return set.CachedLowestOnlineIDBeatmap = min;
         }
 
         [Resolved]

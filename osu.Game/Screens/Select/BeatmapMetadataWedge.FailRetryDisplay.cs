@@ -45,8 +45,8 @@ namespace osu.Game.Screens.Select
 
                     if (length == 0)
                     {
-                        retriesGraph.Data = Array.Empty<float>();
-                        failsGraph.Data = failsLength == 0 ? Array.Empty<float>() : new float[failsLength];
+                        retriesGraph.ClearData();
+                        failsGraph.ClearData();
                         return;
                     }
 
@@ -63,8 +63,8 @@ namespace osu.Game.Screens.Select
 
                     float invMax = maximum > 0 ? 1f / maximum : 0f;
 
-                    float[] retriesFloats = new float[length];
-                    float[] failsFloats = new float[failsLength];
+                    Span<float> retriesFloats = length <= 128 ? stackalloc float[length] : new float[length];
+                    Span<float> failsFloats = failsLength <= 128 ? stackalloc float[failsLength] : new float[failsLength];
 
                     for (int i = 0; i < length; i++)
                         retriesFloats[i] = total[i] * invMax;
@@ -72,8 +72,8 @@ namespace osu.Game.Screens.Select
                     for (int i = 0; i < failsLength; i++)
                         failsFloats[i] = fails![i] * invMax;
 
-                    retriesGraph.Data = retriesFloats;
-                    failsGraph.Data = failsFloats;
+                    retriesGraph.SetData(retriesFloats);
+                    failsGraph.SetData(failsFloats);
                 }
             }
 
@@ -120,19 +120,25 @@ namespace osu.Game.Screens.Select
             private partial class GraphDrawable : Drawable
             {
                 private readonly float[] displayedData = new float[100];
-
-                private float[] data = new float[100];
+                private readonly float[] data = new float[100];
                 private bool isAnimating;
 
-                public float[] Data
+                public void ClearData()
                 {
-                    get => data;
-                    set
-                    {
-                        data = value;
-                        isAnimating = true;
-                        Invalidate(Invalidation.DrawNode);
-                    }
+                    Array.Clear(data);
+                    isAnimating = true;
+                    Invalidate(Invalidation.DrawNode);
+                }
+
+                public void SetData(ReadOnlySpan<float> values)
+                {
+                    int copyLength = Math.Min(values.Length, data.Length);
+                    values.Slice(0, copyLength).CopyTo(data);
+                    if (copyLength < data.Length)
+                        Array.Clear(data, copyLength, data.Length - copyLength);
+
+                    isAnimating = true;
+                    Invalidate(Invalidation.DrawNode);
                 }
 
                 private IShader shader = null!;

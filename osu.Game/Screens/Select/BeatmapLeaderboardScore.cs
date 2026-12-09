@@ -48,12 +48,14 @@ namespace osu.Game.Screens.Select
 
         public Bindable<IReadOnlyList<Mod>> SelectedMods = new Bindable<IReadOnlyList<Mod>>();
 
+        private static readonly Func<Mod, bool> always_valid_mod = static _ => true;
+
         /// <summary>
         /// A function determining whether each mod in the score can be selected.
         /// A return value of <see langword="true"/> means that the mod can be selected in the current context.
         /// A return value of <see langword="false"/> means that the mod cannot be selected in the current context.
         /// </summary>
-        public Func<Mod, bool> IsValidMod { get; set; } = _ => true;
+        public Func<Mod, bool> IsValidMod { get; set; } = always_valid_mod;
 
         public int? Rank { get; init; }
         public HighlightType? Highlight { get; init; }
@@ -548,21 +550,7 @@ namespace osu.Game.Screens.Select
             base.LoadComplete();
 
             scoringMode = config.GetBindable<ScoringMode>(OsuSetting.ScoreDisplayMode);
-            scoringMode.BindValueChanged(s =>
-            {
-                switch (s.NewValue)
-                {
-                    case ScoringMode.Standardised:
-                        rightContent.Width = 170;
-                        break;
-
-                    case ScoringMode.Classic:
-                        rightContent.Width = expanded_right_content_width;
-                        break;
-                }
-
-                updateModDisplay();
-            }, true);
+            scoringMode.BindValueChanged(onScoringModeChanged, true);
 
             // Pre-initialize padding and display mode so children don't jump on the first frame or when unpaused
             float initialRightPadding = rightContent.Width > 0 ? rightContent.Width : 170;
@@ -578,6 +566,22 @@ namespace osu.Game.Screens.Select
             updateDisplayMode(DisplayMode.Full);
         }
 
+        private void onScoringModeChanged(ValueChangedEvent<ScoringMode> s)
+        {
+            switch (s.NewValue)
+            {
+                case ScoringMode.Standardised:
+                    rightContent.Width = 170;
+                    break;
+
+                case ScoringMode.Classic:
+                    rightContent.Width = expanded_right_content_width;
+                    break;
+            }
+
+            updateModDisplay();
+        }
+
         private void updateModDisplay()
         {
             if (modsLoaded)
@@ -589,17 +593,31 @@ namespace osu.Game.Screens.Select
             if (mods.Length > 0)
             {
                 modsContainer.Padding = new MarginPadding { Top = 4f };
-                var orderedMods = mods.Length == 1 ? mods : mods.AsOrdered();
-                var icons = new List<ModIcon>(mods.Length);
-                foreach (var mod in orderedMods)
+                var icons = new Drawable[mods.Length];
+
+                if (mods.Length == 1)
                 {
-                    icons.Add(new ModIcon(mod)
+                    icons[0] = new ModIcon(mods[0])
                     {
                         Scale = new Vector2(0.3f),
                         // trim mod icon height down to its true height for alignment purposes.
                         Height = ModIcon.MOD_ICON_SIZE.Y * 3 / 4f,
-                    });
+                    };
                 }
+                else
+                {
+                    int idx = 0;
+                    foreach (var mod in mods.AsOrdered())
+                    {
+                        icons[idx++] = new ModIcon(mod)
+                        {
+                            Scale = new Vector2(0.3f),
+                            // trim mod icon height down to its true height for alignment purposes.
+                            Height = ModIcon.MOD_ICON_SIZE.Y * 3 / 4f,
+                        };
+                    }
+                }
+
                 modsContainer.Children = icons;
             }
         }

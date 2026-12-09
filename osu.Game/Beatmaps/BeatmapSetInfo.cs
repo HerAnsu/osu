@@ -22,6 +22,7 @@ namespace osu.Game.Beatmaps
 
         internal Screens.Select.GroupedBeatmapSet? CachedUngroupedModel;
         internal Screens.Select.GroupedBeatmapSet? CachedGroupedModel;
+        internal BeatmapInfo? CachedLowestOnlineIDBeatmap;
 
         [PrimaryKey]
         public Guid ID { get; set; }

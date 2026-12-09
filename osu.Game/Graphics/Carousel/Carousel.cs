@@ -480,9 +480,11 @@ namespace osu.Game.Graphics.Carousel
         {
             long startTimestamp = Stopwatch.GetTimestamp();
             var cts = new CancellationTokenSource();
+            int opId = cts.GetHashCode();
 
             var previousCancellationSource = Interlocked.Exchange(ref cancellationSource, cts);
             await previousCancellationSource.CancelAsync().ConfigureAwait(true);
+            previousCancellationSource.Dispose();
 
             if (DebounceDelay > 0)
             {
@@ -543,7 +545,9 @@ namespace osu.Game.Graphics.Carousel
                         foreach (var filter in Filters)
                         {
                             log($"Performing {filter.GetType().ReadableName()}");
-                            items = await filter.Run(items, cts.Token).ConfigureAwait(false);
+                            items = filter is ISynchronousCarouselFilter syncFilter
+                                ? syncFilter.RunSync(items, cts.Token)
+                                : await filter.Run(items, cts.Token).ConfigureAwait(false);
                         }
 
                         log("Updating Y positions");
@@ -589,7 +593,7 @@ namespace osu.Game.Graphics.Carousel
 
             return items;
 
-            void log(string text) => Logger.Log($"Carousel[op {cts.GetHashCode().ToString()}] {(long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds} ms: {text}");
+            void log(string text) => Logger.Log($"Carousel[op {opId}] {(long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds} ms: {text}");
         }
 
         private void updateYPositions(IEnumerable<CarouselItem> carouselItems, float offset)
@@ -1492,7 +1496,7 @@ namespace osu.Game.Graphics.Carousel
 
                 if (orderedPanelsBuffer.Count > 0)
                 {
-                    orderedPanelsBuffer.Sort(static (a, b) => a.Item!.CarouselYPosition.CompareTo(b.Item!.CarouselYPosition));
+                    CollectionsMarshal.AsSpan(orderedPanelsBuffer).Sort(default(CarouselPanelYPositionComparer));
 
                     for (int i = 0; i < orderedPanelsBuffer.Count; i++)
                     {
@@ -1553,6 +1557,11 @@ namespace osu.Game.Graphics.Carousel
         private readonly record struct DisplayRange(int First, int Last)
         {
             public static readonly DisplayRange EMPTY = new DisplayRange(-1, -1);
+        }
+
+        private readonly struct CarouselPanelYPositionComparer : IComparer<ICarouselPanel>
+        {
+            public int Compare(ICarouselPanel? a, ICarouselPanel? b) => a!.Item!.CarouselYPosition.CompareTo(b!.Item!.CarouselYPosition);
         }
 
         #endregion

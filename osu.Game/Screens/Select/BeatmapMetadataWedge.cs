@@ -40,6 +40,11 @@ namespace osu.Game.Screens.Select
         private string[]? lastTagsSplit;
         private Action<string>? onMapperTagSearchAction;
         private Action<string>? onUserTagSearchAction;
+        private Action? openCreatorProfileAction;
+        private Action? searchSourceAction;
+        private Action? searchGenreAction;
+        private Action? searchLanguageAction;
+        private Action? playSecondWedgeAppearSoundAction;
 
         private Drawable ratingsWedge = null!;
         private SuccessRateDisplay successRateDisplay = null!;
@@ -350,16 +355,18 @@ namespace osu.Game.Screens.Select
             wedgeAppearChannel1.Frequency.Value = 0.98f + RNG.NextDouble(0.04f);
             wedgeAppearChannel1.Play();
 
-            Scheduler.AddDelayed(() =>
-            {
-                var wedgeAppearChannel2 = wedgeAppearSample?.GetChannel();
-                if (wedgeAppearChannel2 == null)
-                    return;
+            Scheduler.AddDelayed(playSecondWedgeAppearSoundAction ??= playSecondWedgeAppearSound, 100);
+        }
 
-                wedgeAppearChannel2.Balance.Value = -OsuGameBase.SFX_STEREO_STRENGTH / 2;
-                wedgeAppearChannel2.Frequency.Value = 0.90f + RNG.NextDouble(0.05f);
-                wedgeAppearChannel2.Play();
-            }, 100);
+        private void playSecondWedgeAppearSound()
+        {
+            var wedgeAppearChannel2 = wedgeAppearSample?.GetChannel();
+            if (wedgeAppearChannel2 == null)
+                return;
+
+            wedgeAppearChannel2.Balance.Value = -OsuGameBase.SFX_STEREO_STRENGTH / 2;
+            wedgeAppearChannel2.Frequency.Value = 0.90f + RNG.NextDouble(0.05f);
+            wedgeAppearChannel2.Play();
         }
 
         private void playWedgeHideSound()
@@ -370,6 +377,29 @@ namespace osu.Game.Screens.Select
 
             wedgeHideChannel.Balance.Value = -OsuGameBase.SFX_STEREO_STRENGTH / 2;
             wedgeHideChannel.Play();
+        }
+
+        private void openCreatorProfile() => linkHandler?.HandleLink(new LinkDetails(LinkAction.OpenUserProfile, beatmap.Value.Metadata.Author));
+
+        private void searchSource()
+        {
+            string sourceText = beatmap.Value.Metadata.Source;
+            if (!string.IsNullOrEmpty(sourceText))
+                songSelect?.AddToSearch(sourceText);
+        }
+
+        private void searchGenre()
+        {
+            string? genreName = onlineLookupResult.Value?.Result?.Genre.Name;
+            if (!string.IsNullOrEmpty(genreName))
+                songSelect?.AddToSearch(genreName);
+        }
+
+        private void searchLanguage()
+        {
+            string? languageName = onlineLookupResult.Value?.Result?.Language.Name;
+            if (!string.IsNullOrEmpty(languageName))
+                songSelect?.AddToSearch(languageName);
         }
 
         private void updateDisplay()
@@ -385,10 +415,10 @@ namespace osu.Game.Screens.Select
             var metadata = beatmap.Value.Metadata;
             var beatmapSetInfo = beatmap.Value.BeatmapSetInfo;
 
-            creator.Data = (metadata.Author.Username, () => linkHandler?.HandleLink(new LinkDetails(LinkAction.OpenUserProfile, metadata.Author)));
+            creator.Data = (metadata.Author.Username, openCreatorProfileAction ??= openCreatorProfile);
 
             if (!string.IsNullOrEmpty(metadata.Source))
-                source.Data = (metadata.Source, () => songSelect?.AddToSearch(metadata.Source));
+                source.Data = (metadata.Source, searchSourceAction ??= searchSource);
             else
                 source.Data = ("-", null);
 
@@ -439,8 +469,8 @@ namespace osu.Game.Screens.Select
                 var onlineBeatmapSet = onlineLookupResult.Value.Result;
                 var onlineBeatmap = getOnlineBeatmap(onlineBeatmapSet, beatmapInfo.OnlineID);
 
-                genre.Data = (onlineBeatmapSet.Genre.Name, () => songSelect?.AddToSearch(onlineBeatmapSet.Genre.Name));
-                language.Data = (onlineBeatmapSet.Language.Name, () => songSelect?.AddToSearch(onlineBeatmapSet.Language.Name));
+                genre.Data = (onlineBeatmapSet.Genre.Name, searchGenreAction ??= searchGenre);
+                language.Data = (onlineBeatmapSet.Language.Name, searchLanguageAction ??= searchLanguage);
 
                 if (onlineBeatmap != null)
                 {
@@ -480,7 +510,10 @@ namespace osu.Game.Screens.Select
                 if (userTagsList == null || userTagsList.Count == 0)
                     return Array.Empty<string>();
 
-                return userTagsList.ToArray();
+                var copy = new string[userTagsList.Count];
+                for (int i = 0; i < copy.Length; i++)
+                    copy[i] = userTagsList[i];
+                return copy;
             }, token).ContinueWith(t =>
             {
                 string[] tags = t.GetResultSafely();

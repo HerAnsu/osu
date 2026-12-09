@@ -15,7 +15,15 @@ namespace osu.Game.Utils
     {
         public static double FloorToDecimalDigits(this double value, uint digits)
         {
-            double base10 = Math.Pow(10, digits);
+            double base10 = digits switch
+            {
+                0 => 1,
+                1 => 10,
+                2 => 100,
+                3 => 1000,
+                4 => 10000,
+                _ => Math.Pow(10, digits),
+            };
             return Math.Floor(value * base10) / base10;
         }
 
@@ -39,6 +47,17 @@ namespace osu.Game.Utils
         /// <param name="rank">The rank/position to be formatted.</param>
         public static string FormatRank(this int rank) => rank.ToMetric(decimals: rank < 10_000 ? 1 : 0);
 
+        private const int max_cached_star_hundredths = 1500;
+        private static readonly LocalisableString[] cached_star_ratings = initStarRatings();
+
+        private static LocalisableString[] initStarRatings()
+        {
+            var cache = new LocalisableString[max_cached_star_hundredths + 1];
+            for (int i = 0; i <= max_cached_star_hundredths; i++)
+                cache[i] = (i / 100.0).ToLocalisableString("0.00");
+            return cache;
+        }
+
         /// <summary>
         /// Formats the supplied star rating in a consistent, simplified way.
         /// </summary>
@@ -49,7 +68,11 @@ namespace osu.Game.Utils
             // i.e. a beatmap which has a star rating of 6.9999* should never show as 7.00*.
             // this matters for star rating medals which use hard cutoffs at whole numbers,
             // which then confuses users when they beat a 6.9999* beatmap but don't get the 7-star medal.
-            return starRating.FloorToDecimalDigits(2).ToLocalisableString("0.00");
+            double hundredths = Math.Floor(starRating * 100.0);
+            if (hundredths >= 0 && hundredths <= max_cached_star_hundredths)
+                return cached_star_ratings[(int)hundredths];
+
+            return (hundredths / 100.0).ToLocalisableString("0.00");
         }
 
         /// <summary>

@@ -7,13 +7,14 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using osu.Framework.Development;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics.Carousel;
 using osu.Game.Utils;
 
 namespace osu.Game.Screens.Select
 {
-    public class BeatmapCarouselFilterMatching : ICarouselFilter
+    public class BeatmapCarouselFilterMatching : ISynchronousCarouselFilter
     {
         private readonly Func<FilterCriteria> getCriteria;
         private readonly Lock[] outputLocks = [new Lock(), new Lock()];
@@ -27,8 +28,28 @@ namespace osu.Game.Screens.Select
             this.getCriteria = getCriteria;
         }
 
-        public Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, CancellationToken cancellationToken) => Task.Run(() =>
+        public Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, CancellationToken cancellationToken)
         {
+            if (ThreadSafety.IsUpdateThread)
+                return Task.Run(() => runCore(items, cancellationToken), cancellationToken);
+
+            try
+            {
+                return Task.FromResult(runCore(items, cancellationToken));
+            }
+            catch (OperationCanceledException)
+            {
+                return Task.FromCanceled<List<CarouselItem>>(cancellationToken);
+            }
+        }
+
+        public List<CarouselItem> RunSync(List<CarouselItem> items, CancellationToken cancellationToken)
+            => runCore(items, cancellationToken);
+
+        private List<CarouselItem> runCore(IEnumerable<CarouselItem> items, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
             var criteria = getCriteria();
 
             int initialCapacity = items is IReadOnlyCollection<CarouselItem> coll ? coll.Count : 32;
@@ -112,7 +133,7 @@ namespace osu.Game.Screens.Select
                 if (acquiredBuffer)
                     outputLocks[candidateIndex].Exit();
             }
-        }, cancellationToken);
+        }
 
         private static bool hasAdvancedFilters(FilterCriteria criteria) =>
             criteria.BeatmapSetId != null

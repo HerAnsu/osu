@@ -25,4 +25,13 @@ namespace osu.Game.Graphics.Carousel
         /// </summary>
         int BeatmapItemsCount { get; }
     }
+
+    /// <summary>
+    /// Internal fast-path implemented by built-in synchronous carousel filters so <see cref="Carousel{T}"/>
+    /// can execute them directly on its background worker without nested <c>Task.Run</c> allocations.
+    /// </summary>
+    internal interface ISynchronousCarouselFilter : ICarouselFilter
+    {
+        List<CarouselItem> RunSync(List<CarouselItem> items, CancellationToken cancellationToken);
+    }
 }

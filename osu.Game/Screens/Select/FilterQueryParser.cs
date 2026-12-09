@@ -77,13 +77,36 @@ namespace osu.Game.Screens.Select
 
                 if (consumedRanges != null)
                 {
-                    var sb = new System.Text.StringBuilder(query);
-                    for (int i = consumedRanges.Count - 1; i >= 0; i--)
-                    {
-                        var (idx, len) = consumedRanges[i];
-                        sb.Remove(idx, len);
-                    }
-                    query = sb.ToString();
+                    int removedLength = 0;
+                    for (int i = 0; i < consumedRanges.Count; i++)
+                        removedLength += consumedRanges[i].length;
+
+                    int remainingLength = query.Length - removedLength;
+                    query = remainingLength <= 0
+                        ? string.Empty
+                        : string.Create(remainingLength, (query, consumedRanges), static (dest, state) =>
+                        {
+                            ReadOnlySpan<char> src = state.query.AsSpan();
+                            var ranges = state.consumedRanges;
+                            int srcPos = 0;
+                            int dstPos = 0;
+
+                            for (int i = 0; i < ranges.Count; i++)
+                            {
+                                var (idx, len) = ranges[i];
+                                int copyLen = idx - srcPos;
+                                if (copyLen > 0)
+                                {
+                                    src.Slice(srcPos, copyLen).CopyTo(dest.Slice(dstPos, copyLen));
+                                    dstPos += copyLen;
+                                }
+                                srcPos = idx + len;
+                            }
+
+                            int tailLen = src.Length - srcPos;
+                            if (tailLen > 0)
+                                src.Slice(srcPos, tailLen).CopyTo(dest.Slice(dstPos, tailLen));
+                        });
                 }
             }
             catch (Exception e)
@@ -153,7 +176,7 @@ namespace osu.Game.Screens.Select
                     return true;
 
                 case "divisor":
-                    return TryUpdateCriteriaRange(ref criteria.BeatDivisor, op, value, tryParseInt);
+                    return TryUpdateCriteriaRange(ref criteria.BeatDivisor, op, value, try_parse_int);
 
                 case "status":
                     return TryUpdateCriteriaSet(ref criteria.OnlineStatus, op, value);
@@ -217,6 +240,8 @@ namespace osu.Game.Screens.Select
         private static bool tryParseDoubleWithPoint(string value, out double result) =>
             double.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out result);
 
+        private static readonly TryParseFunction<int> try_parse_int = tryParseInt;
+
         private static bool tryParseInt(string value, out int result) =>
             int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out result);
 
@@ -271,22 +296,6 @@ namespace osu.Game.Screens.Select
             try
             {
                 Match matches = regex.Match(value);
-                if (matches.Success)
-                    return matches.Groups;
-            }
-            catch (Exception e)
-            {
-                Logger.Log($"Failed to parse query ({e.Message})", level: LogLevel.Important);
-            }
-
-            return null;
-        }
-
-        private static GroupCollection? tryMatchRegex(string value, string regex)
-        {
-            try
-            {
-                Match matches = Regex.Match(value, regex);
                 if (matches.Success)
                     return matches.Groups;
             }

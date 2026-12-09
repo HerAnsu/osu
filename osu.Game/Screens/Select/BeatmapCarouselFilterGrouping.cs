@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using osu.Framework.Development;
 using osu.Game.Beatmaps;
 using osu.Game.Collections;
 using osu.Game.Graphics.Carousel;
@@ -20,7 +21,7 @@ using osu.Game.Utils;
 
 namespace osu.Game.Screens.Select
 {
-    public class BeatmapCarouselFilterGrouping : ICarouselFilter
+    public class BeatmapCarouselFilterGrouping : ISynchronousCarouselFilter
     {
         public bool BeatmapSetsGroupedTogether { get; private set; }
 
@@ -65,6 +66,8 @@ namespace osu.Game.Screens.Select
 
         private readonly FilterSlot[] slots = [new FilterSlot(), new FilterSlot()];
         private int activeSlotIndex = -1;
+        private FilterSlot? activeSlot;
+        private readonly ConcurrentDictionary<(int order, string name), GroupDefinition> collectionGroupCache = new ConcurrentDictionary<(int, string), GroupDefinition>();
 
         /// <summary>
         /// Lazily retrieves and caches the set of visible beatmaps for a materialised <see cref="GroupedBeatmapSet"/> panel.
@@ -79,7 +82,11 @@ namespace osu.Game.Screens.Select
             if (!setMap.TryGetValue(set, out var items))
                 return null;
 
-            var visible = new HashSet<BeatmapInfo>(items.Count);
+            var slot = Volatile.Read(ref activeSlot);
+            var visible = slot != null && ReferenceEquals(slot.VisibleBeatmapMap, currentVisibleMap)
+                ? slot.RentVisibleBeatmapSet(items.Count)
+                : new HashSet<BeatmapInfo>(items.Count);
+
             for (int i = 0; i < items.Count; i++)
             {
                 if (items[i].Model is GroupedBeatmap gb)
@@ -97,27 +104,41 @@ namespace osu.Game.Screens.Select
 
         public Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, CancellationToken cancellationToken)
         {
-            return Task.Run(() =>
+            if (ThreadSafety.IsUpdateThread)
+                return Task.Run(() => RunSync((List<CarouselItem>)items, cancellationToken), cancellationToken);
+
+            try
             {
-                var criteria = GetCriteria();
-                var itemList = (List<CarouselItem>)items;
+                return Task.FromResult(RunSync((List<CarouselItem>)items, cancellationToken));
+            }
+            catch (OperationCanceledException)
+            {
+                return Task.FromCanceled<List<CarouselItem>>(cancellationToken);
+            }
+        }
 
-                bool groupedSets = ShouldGroupBeatmapsTogether(criteria);
-                int estimatedSets = groupedSets ? Math.Max(itemList.Count >> 2, 16) : 0;
-                int estimatedItems = itemList.Count + (groupedSets ? estimatedSets : 0) + 16;
+        public List<CarouselItem> RunSync(List<CarouselItem> itemList, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
 
-                int candidateSlotIndex = Volatile.Read(ref activeSlotIndex) == 0 ? 1 : 0;
-                FilterSlot slot = slots[candidateSlotIndex];
-                bool acquiredPooledSlot = slot.BuildLock.TryEnter();
+            var criteria = GetCriteria();
 
-                if (!acquiredPooledSlot)
-                    slot = new FilterSlot();
+            bool groupedSets = ShouldGroupBeatmapsTogether(criteria);
+            int estimatedSets = groupedSets ? Math.Max(itemList.Count >> 2, 16) : 0;
+            int estimatedItems = itemList.Count + (groupedSets ? estimatedSets : 0) + 16;
 
-                try
-                {
-                    slot.Prepare(estimatedItems, estimatedSets, itemList.Count, groupedSets);
+            int candidateSlotIndex = Volatile.Read(ref activeSlotIndex) == 0 ? 1 : 0;
+            FilterSlot slot = slots[candidateSlotIndex];
+            bool acquiredPooledSlot = slot.BuildLock.TryEnter();
 
-                    var newItemMap = slot.ItemMap;
+            if (!acquiredPooledSlot)
+                slot = new FilterSlot();
+
+            try
+            {
+                slot.Prepare(estimatedItems, estimatedSets, itemList.Count, groupedSets);
+
+                var newItemMap = slot.ItemMap;
                     var newSetMap = slot.SetMap;
                     var newSetList = slot.SetList;
                     var newGroupMap = slot.GroupMap;
@@ -215,6 +236,7 @@ namespace osu.Game.Screens.Select
                     Interlocked.Exchange(ref groupMap, newGroupMap);
                     Interlocked.Exchange(ref visibleBeatmapMap, newVisibleBeatmapMap);
                     Interlocked.Exchange(ref beatmapList, newBeatmapList);
+                    Volatile.Write(ref activeSlot, slot);
                     BeatmapItemsCount = displayedBeatmapsCount;
 
                     if (acquiredPooledSlot)
@@ -229,7 +251,6 @@ namespace osu.Game.Screens.Select
                     if (acquiredPooledSlot)
                         slot.BuildLock.Exit();
                 }
-            }, cancellationToken);
         }
 
         public static bool ShouldGroupBeatmapsTogether(FilterCriteria criteria)
@@ -606,7 +627,7 @@ namespace osu.Game.Screens.Select
             // this is a pre-built mapping of MD5s to a list of collection bucket indices in which this MD5 is found in.
             // the reason to pre-build this is that `BeatmapCollection.BeatmapMD5Hashes` is a list and therefore a naive implementation would be slow,
             // particularly in edge cases where most beatmaps are in more than one collection.
-            Dictionary<string, List<int>> md5ToCollectionsMap = new Dictionary<string, List<int>>();
+            var md5ToCollectionsMap = slot.TempMd5ToCollections;
 
             for (int i = 0; i < allCollections.Count; i++)
             {
@@ -614,7 +635,7 @@ namespace osu.Game.Screens.Select
                 // NOTE: the ordering of the incoming collection list is significant and needs to be preserved.
                 // the fallback to ordering by name cannot be relied on.
                 // see xmldoc of `BeatmapCarousel.GetAllCollections()`.
-                var groupDefinition = new GroupDefinition(i, collection.Name);
+                var groupDefinition = collectionGroupCache.GetOrAdd((i, collection.Name), static key => new GroupDefinition(key.order, key.name));
 
                 if (!groupLookup.TryGetValue(groupDefinition, out int bucketIndex))
                 {
@@ -623,10 +644,12 @@ namespace osu.Game.Screens.Select
                     allBuckets.Add(new GroupMapping(groupDefinition, slot.RentTempBucketList()));
                 }
 
-                foreach (string md5 in collection.BeatmapMD5Hashes)
+                var hashes = collection.BeatmapMD5Hashes;
+                for (int h = 0; h < hashes.Count; h++)
                 {
+                    string md5 = hashes[h];
                     if (!md5ToCollectionsMap.TryGetValue(md5, out var collections))
-                        md5ToCollectionsMap[md5] = collections = new List<int>(2);
+                        md5ToCollectionsMap[md5] = collections = slot.RentTempIntList();
 
                     collections.Add(bucketIndex);
                 }
@@ -743,6 +766,7 @@ namespace osu.Game.Screens.Select
 
             public readonly Dictionary<GroupDefinition, int> TempGroupLookup = new Dictionary<GroupDefinition, int>();
             public readonly List<GroupMapping> TempGroupBuckets = new List<GroupMapping>();
+            public readonly Dictionary<string, List<int>> TempMd5ToCollections = new Dictionary<string, List<int>>();
 
             private readonly List<CarouselItem> itemPool = new List<CarouselItem>();
             private int itemPoolCursor;
@@ -755,6 +779,12 @@ namespace osu.Game.Screens.Select
 
             private readonly List<List<CarouselItem>> tempBucketListPool = new List<List<CarouselItem>>();
             private int tempBucketListCursor;
+
+            private readonly List<List<int>> tempIntListPool = new List<List<int>>();
+            private int tempIntListCursor;
+
+            private readonly List<HashSet<BeatmapInfo>> visibleBeatmapSetPool = new List<HashSet<BeatmapInfo>>();
+            private int visibleBeatmapSetCursor;
 
             public void Prepare(int estimatedItems, int estimatedSets, int beatmapCount, bool groupedSets)
             {
@@ -784,11 +814,14 @@ namespace osu.Game.Screens.Select
 
                 TempGroupLookup.Clear();
                 TempGroupBuckets.Clear();
+                TempMd5ToCollections.Clear();
 
                 itemPoolCursor = 0;
                 setListPoolCursor = 0;
                 groupListPoolCursor = 0;
                 tempBucketListCursor = 0;
+                tempIntListCursor = 0;
+                visibleBeatmapSetCursor = 0;
             }
 
             public CarouselItem RentItem(object model, float drawHeight, int depthLayer)
@@ -855,15 +888,51 @@ namespace osu.Game.Screens.Select
                 return created;
             }
 
+            public List<int> RentTempIntList()
+            {
+                if (tempIntListCursor < tempIntListPool.Count)
+                {
+                    var list = tempIntListPool[tempIntListCursor++];
+                    list.Clear();
+                    return list;
+                }
+
+                var created = new List<int>(2);
+                tempIntListPool.Add(created);
+                tempIntListCursor++;
+                return created;
+            }
+
+            public HashSet<BeatmapInfo> RentVisibleBeatmapSet(int initialCapacity)
+            {
+                if (visibleBeatmapSetCursor < visibleBeatmapSetPool.Count)
+                {
+                    var set = visibleBeatmapSetPool[visibleBeatmapSetCursor++];
+                    set.Clear();
+                    return set;
+                }
+
+                var created = new HashSet<BeatmapInfo>(initialCapacity);
+                visibleBeatmapSetPool.Add(created);
+                visibleBeatmapSetCursor++;
+                return created;
+            }
+
             public void ClearTempGroupBuffers()
             {
                 TempGroupLookup.Clear();
                 TempGroupBuckets.Clear();
+                TempMd5ToCollections.Clear();
 
                 for (int i = 0; i < tempBucketListCursor; i++)
                     tempBucketListPool[i].Clear();
 
                 tempBucketListCursor = 0;
+
+                for (int i = 0; i < tempIntListCursor; i++)
+                    tempIntListPool[i].Clear();
+
+                tempIntListCursor = 0;
             }
         }
     }

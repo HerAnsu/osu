@@ -48,6 +48,7 @@ using osu.Game.Overlays.Volume;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Scoring;
+using osu.Game.Screens.Backgrounds;
 using osu.Game.Screens.Footer;
 using osu.Game.Screens.Menu;
 using osu.Game.Screens.Play;
@@ -713,6 +714,8 @@ namespace osu.Game.Screens.Select
                 performDebounceSelection();
         }
 
+        private readonly List<BeatmapInfo> validBeatmapsBuffer = new List<BeatmapInfo>();
+
         private bool ensureGlobalBeatmapValid(bool forceRefetch = false)
         {
             if (!this.IsCurrentScreen())
@@ -771,18 +774,18 @@ namespace osu.Game.Screens.Select
                 // In the case a difficulty was hidden or removed, prefer selecting another difficulty from the same set.
                 var activeSet = currentBeatmap.BeatmapSetInfo;
                 var setBeatmaps = activeSet.Beatmaps;
-                var validBeatmaps = new List<BeatmapInfo>(setBeatmaps.Count);
+                validBeatmapsBuffer.Clear();
 
                 for (int i = 0; i < setBeatmaps.Count; i++)
                 {
                     var b = setBeatmaps[i];
                     if (checkBeatmapValidForSelection(b))
-                        validBeatmaps.Add(b);
+                        validBeatmapsBuffer.Add(b);
                 }
 
-                if (validBeatmaps.Count > 0)
+                if (validBeatmapsBuffer.Count > 0)
                 {
-                    var beatmap = difficultyRecommender?.GetRecommendedBeatmap(validBeatmaps) ?? validBeatmaps[0];
+                    var beatmap = difficultyRecommender?.GetRecommendedBeatmap(validBeatmapsBuffer) ?? validBeatmapsBuffer[0];
                     carousel.CurrentBeatmap = beatmap;
                     debounceQueueSelection(beatmap);
                     return true;
@@ -1018,26 +1021,34 @@ namespace osu.Game.Screens.Select
             }
         }
 
+        private WorkingBeatmap? pendingBackgroundBeatmap;
+        private Action<BackgroundScreenBeatmap>? applyBackgroundAction;
+
         private void updateBackground(WorkingBeatmap beatmap)
         {
             if (!this.IsCurrentScreen())
                 return;
 
-            ApplyToBackground(backgroundModeBeatmap =>
-            {
-                backgroundModeBeatmap.Beatmap = beatmap;
-                backgroundModeBeatmap.IgnoreUserSettings.Value = true;
+            pendingBackgroundBeatmap = beatmap;
+            ApplyToBackground(applyBackgroundAction ??= applyPendingBackground);
+        }
 
-                backgroundModeBeatmap.DimWhenUserSettingsIgnored.Value = 0.1f;
+        private void applyPendingBackground(BackgroundScreenBeatmap backgroundModeBeatmap)
+        {
+            if (pendingBackgroundBeatmap != null)
+                backgroundModeBeatmap.Beatmap = pendingBackgroundBeatmap;
 
-                // Required to undo results screen dimming the background.
-                // Probably needs more thought because this needs to be in every `ApplyToBackground` currently to restore sane defaults.
-                if (backgroundModeBeatmap.Colour != Color4.White)
-                    backgroundModeBeatmap.FadeColour(Color4.White, 250);
+            backgroundModeBeatmap.IgnoreUserSettings.Value = true;
 
-                bool backgroundRevealActive = revealBackgroundDelegate?.State == ScheduledDelegate.RunState.Running || revealBackgroundDelegate?.State == ScheduledDelegate.RunState.Complete;
-                backgroundModeBeatmap.BlurAmount.Value = configBackgroundBlur.Value && !backgroundRevealActive ? 20 : 0f;
-            });
+            backgroundModeBeatmap.DimWhenUserSettingsIgnored.Value = 0.1f;
+
+            // Required to undo results screen dimming the background.
+            // Probably needs more thought because this needs to be in every `ApplyToBackground` currently to restore sane defaults.
+            if (backgroundModeBeatmap.Colour != Color4.White)
+                backgroundModeBeatmap.FadeColour(Color4.White, 250);
+
+            bool backgroundRevealActive = revealBackgroundDelegate?.State == ScheduledDelegate.RunState.Running || revealBackgroundDelegate?.State == ScheduledDelegate.RunState.Complete;
+            backgroundModeBeatmap.BlurAmount.Value = configBackgroundBlur.Value && !backgroundRevealActive ? 20 : 0f;
         }
 
         private void updateBackgroundDim() => updateBackground(Beatmap.Value);
@@ -1060,6 +1071,9 @@ namespace osu.Game.Screens.Select
         public const double REVEAL_BACKGROUND_DELAY = 200;
 
         private ScheduledDelegate? filterDebounce;
+        private FilterCriteria? pendingFilterCriteria;
+        private bool pendingFilterShowLoadingImmediately;
+        private Action? performPendingFilterAction;
 
         private void criteriaChanged(FilterCriteria criteria)
         {
@@ -1071,7 +1085,16 @@ namespace osu.Game.Screens.Select
             // Criteria change may have included a ruleset change which made the current selection invalid.
             bool isSelectionValid = checkBeatmapValidForSelection(Beatmap.Value.BeatmapInfo);
 
-            filterDebounce = Scheduler.AddDelayed(() => carousel.Filter(criteria, !isSelectionValid), isFirstFilter || !isSelectionValid ? 0 : filter_delay);
+            pendingFilterCriteria = criteria;
+            pendingFilterShowLoadingImmediately = !isSelectionValid;
+
+            filterDebounce = Scheduler.AddDelayed(performPendingFilterAction ??= performPendingFilter, isFirstFilter || !isSelectionValid ? 0 : filter_delay);
+        }
+
+        private void performPendingFilter()
+        {
+            if (pendingFilterCriteria != null)
+                carousel.Filter(pendingFilterCriteria, pendingFilterShowLoadingImmediately);
         }
 
         private void newItemsPresented(IEnumerable<CarouselItem> carouselItems)
@@ -1238,19 +1261,27 @@ namespace osu.Game.Screens.Select
                     return true;
 
                 case GlobalAction.IncreaseModSpeed:
-                {
-                    var flattenedMods = ModUtils.FlattenMods(game.AvailableMods.Value.SelectMany(kv => kv.Value));
-                    return modSpeedHotkeyHandler.ChangeSpeed(0.05, flattenedMods);
-                }
+                    return changeModSpeed(0.05);
 
                 case GlobalAction.DecreaseModSpeed:
-                {
-                    var flattenedMods = ModUtils.FlattenMods(game.AvailableMods.Value.SelectMany(kv => kv.Value));
-                    return modSpeedHotkeyHandler.ChangeSpeed(-0.05, flattenedMods);
-                }
+                    return changeModSpeed(-0.05);
             }
 
             return false;
+        }
+
+        private readonly List<Mod> availableModsBuffer = new List<Mod>();
+
+        private bool changeModSpeed(double delta)
+        {
+            availableModsBuffer.Clear();
+            foreach (var kv in game!.AvailableMods.Value)
+            {
+                for (int i = 0; i < kv.Value.Count; i++)
+                    availableModsBuffer.Add(kv.Value[i]);
+            }
+
+            return modSpeedHotkeyHandler.ChangeSpeed(delta, ModUtils.FlattenMods(availableModsBuffer));
         }
 
         public void OnReleased(KeyBindingReleaseEvent<GlobalAction> e)
@@ -1316,6 +1347,7 @@ namespace osu.Game.Screens.Select
 
         private CancellationTokenSource? onlineLookupCancellation;
         private Task<APIBeatmapSet?>? currentOnlineLookup;
+        private Action<Task<APIBeatmapSet?>>? onlineLookupCompletedCallback;
 
         private void fetchOnlineInfo(bool force = false)
         {
@@ -1350,19 +1382,26 @@ namespace osu.Game.Screens.Select
             }
             else
             {
-                currentOnlineLookup.ContinueWith(t =>
-                {
-                    if (t.IsCompletedSuccessfully)
-                        Schedule(() => lastLookupResult.Value = BeatmapSetLookupResult.Completed(t.GetResultSafely()));
-
-                    if (!t.IsCanceled && t.Exception != null)
-                    {
-                        Logger.Log($"Error when fetching online beatmap set: {t.Exception}", LoggingTarget.Network);
-                        Schedule(() => lastLookupResult.Value = BeatmapSetLookupResult.Completed(null));
-                    }
-                });
+                currentOnlineLookup.ContinueWith(onlineLookupCompletedCallback ??= onOnlineLookupCompleted);
             }
         }
+
+        private void onOnlineLookupCompleted(Task<APIBeatmapSet?> t)
+        {
+            if (t.IsCompletedSuccessfully)
+            {
+                var result = t.GetResultSafely();
+                Schedule(() => lastLookupResult.Value = BeatmapSetLookupResult.Completed(result));
+            }
+
+            if (!t.IsCanceled && t.Exception != null)
+            {
+                Logger.Log($"Error when fetching online beatmap set: {t.Exception}", LoggingTarget.Network);
+                Schedule(setEmptyOnlineLookupResult);
+            }
+        }
+
+        private void setEmptyOnlineLookupResult() => lastLookupResult.Value = BeatmapSetLookupResult.Completed(null);
 
         #endregion
 
@@ -1504,6 +1543,9 @@ namespace osu.Game.Screens.Select
             base.Dispose(isDisposing);
             cancelDebounceSelection();
             filterDebounce?.Cancel();
+            onlineLookupCancellation?.Cancel();
+            onlineLookupCancellation?.Dispose();
+            onlineLookupCancellation = null;
             modSelectOverlayRegistration?.Dispose();
         }
     }

@@ -31,6 +31,8 @@ namespace osu.Game.Screens.Select
 
         private const float active_x_offset = 25f;
 
+        private static readonly Color4 default_edge_effect_colour = Color4Extensions.FromHex(@"4EBFFF");
+
         protected const float DURATION = 400;
 
         protected float PanelXOffset { get; init; }
@@ -327,30 +329,37 @@ namespace osu.Game.Screens.Select
             updateSelectedState(animated: false);
         }
 
+        private bool? lastSelectedOrExpanded;
+
         private void updateSelectedState(bool animated = true)
         {
             bool selectedOrExpanded = Expanded.Value || Selected.Value;
 
-            var edgeEffectColour = accentColour ?? Color4Extensions.FromHex(@"4EBFFF");
+            var edgeEffectColour = accentColour ?? default_edge_effect_colour;
 
-            if (selectedOrExpanded)
+            if (lastSelectedOrExpanded != selectedOrExpanded)
             {
-                TopLevelContent.EdgeEffect = new EdgeEffectParameters
+                lastSelectedOrExpanded = selectedOrExpanded;
+
+                if (selectedOrExpanded)
                 {
-                    Type = EdgeEffectType.Shadow,
-                    Radius = 2f,
-                    Hollow = true,
-                };
-            }
-            else
-            {
-                TopLevelContent.EdgeEffect = new EdgeEffectParameters
+                    TopLevelContent.EdgeEffect = new EdgeEffectParameters
+                    {
+                        Type = EdgeEffectType.Shadow,
+                        Radius = 2f,
+                        Hollow = true,
+                    };
+                }
+                else
                 {
-                    Type = EdgeEffectType.Shadow,
-                    Radius = 4f,
-                    Hollow = true,
-                    Offset = new Vector2(0f, 1f),
-                };
+                    TopLevelContent.EdgeEffect = new EdgeEffectParameters
+                    {
+                        Type = EdgeEffectType.Shadow,
+                        Radius = 4f,
+                        Hollow = true,
+                        Offset = new Vector2(0f, 1f),
+                    };
+                }
             }
 
             TopLevelContent.FadeEdgeEffectTo(selectedOrExpanded ? edgeEffectColour.Opacity(0.8f) : Color4.Black.Opacity(0.2f), animated ? DURATION : 0, Easing.OutQuint);

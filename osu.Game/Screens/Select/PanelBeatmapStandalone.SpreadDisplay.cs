@@ -32,7 +32,7 @@ namespace osu.Game.Screens.Select
                     cached_plus_counts[i] = $"+{i}";
             }
 
-            private static string formatPlusCount(int count)
+            internal static string FormatPlusCount(int count)
             {
                 if ((uint)count < (uint)cached_plus_counts.Length)
                     return cached_plus_counts[count];
@@ -284,7 +284,7 @@ namespace osu.Game.Screens.Select
 
                 int countNotShown = otherStarDifficulties.Count - (precedingIndex + succeedingIndex);
                 countText.Alpha = countNotShown > 0 ? 1 : 0;
-                countText.Text = formatPlusCount(countNotShown);
+                countText.Text = FormatPlusCount(countNotShown);
 
                 if (startIndex > 0)
                 {

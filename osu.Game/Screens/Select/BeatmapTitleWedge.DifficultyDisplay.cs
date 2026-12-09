@@ -143,6 +143,7 @@ namespace osu.Game.Screens.Select
                                                     AutoSizeAxes = Axes.Both,
                                                     Anchor = Anchor.BottomLeft,
                                                     Origin = Anchor.BottomLeft,
+                                                    Action = openMapperProfile,
                                                     Child = mapperText = new TruncatingSpriteText
                                                     {
                                                         Shadow = true,
@@ -230,11 +231,19 @@ namespace osu.Game.Screens.Select
                     if (m.NewValue.Count > 0)
                     {
                         settingChangeTracker = new ModSettingChangeTracker(m.NewValue);
-                        settingChangeTracker.SettingChanged += _ => updateDifficultyStatistics();
+                        settingChangeTracker.SettingChanged += onModSettingChanged;
                     }
                 }, true);
 
                 updateDisplay();
+            }
+
+            private void onModSettingChanged(Mod _) => updateDifficultyStatistics();
+
+            private void openMapperProfile()
+            {
+                if (!beatmap.IsDefault)
+                    linkHandler?.HandleLink(new LinkDetails(LinkAction.OpenUserProfile, beatmap.Value.Metadata.Author));
             }
 
             [Resolved]
@@ -257,7 +266,6 @@ namespace osu.Game.Screens.Select
                 {
                     ratingAndNameContainer.FadeIn(300, Easing.OutQuint);
                     difficultyText.Text = beatmap.Value.BeatmapInfo.DifficultyName;
-                    mapperLink.Action = () => linkHandler?.HandleLink(new LinkDetails(LinkAction.OpenUserProfile, beatmap.Value.Metadata.Author));
                     mapperText.Text = beatmap.Value.Metadata.Author.Username;
                 }
 

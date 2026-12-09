@@ -36,6 +36,21 @@ namespace osu.Game.Screens.Select
     {
         private const float corner_radius = 10;
 
+        private static readonly string[] cached_bpm_strings = initBpmStrings();
+
+        private static string[] initBpmStrings()
+        {
+            var strings = new string[401];
+            for (int i = 0; i < strings.Length; i++)
+                strings[i] = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return strings;
+        }
+
+        private static string formatBpm(int bpm) =>
+            (uint)bpm < (uint)cached_bpm_strings.Length
+                ? cached_bpm_strings[bpm]
+                : bpm.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
         [Resolved]
         private IBindable<WorkingBeatmap> working { get; set; } = null!;
 
@@ -124,6 +139,7 @@ namespace osu.Game.Screens.Select
                             {
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
+                                Action = searchTitle,
                                 Child = titleLabel = new MarqueeContainer
                                 {
                                     OverflowSpacing = 50,
@@ -140,6 +156,7 @@ namespace osu.Game.Screens.Select
                             {
                                 RelativeSizeAxes = Axes.X,
                                 AutoSizeAxes = Axes.Y,
+                                Action = searchArtist,
                                 Child = artistLabel = new MarqueeContainer
                                 {
                                     OverflowSpacing = 50,
@@ -198,7 +215,7 @@ namespace osu.Game.Screens.Select
                 if (m.NewValue.Count > 0)
                 {
                     settingChangeTracker = new ModSettingChangeTracker(m.NewValue);
-                    settingChangeTracker.SettingChanged += _ => updateLengthAndBpmStatistics();
+                    settingChangeTracker.SettingChanged += onModSettingChanged;
                 }
             });
 
@@ -206,6 +223,24 @@ namespace osu.Game.Screens.Select
 
             statisticsFlow.AutoSizeDuration = 100;
             statisticsFlow.AutoSizeEasing = Easing.OutQuint;
+        }
+
+        private void onModSettingChanged(Mod _) => updateLengthAndBpmStatistics();
+
+        private void searchTitle()
+        {
+            var metadata = working.Value.Metadata;
+            bool preferOriginal = localisation.CurrentParameters.Value.PreferOriginalScript;
+            string search = preferOriginal && !string.IsNullOrEmpty(metadata.TitleUnicode) ? metadata.TitleUnicode : metadata.Title;
+            songSelect?.AddToSearch(search);
+        }
+
+        private void searchArtist()
+        {
+            var metadata = working.Value.Metadata;
+            bool preferOriginal = localisation.CurrentParameters.Value.PreferOriginalScript;
+            string search = preferOriginal && !string.IsNullOrEmpty(metadata.ArtistUnicode) ? metadata.ArtistUnicode : metadata.Artist;
+            songSelect?.AddToSearch(search);
         }
 
         protected override void PopIn()
@@ -239,12 +274,6 @@ namespace osu.Game.Screens.Select
                     Shadow = true,
                     Font = OsuFont.Style.Title,
                 };
-                titleLink.Action = () =>
-                {
-                    bool preferOriginal = localisation.CurrentParameters.Value.PreferOriginalScript;
-                    string search = (preferOriginal && !string.IsNullOrEmpty(metadata.TitleUnicode)) ? metadata.TitleUnicode : metadata.Title;
-                    songSelect?.AddToSearch(search);
-                };
                 DisplayedTitle = titleString;
             }
 
@@ -257,12 +286,6 @@ namespace osu.Game.Screens.Select
                     Text = artistText,
                     Shadow = true,
                     Font = OsuFont.Style.Heading2,
-                };
-                artistLink.Action = () =>
-                {
-                    bool preferOriginal = localisation.CurrentParameters.Value.PreferOriginalScript;
-                    string search = (preferOriginal && !string.IsNullOrEmpty(metadata.ArtistUnicode)) ? metadata.ArtistUnicode : metadata.Artist;
-                    songSelect?.AddToSearch(search);
                 };
                 DisplayedArtist = artistString;
             }
@@ -289,7 +312,7 @@ namespace osu.Game.Screens.Select
             lengthStatistic.TooltipText = BeatmapsetsStrings.ShowStatsTotalLength(drainLength.ToFormattedDuration());
 
             bpmStatistic.Text = bpmMin == bpmMax
-                ? bpmMin.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                ? formatBpm(bpmMin)
                 : LocalisableString.Interpolate($"{bpmMin}-{bpmMax} ({SongSelectStrings.MostlyBPM(mostCommonBPM)})");
         }
 

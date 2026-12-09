@@ -3,7 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Runtime.InteropServices;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Extensions.LocalisationExtensions;
@@ -61,6 +61,13 @@ namespace osu.Game.Screens.Select
                 AutoSizeAxes = Axes.X;
                 Height = 14;
                 Content.CornerRadius = 5;
+                Action = scopeToCurrentSet;
+            }
+
+            private void scopeToCurrentSet()
+            {
+                if (BeatmapSet.Value != null)
+                    songSelect?.ScopeToBeatmapSet(BeatmapSet.Value);
             }
 
             [BackgroundDependencyLoader]
@@ -152,13 +159,7 @@ namespace osu.Game.Screens.Select
                 bool showHidden = beatmaps.Count <= max_difficulties_before_collapsing;
 
                 if (beatmaps.Count > 1)
-                {
-                    beatmaps.Sort(static (a, b) =>
-                    {
-                        int rComp = a.Ruleset.OnlineID.CompareTo(b.Ruleset.OnlineID);
-                        return rComp != 0 ? rComp : a.StarRating.CompareTo(b.StarRating);
-                    });
-                }
+                    CollectionsMarshal.AsSpan(beatmaps).Sort(default(BeatmapSpreadComparer));
 
                 int bIdx = 0;
                 int childIdx = 0;
@@ -262,7 +263,7 @@ namespace osu.Game.Screens.Select
 
                     if (overflowVisible > 0)
                     {
-                        var text = overflowVisible.ToLocalisableString();
+                        string text = PanelGroupFormatting.FormatCount(overflowVisible);
                         if (childIdx < flow.Count && flow[childIdx] is OsuSpriteText existingText)
                         {
                             existingText.ClearTransforms();
@@ -294,7 +295,7 @@ namespace osu.Game.Screens.Select
 
                     if (overflowHidden > 0)
                     {
-                        var text = LocalisableString.Interpolate($@"+{overflowHidden}");
+                        string text = PanelBeatmapStandalone.SpreadDisplay.FormatPlusCount(overflowHidden);
                         if (childIdx < flow.Count && flow[childIdx] is OsuSpriteText existingText)
                         {
                             existingText.ClearTransforms();
@@ -337,7 +338,6 @@ namespace osu.Game.Screens.Select
                     flow[i].Alpha = 0;
                 }
 
-                Action = () => songSelect?.ScopeToBeatmapSet(BeatmapSet.Value);
                 updateEnabled();
             }
 
@@ -395,6 +395,15 @@ namespace osu.Game.Screens.Select
 
                 HoverColour = isInteractable.Value ? Colour4.White.Opacity(0.1f) : Colour4.Transparent;
                 icon.FadeTo(isInteractable.Value ? 1 : 0, transition_duration, Easing.OutQuint);
+            }
+
+            private readonly struct BeatmapSpreadComparer : IComparer<BeatmapInfo>
+            {
+                public int Compare(BeatmapInfo? a, BeatmapInfo? b)
+                {
+                    int rComp = a!.Ruleset.OnlineID.CompareTo(b!.Ruleset.OnlineID);
+                    return rComp != 0 ? rComp : a.StarRating.CompareTo(b.StarRating);
+                }
             }
 
             private partial class RulesetIcon : Container
