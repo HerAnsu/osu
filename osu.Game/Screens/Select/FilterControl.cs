@@ -191,7 +191,7 @@ namespace osu.Game.Screens.Select
                                             sortDropdown = new ShearedDropdown<SortMode>(SongSelectStrings.Sort)
                                             {
                                                 RelativeSizeAxes = Axes.X,
-                                                Items = Enum.GetValues<SortMode>(),
+                                                Items = all_sort_modes,
                                             },
                                             Empty(),
                                             groupDropdown = new GroupModeDropdown(SongSelectStrings.Group)
@@ -458,6 +458,9 @@ namespace osu.Game.Screens.Select
             }
         }
 
+        private static readonly SortMode[] all_sort_modes = Enum.GetValues<SortMode>();
+        private static readonly GroupMode[] all_group_modes = Enum.GetValues<GroupMode>();
+
         private partial class GroupModeDropdown : ShearedDropdown<GroupModeDropdownItem>
         {
             [Resolved]
@@ -496,10 +499,11 @@ namespace osu.Game.Screens.Select
             private void updateAvailableItems()
             {
                 var rulesetInstance = ruleset.Value.GetCachedInstance() ?? ruleset.Value.CreateInstance();
-                var items = new List<GroupModeDropdownItem>();
+                var items = new List<GroupModeDropdownItem>(all_group_modes.Length);
 
-                foreach (var item in Enum.GetValues<GroupMode>())
+                for (int i = 0; i < all_group_modes.Length; i++)
                 {
+                    var item = all_group_modes[i];
                     switch (item)
                     {
                         default:
@@ -507,7 +511,14 @@ namespace osu.Game.Screens.Select
                             break;
 
                         case GroupMode.Variant:
-                            if (rulesetInstance.GameplayVariants.Count() <= 1)
+                            int variantCount = 0;
+                            foreach (int _ in rulesetInstance.GameplayVariants)
+                            {
+                                if (++variantCount > 1)
+                                    break;
+                            }
+
+                            if (variantCount <= 1)
                                 break;
 
                             items.Add(new GroupModeDropdownItem(GroupMode.Variant, rulesetInstance.VariantDescription));
@@ -528,7 +539,19 @@ namespace osu.Game.Screens.Select
                 synchronisingBindables = true;
                 // Only rulesets that actually have variants expose and support the "variant" grouping mode.
                 // If it's missing, default to no grouping.
-                Current.Value = Items.SingleOrDefault(i => i.Value == configGroupMode.Value) ?? Items.Single(i => i.Value == GroupMode.None);
+                GroupModeDropdownItem? match = null;
+                GroupModeDropdownItem? fallback = null;
+                GroupMode target = configGroupMode.Value;
+
+                foreach (var item in Items)
+                {
+                    if (item.Value == target)
+                        match = item;
+                    if (item.Value == GroupMode.None)
+                        fallback = item;
+                }
+
+                Current.Value = match ?? fallback ?? throw new InvalidOperationException("No matching GroupModeDropdownItem found.");
                 synchronisingBindables = false;
             }
 
@@ -542,8 +565,21 @@ namespace osu.Game.Screens.Select
                 // However, for better user experience, don't write the new value out to config in this scenario
                 // so that the variant grouping is re-engaged on switching to a ruleset that has variant support
                 // (this also persists across game restarts).
-                if (current.OldValue.Value == GroupMode.Variant && Items.All(i => i.Value != GroupMode.Variant))
-                    return;
+                if (current.OldValue.Value == GroupMode.Variant)
+                {
+                    bool hasVariant = false;
+                    foreach (var item in Items)
+                    {
+                        if (item.Value == GroupMode.Variant)
+                        {
+                            hasVariant = true;
+                            break;
+                        }
+                    }
+
+                    if (!hasVariant)
+                        return;
+                }
 
                 synchronisingBindables = true;
                 configGroupMode.Value = current.NewValue.Value;

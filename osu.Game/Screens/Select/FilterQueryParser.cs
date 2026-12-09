@@ -211,12 +211,6 @@ namespace osu.Game.Screens.Select
             }
         }
 
-        private static int getLengthScale(string value) =>
-            value.EndsWith("ms", StringComparison.Ordinal) ? 1 :
-            value.EndsWith('s') ? 1000 :
-            value.EndsWith('m') ? 60000 :
-            value.EndsWith('h') ? 3600000 : 1000;
-
         private static bool tryParseFloatWithPoint(string value, out float result) =>
             float.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out result);
 
@@ -599,10 +593,11 @@ namespace osu.Game.Screens.Select
             return true;
         }
 
+        private static readonly string[] date_ago_keys = [@"seconds", @"minutes", @"hours", @"days", @"months", @"years"];
+        private static readonly string[] ranked_date_keys = [@"year", @"month", @"day"];
+
         private static bool tryUpdateLengthRange(FilterCriteria criteria, Operator op, string val)
         {
-            List<string> parts = new List<string>();
-
             GroupCollection? match = null;
 
             match ??= tryMatchRegex(val, length_hms_regex);
@@ -612,34 +607,44 @@ namespace osu.Game.Screens.Select
             if (match == null)
                 return false;
 
-            if (match["seconds"].Success)
-                parts.Add(match["seconds"].Value + "s");
-            if (match["minutes"].Success)
-                parts.Add(match["minutes"].Value + "m");
-            if (match["hours"].Success)
-                parts.Add(match["hours"].Value + "h");
+            var secondsGroup = match["seconds"];
+            var minutesGroup = match["minutes"];
+            var hoursGroup = match["hours"];
+
+            int partCount = (secondsGroup.Success ? 1 : 0) + (minutesGroup.Success ? 1 : 0) + (hoursGroup.Success ? 1 : 0);
+            if (partCount == 0)
+                return false;
 
             double totalLength = 0;
             int minScale = 3600000;
+            int partIndex = 0;
 
-            for (int i = 0; i < parts.Count; i++)
-            {
-                string part = parts[i];
-                string partNoUnit = part.TrimEnd('m', 's', 'h');
-                if (!tryParseDoubleWithPoint(partNoUnit, out double length))
-                    return false;
-
-                if (i != parts.Count - 1 && length >= 60)
-                    return false;
-                if (i != 0 && partNoUnit.Contains('.'))
-                    return false;
-
-                int scale = getLengthScale(part);
-                totalLength += length * scale;
-                minScale = Math.Min(minScale, scale);
-            }
+            if (secondsGroup.Success && !accumulateLengthPart(secondsGroup.ValueSpan, 1000, partIndex++, partCount, ref totalLength, ref minScale))
+                return false;
+            if (minutesGroup.Success && !accumulateLengthPart(minutesGroup.ValueSpan, 60000, partIndex++, partCount, ref totalLength, ref minScale))
+                return false;
+            if (hoursGroup.Success && !accumulateLengthPart(hoursGroup.ValueSpan, 3600000, partIndex++, partCount, ref totalLength, ref minScale))
+                return false;
 
             return tryUpdateCriteriaRange(ref criteria.Length, op, totalLength, minScale / 2.0);
+        }
+
+        private static bool accumulateLengthPart(ReadOnlySpan<char> valueSpan, int scale, int partIndex, int partCount, ref double totalLength, ref int minScale)
+        {
+            if (!double.TryParse(valueSpan, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double length))
+                return false;
+
+            if (partIndex != partCount - 1 && length >= 60)
+                return false;
+
+            if (partIndex != 0 && valueSpan.Contains('.'))
+                return false;
+
+            totalLength += length * scale;
+            if (scale < minScale)
+                minScale = scale;
+
+            return true;
         }
 
         /// <summary>
@@ -694,16 +699,15 @@ namespace osu.Game.Screens.Select
 
             try
             {
-                List<string> keys = new List<string> { @"seconds", @"minutes", @"hours", @"days", @"months", @"years" };
-
-                foreach (string key in keys)
+                for (int i = 0; i < date_ago_keys.Length; i++)
                 {
+                    string key = date_ago_keys[i];
                     if (!match.TryGetValue(key, out var group) || !group.Success)
                         continue;
 
                     if (group.Success)
                     {
-                        if (!tryParseDoubleWithPoint(group.Value, out double length))
+                        if (!double.TryParse(group.ValueSpan, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double length))
                             return false;
 
                         switch (key)
@@ -773,16 +777,15 @@ namespace osu.Game.Screens.Select
             int? month = null;
             int? day = null;
 
-            List<string> keys = new List<string> { @"year", @"month", @"day" };
-
-            foreach (string key in keys)
+            for (int i = 0; i < ranked_date_keys.Length; i++)
             {
+                string key = ranked_date_keys[i];
                 if (!match.TryGetValue(key, out var group) || !group.Success)
                     continue;
 
                 if (group.Success)
                 {
-                    if (!tryParseDoubleWithPoint(group.Value, out double value))
+                    if (!double.TryParse(group.ValueSpan, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double value))
                         return false;
 
                     switch (key)

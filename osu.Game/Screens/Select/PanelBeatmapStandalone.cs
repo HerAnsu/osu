@@ -53,6 +53,7 @@ namespace osu.Game.Screens.Select
 
         private IBindable<StarDifficulty>? starDifficultyBindable;
         private CancellationTokenSource? starDifficultyCancellationSource;
+        private Action<ValueChangedEvent<StarDifficulty>>? starDifficultyChangedCallback;
 
         private PanelSetBackground beatmapBackground = null!;
 
@@ -341,11 +342,13 @@ namespace osu.Game.Screens.Select
 
             starDifficultyBindable?.UnbindAll();
             starDifficultyBindable = difficultyCache.GetBindableDifficulty(beatmap, starDifficultyCancellationSource.Token, SongSelect.DIFFICULTY_CALCULATION_DEBOUNCE);
-            starDifficultyBindable.BindValueChanged(starDifficulty =>
-            {
-                starRatingDisplay.Current.Value = starDifficulty.NewValue;
-                spreadDisplay.StarDifficulty.Value = starDifficulty.NewValue;
-            }, true);
+            starDifficultyBindable.BindValueChanged(starDifficultyChangedCallback ??= onStarDifficultyChanged, true);
+        }
+
+        private void onStarDifficultyChanged(ValueChangedEvent<StarDifficulty> starDifficulty)
+        {
+            starRatingDisplay.Current.Value = starDifficulty.NewValue;
+            spreadDisplay.StarDifficulty.Value = starDifficulty.NewValue;
         }
 
         protected override void Update()

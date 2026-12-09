@@ -110,7 +110,7 @@ namespace osu.Game.Screens.Select
         protected override bool OnMouseDown(MouseDownEvent e)
         {
             // No scores, allow background preview
-            if (!scoresContainer.Any())
+            if (scoresContainer.Count == 0)
                 return base.OnMouseDown(e);
 
             // Block mousedown from the top left of the leaderboard list to the bottom right of the last score.
@@ -119,7 +119,7 @@ namespace osu.Game.Screens.Select
             // Trying to do this in screen space would fail because the last score on the list has its bottom right corner shifted left compared to the first one's top right corner,
             // so inputs to the right of that last score's bottom right corner's X coordinate (in screen space, so excluding shearing effects) would be allowed to fall through.
             var mousePosition = scoresScroll.ToLocalSpace(e.ScreenSpaceMousePosition);
-            var bottomRight = scoresScroll.ToLocalSpace(scoresContainer.Last().ScreenSpaceDrawQuad.BottomRight);
+            var bottomRight = scoresScroll.ToLocalSpace(scoresContainer[^1].ScreenSpaceDrawQuad.BottomRight);
 
             if (mousePosition.X <= bottomRight.X && mousePosition.Y <= bottomRight.Y)
                 return true;

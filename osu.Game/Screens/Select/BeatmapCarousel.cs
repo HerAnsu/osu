@@ -663,13 +663,13 @@ namespace osu.Game.Screens.Select
             // Selecting a set isn't valid – let's re-select the first visible difficulty.
             if (grouping.SetItems.TryGetValue(set, out var items))
             {
-                var beatmaps = new List<GroupedBeatmap>(items.Count);
+                selectionBuffer.Clear();
                 foreach (var item in items)
                 {
                     if (item.Model is GroupedBeatmap gb)
-                        beatmaps.Add(gb);
+                        selectionBuffer.Add(gb);
                 }
-                requestRecommendedSelection(beatmaps, instant);
+                requestRecommendedSelection(selectionBuffer, instant);
             }
         }
 
@@ -732,13 +732,13 @@ namespace osu.Game.Screens.Select
                     return;
                 }
 
-                var beatmaps = new List<GroupedBeatmap>(span.Length);
+                selectionBuffer.Clear();
                 for (int i = 0; i < span.Length; i++)
                 {
                     if (span[i].Model is GroupedBeatmap gb)
-                        beatmaps.Add(gb);
+                        selectionBuffer.Add(gb);
                 }
-                requestRecommendedSelection(beatmaps, instant: false);
+                requestRecommendedSelection(selectionBuffer, instant: false);
             }
             else
             {
@@ -782,13 +782,13 @@ namespace osu.Game.Screens.Select
                     return;
                 }
 
-                var beatmaps = new List<GroupedBeatmap>(items.Count);
+                selectionBuffer.Clear();
                 for (int i = 0; i < items.Count; i++)
                 {
                     if (items[i].Model is GroupedBeatmap gb)
-                        beatmaps.Add(gb);
+                        selectionBuffer.Add(gb);
                 }
-                requestRecommendedSelection(beatmaps, instant: false);
+                requestRecommendedSelection(selectionBuffer, instant: false);
             }
         }
 
@@ -1025,29 +1025,39 @@ namespace osu.Game.Screens.Select
 
         private ScheduledDelegate? loadingDebounce;
 
+        private Action? showLoadingCallback;
+        private Action? hideLoadingCallback;
+        private Action<Task<IEnumerable<CarouselItem>>>? filterCompletedCallback;
+
         public void Filter(FilterCriteria criteria, bool showLoadingImmediately = false)
         {
             bool resetDisplay = grouping.BeatmapSetsGroupedTogether != BeatmapCarouselFilterGrouping.ShouldGroupBeatmapsTogether(criteria);
 
             Criteria = criteria;
 
-            loadingDebounce ??= Scheduler.AddDelayed(() =>
-            {
-                if (loading.State.Value == Visibility.Visible)
-                    return;
+            loadingDebounce ??= Scheduler.AddDelayed(showLoadingCallback ??= showLoading, showLoadingImmediately ? 0 : 250);
 
-                Scroll.FadeColour(OsuColour.Gray(0.5f), 1000, Easing.OutQuint);
-                loading.Show();
-            }, showLoadingImmediately ? 0 : 250);
+            FilterAsync(resetDisplay).ContinueWith(filterCompletedCallback ??= onFilterCompleted);
+        }
 
-            FilterAsync(resetDisplay).ContinueWith(_ => Schedule(() =>
-            {
-                loadingDebounce?.Cancel();
-                loadingDebounce = null;
+        private void showLoading()
+        {
+            if (loading.State.Value == Visibility.Visible)
+                return;
 
-                Scroll.FadeColour(OsuColour.Gray(1f), 500, Easing.OutQuint);
-                loading.Hide();
-            }));
+            Scroll.FadeColour(OsuColour.Gray(0.5f), 1000, Easing.OutQuint);
+            loading.Show();
+        }
+
+        private void onFilterCompleted(Task<IEnumerable<CarouselItem>> _) => Schedule(hideLoadingCallback ??= hideLoading);
+
+        private void hideLoading()
+        {
+            loadingDebounce?.Cancel();
+            loadingDebounce = null;
+
+            Scroll.FadeColour(OsuColour.Gray(1f), 500, Easing.OutQuint);
+            loading.Hide();
         }
 
         protected override Task<IEnumerable<CarouselItem>> FilterAsync(bool clearExistingPanels = false)
@@ -1228,6 +1238,8 @@ namespace osu.Game.Screens.Select
         private readonly HashSet<BeatmapSetInfo> visitedSetsBuffer = new HashSet<BeatmapSetInfo>();
         private readonly List<GroupedBeatmapSet> notYetVisitedSetsBuffer = new List<GroupedBeatmapSet>();
         private readonly List<GroupedBeatmap> notYetVisitedBeatmapsBuffer = new List<GroupedBeatmap>();
+        private readonly List<GroupedBeatmap> selectionBuffer = new List<GroupedBeatmap>();
+        private readonly List<GroupedBeatmapSet> groupSetsBuffer = new List<GroupedBeatmapSet>();
         private readonly List<GroupedBeatmap> randomHistory = new List<GroupedBeatmap>();
 
         private Sample? spinSample;
@@ -1285,13 +1297,13 @@ namespace osu.Game.Screens.Select
 
             if (ExpandedGroup != null && grouping.GroupItems.TryGetValue(ExpandedGroup, out var groupItems))
             {
-                var groupBeatmaps = new List<GroupedBeatmap>(groupItems.Count);
+                selectionBuffer.Clear();
                 foreach (var item in groupItems)
                 {
                     if (item.Model is GroupedBeatmap gb)
-                        groupBeatmaps.Add(gb);
+                        selectionBuffer.Add(gb);
                 }
-                visibleBeatmaps = groupBeatmaps;
+                visibleBeatmaps = selectionBuffer;
             }
             else
             {
@@ -1392,13 +1404,13 @@ namespace osu.Game.Screens.Select
 
             if (ExpandedGroup != null && grouping.GroupItems.TryGetValue(ExpandedGroup, out var groupItems))
             {
-                var groupSets = new List<GroupedBeatmapSet>(groupItems.Count);
+                groupSetsBuffer.Clear();
                 foreach (var item in groupItems)
                 {
                     if (item.Model is GroupedBeatmapSet gs)
-                        groupSets.Add(gs);
+                        groupSetsBuffer.Add(gs);
                 }
-                visibleGroupedSets = groupSets;
+                visibleGroupedSets = groupSetsBuffer;
             }
             else
             {
@@ -1639,7 +1651,11 @@ namespace osu.Game.Screens.Select
             if (group == null)
                 return set.CachedUngroupedModel ??= new GroupedBeatmapSet(null, set);
 
-            return new GroupedBeatmapSet(group, set);
+            var cached = set.CachedGroupedModel;
+            if (cached != null && (ReferenceEquals(cached.Group, group) || (cached.Group != null && cached.Group.Order == group.Order && cached.Group.Equals(group))))
+                return cached;
+
+            return set.CachedGroupedModel = new GroupedBeatmapSet(group, set);
         }
 
         public virtual bool Equals(GroupedBeatmapSet? other)
@@ -1666,7 +1682,11 @@ namespace osu.Game.Screens.Select
             if (group == null)
                 return beatmap.CachedUngroupedModel ??= new GroupedBeatmap(null, beatmap);
 
-            return new GroupedBeatmap(group, beatmap);
+            var cached = beatmap.CachedGroupedModel;
+            if (cached != null && (ReferenceEquals(cached.Group, group) || (cached.Group != null && cached.Group.Order == group.Order && cached.Group.Equals(group))))
+                return cached;
+
+            return beatmap.CachedGroupedModel = new GroupedBeatmap(group, beatmap);
         }
 
         public virtual bool Equals(GroupedBeatmap? other)

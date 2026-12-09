@@ -16,6 +16,9 @@ namespace osu.Game.Screens.Select
     public class BeatmapCarouselFilterMatching : ICarouselFilter
     {
         private readonly Func<FilterCriteria> getCriteria;
+        private readonly Lock[] outputLocks = [new Lock(), new Lock()];
+        private readonly List<CarouselItem>[] outputBuffers = [new List<CarouselItem>(), new List<CarouselItem>()];
+        private int lastBufferIndex = -1;
 
         public int BeatmapItemsCount { get; private set; }
 
@@ -24,65 +27,92 @@ namespace osu.Game.Screens.Select
             this.getCriteria = getCriteria;
         }
 
-        public async Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, CancellationToken cancellationToken) => await Task.Run(() =>
+        public Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, CancellationToken cancellationToken) => Task.Run(() =>
         {
             var criteria = getCriteria();
 
             int initialCapacity = items is IReadOnlyCollection<CarouselItem> coll ? coll.Count : 32;
-            var matched = new List<CarouselItem>(initialCapacity);
 
-            bool checkAdvanced = hasAdvancedFilters(criteria);
-            var searchTerms = criteria.SearchTerms;
-            bool hasSearch = searchTerms.Length > 0;
-            bool useMetadataCache = hasSearch && searchTerms.Length <= 32;
+            int candidateIndex = Volatile.Read(ref lastBufferIndex) == 0 ? 1 : 0;
+            bool acquiredBuffer = outputLocks[candidateIndex].TryEnter();
+            List<CarouselItem> matched;
 
-            IBeatmapMetadataInfo? lastMetadata = null;
-            uint evaluatedMask = 0;
-            uint matchedMask = 0;
-
-            if (items is List<CarouselItem> list)
+            if (acquiredBuffer)
             {
-                var span = CollectionsMarshal.AsSpan(list);
-                for (int i = 0; i < span.Length; i++)
-                {
-                    if ((i & 255) == 0)
-                        cancellationToken.ThrowIfCancellationRequested();
-
-                    var item = span[i];
-                    var beatmap = (BeatmapInfo)item.Model;
-
-                    if (beatmap.Hidden)
-                        continue;
-
-                    if (!checkCriteriaMatchFast(beatmap, criteria, checkAdvanced, hasSearch, useMetadataCache, ref lastMetadata, ref evaluatedMask, ref matchedMask))
-                        continue;
-
-                    matched.Add(item);
-                }
+                matched = outputBuffers[candidateIndex];
+                matched.Clear();
+                if (matched.Capacity < initialCapacity)
+                    matched.Capacity = initialCapacity;
             }
             else
             {
-                int i = 0;
-                foreach (var item in items)
-                {
-                    if ((++i & 255) == 0)
-                        cancellationToken.ThrowIfCancellationRequested();
-
-                    var beatmap = (BeatmapInfo)item.Model;
-
-                    if (beatmap.Hidden)
-                        continue;
-
-                    if (!checkCriteriaMatchFast(beatmap, criteria, checkAdvanced, hasSearch, useMetadataCache, ref lastMetadata, ref evaluatedMask, ref matchedMask))
-                        continue;
-
-                    matched.Add(item);
-                }
+                matched = new List<CarouselItem>(initialCapacity);
             }
 
-            BeatmapItemsCount = matched.Count;
-            return matched;
-        }, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                bool checkAdvanced = hasAdvancedFilters(criteria);
+                var searchTerms = criteria.SearchTerms;
+                bool hasSearch = searchTerms.Length > 0;
+                bool useMetadataCache = hasSearch && searchTerms.Length <= 32;
+
+                IBeatmapMetadataInfo? lastMetadata = null;
+                uint evaluatedMask = 0;
+                uint matchedMask = 0;
+
+                if (items is List<CarouselItem> list)
+                {
+                    var span = CollectionsMarshal.AsSpan(list);
+                    for (int i = 0; i < span.Length; i++)
+                    {
+                        if ((i & 255) == 0)
+                            cancellationToken.ThrowIfCancellationRequested();
+
+                        var item = span[i];
+                        var beatmap = (BeatmapInfo)item.Model;
+
+                        if (beatmap.Hidden)
+                            continue;
+
+                        if (!checkCriteriaMatchFast(beatmap, criteria, checkAdvanced, hasSearch, useMetadataCache, ref lastMetadata, ref evaluatedMask, ref matchedMask))
+                            continue;
+
+                        matched.Add(item);
+                    }
+                }
+                else
+                {
+                    int i = 0;
+                    foreach (var item in items)
+                    {
+                        if ((++i & 255) == 0)
+                            cancellationToken.ThrowIfCancellationRequested();
+
+                        var beatmap = (BeatmapInfo)item.Model;
+
+                        if (beatmap.Hidden)
+                            continue;
+
+                        if (!checkCriteriaMatchFast(beatmap, criteria, checkAdvanced, hasSearch, useMetadataCache, ref lastMetadata, ref evaluatedMask, ref matchedMask))
+                            continue;
+
+                        matched.Add(item);
+                    }
+                }
+
+                BeatmapItemsCount = matched.Count;
+
+                if (acquiredBuffer)
+                    Volatile.Write(ref lastBufferIndex, candidateIndex);
+
+                return matched;
+            }
+            finally
+            {
+                if (acquiredBuffer)
+                    outputLocks[candidateIndex].Exit();
+            }
+        }, cancellationToken);
 
         private static bool hasAdvancedFilters(FilterCriteria criteria) =>
             criteria.BeatmapSetId != null

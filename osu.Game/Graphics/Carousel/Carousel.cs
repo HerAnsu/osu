@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Allocation;
@@ -471,9 +472,13 @@ namespace osu.Game.Graphics.Carousel
         /// </summary>
         private readonly Cached filterAfterItemsChanged = new Cached();
 
+        private readonly List<CarouselItem>[] filterInputBuffers = [new List<CarouselItem>(), new List<CarouselItem>()];
+        private readonly int[] filterInputBufferInUse = new int[2];
+        private int nextFilterInputBufferIndex;
+
         private async Task<IEnumerable<CarouselItem>> performFilter()
         {
-            Stopwatch stopwatch = Stopwatch.StartNew();
+            long startTimestamp = Stopwatch.GetTimestamp();
             var cts = new CancellationTokenSource();
 
             var previousCancellationSource = Interlocked.Exchange(ref cancellationSource, cts);
@@ -486,7 +491,7 @@ namespace osu.Game.Graphics.Carousel
             }
 
             // Copy must be performed on update thread for now (see ConfigureAwait above).
-            // Reuses pre-created baseline CarouselItem models to eliminate allocating tens of thousands of items on every search keystroke.
+            // Reuses pre-created baseline CarouselItem models and double-buffered input lists to eliminate allocating tens of thousands of items on every search keystroke.
             Debug.Assert(ThreadSafety.IsUpdateThread);
             if (baselineItems.Count != Items.Count)
             {
@@ -496,26 +501,65 @@ namespace osu.Game.Graphics.Carousel
                     baselineItems.Add(new CarouselItem(Items[i]));
             }
 
-            var items = new List<CarouselItem>(baselineItems);
+            List<CarouselItem>? items = null;
+            int acquiredBufferIndex = -1;
 
-            await Task.Run(async () =>
+            for (int attempt = 0; attempt < filterInputBuffers.Length; attempt++)
             {
-                try
-                {
-                    foreach (var filter in Filters)
-                    {
-                        log($"Performing {filter.GetType().ReadableName()}");
-                        items = await filter.Run(items, cts.Token).ConfigureAwait(false);
-                    }
+                int idx = (nextFilterInputBufferIndex + attempt) % filterInputBuffers.Length;
+                var candidate = filterInputBuffers[idx];
 
-                    log("Updating Y positions");
-                    updateYPositions(items, visibleHalfHeight);
-                }
-                catch (OperationCanceledException)
+                // Never overwrite a buffer currently displayed as carouselItems (e.g. when a carousel has no filters or an in-place filter).
+                if (ReferenceEquals(candidate, carouselItems))
+                    continue;
+
+                if (Interlocked.CompareExchange(ref filterInputBufferInUse[idx], 1, 0) == 0)
                 {
-                    log("Cancelled due to newer request arriving");
+                    nextFilterInputBufferIndex = (idx + 1) % filterInputBuffers.Length;
+                    acquiredBufferIndex = idx;
+                    items = candidate;
+                    break;
                 }
-            }, cts.Token).ConfigureAwait(false);
+            }
+
+            if (items == null)
+            {
+                items = new List<CarouselItem>(baselineItems.Count);
+            }
+            else
+            {
+                items.Clear();
+                items.EnsureCapacity(baselineItems.Count);
+            }
+
+            items.AddRange(CollectionsMarshal.AsSpan(baselineItems));
+
+            try
+            {
+                await Task.Run(async () =>
+                {
+                    try
+                    {
+                        foreach (var filter in Filters)
+                        {
+                            log($"Performing {filter.GetType().ReadableName()}");
+                            items = await filter.Run(items, cts.Token).ConfigureAwait(false);
+                        }
+
+                        log("Updating Y positions");
+                        updateYPositions(items, visibleHalfHeight);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        log("Cancelled due to newer request arriving");
+                    }
+                }, cts.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (acquiredBufferIndex >= 0)
+                    Volatile.Write(ref filterInputBufferInUse[acquiredBufferIndex], 0);
+            }
 
             if (cts.Token.IsCancellationRequested)
                 return Array.Empty<CarouselItem>();
@@ -545,7 +589,7 @@ namespace osu.Game.Graphics.Carousel
 
             return items;
 
-            void log(string text) => Logger.Log($"Carousel[op {cts.GetHashCode().ToString()}] {stopwatch.ElapsedMilliseconds} ms: {text}");
+            void log(string text) => Logger.Log($"Carousel[op {cts.GetHashCode().ToString()}] {(long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds} ms: {text}");
         }
 
         private void updateYPositions(IEnumerable<CarouselItem> carouselItems, float offset)
@@ -731,7 +775,7 @@ namespace osu.Game.Graphics.Carousel
             Group
         }
 
-        private record TraversalOperation(TraversalType Type, int Direction);
+        private readonly record struct TraversalOperation(TraversalType Type, int Direction);
 
         public void OnReleased(KeyBindingReleaseEvent<GlobalAction> e)
         {
@@ -1504,7 +1548,7 @@ namespace osu.Game.Graphics.Carousel
         /// <param name="CarouselItem">A related carousel item representation for the model. May be null if selection is not present as an item, or if <see cref="Carousel{T}.refreshAfterSelection"/> has not been run yet.</param>
         /// <param name="YPosition">The Y position of the selection as of the last run of <see cref="Carousel{T}.refreshAfterSelection"/>. May be null if selection is not present as an item, or if <see cref="Carousel{T}.refreshAfterSelection"/> has not been run yet.</param>
         /// <param name="Index">The index of the selection as of the last run of <see cref="Carousel{T}.refreshAfterSelection"/>. May be null if selection is not present as an item, or if <see cref="Carousel{T}.refreshAfterSelection"/> has not been run yet.</param>
-        protected record Selection(object? Model = null, CarouselItem? CarouselItem = null, double? YPosition = null, int? Index = null);
+        protected readonly record struct Selection(object? Model = null, CarouselItem? CarouselItem = null, double? YPosition = null, int? Index = null);
 
         private readonly record struct DisplayRange(int First, int Last)
         {

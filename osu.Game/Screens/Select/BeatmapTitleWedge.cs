@@ -298,9 +298,7 @@ namespace osu.Game.Screens.Select
             lengthBpmScheduledDelegate?.Cancel();
             lengthBpmCancellationSource?.Cancel();
             lengthBpmCancellationSource?.Dispose();
-            lengthBpmCancellationSource = new CancellationTokenSource();
-
-            var token = lengthBpmCancellationSource.Token;
+            lengthBpmCancellationSource = null;
 
             if (working.Value.BeatmapLoaded)
             {
@@ -311,6 +309,9 @@ namespace osu.Game.Screens.Select
                     return;
                 }
             }
+
+            lengthBpmCancellationSource = new CancellationTokenSource();
+            var token = lengthBpmCancellationSource.Token;
 
             lengthBpmScheduledDelegate = Scheduler.AddDelayed(() =>
             {

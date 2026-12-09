@@ -16,7 +16,7 @@ namespace osu.Game.Graphics.Carousel
         /// <summary>
         /// The model this item is representing.
         /// </summary>
-        public readonly object Model;
+        public object Model { get; private set; }
 
         /// <summary>
         /// The current Y position in the carousel.
@@ -69,6 +69,19 @@ namespace osu.Game.Graphics.Carousel
         public CarouselItem(object model)
         {
             Model = model;
+        }
+
+        internal void Reset(object model, float drawHeight = DEFAULT_HEIGHT, int depthLayer = 0)
+        {
+            Model = model;
+            CarouselYPosition = 0;
+            CarouselInputLenienceAbove = 0;
+            CarouselInputLenienceBelow = 0;
+            DrawHeight = drawHeight;
+            DepthLayer = depthLayer;
+            IsVisible = true;
+            IsExpanded = false;
+            NestedItemCount = 0;
         }
 
         public int CompareTo(CarouselItem? other)

@@ -159,7 +159,9 @@ namespace osu.Game.Screens.Select
                 }
             }
 
-            private void updateStatisticsSizing() => SchedulerAfterChildren.AddOnce(() =>
+            private void updateStatisticsSizing() => SchedulerAfterChildren.AddOnce(performUpdateStatisticsSizing);
+
+            private void performUpdateStatisticsSizing()
             {
                 if (statisticsFlow.Count == 0)
                     return;
@@ -182,9 +184,11 @@ namespace osu.Game.Screens.Select
                 }
 
                 drawSizeLayout.Invalidate();
-            });
+            }
 
-            private void updateStatistics() => Scheduler.AddOnce(() =>
+            private void updateStatistics() => Scheduler.AddOnce(performUpdateStatistics);
+
+            private void performUpdateStatistics()
             {
                 bool sequenceEqual = statisticsFlow.Count == statistics.Count;
                 if (sequenceEqual)
@@ -219,7 +223,7 @@ namespace osu.Game.Screens.Select
                     statisticsFlow.Children = children;
                     updateStatisticsSizing();
                 }
-            });
+            }
 
             private void updateTinyStatistics()
             {

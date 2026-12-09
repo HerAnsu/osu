@@ -63,6 +63,9 @@ namespace osu.Game.Screens.Select
         private Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>> visibleBeatmapMap = new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>();
         private IReadOnlyList<GroupedBeatmap> beatmapList = Array.Empty<GroupedBeatmap>();
 
+        private readonly FilterSlot[] slots = [new FilterSlot(), new FilterSlot()];
+        private int activeSlotIndex = -1;
+
         /// <summary>
         /// Lazily retrieves and caches the set of visible beatmaps for a materialised <see cref="GroupedBeatmapSet"/> panel.
         /// Computing this on demand avoids eagerly allocating thousands of <see cref="HashSet{T}"/> instances during every filter pass.
@@ -92,126 +95,141 @@ namespace osu.Game.Screens.Select
         public required Func<FilterCriteria, IReadOnlyDictionary<Guid, ScoreRank>> GetLocalUserTopRanks { get; init; }
         public required Func<HashSet<int>> GetFavouriteBeatmapSets { get; init; }
 
-        public async Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, CancellationToken cancellationToken)
+        public Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, CancellationToken cancellationToken)
         {
-            return await Task.Run(() =>
+            return Task.Run(() =>
             {
                 var criteria = GetCriteria();
                 var itemList = (List<CarouselItem>)items;
 
-                bool groupedSets = BeatmapSetsGroupedTogether = ShouldGroupBeatmapsTogether(criteria);
-                int estimatedSets = groupedSets ? Math.Max(itemList.Count >> 2, 16) : Math.Max(itemList.Count >> 3, 16);
+                bool groupedSets = ShouldGroupBeatmapsTogether(criteria);
+                int estimatedSets = groupedSets ? Math.Max(itemList.Count >> 2, 16) : 0;
                 int estimatedItems = itemList.Count + (groupedSets ? estimatedSets : 0) + 16;
 
-                // preallocate space for the new mappings using accurate estimates to eliminate resizing
-                var newItemMap = new Dictionary<object, (CarouselItem, int)>(Math.Max(itemMap.Count, estimatedItems));
-                var newSetMap = new Dictionary<GroupedBeatmapSet, List<CarouselItem>>(Math.Max(setMap.Count, estimatedSets));
-                var newGroupMap = new Dictionary<GroupDefinition, List<CarouselItem>>(groupMap.Count);
-                var newVisibleBeatmapMap = new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>();
+                int candidateSlotIndex = Volatile.Read(ref activeSlotIndex) == 0 ? 1 : 0;
+                FilterSlot slot = slots[candidateSlotIndex];
+                bool acquiredPooledSlot = slot.BuildLock.TryEnter();
 
-                var newItems = new List<CarouselItem>(estimatedItems);
-                var newBeatmapList = new List<GroupedBeatmap>(itemList.Count);
+                if (!acquiredPooledSlot)
+                    slot = new FilterSlot();
 
-                var groups = getGroups(itemList, criteria);
-                int displayedBeatmapsCount = 0;
-
-                for (int g = 0; g < groups.Count; g++)
+                try
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    slot.Prepare(estimatedItems, estimatedSets, itemList.Count, groupedSets);
 
-                    var (group, itemsInGroup) = groups[g];
-                    CarouselItem? groupItem = null;
-                    List<CarouselItem>? currentGroupItems = null;
-                    List<CarouselItem>? currentSetItems = null;
-                    BeatmapSetInfo? lastBeatmapSet = null;
-                    Guid lastBeatmapSetId = Guid.Empty;
+                    var newItemMap = slot.ItemMap;
+                    var newSetMap = slot.SetMap;
+                    var newSetList = slot.SetList;
+                    var newGroupMap = slot.GroupMap;
+                    var newVisibleBeatmapMap = slot.VisibleBeatmapMap;
+                    var newItems = slot.OutputItems;
+                    var newBeatmapList = slot.BeatmapList;
 
-                    if (group != null)
+                    var groups = getGroups(slot, itemList, criteria);
+                    int displayedBeatmapsCount = 0;
+
+                    for (int g = 0; g < groups.Count; g++)
                     {
-                        int estimatedGroupItems = itemsInGroup.Count + (groupedSets ? (itemsInGroup.Count >> 2) : 0) + 1;
-                        newGroupMap[group] = currentGroupItems = new List<CarouselItem>(estimatedGroupItems);
+                        cancellationToken.ThrowIfCancellationRequested();
 
-                        addItem(groupItem = new CarouselItem(group)
+                        var (group, itemsInGroup) = groups[g];
+                        CarouselItem? groupItem = null;
+                        List<CarouselItem>? currentGroupItems = null;
+                        List<CarouselItem>? currentSetItems = null;
+                        BeatmapSetInfo? lastBeatmapSet = null;
+                        Guid lastBeatmapSetId = Guid.Empty;
+
+                        if (group != null)
                         {
-                            DrawHeight = PanelGroup.HEIGHT,
-                            DepthLayer = -2,
-                        });
-                    }
+                            int estimatedGroupItems = itemsInGroup.Count + (groupedSets ? (itemsInGroup.Count >> 2) : 0) + 1;
+                            newGroupMap[group] = currentGroupItems = slot.RentGroupList(estimatedGroupItems);
 
-                    var groupSpan = CollectionsMarshal.AsSpan(itemsInGroup);
-                    for (int it = 0; it < groupSpan.Length; it++)
-                    {
-                        if ((it & 255) == 0)
-                            cancellationToken.ThrowIfCancellationRequested();
+                            groupItem = slot.RentItem(group, PanelGroup.HEIGHT, -2);
+                            addItem(groupItem);
+                        }
 
-                        var item = groupSpan[it];
-                        var beatmap = (BeatmapInfo)item.Model;
-                        var beatmapSet = beatmap.BeatmapSet!;
-
-                        bool newBeatmapSet = lastBeatmapSet == null || (!ReferenceEquals(lastBeatmapSet, beatmapSet) && lastBeatmapSetId != beatmapSet.ID);
-
-                        if (newBeatmapSet)
+                        var groupSpan = CollectionsMarshal.AsSpan(itemsInGroup);
+                        for (int it = 0; it < groupSpan.Length; it++)
                         {
-                            var groupedBeatmapSet = GroupedBeatmapSet.Create(group, beatmapSet);
+                            if ((it & 255) == 0)
+                                cancellationToken.ThrowIfCancellationRequested();
 
-                            if (!newSetMap.TryGetValue(groupedBeatmapSet, out currentSetItems))
-                            {
-                                int setCapacity = groupedSets ? beatmapSet.Beatmaps.Count + 1 : 1;
-                                newSetMap[groupedBeatmapSet] = currentSetItems = new List<CarouselItem>(setCapacity);
-                            }
+                            var item = groupSpan[it];
+                            var beatmap = (BeatmapInfo)item.Model;
 
                             if (groupedSets)
                             {
-                                if (groupItem != null)
-                                    groupItem.NestedItemCount++;
+                                var beatmapSet = beatmap.BeatmapSet!;
+                                bool newBeatmapSet = lastBeatmapSet == null || (!ReferenceEquals(lastBeatmapSet, beatmapSet) && lastBeatmapSetId != beatmapSet.ID);
 
-                                addItem(new CarouselItem(groupedBeatmapSet)
+                                if (newBeatmapSet)
                                 {
-                                    DrawHeight = PanelBeatmapSet.HEIGHT,
-                                    DepthLayer = -1
-                                });
+                                    var groupedBeatmapSet = GroupedBeatmapSet.Create(group, beatmapSet);
+
+                                    if (!newSetMap.TryGetValue(groupedBeatmapSet, out currentSetItems))
+                                    {
+                                        currentSetItems = slot.RentSetList(beatmapSet.Beatmaps.Count + 1);
+                                        newSetMap[groupedBeatmapSet] = currentSetItems;
+                                        newSetList.Add(groupedBeatmapSet);
+                                    }
+
+                                    if (groupItem != null)
+                                        groupItem.NestedItemCount++;
+
+                                    addItem(slot.RentItem(groupedBeatmapSet, PanelBeatmapSet.HEIGHT, -1));
+
+                                    lastBeatmapSet = beatmapSet;
+                                    lastBeatmapSetId = beatmapSet.ID;
+                                }
+                            }
+                            else if (groupItem != null)
+                            {
+                                groupItem.NestedItemCount++;
                             }
 
-                            lastBeatmapSet = beatmapSet;
-                            lastBeatmapSetId = beatmapSet.ID;
+                            var groupedBeatmap = GroupedBeatmap.Create(group, beatmap);
+                            newBeatmapList.Add(groupedBeatmap);
+
+                            addItem(slot.RentItem(groupedBeatmap, groupedSets ? PanelBeatmap.HEIGHT : PanelBeatmapStandalone.HEIGHT, 0));
+                            displayedBeatmapsCount++;
                         }
 
-                        if (!groupedSets && groupItem != null)
-                            groupItem.NestedItemCount++;
-
-                        var groupedBeatmap = GroupedBeatmap.Create(group, beatmap);
-                        newBeatmapList.Add(groupedBeatmap);
-
-                        addItem(new CarouselItem(groupedBeatmap)
+                        void addItem(CarouselItem i)
                         {
-                            DrawHeight = groupedSets ? PanelBeatmap.HEIGHT : PanelBeatmapStandalone.HEIGHT,
-                        });
-                        displayedBeatmapsCount++;
+                            newItems.Add(i);
+
+                            newItemMap[i.Model] = (i, newItems.Count - 1);
+                            currentGroupItems?.Add(i);
+                            currentSetItems?.Add(i);
+
+                            i.IsVisible = i.Model is GroupDefinition || (group == null && (i.Model is GroupedBeatmapSet || !groupedSets));
+                        }
                     }
 
-                    void addItem(CarouselItem i)
-                    {
-                        newItems.Add(i);
+                    cancellationToken.ThrowIfCancellationRequested();
 
-                        newItemMap[i.Model] = (i, newItems.Count - 1);
-                        currentGroupItems?.Add(i);
-                        currentSetItems?.Add(i);
+                    BeatmapSetsGroupedTogether = groupedSets;
+                    Interlocked.Exchange(ref itemMap, newItemMap);
+                    Interlocked.Exchange(ref setMap, newSetMap);
+                    Interlocked.Exchange(ref setList, newSetList);
+                    Interlocked.Exchange(ref groupMap, newGroupMap);
+                    Interlocked.Exchange(ref visibleBeatmapMap, newVisibleBeatmapMap);
+                    Interlocked.Exchange(ref beatmapList, newBeatmapList);
+                    BeatmapItemsCount = displayedBeatmapsCount;
 
-                        i.IsVisible = i.Model is GroupDefinition || (group == null && (i.Model is GroupedBeatmapSet || !groupedSets));
-                    }
+                    if (acquiredPooledSlot)
+                        Volatile.Write(ref activeSlotIndex, candidateSlotIndex);
+
+                    return newItems;
                 }
+                finally
+                {
+                    slot.ClearTempGroupBuffers();
 
-                cancellationToken.ThrowIfCancellationRequested();
-
-                Interlocked.Exchange(ref itemMap, newItemMap);
-                Interlocked.Exchange(ref setMap, newSetMap);
-                Interlocked.Exchange(ref setList, new List<GroupedBeatmapSet>(newSetMap.Keys));
-                Interlocked.Exchange(ref groupMap, newGroupMap);
-                Interlocked.Exchange(ref visibleBeatmapMap, newVisibleBeatmapMap);
-                Interlocked.Exchange(ref beatmapList, newBeatmapList);
-                BeatmapItemsCount = displayedBeatmapsCount;
-                return newItems;
-            }, cancellationToken).ConfigureAwait(false);
+                    if (acquiredPooledSlot)
+                        slot.BuildLock.Exit();
+                }
+            }, cancellationToken);
         }
 
         public static bool ShouldGroupBeatmapsTogether(FilterCriteria criteria)
@@ -229,79 +247,80 @@ namespace osu.Game.Screens.Select
             return true;
         }
 
-        private List<GroupMapping> getGroups(List<CarouselItem> items, FilterCriteria criteria)
+        private List<GroupMapping> getGroups(FilterSlot slot, List<CarouselItem> items, FilterCriteria criteria)
         {
             switch (criteria.Group)
             {
                 case GroupMode.None:
-                    return new List<GroupMapping> { new GroupMapping(null, items) };
+                    slot.TempGroupBuckets.Add(new GroupMapping(null, items));
+                    return slot.TempGroupBuckets;
 
                 case GroupMode.Artist:
-                    return getGroupsBy(b => defineGroupAlphabetically(b.BeatmapSet!.Metadata.Artist), items);
+                    return getGroupsBy(slot, items, 0, static (b, _) => defineGroupAlphabetically(b.BeatmapSet!.Metadata.Artist));
 
                 case GroupMode.Author:
-                    return getGroupsBy(b => defineGroupAlphabetically(b.BeatmapSet!.Metadata.Author.Username), items);
+                    return getGroupsBy(slot, items, 0, static (b, _) => defineGroupAlphabetically(b.BeatmapSet!.Metadata.Author.Username));
 
                 case GroupMode.Title:
-                    return getGroupsBy(b => defineGroupAlphabetically(b.BeatmapSet!.Metadata.Title), items);
+                    return getGroupsBy(slot, items, 0, static (b, _) => defineGroupAlphabetically(b.BeatmapSet!.Metadata.Title));
 
                 case GroupMode.DateAdded:
                 {
                     var now = DateTimeOffset.Now;
-                    return getGroupsBy(b => defineGroupByDate(b.BeatmapSet!.DateAdded, now), items);
+                    return getGroupsBy(slot, items, now, static (b, n) => defineGroupByDate(b.BeatmapSet!.DateAdded, n));
                 }
 
                 case GroupMode.DateRanked:
-                    return getGroupsBy(b => defineGroupByRankedDate(b.BeatmapSet!.DateRanked), items);
+                    return getGroupsBy(slot, items, 0, static (b, _) => defineGroupByRankedDate(b.BeatmapSet!.DateRanked));
 
                 case GroupMode.LastPlayed:
                 {
                     var now = DateTimeOffset.Now;
-                    return getGroupsBy(b =>
+                    return getGroupsBy(slot, items, now, static (b, n) =>
                     {
                         var date = b.LastPlayed;
 
                         if (date == null)
                             return never_played_group;
 
-                        return defineGroupByDate(date.Value, now);
-                    }, items);
+                        return defineGroupByDate(date.Value, n);
+                    });
                 }
 
                 case GroupMode.RankedStatus:
-                    return getGroupsBy(b => defineGroupByStatus(b.BeatmapSet!.Status), items);
+                    return getGroupsBy(slot, items, 0, static (b, _) => defineGroupByStatus(b.BeatmapSet!.Status));
 
                 case GroupMode.BPM:
-                    return getGroupsBy(b => defineGroupByBPM(FormatUtils.RoundBPM(b.BPM)), items);
+                    return getGroupsBy(slot, items, 0, static (b, _) => defineGroupByBPM(FormatUtils.RoundBPM(b.BPM)));
 
                 case GroupMode.Difficulty:
-                    return getGroupsBy(b => defineGroupByStars(b.StarRating), items);
+                    return getGroupsBy(slot, items, 0, static (b, _) => defineGroupByStars(b.StarRating));
 
                 case GroupMode.Length:
-                    return getGroupsBy(b => defineGroupByLength(b.Length), items);
+                    return getGroupsBy(slot, items, 0, static (b, _) => defineGroupByLength(b.Length));
 
                 case GroupMode.Source:
-                    return getGroupsBy(b => defineGroupBySource(b.BeatmapSet!.Metadata.Source), items);
+                    return getGroupsBy(slot, items, 0, static (b, _) => defineGroupBySource(b.BeatmapSet!.Metadata.Source));
 
                 case GroupMode.Collections:
                 {
                     var collections = GetCollections();
-                    return defineGroupsByCollection(items, collections);
+                    return defineGroupsByCollection(slot, items, collections);
                 }
 
                 case GroupMode.MyMaps:
-                    return getGroupsBy(b => defineGroupByOwnMaps(b, criteria.LocalUserId, criteria.LocalUserUsername), items);
+                    return getGroupsBy(slot, items, (criteria.LocalUserId, criteria.LocalUserUsername), static (b, u) => defineGroupByOwnMaps(b, u.LocalUserId, u.LocalUserUsername));
 
                 case GroupMode.RankAchieved:
                 {
                     var topRankMapping = GetLocalUserTopRanks(criteria);
-                    return getGroupsBy(b => defineGroupByRankAchieved(b, topRankMapping), items);
+                    return getGroupsBy(slot, items, topRankMapping, static (b, mapping) => defineGroupByRankAchieved(b, mapping));
                 }
 
                 case GroupMode.Favourites:
                 {
                     var favouriteBeatmapSets = GetFavouriteBeatmapSets();
-                    return getGroupsBy(b => defineGroupByFavourites(b, favouriteBeatmapSets), items);
+                    return getGroupsBy(slot, items, favouriteBeatmapSets, static (b, favs) => defineGroupByFavourites(b, favs));
                 }
 
                 case GroupMode.Variant:
@@ -311,7 +330,7 @@ namespace osu.Game.Screens.Select
                     if (rulesetInstance == null || !hasMultipleVariants(rulesetInstance))
                         goto case GroupMode.None;
 
-                    return getGroupsBy(b => defineGroupByVariant(rulesetInstance, b, criteria.Mods), items);
+                    return getGroupsBy(slot, items, (rulesetInstance, criteria.Mods), static (b, state) => defineGroupByVariant(state.rulesetInstance, b, state.Mods));
                 }
 
                 default:
@@ -328,48 +347,50 @@ namespace osu.Game.Screens.Select
             return enumerator.MoveNext() && enumerator.MoveNext();
         }
 
-        private static List<GroupMapping> getGroupsBy(Func<BeatmapInfo, GroupDefinition?> defineGroup, List<CarouselItem> items)
+        private static List<GroupMapping> getGroupsBy<TState>(FilterSlot slot, List<CarouselItem> items, TState state, Func<BeatmapInfo, TState, GroupDefinition?> defineGroup)
         {
-            var groups = new Dictionary<GroupDefinition, GroupMapping>();
+            var groupLookup = slot.TempGroupLookup;
+            var buckets = slot.TempGroupBuckets;
 
             var span = CollectionsMarshal.AsSpan(items);
             GroupDefinition? lastGroupDef = null;
-            GroupMapping? lastGroup = null;
+            List<CarouselItem>? lastBucketList = null;
 
             for (int i = 0; i < span.Length; i++)
             {
                 var item = span[i];
-                var groupDefinition = defineGroup((BeatmapInfo)item.Model);
+                var groupDefinition = defineGroup((BeatmapInfo)item.Model, state);
                 if (groupDefinition == null)
                     continue;
 
-                GroupMapping group;
+                List<CarouselItem> bucketList;
                 if (ReferenceEquals(lastGroupDef, groupDefinition))
                 {
-                    group = lastGroup!;
+                    bucketList = lastBucketList!;
                 }
                 else
                 {
-                    if (!groups.TryGetValue(groupDefinition, out group!))
-                        groups[groupDefinition] = group = new GroupMapping(groupDefinition, []);
+                    if (!groupLookup.TryGetValue(groupDefinition, out int bucketIndex))
+                    {
+                        bucketIndex = buckets.Count;
+                        groupLookup[groupDefinition] = bucketIndex;
+                        bucketList = slot.RentTempBucketList();
+                        buckets.Add(new GroupMapping(groupDefinition, bucketList));
+                    }
+                    else
+                    {
+                        bucketList = buckets[bucketIndex].ItemsInGroup;
+                    }
 
                     lastGroupDef = groupDefinition;
-                    lastGroup = group;
+                    lastBucketList = bucketList;
                 }
 
-                group.ItemsInGroup.Add(item);
+                bucketList.Add(item);
             }
 
-            var result = new List<GroupMapping>(groups.Values);
-            result.Sort((a, b) =>
-            {
-                int cmp = a.Group!.Order.CompareTo(b.Group!.Order);
-                if (cmp != 0) return cmp;
-
-                return StringComparer.CurrentCulture.Compare(a.Group.UncasedTitle, b.Group.UncasedTitle);
-            });
-
-            return result;
+            CollectionsMarshal.AsSpan(buckets).Sort(default(GroupMappingComparer));
+            return buckets;
         }
 
         private static readonly GroupDefinition digits_group = new GroupDefinition(int.MinValue, "0-9");
@@ -578,13 +599,14 @@ namespace osu.Game.Screens.Select
             return source_groups.GetOrAdd(source, static s => new GroupDefinition(0, s));
         }
 
-        private List<GroupMapping> defineGroupsByCollection(List<CarouselItem> carouselItems, List<BeatmapCollection> allCollections)
+        private List<GroupMapping> defineGroupsByCollection(FilterSlot slot, List<CarouselItem> carouselItems, List<BeatmapCollection> allCollections)
         {
-            Dictionary<GroupDefinition, GroupMapping> groupMappings = new Dictionary<GroupDefinition, GroupMapping>();
-            // this is a pre-built mapping of MD5s to a list of collections in which this MD5 is found in.
+            var groupLookup = slot.TempGroupLookup;
+            var allBuckets = slot.TempGroupBuckets;
+            // this is a pre-built mapping of MD5s to a list of collection bucket indices in which this MD5 is found in.
             // the reason to pre-build this is that `BeatmapCollection.BeatmapMD5Hashes` is a list and therefore a naive implementation would be slow,
             // particularly in edge cases where most beatmaps are in more than one collection.
-            Dictionary<string, List<GroupDefinition>> md5ToCollectionsMap = new Dictionary<string, List<GroupDefinition>>();
+            Dictionary<string, List<int>> md5ToCollectionsMap = new Dictionary<string, List<int>>();
 
             for (int i = 0; i < allCollections.Count; i++)
             {
@@ -593,19 +615,26 @@ namespace osu.Game.Screens.Select
                 // the fallback to ordering by name cannot be relied on.
                 // see xmldoc of `BeatmapCarousel.GetAllCollections()`.
                 var groupDefinition = new GroupDefinition(i, collection.Name);
-                groupMappings[groupDefinition] = new GroupMapping(groupDefinition, []);
+
+                if (!groupLookup.TryGetValue(groupDefinition, out int bucketIndex))
+                {
+                    bucketIndex = allBuckets.Count;
+                    groupLookup[groupDefinition] = bucketIndex;
+                    allBuckets.Add(new GroupMapping(groupDefinition, slot.RentTempBucketList()));
+                }
 
                 foreach (string md5 in collection.BeatmapMD5Hashes)
                 {
                     if (!md5ToCollectionsMap.TryGetValue(md5, out var collections))
-                        md5ToCollectionsMap[md5] = collections = new List<GroupDefinition>();
+                        md5ToCollectionsMap[md5] = collections = new List<int>(2);
 
-                    collections.Add(groupDefinition);
+                    collections.Add(bucketIndex);
                 }
             }
 
-            var notInCollection = not_in_collection_group;
-            groupMappings[notInCollection] = new GroupMapping(notInCollection, []);
+            int notInCollectionIndex = allBuckets.Count;
+            groupLookup[not_in_collection_group] = notInCollectionIndex;
+            allBuckets.Add(new GroupMapping(not_in_collection_group, slot.RentTempBucketList()));
 
             var itemsSpan = CollectionsMarshal.AsSpan(carouselItems);
             for (int i = 0; i < itemsSpan.Length; i++)
@@ -621,21 +650,25 @@ namespace osu.Game.Screens.Select
                 if (md5ToCollectionsMap.TryGetValue(beatmap.MD5Hash, out var collections))
                 {
                     for (int j = 0; j < collections.Count; j++)
-                        groupMappings[collections[j]].ItemsInGroup.Add(item);
+                        allBuckets[collections[j]].ItemsInGroup.Add(item);
                 }
                 else
-                    groupMappings[notInCollection].ItemsInGroup.Add(item);
+                    allBuckets[notInCollectionIndex].ItemsInGroup.Add(item);
             }
 
-            var result = new List<GroupMapping>(groupMappings.Count);
-            foreach (var mapping in groupMappings.Values)
+            // Compact out empty groups in-place.
+            int writeIndex = 0;
+            for (int i = 0; i < allBuckets.Count; i++)
             {
-                if (mapping.ItemsInGroup.Count > 0)
-                    result.Add(mapping);
+                if (allBuckets[i].ItemsInGroup.Count > 0)
+                    allBuckets[writeIndex++] = allBuckets[i];
             }
 
-            result.Sort((a, b) => a.Group!.Order.CompareTo(b.Group!.Order));
-            return result;
+            if (writeIndex < allBuckets.Count)
+                allBuckets.RemoveRange(writeIndex, allBuckets.Count - writeIndex);
+
+            CollectionsMarshal.AsSpan(allBuckets).Sort(default(GroupMappingOrderOnlyComparer));
+            return allBuckets;
         }
 
         private static GroupDefinition? defineGroupByOwnMaps(BeatmapInfo beatmap, int? localUserId, string? localUserUsername)
@@ -678,6 +711,160 @@ namespace osu.Game.Screens.Select
             return group;
         }
 
-        private record GroupMapping(GroupDefinition? Group, List<CarouselItem> ItemsInGroup);
+        private readonly record struct GroupMapping(GroupDefinition? Group, List<CarouselItem> ItemsInGroup);
+
+        private readonly struct GroupMappingComparer : IComparer<GroupMapping>
+        {
+            public int Compare(GroupMapping a, GroupMapping b)
+            {
+                int cmp = a.Group!.Order.CompareTo(b.Group!.Order);
+                if (cmp != 0) return cmp;
+
+                return StringComparer.CurrentCulture.Compare(a.Group.UncasedTitle, b.Group.UncasedTitle);
+            }
+        }
+
+        private readonly struct GroupMappingOrderOnlyComparer : IComparer<GroupMapping>
+        {
+            public int Compare(GroupMapping a, GroupMapping b) => a.Group!.Order.CompareTo(b.Group!.Order);
+        }
+
+        private sealed class FilterSlot
+        {
+            public readonly Lock BuildLock = new Lock();
+
+            public readonly Dictionary<object, (CarouselItem, int)> ItemMap = new Dictionary<object, (CarouselItem, int)>();
+            public readonly Dictionary<GroupedBeatmapSet, List<CarouselItem>> SetMap = new Dictionary<GroupedBeatmapSet, List<CarouselItem>>();
+            public readonly List<GroupedBeatmapSet> SetList = new List<GroupedBeatmapSet>();
+            public readonly Dictionary<GroupDefinition, List<CarouselItem>> GroupMap = new Dictionary<GroupDefinition, List<CarouselItem>>();
+            public readonly Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>> VisibleBeatmapMap = new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>();
+            public readonly List<CarouselItem> OutputItems = new List<CarouselItem>();
+            public readonly List<GroupedBeatmap> BeatmapList = new List<GroupedBeatmap>();
+
+            public readonly Dictionary<GroupDefinition, int> TempGroupLookup = new Dictionary<GroupDefinition, int>();
+            public readonly List<GroupMapping> TempGroupBuckets = new List<GroupMapping>();
+
+            private readonly List<CarouselItem> itemPool = new List<CarouselItem>();
+            private int itemPoolCursor;
+
+            private readonly List<List<CarouselItem>> setListPool = new List<List<CarouselItem>>();
+            private int setListPoolCursor;
+
+            private readonly List<List<CarouselItem>> groupListPool = new List<List<CarouselItem>>();
+            private int groupListPoolCursor;
+
+            private readonly List<List<CarouselItem>> tempBucketListPool = new List<List<CarouselItem>>();
+            private int tempBucketListCursor;
+
+            public void Prepare(int estimatedItems, int estimatedSets, int beatmapCount, bool groupedSets)
+            {
+                ItemMap.Clear();
+                ItemMap.EnsureCapacity(estimatedItems);
+
+                SetMap.Clear();
+                SetList.Clear();
+
+                if (groupedSets)
+                {
+                    SetMap.EnsureCapacity(estimatedSets);
+                    if (SetList.Capacity < estimatedSets)
+                        SetList.Capacity = estimatedSets;
+                }
+
+                GroupMap.Clear();
+                VisibleBeatmapMap.Clear();
+
+                OutputItems.Clear();
+                if (OutputItems.Capacity < estimatedItems)
+                    OutputItems.Capacity = estimatedItems;
+
+                BeatmapList.Clear();
+                if (BeatmapList.Capacity < beatmapCount)
+                    BeatmapList.Capacity = beatmapCount;
+
+                TempGroupLookup.Clear();
+                TempGroupBuckets.Clear();
+
+                itemPoolCursor = 0;
+                setListPoolCursor = 0;
+                groupListPoolCursor = 0;
+                tempBucketListCursor = 0;
+            }
+
+            public CarouselItem RentItem(object model, float drawHeight, int depthLayer)
+            {
+                if (itemPoolCursor < itemPool.Count)
+                {
+                    var item = itemPool[itemPoolCursor++];
+                    item.Reset(model, drawHeight, depthLayer);
+                    return item;
+                }
+
+                var created = new CarouselItem(model)
+                {
+                    DrawHeight = drawHeight,
+                    DepthLayer = depthLayer,
+                };
+                itemPool.Add(created);
+                itemPoolCursor++;
+                return created;
+            }
+
+            public List<CarouselItem> RentSetList(int initialCapacity)
+            {
+                if (setListPoolCursor < setListPool.Count)
+                {
+                    var list = setListPool[setListPoolCursor++];
+                    list.Clear();
+                    return list;
+                }
+
+                var created = new List<CarouselItem>(initialCapacity);
+                setListPool.Add(created);
+                setListPoolCursor++;
+                return created;
+            }
+
+            public List<CarouselItem> RentGroupList(int initialCapacity)
+            {
+                if (groupListPoolCursor < groupListPool.Count)
+                {
+                    var list = groupListPool[groupListPoolCursor++];
+                    list.Clear();
+                    return list;
+                }
+
+                var created = new List<CarouselItem>(initialCapacity);
+                groupListPool.Add(created);
+                groupListPoolCursor++;
+                return created;
+            }
+
+            public List<CarouselItem> RentTempBucketList()
+            {
+                if (tempBucketListCursor < tempBucketListPool.Count)
+                {
+                    var list = tempBucketListPool[tempBucketListCursor++];
+                    list.Clear();
+                    return list;
+                }
+
+                var created = new List<CarouselItem>(64);
+                tempBucketListPool.Add(created);
+                tempBucketListCursor++;
+                return created;
+            }
+
+            public void ClearTempGroupBuffers()
+            {
+                TempGroupLookup.Clear();
+                TempGroupBuckets.Clear();
+
+                for (int i = 0; i < tempBucketListCursor; i++)
+                    tempBucketListPool[i].Clear();
+
+                tempBucketListCursor = 0;
+            }
+        }
     }
 }

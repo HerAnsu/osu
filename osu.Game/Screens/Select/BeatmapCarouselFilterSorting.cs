@@ -21,13 +21,15 @@ namespace osu.Game.Screens.Select
         public int BeatmapItemsCount { get; private set; }
 
         private readonly Func<FilterCriteria> getCriteria;
+        private readonly Lock seenSetIdsLock = new Lock();
+        private readonly HashSet<Guid> reusableSeenSetIds = new HashSet<Guid>();
 
         public BeatmapCarouselFilterSorting(Func<FilterCriteria> getCriteria)
         {
             this.getCriteria = getCriteria;
         }
 
-        public async Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, CancellationToken cancellationToken) => await Task.Run(() =>
+        public Task<List<CarouselItem>> Run(IEnumerable<CarouselItem> items, CancellationToken cancellationToken) => Task.Run(() =>
         {
             var criteria = getCriteria();
             bool groupedSets = BeatmapCarouselFilterGrouping.ShouldGroupBeatmapsTogether(criteria);
@@ -49,7 +51,7 @@ namespace osu.Game.Screens.Select
             }
 
             return list;
-        }, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
 
         private struct SetRun
         {
@@ -61,7 +63,7 @@ namespace osu.Game.Screens.Select
             public string? Title;
         }
 
-        private static bool trySortContiguousGroupedSets(List<CarouselItem> list, SortMode sort)
+        private bool trySortContiguousGroupedSets(List<CarouselItem> list, SortMode sort)
         {
             var span = CollectionsMarshal.AsSpan(list);
             int n = span.Length;
@@ -75,7 +77,19 @@ namespace osu.Game.Screens.Select
             SetRun[] runsBuffer = ArrayPool<SetRun>.Shared.Rent(estimatedSets);
             int runCount = 0;
 
-            var seenSetIds = new HashSet<Guid>(estimatedSets);
+            bool acquiredSeenSet = seenSetIdsLock.TryEnter();
+            HashSet<Guid> seenSetIds;
+
+            if (acquiredSeenSet)
+            {
+                seenSetIds = reusableSeenSetIds;
+                seenSetIds.Clear();
+                seenSetIds.EnsureCapacity(estimatedSets);
+            }
+            else
+            {
+                seenSetIds = new HashSet<Guid>(estimatedSets);
+            }
 
             try
             {
@@ -168,6 +182,12 @@ namespace osu.Game.Screens.Select
             }
             finally
             {
+                if (acquiredSeenSet)
+                {
+                    seenSetIds.Clear();
+                    seenSetIdsLock.Exit();
+                }
+
                 Array.Clear(runsBuffer, 0, runCount);
                 ArrayPool<SetRun>.Shared.Return(runsBuffer);
             }

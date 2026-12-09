@@ -62,6 +62,8 @@ namespace osu.Game.Screens.Select
             private DifficultyStatisticsDisplay difficultyStatisticsDisplay = null!;
 
             private readonly Bindable<StarDifficulty> cachedStarRating = new Bindable<StarDifficulty>();
+            private readonly List<StatisticDifficulty.Data> countStatsBuffer = new List<StatisticDifficulty.Data>(8);
+            private readonly List<StatisticDifficulty.Data> difficultyStatsBuffer = new List<StatisticDifficulty.Data>(4);
             private CancellationTokenSource? cancellationSource;
             private Color4? lastDifficultyColour;
 
@@ -238,11 +240,13 @@ namespace osu.Game.Screens.Select
             [Resolved]
             private ILinkHandler? linkHandler { get; set; }
 
+            private CancellationToken getCancellationToken() => (cancellationSource ??= new CancellationTokenSource()).Token;
+
             private void updateDisplay()
             {
                 cancellationSource?.Cancel();
                 cancellationSource?.Dispose();
-                cancellationSource = new CancellationTokenSource();
+                cancellationSource = null;
 
                 if (beatmap.IsDefault)
                 {
@@ -259,7 +263,7 @@ namespace osu.Game.Screens.Select
 
                 updateStarRating();
 
-                updateCountStatistics(cancellationSource.Token);
+                updateCountStatistics();
                 updateDifficultyStatistics();
             }
 
@@ -275,9 +279,9 @@ namespace osu.Game.Screens.Select
                     if (starRatingDisplay.Current != cachedStarRating)
                         starRatingDisplay.Current = cachedStarRating;
                 }
-                else if (cancellationSource != null)
+                else
                 {
-                    starRatingDisplay.Current = (Bindable<StarDifficulty>)difficultyCache.GetBindableDifficulty(currentBeatmap, cancellationSource.Token, SongSelect.DIFFICULTY_CALCULATION_DEBOUNCE);
+                    starRatingDisplay.Current = (Bindable<StarDifficulty>)difficultyCache.GetBindableDifficulty(currentBeatmap, getCancellationToken(), SongSelect.DIFFICULTY_CALCULATION_DEBOUNCE);
                 }
             }
 
@@ -288,29 +292,27 @@ namespace osu.Game.Screens.Select
                 if (cancellationToken.IsCancellationRequested)
                     return;
 
-                List<StatisticDifficulty.Data> statistics;
+                countStatsBuffer.Clear();
                 if (rawStats is BeatmapStatistic[] arr)
                 {
                     var statsSpan = arr.AsSpan();
-                    statistics = new List<StatisticDifficulty.Data>(statsSpan.Length);
                     for (int i = 0; i < statsSpan.Length; i++)
                     {
                         var s = statsSpan[i];
-                        statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
+                        countStatsBuffer.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
                     }
                 }
                 else
                 {
-                    statistics = rawStats is IReadOnlyCollection<BeatmapStatistic> coll ? new List<StatisticDifficulty.Data>(coll.Count) : new List<StatisticDifficulty.Data>();
                     foreach (var s in rawStats)
-                        statistics.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
+                        countStatsBuffer.Add(new StatisticDifficulty.Data(s.Name, s.BarDisplayLength ?? 0, s.BarDisplayLength ?? 0, 1, s.Content));
                 }
 
                 countStatisticsDisplay.FadeIn(200, Easing.OutQuint);
-                countStatisticsDisplay.Statistics = statistics;
+                countStatisticsDisplay.Statistics = countStatsBuffer;
             }
 
-            private void updateCountStatistics(CancellationToken cancellationToken)
+            private void updateCountStatistics()
             {
                 countStatisticsScheduledDelegate?.Cancel();
 
@@ -322,10 +324,11 @@ namespace osu.Game.Screens.Select
 
                 if (ruleset.Value != null && beatmap.Value.TryGetCachedStatistics(ruleset.Value, out var cachedStats))
                 {
-                    applyCountStatistics(cachedStats, cancellationToken);
+                    applyCountStatistics(cachedStats, CancellationToken.None);
                     return;
                 }
 
+                var cancellationToken = getCancellationToken();
                 int delay = beatmap.Value.BeatmapLoaded ? 0 : 25;
 
                 countStatisticsScheduledDelegate = Scheduler.AddDelayed(() =>
@@ -346,7 +349,9 @@ namespace osu.Game.Screens.Select
                 }, delay);
             }
 
-            private void updateDifficultyStatistics() => Scheduler.AddOnce(() =>
+            private void updateDifficultyStatistics() => Scheduler.AddOnce(performUpdateDifficultyStatistics);
+
+            private void performUpdateDifficultyStatistics()
             {
                 if (beatmap.IsDefault || ruleset.Value == null)
                 {
@@ -357,21 +362,21 @@ namespace osu.Game.Screens.Select
                 Ruleset rulesetInstance = ruleset.Value.GetCachedInstance() ?? ruleset.Value.CreateInstance();
 
                 var displayAttributes = rulesetInstance.GetBeatmapAttributesForDisplay(beatmap.Value.BeatmapInfo, mods.Value);
-                var statistics = new List<StatisticDifficulty.Data>(4);
+                difficultyStatsBuffer.Clear();
 
                 if (displayAttributes is RulesetBeatmapAttribute[] arr)
                 {
                     for (int i = 0; i < arr.Length; i++)
-                        statistics.Add(new StatisticDifficulty.Data(arr[i]));
+                        difficultyStatsBuffer.Add(new StatisticDifficulty.Data(arr[i]));
                 }
                 else
                 {
                     foreach (var a in displayAttributes)
-                        statistics.Add(new StatisticDifficulty.Data(a));
+                        difficultyStatsBuffer.Add(new StatisticDifficulty.Data(a));
                 }
 
-                difficultyStatisticsDisplay.Statistics = statistics;
-            });
+                difficultyStatisticsDisplay.Statistics = difficultyStatsBuffer;
+            }
 
             protected override void Update()
             {
