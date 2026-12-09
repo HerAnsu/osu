@@ -85,15 +85,19 @@ namespace osu.Game.Rulesets.Scoring
         {
             base.Update();
 
+            if (DrainLenience >= 1 || DrainRate == 0)
+                return;
+
             if (noDrainPeriodTracker?.IsInAny(Time.Current) == true)
                 return;
 
             // When jumping in and out of gameplay time within a single frame, health should only be drained for the period within the gameplay time
             double lastGameplayTime = Math.Clamp(Time.Current - Time.Elapsed, DrainStartTime, gameplayEndTime);
             double currentGameplayTime = Math.Clamp(Time.Current, DrainStartTime, gameplayEndTime);
+            double drainDuration = currentGameplayTime - lastGameplayTime;
 
-            if (DrainLenience < 1)
-                Health.Value -= DrainRate * (currentGameplayTime - lastGameplayTime);
+            if (drainDuration != 0)
+                Health.Value -= DrainRate * drainDuration;
         }
 
         public override void ApplyBeatmap(IBeatmap beatmap)
@@ -192,6 +196,9 @@ namespace osu.Game.Rulesets.Scoring
 
             int adjustment = 1;
             double result = 1;
+            var breaks = Beatmap.Breaks;
+            int breakCount = breaks.Count;
+            int increaseCount = healthIncreases.Count;
 
             // Although we expect the following loop to converge within 30 iterations (health within 1/2^31 accuracy of the target),
             // we'll still keep a safety measure to avoid infinite loops by detecting overflows.
@@ -201,12 +208,12 @@ namespace osu.Game.Rulesets.Scoring
                 double lowestHealth = 1;
                 int currentBreak = 0;
 
-                for (int i = 0; i < healthIncreases.Count; i++)
+                for (int i = 0; i < increaseCount; i++)
                 {
                     double currentTime = healthIncreases[i].Time;
                     double lastTime = i > 0 ? healthIncreases[i - 1].Time : DrainStartTime;
 
-                    while (currentBreak < Beatmap.Breaks.Count && Beatmap.Breaks[currentBreak].EndTime <= currentTime)
+                    while (currentBreak < breakCount && breaks[currentBreak].EndTime <= currentTime)
                     {
                         // If two hitobjects are separated by a break period, there is no drain for the full duration between the hitobjects.
                         // This differs from legacy (version < 8) beatmaps which continue draining until the break section is entered,

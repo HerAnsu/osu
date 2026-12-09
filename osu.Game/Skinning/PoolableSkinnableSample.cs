@@ -4,7 +4,6 @@
 #nullable disable
 
 using System;
-using System.Linq;
 using JetBrains.Annotations;
 using osu.Framework.Audio;
 using osu.Framework.Audio.Sample;
@@ -84,7 +83,7 @@ namespace osu.Game.Skinning
         {
             // only run if the samples aren't already cleared.
             // this ensures the "wasPlaying" state is stored correctly even if multiple clear calls are executed.
-            if (!sampleContainer.Any()) return;
+            if (sampleContainer.Children.Count == 0) return;
 
             wasPlaying = Playing;
 

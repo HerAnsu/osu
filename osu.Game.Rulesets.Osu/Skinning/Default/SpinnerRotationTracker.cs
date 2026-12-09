@@ -24,6 +24,8 @@ namespace osu.Game.Rulesets.Osu.Skinning.Default
         private readonly DrawableSpinner drawableSpinner;
 
         private Vector2? mousePosition;
+        private bool mouseDirty;
+        private Vector2 lastDrawSize;
         private float? lastAngle;
 
         private float currentRotation;
@@ -57,6 +59,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Default
         protected override bool OnMouseMove(MouseMoveEvent e)
         {
             mousePosition = Parent!.ToLocalSpace(e.ScreenSpaceMousePosition);
+            mouseDirty = true;
             return base.OnMouseMove(e);
         }
 
@@ -66,21 +69,41 @@ namespace osu.Game.Rulesets.Osu.Skinning.Default
 
             if (mousePosition is Vector2 pos)
             {
-                float thisAngle = -float.RadiansToDegrees(MathF.Atan2(pos.X - DrawSize.X / 2, pos.Y - DrawSize.Y / 2));
-                float delta = lastAngle == null ? 0 : thisAngle - lastAngle.Value;
+                if (mouseDirty || DrawSize != lastDrawSize)
+                {
+                    mouseDirty = false;
+                    lastDrawSize = DrawSize;
 
-                // Normalise the delta to -180 .. 180
-                if (delta > 180) delta -= 360;
-                if (delta < -180) delta += 360;
+                    float thisAngle = -float.RadiansToDegrees(MathF.Atan2(pos.X - DrawSize.X / 2, pos.Y - DrawSize.Y / 2));
+                    float delta = lastAngle == null ? 0 : thisAngle - lastAngle.Value;
 
-                if (Tracking)
-                    AddRotation(delta);
+                    // Normalise the delta to -180 .. 180
+                    if (delta > 180) delta -= 360;
+                    if (delta < -180) delta += 360;
 
-                lastAngle = thisAngle;
+                    if (Tracking)
+                        AddRotation(delta);
+
+                    lastAngle = thisAngle;
+                }
+                else if (Tracking && !rotationTransferred)
+                {
+                    AddRotation(0);
+                }
             }
 
-            IsSpinning.Value = IsSpinnableTime && Math.Abs(currentRotation - Rotation) > 10f;
-            Rotation = (float)Interpolation.Damp(Rotation, currentRotation, 0.99, Math.Abs(Time.Elapsed));
+            float diff = Math.Abs(currentRotation - Rotation);
+            IsSpinning.Value = IsSpinnableTime && diff > 10f;
+
+            if (diff > Precision.FLOAT_EPSILON)
+            {
+                float nextRotation = (float)Interpolation.Damp(Rotation, currentRotation, 0.99, Math.Abs(Time.Elapsed));
+                Rotation = Math.Abs(currentRotation - nextRotation) <= Precision.FLOAT_EPSILON ? currentRotation : nextRotation;
+            }
+            else if (Rotation != currentRotation)
+            {
+                Rotation = currentRotation;
+            }
         }
 
         /// <summary>
@@ -115,6 +138,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Default
             Tracking = false;
             IsSpinning.Value = false;
             mousePosition = null;
+            mouseDirty = false;
             lastAngle = null;
             currentRotation = 0;
             Rotation = 0;

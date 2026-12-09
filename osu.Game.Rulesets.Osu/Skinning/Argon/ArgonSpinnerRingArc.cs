@@ -44,10 +44,32 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
         {
             base.Update();
 
-            fill.Progress = (float)Interpolation.DampContinuously(fill.Progress, spinner.Progress >= 1 ? arc_fill_complete : arc_fill, 40f, (float)Math.Abs(Time.Elapsed));
-            fill.InnerRadius = (float)Interpolation.DampContinuously(fill.InnerRadius, spinner.Progress >= 1 ? arc_radius * 2.2f : arc_radius, 40f, (float)Math.Abs(Time.Elapsed));
+            bool completed = spinner.Progress >= 1;
+            float elapsed = (float)Math.Abs(Time.Elapsed);
 
-            fill.Rotation = (float)(-fill.Progress * 180);
+            double targetProgress = completed ? arc_fill_complete : arc_fill;
+            if (Math.Abs(fill.Progress - targetProgress) > Precision.FLOAT_EPSILON)
+            {
+                double nextProgress = (float)Interpolation.DampContinuously(fill.Progress, targetProgress, 40f, elapsed);
+                fill.Progress = Math.Abs(nextProgress - targetProgress) <= Precision.FLOAT_EPSILON ? targetProgress : nextProgress;
+                fill.Rotation = (float)(-fill.Progress * 180);
+            }
+            else if (fill.Progress != targetProgress)
+            {
+                fill.Progress = targetProgress;
+                fill.Rotation = (float)(-fill.Progress * 180);
+            }
+
+            float targetInnerRadius = completed ? arc_radius * 2.2f : arc_radius;
+            if (Math.Abs(fill.InnerRadius - targetInnerRadius) > Precision.FLOAT_EPSILON)
+            {
+                float nextInnerRadius = (float)Interpolation.DampContinuously(fill.InnerRadius, targetInnerRadius, 40f, elapsed);
+                fill.InnerRadius = Math.Abs(nextInnerRadius - targetInnerRadius) <= Precision.FLOAT_EPSILON ? targetInnerRadius : nextInnerRadius;
+            }
+            else if (fill.InnerRadius != targetInnerRadius)
+            {
+                fill.InnerRadius = targetInnerRadius;
+            }
         }
     }
 }

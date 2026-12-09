@@ -123,6 +123,10 @@ namespace osu.Game.Rulesets.UI
 
         private readonly Stack<HitObjectLifetimeEntry> judgedEntries;
 
+        private readonly Action<PoolableDrawable> setupPooledDrawableAction;
+        private HitObject pendingPooledHitObject;
+        private DrawableHitObject pendingPooledParent;
+
         /// <summary>
         /// Creates a new <see cref="Playfield"/>.
         /// </summary>
@@ -141,6 +145,7 @@ namespace osu.Game.Rulesets.UI
             entryManager.OnEntryRemoved += onEntryRemoved;
 
             judgedEntries = new Stack<HitObjectLifetimeEntry>();
+            setupPooledDrawableAction = setupPooledDrawable;
         }
 
         [BackgroundDependencyLoader]
@@ -261,13 +266,51 @@ namespace osu.Game.Rulesets.UI
             nestedPlayfields.Add(otherPlayfield);
         }
 
-        private Mod[] mods;
+        private IUpdatableByPlayfield[] updatableMods;
+        private IApplicableToDrawableHitObject[] drawableHitObjectMods;
 
         protected override void LoadComplete()
         {
             base.LoadComplete();
 
-            mods = Mods?.ToArray();
+            if (Mods != null && Mods.Count > 0)
+            {
+                int updatableCount = 0;
+                int dhoModCount = 0;
+
+                for (int i = 0; i < Mods.Count; i++)
+                {
+                    if (Mods[i] is IUpdatableByPlayfield)
+                        updatableCount++;
+
+                    if (Mods[i] is IApplicableToDrawableHitObject)
+                        dhoModCount++;
+                }
+
+                if (updatableCount > 0)
+                {
+                    updatableMods = new IUpdatableByPlayfield[updatableCount];
+                    int idx = 0;
+
+                    for (int i = 0; i < Mods.Count; i++)
+                    {
+                        if (Mods[i] is IUpdatableByPlayfield updatable)
+                            updatableMods[idx++] = updatable;
+                    }
+                }
+
+                if (dhoModCount > 0)
+                {
+                    drawableHitObjectMods = new IApplicableToDrawableHitObject[dhoModCount];
+                    int idx = 0;
+
+                    for (int i = 0; i < Mods.Count; i++)
+                    {
+                        if (Mods[i] is IApplicableToDrawableHitObject applicable)
+                            drawableHitObjectMods[idx++] = applicable;
+                    }
+                }
+            }
 
             // in the case a consumer forgets to add the HitObjectContainer, we will add it here.
             if (HitObjectContainer.Parent == null)
@@ -278,13 +321,10 @@ namespace osu.Game.Rulesets.UI
         {
             base.Update();
 
-            if (!IsNested && mods != null && mods.Length > 0)
+            if (!IsNested && updatableMods != null)
             {
-                for (int i = 0; i < mods.Length; i++)
-                {
-                    if (mods[i] is IUpdatableByPlayfield updatable)
-                        updatable.Update(this);
-                }
+                for (int i = 0; i < updatableMods.Length; i++)
+                    updatableMods[i].Update(this);
             }
 
             // When rewinding, revert future judgements in the reverse order.
@@ -322,14 +362,17 @@ namespace osu.Game.Rulesets.UI
         private void preloadSamples(HitObject hitObject)
         {
             // prepare sample pools ahead of time so we're not initialising at runtime.
-            foreach (var sample in hitObject.Samples)
-                prepareSamplePool(sample);
+            var samples = hitObject.Samples;
+            for (int i = 0; i < samples.Count; i++)
+                prepareSamplePool(samples[i]);
 
-            foreach (var sample in hitObject.AuxiliarySamples)
-                prepareSamplePool(sample);
+            var auxiliarySamples = hitObject.AuxiliarySamples;
+            for (int i = 0; i < auxiliarySamples.Count; i++)
+                prepareSamplePool(auxiliarySamples[i]);
 
-            foreach (var nestedObject in hitObject.NestedHitObjects)
-                preloadSamples(nestedObject);
+            var nestedObjects = hitObject.NestedHitObjects;
+            for (int i = 0; i < nestedObjects.Count; i++)
+                preloadSamples(nestedObjects[i]);
         }
 
         /// <summary>
@@ -345,7 +388,13 @@ namespace osu.Game.Rulesets.UI
                 return true;
             }
 
-            return nestedPlayfields.Any(p => p.Remove(hitObject));
+            for (int i = 0; i < nestedPlayfields.Count; i++)
+            {
+                if (nestedPlayfields[i].Remove(hitObject))
+                    return true;
+            }
+
+            return false;
         }
 
         private void onEntryAdded(HitObjectLifetimeEntry entry, [CanBeNull] HitObject parentHitObject)
@@ -410,36 +459,57 @@ namespace osu.Game.Rulesets.UI
         DrawableHitObject IPooledHitObjectProvider.GetPooledDrawableRepresentation(HitObject hitObject, DrawableHitObject parent)
         {
             var pool = prepareDrawableHitObjectPool(hitObject);
+            if (pool == null)
+                return null;
 
-            return (DrawableHitObject)pool?.Get(d =>
+            // Save and restore pending arguments to stay re-entrancy-safe when Apply() creates nested pooled hitobjects.
+            var previousHitObject = pendingPooledHitObject;
+            var previousParent = pendingPooledParent;
+
+            pendingPooledHitObject = hitObject;
+            pendingPooledParent = parent;
+
+            try
             {
-                var dho = (DrawableHitObject)d;
+                return (DrawableHitObject)pool.Get(setupPooledDrawableAction);
+            }
+            finally
+            {
+                pendingPooledHitObject = previousHitObject;
+                pendingPooledParent = previousParent;
+            }
+        }
 
-                if (!dho.IsInitialized)
+        private void setupPooledDrawable(PoolableDrawable d)
+        {
+            var hitObject = pendingPooledHitObject;
+            var parent = pendingPooledParent;
+            pendingPooledHitObject = null;
+            pendingPooledParent = null;
+
+            var dho = (DrawableHitObject)d;
+
+            if (!dho.IsInitialized)
+            {
+                onNewDrawableHitObject(dho);
+
+                // If this is the first time this DHO is being used, then apply the DHO mods.
+                // This is done before Apply() so that the state is updated once when the hitobject is applied.
+                if (drawableHitObjectMods != null)
                 {
-                    onNewDrawableHitObject(dho);
-
-                    // If this is the first time this DHO is being used, then apply the DHO mods.
-                    // This is done before Apply() so that the state is updated once when the hitobject is applied.
-                    if (mods != null && mods.Length > 0)
-                    {
-                        for (int i = 0; i < mods.Length; i++)
-                        {
-                            if (mods[i] is IApplicableToDrawableHitObject applicable)
-                                applicable.ApplyToDrawableHitObject(dho);
-                        }
-                    }
+                    for (int i = 0; i < drawableHitObjectMods.Length; i++)
+                        drawableHitObjectMods[i].ApplyToDrawableHitObject(dho);
                 }
+            }
 
-                if (!entryManager.TryGet(hitObject, out var entry))
-                {
-                    entry = CreateLifetimeEntry(hitObject);
-                    entryManager.Add(entry, parent?.HitObject);
-                }
+            if (!entryManager.TryGet(hitObject, out var entry))
+            {
+                entry = CreateLifetimeEntry(hitObject);
+                entryManager.Add(entry, parent?.HitObject);
+            }
 
-                dho.ParentHitObject = parent;
-                dho.Apply(entry);
-            });
+            dho.ParentHitObject = parent;
+            dho.Apply(entry);
         }
 
         private IDrawablePool prepareDrawableHitObjectPool(HitObject hitObject)

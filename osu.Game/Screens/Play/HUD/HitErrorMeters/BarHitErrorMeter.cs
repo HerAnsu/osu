@@ -410,7 +410,19 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
                 const double quick_fade_time = 100;
 
                 // check with a bit of lenience to avoid precision error in comparison.
-                var old = judgementsContainer.FirstOrDefault(j => j.LifetimeEnd > Clock.CurrentTime + quick_fade_time * 1.1);
+                double minLifetimeEnd = Clock.CurrentTime + quick_fade_time * 1.1;
+                Drawable? old = null;
+
+                for (int i = 0; i < judgementsContainer.Count; i++)
+                {
+                    var candidate = judgementsContainer[i];
+
+                    if (candidate.LifetimeEnd > minLifetimeEnd)
+                    {
+                        old = candidate;
+                        break;
+                    }
+                }
 
                 if (old != null)
                 {
@@ -419,13 +431,10 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
                 }
             }
 
-            judgementLinePool.Get(drawableJudgement =>
-            {
-                drawableJudgement.Y = getRelativeJudgementPosition(judgement.TimeOffset);
-                drawableJudgement.Colour = GetColourForHitResult(judgement.Type);
-
-                judgementsContainer.Add(drawableJudgement);
-            });
+            var drawableJudgement = judgementLinePool.Get();
+            drawableJudgement.Y = getRelativeJudgementPosition(judgement.TimeOffset);
+            drawableJudgement.Colour = GetColourForHitResult(judgement.Type);
+            judgementsContainer.Add(drawableJudgement);
 
             arrow.MoveToY(
                 getRelativeJudgementPosition(floatingAverage = floatingAverage * 0.9 + judgement.TimeOffset * 0.1)

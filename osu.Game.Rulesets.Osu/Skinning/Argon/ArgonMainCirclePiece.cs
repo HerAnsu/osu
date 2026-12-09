@@ -260,16 +260,25 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
 
             public bool HitLighting { get; set; }
 
+            private ColourInfo? lastEdgeEffectColour;
+            private bool lastHitLighting;
+
             protected override void Update()
             {
                 base.Update();
 
-                EdgeEffect = new EdgeEffectParameters
+                if (lastEdgeEffectColour == null || !Colour.Equals(lastEdgeEffectColour.Value) || HitLighting != lastHitLighting)
                 {
-                    Type = EdgeEffectType.Glow,
-                    Colour = Colour,
-                    Radius = OsuHitObject.OBJECT_RADIUS * (HitLighting ? 1.2f : 0.6f),
-                };
+                    lastEdgeEffectColour = Colour;
+                    lastHitLighting = HitLighting;
+
+                    EdgeEffect = new EdgeEffectParameters
+                    {
+                        Type = EdgeEffectType.Glow,
+                        Colour = Colour,
+                        Radius = OsuHitObject.OBJECT_RADIUS * (HitLighting ? 1.2f : 0.6f),
+                    };
+                }
             }
         }
     }

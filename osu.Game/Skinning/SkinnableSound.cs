@@ -7,7 +7,6 @@ using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Audio;
 using osu.Framework.Bindables;
-using osu.Framework.Extensions.IEnumerableExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Audio;
 using osu.Framework.Graphics.Containers;
@@ -112,7 +111,9 @@ namespace osu.Game.Skinning
 
                 looping = value;
 
-                samplesContainer.ForEach(c => c.Looping = looping);
+                var children = samplesContainer.Children;
+                for (int i = 0; i < children.Count; i++)
+                    children[i].Looping = looping;
             }
         }
 
@@ -123,20 +124,25 @@ namespace osu.Game.Skinning
         {
             FlushPendingSkinChanges();
 
-            samplesContainer.ForEach(c =>
+            bool playWhenZeroVolume = PlayWhenZeroVolume;
+            var children = samplesContainer.Children;
+
+            for (int i = 0; i < children.Count; i++)
             {
-                if (PlayWhenZeroVolume || c.AggregateVolume.Value > 0)
+                var c = children[i];
+
+                if (playWhenZeroVolume || c.AggregateVolume.Value > 0)
                 {
                     c.Stop();
                     c.Play();
                 }
-            });
+            }
         }
 
         protected override void LoadAsyncComplete()
         {
             // ensure samples are constructed before SkinChanged() is called via base.LoadAsyncComplete().
-            if (!samplesContainer.Any())
+            if (samplesContainer.Children.Count == 0 && samples.Length > 0)
                 updateSamples();
 
             base.LoadAsyncComplete();
@@ -147,22 +153,31 @@ namespace osu.Game.Skinning
         /// </summary>
         public virtual void Stop()
         {
-            samplesContainer.ForEach(c => c.Stop());
+            var children = samplesContainer.Children;
+            for (int i = 0; i < children.Count; i++)
+                children[i].Stop();
         }
 
         private void updateSamples()
         {
+            if (samples.Length == 0 && samplesContainer.Children.Count == 0)
+                return;
+
             bool wasPlaying = IsPlaying;
 
             if (wasPlaying && Looping)
                 Stop();
 
             // Remove all pooled samples (return them to the pool), and dispose the rest.
-            samplesContainer.RemoveAll(s => s.IsInPool, false);
-            samplesContainer.Clear();
-
-            foreach (var s in samples)
+            for (int i = samplesContainer.Children.Count - 1; i >= 0; i--)
             {
+                var s = samplesContainer.Children[i];
+                samplesContainer.Remove(s, !s.IsInPool);
+            }
+
+            for (int i = 0; i < samples.Length; i++)
+            {
+                var s = samples[i];
                 var sample = samplePool?.GetPooledSample(s) ?? new PoolableSkinnableSample(s);
                 sample.Looping = Looping;
                 sample.Volume.Value = Math.Max(s.Volume, MinimumSampleVolume) / 100.0;
@@ -201,9 +216,10 @@ namespace osu.Game.Skinning
         {
             get
             {
-                foreach (PoolableSkinnableSample s in samplesContainer)
+                var children = samplesContainer.Children;
+                for (int i = 0; i < children.Count; i++)
                 {
-                    if (s.Playing)
+                    if (children[i].Playing)
                         return true;
                 }
 
@@ -215,9 +231,10 @@ namespace osu.Game.Skinning
         {
             get
             {
-                foreach (PoolableSkinnableSample s in samplesContainer)
+                var children = samplesContainer.Children;
+                for (int i = 0; i < children.Count; i++)
                 {
-                    if (s.Played)
+                    if (children[i].Played)
                         return true;
                 }
 

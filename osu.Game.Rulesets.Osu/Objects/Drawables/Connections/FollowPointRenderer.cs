@@ -73,7 +73,18 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
         {
             var newEntry = new FollowPointLifetimeEntry(hitObject);
 
-            int index = lifetimeEntries.AddInPlace(newEntry, entry_comparer);
+            int index;
+
+            // Fast-path chronological additions (the common case during beatmap load) without binary search.
+            if (lifetimeEntries.Count == 0 || newEntry.Start.StartTime > lifetimeEntries[^1].Start.StartTime)
+            {
+                index = lifetimeEntries.Count;
+                lifetimeEntries.Add(newEntry);
+            }
+            else
+            {
+                index = lifetimeEntries.AddInPlace(newEntry, entry_comparer);
+            }
 
             if (index < lifetimeEntries.Count - 1)
             {
@@ -105,7 +116,16 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
 
         private void removeEntry(OsuHitObject hitObject)
         {
-            int index = lifetimeEntries.FindIndex(e => e.Start == hitObject);
+            int index = -1;
+
+            for (int i = 0; i < lifetimeEntries.Count; i++)
+            {
+                if (lifetimeEntries[i].Start == hitObject)
+                {
+                    index = i;
+                    break;
+                }
+            }
 
             var entry = lifetimeEntries[index];
             entry.UnbindEvents();

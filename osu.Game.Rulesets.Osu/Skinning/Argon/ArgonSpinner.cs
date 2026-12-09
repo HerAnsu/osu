@@ -78,6 +78,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
 
         private IBindable<int> completedSpins = null!;
         private IBindable<double> spinsPerMinute = null!;
+        private int lastDisplayedSpm = -1;
 
         protected override void LoadComplete()
         {
@@ -108,7 +109,13 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
             spinsPerMinute = drawableSpinner.SpinsPerMinute.GetBoundCopy();
             spinsPerMinute.BindValueChanged(spm =>
             {
-                spmCounter.Text = Math.Truncate(spm.NewValue).ToString(@"#0");
+                int truncated = (int)Math.Truncate(spm.NewValue);
+
+                if (truncated == lastDisplayedSpm)
+                    return;
+
+                lastDisplayedSpm = truncated;
+                spmCounter.Text = truncated.ToString(@"#0");
             }, true);
         }
 
@@ -121,10 +128,12 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
 
         private void updateSpmAlpha()
         {
-            if (drawableSpinner.Result?.TimeStarted is double startTime)
-                spmContainer.Alpha = (float)Math.Clamp((Clock.CurrentTime - startTime) / drawableSpinner.HitObject.TimeFadeIn, 0, 1);
-            else
-                spmContainer.Alpha = 0;
+            float targetAlpha = drawableSpinner.Result?.TimeStarted is double startTime
+                ? (float)Math.Clamp((Clock.CurrentTime - startTime) / drawableSpinner.HitObject.TimeFadeIn, 0, 1)
+                : 0;
+
+            if (spmContainer.Alpha != targetAlpha)
+                spmContainer.Alpha = targetAlpha;
         }
     }
 }

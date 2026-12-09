@@ -122,7 +122,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         /// <summary>
         /// Represents a single completed spin.
         /// </summary>
-        private class CompletedSpin
+        private readonly struct CompletedSpin
         {
             /// <summary>
             /// The time at which this spin completion occurred.

@@ -19,7 +19,7 @@ namespace osu.Game.Rulesets.UI
     public partial class JudgementPooler<T> : CompositeComponent
         where T : DrawableJudgement, new()
     {
-        private readonly IDictionary<HitResult, DrawablePool<T>> poolDictionary = new Dictionary<HitResult, DrawablePool<T>>();
+        private readonly Dictionary<HitResult, DrawablePool<T>> poolDictionary = new Dictionary<HitResult, DrawablePool<T>>();
 
         private readonly IEnumerable<HitResult> usableHitResults;
         private readonly Action<T>? onJudgementInitialLoad;

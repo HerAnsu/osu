@@ -109,6 +109,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
         private IBindable<int> completedSpins = null!;
         private IBindable<double> spinsPerMinute = null!;
+        private int lastDisplayedSpm = -1;
 
         private readonly Bindable<bool> completed = new Bindable<bool>();
 
@@ -139,7 +140,13 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             spinsPerMinute = DrawableSpinner.SpinsPerMinute.GetBoundCopy();
             spinsPerMinute.BindValueChanged(spm =>
             {
-                spmCounter.Text = Math.Truncate(spm.NewValue).ToString(@"#0");
+                int truncated = (int)Math.Truncate(spm.NewValue);
+
+                if (truncated == lastDisplayedSpm)
+                    return;
+
+                lastDisplayedSpm = truncated;
+                spmCounter.Text = truncated.ToString(@"#0");
             }, true);
 
             completed.BindValueChanged(onCompletedChanged, true);

@@ -2,7 +2,6 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
-using System.Collections.Generic;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Objects.Drawables;
@@ -28,13 +27,11 @@ namespace osu.Game.Rulesets.Osu.UI
             if (HitObjectContainer == null)
                 throw new InvalidOperationException($"{nameof(HitObjectContainer)} should be set before {nameof(CheckHittable)} is called.");
 
-            DrawableHitObject? blockingObject = null;
+            // Generally when the user has hit way too early.
+            if (result == HitResult.None)
+                return ClickAction.Shake;
 
-            foreach (var obj in enumerateHitObjectsUpTo(hitObject.HitObject.StartTime))
-            {
-                if (hitObjectCanBlockFutureHits(obj))
-                    blockingObject = obj;
-            }
+            DrawableHitObject? blockingObject = findLastBlockingHitObjectUpTo(hitObject.HitObject.StartTime);
 
             if (blockingObject != null)
             {
@@ -46,10 +43,6 @@ namespace osu.Game.Rulesets.Osu.UI
                 if (!blockingObject.Judged && time < blockingObject.HitObject.StartTime)
                     return ClickAction.Shake;
             }
-
-            // Generally when the user has hit way too early.
-            if (result == HitResult.None)
-                return ClickAction.Shake;
 
             return ClickAction.Hit;
         }
@@ -67,13 +60,31 @@ namespace osu.Game.Rulesets.Osu.UI
                 throw new InvalidOperationException($"A {hitObject} was hit before it became hittable!");
 
             // Miss all hitobjects prior to the hit one.
-            foreach (var obj in enumerateHitObjectsUpTo(hitObject.HitObject.StartTime))
-            {
-                if (obj.Judged)
-                    continue;
+            double targetTime = hitObject.HitObject.StartTime;
 
-                if (hitObjectCanBlockFutureHits(obj))
-                    ((DrawableOsuHitObject)obj).MissForcefully();
+            if (HitObjectContainer is HitObjectContainer concreteContainer)
+            {
+                var aliveObjects = concreteContainer.AliveObjects;
+
+                for (int i = 0; i < aliveObjects.Count; i++)
+                {
+                    var obj = aliveObjects[i];
+
+                    if (obj.HitObject.StartTime >= targetTime)
+                        break;
+
+                    missIfBlockingAndUnjudged(obj, targetTime);
+                }
+            }
+            else
+            {
+                foreach (var obj in HitObjectContainer.AliveObjects)
+                {
+                    if (obj.HitObject.StartTime >= targetTime)
+                        break;
+
+                    missIfBlockingAndUnjudged(obj, targetTime);
+                }
             }
         }
 
@@ -84,22 +95,73 @@ namespace osu.Game.Rulesets.Osu.UI
         private static bool hitObjectCanBlockFutureHits(DrawableHitObject hitObject)
             => hitObject is DrawableHitCircle;
 
-        private IEnumerable<DrawableHitObject> enumerateHitObjectsUpTo(double targetTime)
+        private DrawableHitObject? findLastBlockingHitObjectUpTo(double targetTime)
         {
-            foreach (var obj in HitObjectContainer!.AliveObjects)
+            DrawableHitObject? blockingObject = null;
+
+            if (HitObjectContainer is HitObjectContainer concreteContainer)
             {
-                if (obj.HitObject.StartTime >= targetTime)
-                    yield break;
+                var aliveObjects = concreteContainer.AliveObjects;
 
-                yield return obj;
-
-                foreach (var nestedObj in obj.NestedHitObjects)
+                for (int i = 0; i < aliveObjects.Count; i++)
                 {
-                    if (nestedObj.HitObject.StartTime >= targetTime)
+                    var obj = aliveObjects[i];
+
+                    if (obj.HitObject.StartTime >= targetTime)
                         break;
 
-                    yield return nestedObj;
+                    updateLastBlockingObject(obj, targetTime, ref blockingObject);
                 }
+            }
+            else
+            {
+                foreach (var obj in HitObjectContainer!.AliveObjects)
+                {
+                    if (obj.HitObject.StartTime >= targetTime)
+                        break;
+
+                    updateLastBlockingObject(obj, targetTime, ref blockingObject);
+                }
+            }
+
+            return blockingObject;
+        }
+
+        private static void updateLastBlockingObject(DrawableHitObject obj, double targetTime, ref DrawableHitObject? blockingObject)
+        {
+            if (hitObjectCanBlockFutureHits(obj))
+                blockingObject = obj;
+
+            var nestedObjects = obj.NestedHitObjects;
+
+            for (int j = 0; j < nestedObjects.Count; j++)
+            {
+                var nestedObj = nestedObjects[j];
+
+                if (nestedObj.HitObject.StartTime >= targetTime)
+                    break;
+
+                if (hitObjectCanBlockFutureHits(nestedObj))
+                    blockingObject = nestedObj;
+            }
+        }
+
+        private static void missIfBlockingAndUnjudged(DrawableHitObject obj, double targetTime)
+        {
+            if (!obj.Judged && hitObjectCanBlockFutureHits(obj))
+                ((DrawableOsuHitObject)obj).MissForcefully();
+
+            var nestedObjects = obj.NestedHitObjects;
+
+            for (int j = 0; j < nestedObjects.Count; j++)
+            {
+                var nestedObj = nestedObjects[j];
+
+                if (nestedObj.HitObject.StartTime >= targetTime)
+                    break;
+
+                if (!nestedObj.Judged && hitObjectCanBlockFutureHits(nestedObj))
+                    ((DrawableOsuHitObject)nestedObj).MissForcefully();
             }
         }
     }

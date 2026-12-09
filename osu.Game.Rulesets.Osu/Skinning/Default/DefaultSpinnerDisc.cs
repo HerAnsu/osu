@@ -114,14 +114,35 @@ namespace osu.Game.Rulesets.Osu.Skinning.Default
             }
             else
             {
-                fill.Alpha = (float)Interpolation.Damp(fill.Alpha, drawableSpinner.RotationTracker.Tracking ? tracking_alpha : idle_alpha, 0.98f, (float)Math.Abs(Clock.ElapsedFrameTime));
+                float targetAlpha = drawableSpinner.RotationTracker.Tracking ? tracking_alpha : idle_alpha;
+
+                if (Math.Abs(fill.Alpha - targetAlpha) > Precision.FLOAT_EPSILON)
+                {
+                    float nextAlpha = (float)Interpolation.Damp(fill.Alpha, targetAlpha, 0.98f, (float)Math.Abs(Clock.ElapsedFrameTime));
+                    fill.Alpha = Math.Abs(nextAlpha - targetAlpha) <= Precision.FLOAT_EPSILON ? targetAlpha : nextAlpha;
+                }
+                else if (fill.Alpha != targetAlpha)
+                {
+                    fill.Alpha = targetAlpha;
+                }
             }
 
             const float initial_fill_scale = 0.2f;
             float targetScale = initial_fill_scale + (1 - initial_fill_scale) * drawableSpinner.Progress;
 
-            fill.Scale = new Vector2((float)Interpolation.Lerp(fill.Scale.X, targetScale, Math.Clamp(Math.Abs(Time.Elapsed) / 100, 0, 1)));
-            mainContainer.Rotation = drawableSpinner.RotationTracker.Rotation;
+            if (Math.Abs(fill.Scale.X - targetScale) > Precision.FLOAT_EPSILON)
+            {
+                float nextScale = (float)Interpolation.Lerp(fill.Scale.X, targetScale, Math.Clamp(Math.Abs(Time.Elapsed) / 100, 0, 1));
+                fill.Scale = new Vector2(Math.Abs(nextScale - targetScale) <= Precision.FLOAT_EPSILON ? targetScale : nextScale);
+            }
+            else if (fill.Scale.X != targetScale)
+            {
+                fill.Scale = new Vector2(targetScale);
+            }
+
+            float targetRotation = drawableSpinner.RotationTracker.Rotation;
+            if (mainContainer.Rotation != targetRotation)
+                mainContainer.Rotation = targetRotation;
         }
 
         private void updateStateTransforms(DrawableHitObject drawableHitObject, ArmedState state)

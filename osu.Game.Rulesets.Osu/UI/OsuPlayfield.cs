@@ -4,7 +4,6 @@
 using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
@@ -52,8 +51,13 @@ namespace osu.Game.Rulesets.Osu.UI
 
         private readonly Container judgementAboveHitObjectLayer;
 
+        private readonly Action<DrawableOsuJudgement> applyJudgementAction;
+        private JudgementResult? pendingJudgementResult;
+        private DrawableHitObject? pendingJudgedObject;
+
         public OsuPlayfield()
         {
+            applyJudgementAction = applyPendingJudgement;
             Anchor = Anchor.Centre;
             Origin = Anchor.Centre;
 
@@ -146,10 +150,25 @@ namespace osu.Game.Rulesets.Osu.UI
 
             if (osuBeatmap != null)
             {
-                foreach (var slider in osuBeatmap.HitObjects.OfType<Slider>())
+                var hitObjects = osuBeatmap.HitObjects;
+
+                for (int i = 0; i < hitObjects.Count; i++)
                 {
-                    maxRepeatsOnOneSlider = Math.Max(maxRepeatsOnOneSlider, slider.RepeatCount);
-                    maxTicksOnOneSlider = Math.Max(maxTicksOnOneSlider, slider.NestedHitObjects.OfType<SliderTick>().Count());
+                    if (hitObjects[i] is Slider slider)
+                    {
+                        maxRepeatsOnOneSlider = Math.Max(maxRepeatsOnOneSlider, slider.RepeatCount);
+
+                        int ticksOnSlider = 0;
+                        var nestedObjects = slider.NestedHitObjects;
+
+                        for (int j = 0; j < nestedObjects.Count; j++)
+                        {
+                            if (nestedObjects[j] is SliderTick)
+                                ticksOnSlider++;
+                        }
+
+                        maxTicksOnOneSlider = Math.Max(maxTicksOnOneSlider, ticksOnSlider);
+                    }
                 }
             }
 
@@ -194,7 +213,20 @@ namespace osu.Game.Rulesets.Osu.UI
             if (!judgedObject.DisplayResult || !DisplayJudgements.Value)
                 return;
 
-            var explosion = judgementPooler.Get(result.Type, doj => doj.Apply(result, judgedObject));
+            pendingJudgementResult = result;
+            pendingJudgedObject = judgedObject;
+
+            DrawableOsuJudgement? explosion;
+
+            try
+            {
+                explosion = judgementPooler.Get(result.Type, applyJudgementAction);
+            }
+            finally
+            {
+                pendingJudgementResult = null;
+                pendingJudgedObject = null;
+            }
 
             if (explosion == null)
                 return;
@@ -205,6 +237,8 @@ namespace osu.Game.Rulesets.Osu.UI
             // ensure that ordering is consistent with expectations (latest judgement should be front-most).
             judgementAboveHitObjectLayer.ChangeChildDepth(explosion.ProxiedAboveHitObjectsContent, (float)-result.TimeAbsolute);
         }
+
+        private void applyPendingJudgement(DrawableOsuJudgement judgement) => judgement.Apply(pendingJudgementResult!, pendingJudgedObject);
 
         public override bool ReceivePositionalInputAt(Vector2 screenSpacePos) => HitObjectContainer.ReceivePositionalInputAt(screenSpacePos);
 

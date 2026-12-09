@@ -68,12 +68,36 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
         {
             base.Update();
 
-            background.Alpha = spinner.Progress >= 1 ? 0 : 1;
+            float progress = spinner.Progress;
+            float backgroundAlpha = progress >= 1 ? 0 : 1;
+            if (background.Alpha != backgroundAlpha)
+                background.Alpha = backgroundAlpha;
 
-            fill.Alpha = (float)Interpolation.DampContinuously(fill.Alpha, spinner.Progress > 0 && spinner.Progress < 1 ? 1 : 0, 40f, (float)Math.Abs(Time.Elapsed));
-            fill.Progress = (float)Interpolation.DampContinuously(fill.Progress, spinner.Progress >= 1 ? 0 : arc_fill * spinner.Progress, 40f, (float)Math.Abs(Time.Elapsed));
+            float elapsed = (float)Math.Abs(Time.Elapsed);
 
-            fill.Rotation = (float)(90 - fill.Progress * 180);
+            float targetFillAlpha = progress > 0 && progress < 1 ? 1 : 0;
+            if (Math.Abs(fill.Alpha - targetFillAlpha) > Precision.FLOAT_EPSILON)
+            {
+                float nextAlpha = (float)Interpolation.DampContinuously(fill.Alpha, targetFillAlpha, 40f, elapsed);
+                fill.Alpha = Math.Abs(nextAlpha - targetFillAlpha) <= Precision.FLOAT_EPSILON ? targetFillAlpha : nextAlpha;
+            }
+            else if (fill.Alpha != targetFillAlpha)
+            {
+                fill.Alpha = targetFillAlpha;
+            }
+
+            double targetFillProgress = progress >= 1 ? 0 : arc_fill * progress;
+            if (Math.Abs(fill.Progress - targetFillProgress) > Precision.FLOAT_EPSILON)
+            {
+                double nextProgress = (float)Interpolation.DampContinuously(fill.Progress, targetFillProgress, 40f, elapsed);
+                fill.Progress = Math.Abs(nextProgress - targetFillProgress) <= Precision.FLOAT_EPSILON ? targetFillProgress : nextProgress;
+                fill.Rotation = (float)(90 - fill.Progress * 180);
+            }
+            else if (fill.Progress != targetFillProgress)
+            {
+                fill.Progress = targetFillProgress;
+                fill.Rotation = (float)(90 - fill.Progress * 180);
+            }
         }
 
         private partial class ProgressFill : CircularProgress

@@ -204,18 +204,46 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
             }
             else
             {
-                trackingElementInterpolation =
-                    (float)Interpolation.Damp(trackingElementInterpolation, drawableSpinner.RotationTracker.Tracking ? 1 : 0, 0.985f, (float)Math.Abs(Clock.ElapsedFrameTime));
+                float targetInterpolation = drawableSpinner.RotationTracker.Tracking ? 1 : 0;
 
-                fill.Alpha = trackingElementInterpolation * (tracking_alpha - idle_alpha) + idle_alpha;
-                centre.Size = new Vector2(trackingElementInterpolation * (tracking_centre_size - idle_centre_size) + idle_centre_size);
+                if (Math.Abs(trackingElementInterpolation - targetInterpolation) > Precision.FLOAT_EPSILON)
+                {
+                    trackingElementInterpolation =
+                        (float)Interpolation.Damp(trackingElementInterpolation, targetInterpolation, 0.985f, (float)Math.Abs(Clock.ElapsedFrameTime));
+
+                    if (Math.Abs(trackingElementInterpolation - targetInterpolation) <= Precision.FLOAT_EPSILON)
+                        trackingElementInterpolation = targetInterpolation;
+                }
+                else
+                {
+                    trackingElementInterpolation = targetInterpolation;
+                }
+
+                float targetAlpha = trackingElementInterpolation * (tracking_alpha - idle_alpha) + idle_alpha;
+                if (fill.Alpha != targetAlpha)
+                    fill.Alpha = targetAlpha;
+
+                float targetCentreSize = trackingElementInterpolation * (tracking_centre_size - idle_centre_size) + idle_centre_size;
+                if (centre.Width != targetCentreSize)
+                    centre.Size = new Vector2(targetCentreSize);
             }
 
             const float initial_fill_scale = 0.1f;
             float targetScale = initial_fill_scale + (0.98f - initial_fill_scale) * drawableSpinner.Progress;
 
-            fill.Scale = new Vector2((float)Interpolation.Lerp(fill.Scale.X, targetScale, Math.Clamp(Math.Abs(Time.Elapsed) / 100, 0, 1)));
-            ticks.Rotation = drawableSpinner.RotationTracker.Rotation;
+            if (Math.Abs(fill.Scale.X - targetScale) > Precision.FLOAT_EPSILON)
+            {
+                float nextScale = (float)Interpolation.Lerp(fill.Scale.X, targetScale, Math.Clamp(Math.Abs(Time.Elapsed) / 100, 0, 1));
+                fill.Scale = new Vector2(Math.Abs(nextScale - targetScale) <= Precision.FLOAT_EPSILON ? targetScale : nextScale);
+            }
+            else if (fill.Scale.X != targetScale)
+            {
+                fill.Scale = new Vector2(targetScale);
+            }
+
+            float targetRotation = drawableSpinner.RotationTracker.Rotation;
+            if (ticks.Rotation != targetRotation)
+                ticks.Rotation = targetRotation;
         }
 
         private void updateStateTransforms(DrawableHitObject drawableHitObject, ArmedState state)

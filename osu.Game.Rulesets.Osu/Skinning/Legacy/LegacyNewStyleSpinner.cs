@@ -100,6 +100,8 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             switch (drawableHitObject)
             {
                 case DrawableSpinner d:
+                    lastRotation = float.NaN;
+                    lastProgress = float.NaN;
                     Spinner spinner = d.HitObject;
 
                     using (BeginAbsoluteSequence(spinner.StartTime - spinner.TimePreempt))
@@ -132,19 +134,34 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             }
         }
 
+        private float lastRotation = float.NaN;
+        private float lastProgress = float.NaN;
+
         protected override void Update()
         {
             base.Update();
 
-            float turnRatio = spinningMiddle.Texture != null ? 0.5f : 1;
-            discTop.Rotation = DrawableSpinner.RotationTracker.Rotation * turnRatio;
-            spinningMiddle.Rotation = DrawableSpinner.RotationTracker.Rotation;
+            float rotation = DrawableSpinner.RotationTracker.Rotation;
 
-            discBottom.Rotation = discTop.Rotation / 3;
+            if (rotation != lastRotation)
+            {
+                lastRotation = rotation;
 
-            glow.Alpha = DrawableSpinner.Progress;
+                float turnRatio = spinningMiddle.Texture != null ? 0.5f : 1;
+                discTop.Rotation = rotation * turnRatio;
+                spinningMiddle.Rotation = rotation;
+                discBottom.Rotation = discTop.Rotation / 3;
+            }
 
-            scaleContainer.Scale = new Vector2(SPRITE_SCALE * (0.8f + (float)Interpolation.ApplyEasing(Easing.Out, DrawableSpinner.Progress) * 0.2f));
+            float progress = DrawableSpinner.Progress;
+
+            if (progress != lastProgress)
+            {
+                lastProgress = progress;
+
+                glow.Alpha = progress;
+                scaleContainer.Scale = new Vector2(SPRITE_SCALE * (0.8f + (float)Interpolation.ApplyEasing(Easing.Out, progress) * 0.2f));
+            }
         }
     }
 }
