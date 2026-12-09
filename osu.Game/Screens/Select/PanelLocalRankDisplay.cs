@@ -232,11 +232,60 @@ namespace osu.Game.Screens.Select
             {
                 // This subscription may fire from changes to linked beatmaps, which we don't care about.
                 // Scores are immutable post-insertion, so modifications without collection changes can be skipped once initialized.
-                if (initialized && changes?.HasCollectionChanges() == false)
-                    return;
+                if (initialized && changes != null)
+                {
+                    if (changes.DeletedIndices.Length == 0)
+                    {
+                        if (changes.InsertedIndices.Length == 0)
+                            return;
+
+                        // Fast incremental O(Δ) path on score insertion (e.g. finishing a play or importing replays)
+                        // instead of rescanning the entire ScoreInfo table on the update thread.
+                        bool anyChanged = false;
+                        int localUserId = currentUserId;
+                        int[] inserted = changes.InsertedIndices;
+
+                        for (int i = 0; i < inserted.Length; i++)
+                        {
+                            int idx = inserted[i];
+                            if ((uint)idx < (uint)sender.Count && tryUpdateBestScore(sender[idx], localUserId))
+                                anyChanged = true;
+                        }
+
+                        if (anyChanged)
+                            ranksUpdated?.Invoke();
+
+                        return;
+                    }
+                }
 
                 rebuildBestScores(sender);
                 ranksUpdated?.Invoke();
+            }
+
+            private bool tryUpdateBestScore(ScoreInfo s, int localUserId)
+            {
+                if (s.UserID != localUserId && s.UserID > 1)
+                    return false;
+
+                string? hash = s.BeatmapHash;
+                string? rulesetShortName = s.Ruleset?.ShortName;
+                if (string.IsNullOrEmpty(hash) || string.IsNullOrEmpty(rulesetShortName))
+                    return false;
+
+                var key = (hash, rulesetShortName);
+                long totalScore = s.TotalScore;
+                long ticks = s.Date.UtcTicks;
+
+                if (!bestScores.TryGetValue(key, out var existing)
+                    || totalScore > existing.totalScore
+                    || (totalScore == existing.totalScore && ticks < existing.utcTicks))
+                {
+                    bestScores[key] = (s.Rank, totalScore, ticks);
+                    return true;
+                }
+
+                return false;
             }
 
             private void rebuildBestScores(IEnumerable<ScoreInfo> scores)
@@ -245,26 +294,7 @@ namespace osu.Game.Screens.Select
                 int localUserId = currentUserId;
 
                 foreach (var s in scores)
-                {
-                    if (s.UserID != localUserId && s.UserID > 1)
-                        continue;
-
-                    string? hash = s.BeatmapHash;
-                    string? rulesetShortName = s.Ruleset?.ShortName;
-                    if (string.IsNullOrEmpty(hash) || string.IsNullOrEmpty(rulesetShortName))
-                        continue;
-
-                    var key = (hash, rulesetShortName);
-                    long totalScore = s.TotalScore;
-                    long ticks = s.Date.UtcTicks;
-
-                    if (!bestScores.TryGetValue(key, out var existing)
-                        || totalScore > existing.totalScore
-                        || (totalScore == existing.totalScore && ticks < existing.utcTicks))
-                    {
-                        bestScores[key] = (s.Rank, totalScore, ticks);
-                    }
-                }
+                    tryUpdateBestScore(s, localUserId);
 
                 initialized = true;
             }

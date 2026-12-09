@@ -1216,8 +1216,7 @@ namespace osu.Game.Screens.Select
 
         private void updateVisibleBeatmaps(GroupedBeatmapSet groupedBeatmapSet, PanelBeatmapSet setPanel)
         {
-            grouping.VisibleBeatmapMap.TryGetValue(groupedBeatmapSet, out var visibleBeatmaps);
-            setPanel.VisibleBeatmaps.Value = visibleBeatmaps ?? empty_beatmap_set;
+            setPanel.VisibleBeatmaps.Value = grouping.GetVisibleBeatmaps(groupedBeatmapSet) ?? empty_beatmap_set;
         }
 
         #endregion
@@ -1633,6 +1632,8 @@ namespace osu.Game.Screens.Select
     /// </summary>
     public record GroupedBeatmapSet([UsedImplicitly] GroupDefinition? Group, BeatmapSetInfo BeatmapSet)
     {
+        private readonly int cachedHashCode = HashCode.Combine(Group, BeatmapSet);
+
         public static GroupedBeatmapSet Create(GroupDefinition? group, BeatmapSetInfo set)
         {
             if (group == null)
@@ -1644,11 +1645,11 @@ namespace osu.Game.Screens.Select
         public virtual bool Equals(GroupedBeatmapSet? other)
         {
             if (ReferenceEquals(this, other)) return true;
-            if (other is null) return false;
+            if (other is null || cachedHashCode != other.cachedHashCode) return false;
             return EqualityComparer<GroupDefinition?>.Default.Equals(Group, other.Group) && BeatmapSet.Equals(other.BeatmapSet);
         }
 
-        public override int GetHashCode() => HashCode.Combine(Group, BeatmapSet);
+        public override int GetHashCode() => cachedHashCode;
     }
 
     /// <summary>
@@ -1658,6 +1659,8 @@ namespace osu.Game.Screens.Select
     /// </summary>
     public record GroupedBeatmap(GroupDefinition? Group, BeatmapInfo Beatmap)
     {
+        private readonly int cachedHashCode = HashCode.Combine(Group, Beatmap);
+
         public static GroupedBeatmap Create(GroupDefinition? group, BeatmapInfo beatmap)
         {
             if (group == null)
@@ -1669,10 +1672,10 @@ namespace osu.Game.Screens.Select
         public virtual bool Equals(GroupedBeatmap? other)
         {
             if (ReferenceEquals(this, other)) return true;
-            if (other is null) return false;
+            if (other is null || cachedHashCode != other.cachedHashCode) return false;
             return EqualityComparer<GroupDefinition?>.Default.Equals(Group, other.Group) && Beatmap.Equals(other.Beatmap);
         }
 
-        public override int GetHashCode() => HashCode.Combine(Group, Beatmap);
+        public override int GetHashCode() => cachedHashCode;
     }
 }

@@ -1146,6 +1146,7 @@ namespace osu.Game.Graphics.Carousel
         private DisplayRange? displayedRange;
 
         private readonly List<CarouselItem> toDisplayBuffer = new List<CarouselItem>();
+        private readonly HashSet<CarouselItem> newlyAddedItemsBuffer = new HashSet<CarouselItem>();
         private readonly List<ICarouselPanel> orderedPanelsBuffer = new List<ICarouselPanel>();
 
         private readonly CarouselItem carouselBoundsItem = new CarouselItem(new object());
@@ -1392,7 +1393,8 @@ namespace osu.Game.Graphics.Carousel
                 var displaySpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(toDisplayBuffer);
                 for (int i = 0; i < displaySpan.Length; i++)
                 {
-                    if (CheckModelEquality(displaySpan[i].Model, panelModel))
+                    object? candidateModel = displaySpan[i].Model;
+                    if (ReferenceEquals(candidateModel, panelModel) || CheckModelEquality(candidateModel, panelModel))
                     {
                         existingIndex = i;
                         break;
@@ -1402,7 +1404,10 @@ namespace osu.Game.Graphics.Carousel
                 if (existingIndex >= 0)
                 {
                     carouselPanel.Item = toDisplayBuffer[existingIndex];
-                    toDisplayBuffer.RemoveAt(existingIndex);
+                    int lastIdx = toDisplayBuffer.Count - 1;
+                    if (existingIndex != lastIdx)
+                        toDisplayBuffer[existingIndex] = toDisplayBuffer[lastIdx];
+                    toDisplayBuffer.RemoveAt(lastIdx);
                     continue;
                 }
 
@@ -1411,6 +1416,7 @@ namespace osu.Game.Graphics.Carousel
             }
 
             // Add any new items which need to be displayed and haven't yet.
+            newlyAddedItemsBuffer.Clear();
             for (int i = 0; i < toDisplayBuffer.Count; i++)
             {
                 var item = toDisplayBuffer[i];
@@ -1421,11 +1427,12 @@ namespace osu.Game.Graphics.Carousel
 
                 carouselPanel.Item = item;
                 carouselPanel.DrawYPosition = item.CarouselYPosition;
+                newlyAddedItemsBuffer.Add(item);
 
                 Scroll.Add(drawable);
             }
 
-            if (toDisplayBuffer.Count > 0)
+            if (newlyAddedItemsBuffer.Count > 0)
             {
                 // To make transitions of items appearing in the flow look good, do a pass and make sure newly added items spawn from
                 // just beneath the *current interpolated position* of the previous panel.
@@ -1447,7 +1454,7 @@ namespace osu.Game.Graphics.Carousel
                     {
                         var panel = orderedPanelsBuffer[i];
 
-                        if (toDisplayBuffer.Contains(panel.Item!))
+                        if (newlyAddedItemsBuffer.Contains(panel.Item!))
                         {
                             // Don't apply to the last because animating the tail of the list looks bad.
                             // It's usually off-screen anyway.

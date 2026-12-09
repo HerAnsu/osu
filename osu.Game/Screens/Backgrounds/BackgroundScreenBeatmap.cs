@@ -121,9 +121,26 @@ namespace osu.Game.Screens.Backgrounds
 
                     cancellationSource?.Cancel();
                     cancellationSource?.Dispose();
-                    cancellationSource = new CancellationTokenSource();
+                    cancellationSource = null;
 
-                    var targetBeatmap = loadingBeatmap = beatmap;
+                    var targetBeatmap = beatmap;
+
+                    // Instant VRAM fast-path: if the full-resolution background is already retained in GPU memory,
+                    // cross-fade on the same frame with zero ThreadPool dispatch or CancellationTokenSource allocation.
+                    if (targetBeatmap != null)
+                    {
+                        var cachedTexture = targetBeatmap.TryGetCachedBackground();
+                        if (cachedTexture != null)
+                        {
+                            loadingBeatmap = null;
+                            currentBeatmap = targetBeatmap;
+                            dimmable.CrossFade(cachedTexture);
+                            return;
+                        }
+                    }
+
+                    cancellationSource = new CancellationTokenSource();
+                    loadingBeatmap = targetBeatmap;
                     var token = cancellationSource.Token;
 
                     Task.Run(async () =>
@@ -145,14 +162,20 @@ namespace osu.Game.Screens.Backgrounds
                         }
 
                         if (token.IsCancellationRequested)
+                        {
+                            texture?.Dispose();
                             return;
+                        }
 
                         texture ??= textures?.Get(@"Backgrounds/bg1");
 
                         Schedule(() =>
                         {
                             if (token.IsCancellationRequested)
+                            {
+                                texture?.Dispose();
                                 return;
+                            }
 
                             loadingBeatmap = null;
                             currentBeatmap = targetBeatmap;

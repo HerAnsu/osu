@@ -123,6 +123,7 @@ namespace osu.Game.Beatmaps
         }
         public virtual Texture GetPanelBackground() => GetBackground();
         public virtual Texture TryGetCachedPanelBackground() => null;
+        public virtual Texture TryGetCachedBackground() => null;
         protected abstract Track GetBeatmapTrack();
 
         protected virtual Task<Track> GetBeatmapTrackAsync(CancellationToken cancellationToken = default)

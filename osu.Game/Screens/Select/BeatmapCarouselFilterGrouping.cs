@@ -34,7 +34,7 @@ namespace osu.Game.Screens.Select
         /// <summary>
         /// Beatmap sets contain difficulties as related panels. This dictionary holds the relationships between set-difficulties to allow expanding them on selection.
         /// </summary>
-        public IDictionary<GroupedBeatmapSet, HashSet<CarouselItem>> SetItems => setMap;
+        public IDictionary<GroupedBeatmapSet, List<CarouselItem>> SetItems => setMap;
 
         /// <summary>
         /// A precomputed list of all visible beatmap sets post filter, providing O(1) indexed access.
@@ -47,21 +47,45 @@ namespace osu.Game.Screens.Select
         public IReadOnlyList<GroupedBeatmap> BeatmapList => beatmapList;
 
         /// <summary>
-        /// Precomputed mapping of visible beatmaps for each beatmap set to avoid allocations on the update thread.
+        /// Lazily populated mapping of visible beatmaps for materialized beatmap set panels.
         /// </summary>
         public IDictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>> VisibleBeatmapMap => visibleBeatmapMap;
 
         /// <summary>
         /// Groups contain children which are group-selectable. This dictionary holds the relationships between groups-panels to allow expanding them on selection.
         /// </summary>
-        public IDictionary<GroupDefinition, HashSet<CarouselItem>> GroupItems => groupMap;
+        public IDictionary<GroupDefinition, List<CarouselItem>> GroupItems => groupMap;
 
         private Dictionary<object, (CarouselItem, int)> itemMap = new Dictionary<object, (CarouselItem, int)>();
-        private Dictionary<GroupedBeatmapSet, HashSet<CarouselItem>> setMap = new Dictionary<GroupedBeatmapSet, HashSet<CarouselItem>>();
+        private Dictionary<GroupedBeatmapSet, List<CarouselItem>> setMap = new Dictionary<GroupedBeatmapSet, List<CarouselItem>>();
         private IReadOnlyList<GroupedBeatmapSet> setList = Array.Empty<GroupedBeatmapSet>();
-        private Dictionary<GroupDefinition, HashSet<CarouselItem>> groupMap = new Dictionary<GroupDefinition, HashSet<CarouselItem>>();
+        private Dictionary<GroupDefinition, List<CarouselItem>> groupMap = new Dictionary<GroupDefinition, List<CarouselItem>>();
         private Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>> visibleBeatmapMap = new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>();
         private IReadOnlyList<GroupedBeatmap> beatmapList = Array.Empty<GroupedBeatmap>();
+
+        /// <summary>
+        /// Lazily retrieves and caches the set of visible beatmaps for a materialised <see cref="GroupedBeatmapSet"/> panel.
+        /// Computing this on demand avoids eagerly allocating thousands of <see cref="HashSet{T}"/> instances during every filter pass.
+        /// </summary>
+        public HashSet<BeatmapInfo>? GetVisibleBeatmaps(GroupedBeatmapSet set)
+        {
+            var currentVisibleMap = visibleBeatmapMap;
+            if (currentVisibleMap.TryGetValue(set, out var cached))
+                return cached;
+
+            if (!setMap.TryGetValue(set, out var items))
+                return null;
+
+            var visible = new HashSet<BeatmapInfo>(items.Count);
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i].Model is GroupedBeatmap gb)
+                    visible.Add(gb.Beatmap);
+            }
+
+            currentVisibleMap[set] = visible;
+            return visible;
+        }
 
         public required Func<FilterCriteria> GetCriteria { get; init; }
         public required Func<List<BeatmapCollection>> GetCollections { get; init; }
@@ -81,11 +105,9 @@ namespace osu.Game.Screens.Select
 
                 // preallocate space for the new mappings using accurate estimates to eliminate resizing
                 var newItemMap = new Dictionary<object, (CarouselItem, int)>(Math.Max(itemMap.Count, estimatedItems));
-                var newSetMap = new Dictionary<GroupedBeatmapSet, HashSet<CarouselItem>>(Math.Max(setMap.Count, estimatedSets));
-                var newGroupMap = new Dictionary<GroupDefinition, HashSet<CarouselItem>>(groupMap.Count);
-                var newVisibleBeatmapMap = groupedSets
-                    ? new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>(Math.Max(visibleBeatmapMap.Count, estimatedSets))
-                    : new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>();
+                var newSetMap = new Dictionary<GroupedBeatmapSet, List<CarouselItem>>(Math.Max(setMap.Count, estimatedSets));
+                var newGroupMap = new Dictionary<GroupDefinition, List<CarouselItem>>(groupMap.Count);
+                var newVisibleBeatmapMap = new Dictionary<GroupedBeatmapSet, HashSet<BeatmapInfo>>();
 
                 var newItems = new List<CarouselItem>(estimatedItems);
                 var newBeatmapList = new List<GroupedBeatmap>(itemList.Count);
@@ -99,16 +121,15 @@ namespace osu.Game.Screens.Select
 
                     var (group, itemsInGroup) = groups[g];
                     CarouselItem? groupItem = null;
-                    HashSet<CarouselItem>? currentGroupItems = null;
-                    HashSet<CarouselItem>? currentSetItems = null;
-                    HashSet<BeatmapInfo>? currentVisibleBeatmaps = null;
+                    List<CarouselItem>? currentGroupItems = null;
+                    List<CarouselItem>? currentSetItems = null;
                     BeatmapSetInfo? lastBeatmapSet = null;
                     Guid lastBeatmapSetId = Guid.Empty;
 
                     if (group != null)
                     {
                         int estimatedGroupItems = itemsInGroup.Count + (groupedSets ? (itemsInGroup.Count >> 2) : 0) + 1;
-                        newGroupMap[group] = currentGroupItems = new HashSet<CarouselItem>(estimatedGroupItems);
+                        newGroupMap[group] = currentGroupItems = new List<CarouselItem>(estimatedGroupItems);
 
                         addItem(groupItem = new CarouselItem(group)
                         {
@@ -136,16 +157,7 @@ namespace osu.Game.Screens.Select
                             if (!newSetMap.TryGetValue(groupedBeatmapSet, out currentSetItems))
                             {
                                 int setCapacity = groupedSets ? beatmapSet.Beatmaps.Count + 1 : 1;
-                                newSetMap[groupedBeatmapSet] = currentSetItems = new HashSet<CarouselItem>(setCapacity);
-
-                                if (groupedSets)
-                                    newVisibleBeatmapMap[groupedBeatmapSet] = currentVisibleBeatmaps = new HashSet<BeatmapInfo>(beatmapSet.Beatmaps.Count);
-                                else
-                                    currentVisibleBeatmaps = null;
-                            }
-                            else if (groupedSets)
-                            {
-                                newVisibleBeatmapMap.TryGetValue(groupedBeatmapSet, out currentVisibleBeatmaps);
+                                newSetMap[groupedBeatmapSet] = currentSetItems = new List<CarouselItem>(setCapacity);
                             }
 
                             if (groupedSets)
@@ -167,7 +179,6 @@ namespace osu.Game.Screens.Select
                         if (!groupedSets && groupItem != null)
                             groupItem.NestedItemCount++;
 
-                        currentVisibleBeatmaps?.Add(beatmap);
                         var groupedBeatmap = GroupedBeatmap.Create(group, beatmap);
                         newBeatmapList.Add(groupedBeatmap);
 

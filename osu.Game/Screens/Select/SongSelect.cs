@@ -739,6 +739,13 @@ namespace osu.Game.Screens.Select
                     return true;
                 }
             }
+            else if (!Beatmap.IsDefault && checkBeatmapValidForSelection(currentBeatmapInfo) && isUnchangedValidInRealm(currentBeatmapInfo))
+            {
+                // Avoid evicting the cached WorkingBeatmap and detaching the full BeatmapSet on every search keystroke
+                // when the currently selected beatmap is still valid and unchanged in Realm.
+                carousel.CurrentBeatmap = currentBeatmapInfo;
+                return true;
+            }
 
             // Refetch to be confident that the current selection is still valid. It may have been deleted or hidden.
             var currentBeatmap = beatmaps.GetWorkingBeatmap(currentBeatmapInfo, true);
@@ -788,6 +795,25 @@ namespace osu.Game.Screens.Select
 
             return validSelection;
         }
+
+        private bool isUnchangedValidInRealm(BeatmapInfo detachedBeatmap) => realm.Run(r =>
+        {
+            var managed = r.Find<BeatmapInfo>(detachedBeatmap.ID);
+            if (managed == null || managed.Hidden)
+                return false;
+
+            var managedSet = managed.BeatmapSet;
+            if (managedSet == null || managedSet.Protected || managedSet.DeletePending)
+                return false;
+
+            if (!managed.AllowGameplayWithRuleset(Ruleset.Value, showConvertedBeatmaps.Value))
+                return false;
+
+            return string.Equals(managed.Hash, detachedBeatmap.Hash, StringComparison.Ordinal)
+                   && string.Equals(managed.DifficultyName, detachedBeatmap.DifficultyName, StringComparison.Ordinal)
+                   && managed.Status == detachedBeatmap.Status
+                   && managed.OnlineID == detachedBeatmap.OnlineID;
+        });
 
         private bool checkBeatmapValidForSelection(BeatmapInfo beatmap)
         {

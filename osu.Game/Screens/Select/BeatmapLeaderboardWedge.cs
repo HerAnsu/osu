@@ -27,6 +27,7 @@ using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Localisation;
 using osu.Game.Online.API;
+using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Online.Leaderboards;
 using osu.Game.Online.Placeholders;
 using osu.Game.Overlays;
@@ -85,6 +86,14 @@ namespace osu.Game.Screens.Select
         private CancellationTokenSource? cancellationTokenSource;
 
         private readonly IBindable<LeaderboardScores?> fetchedScores = new Bindable<LeaderboardScores?>();
+        private readonly IBindableList<APIRelation> friendsList = new BindableList<APIRelation>();
+        private HashSet<int>? cachedFriendUserIds;
+        private bool friendIdsDirty = true;
+
+        private IReadOnlyList<ScoreInfo>? displayedTopScores;
+        private ScoreInfo? displayedUserScore;
+        private int? displayedTotalCount;
+        private BeatmapLeaderboardScope? displayedScope;
 
         private const float personal_best_height = 112;
 
@@ -212,6 +221,9 @@ namespace osu.Game.Screens.Select
             };
 
             swishSample = audio.Samples.Get(@"SongSelect/leaderboard-score");
+
+            friendsList.BindTo(api.LocalUserState.Friends);
+            friendsList.BindCollectionChanged((_, _) => friendIdsDirty = true);
         }
 
         protected override void LoadComplete()
@@ -298,7 +310,7 @@ namespace osu.Game.Screens.Select
                     fetchedScores.BindValueChanged(_ => Schedule(updateScores), true);
                     initialFetchComplete = true;
                 }
-            }, initialFetchComplete ? (fetchScope != BeatmapLeaderboardScope.Local ? 300 : 150) : 0);
+            }, initialFetchComplete ? (fetchScope != BeatmapLeaderboardScope.Local ? 250 : 50) : 0);
         }
 
         private void updateScores()
@@ -321,6 +333,21 @@ namespace osu.Game.Screens.Select
 
         protected void SetScores(IEnumerable<ScoreInfo> scores, ScoreInfo? userScore = null, int? totalCount = null)
         {
+            var scoreList = scores as IReadOnlyList<ScoreInfo> ?? scores.ToList();
+
+            if (isIdenticalToDisplayed(scoreList, userScore, totalCount))
+            {
+                cancellationTokenSource?.Cancel();
+                cancellationTokenSource?.Dispose();
+                cancellationTokenSource = null;
+
+                SetState(LeaderboardState.Success);
+                scoresContainer.FadeTo(1f, 200, Easing.OutQuint);
+                if (userScore != null)
+                    personalBestDisplay.FadeTo(1f, 200, Easing.OutQuint);
+                return;
+            }
+
             cancellationTokenSource?.Cancel();
             cancellationTokenSource?.Dispose();
             cancellationTokenSource = new CancellationTokenSource();
@@ -370,8 +397,7 @@ namespace osu.Game.Screens.Select
                     scoresScroll.TransformTo(nameof(scoresScroll.Padding), new MarginPadding(), 300, Easing.OutQuint);
             }
 
-            bool hasScores = scores is ICollection<ScoreInfo> col ? col.Count > 0 : scores.Any();
-            if (!hasScores)
+            if (scoreList.Count == 0)
             {
                 clearScores(keepPersonalBest: userScore != null);
                 scoresContainer.FadeTo(1f);
@@ -380,15 +406,20 @@ namespace osu.Game.Screens.Select
             }
 
             HashSet<int>? friendUserIds = null;
-            if (Scope.Value != BeatmapLeaderboardScope.Friend && api.LocalUserState.Friends.Count > 0)
+            if (Scope.Value != BeatmapLeaderboardScope.Friend && friendsList.Count > 0)
             {
-                var friends = api.LocalUserState.Friends;
-                friendUserIds = new HashSet<int>(friends.Count);
-                for (int i = 0; i < friends.Count; i++)
-                    friendUserIds.Add(friends[i].TargetID);
+                if (friendIdsDirty || cachedFriendUserIds == null)
+                {
+                    cachedFriendUserIds ??= new HashSet<int>(friendsList.Count);
+                    cachedFriendUserIds.Clear();
+                    for (int i = 0; i < friendsList.Count; i++)
+                        cachedFriendUserIds.Add(friendsList[i].TargetID);
+                    friendIdsDirty = false;
+                }
+
+                friendUserIds = cachedFriendUserIds;
             }
 
-            var scoreList = scores as IReadOnlyList<ScoreInfo> ?? scores.ToList();
             var componentsToLoad = new BeatmapLeaderboardScore[scoreList.Count];
 
             for (int i = 0; i < scoreList.Count; i++)
@@ -418,6 +449,10 @@ namespace osu.Game.Screens.Select
             LoadComponentsAsync(componentsToLoad, loadedScores =>
             {
                 clearScores(keepPersonalBest: userScore != null);
+                displayedTopScores = scoreList;
+                displayedUserScore = userScore;
+                displayedTotalCount = totalCount;
+                displayedScope = Scope.Value;
                 scoresContainer.FadeTo(1f);
 
                 scoresScroll.ScrollToStart(false);
@@ -462,8 +497,65 @@ namespace osu.Game.Screens.Select
             }, cancellation: cancellationTokenSource.Token);
         }
 
+        private bool isIdenticalToDisplayed(IReadOnlyList<ScoreInfo> incomingScores, ScoreInfo? incomingUserScore, int? incomingTotalCount)
+        {
+            if (displayedTopScores == null || displayedScope != Scope.Value)
+                return false;
+
+            if (displayedState != LeaderboardState.Success && displayedState != LeaderboardState.Retrieving)
+                return false;
+
+            if (displayedTotalCount != incomingTotalCount || !scoresEqualForDisplay(displayedUserScore, incomingUserScore))
+                return false;
+
+            if (displayedTopScores.Count != incomingScores.Count || incomingScores.Count == 0)
+                return false;
+
+            // Ensure there is actually an active non-expiring score container matching our cached list.
+            int activeCount = 0;
+            for (int i = 0; i < scoresContainer.Count; i++)
+            {
+                if (scoresContainer[i].LifetimeEnd == double.MaxValue)
+                    activeCount++;
+            }
+
+            if (activeCount != incomingScores.Count)
+                return false;
+
+            for (int i = 0; i < incomingScores.Count; i++)
+            {
+                if (!scoresEqualForDisplay(displayedTopScores[i], incomingScores[i]))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool scoresEqualForDisplay(ScoreInfo? a, ScoreInfo? b)
+        {
+            if (ReferenceEquals(a, b))
+                return true;
+
+            if (a == null || b == null)
+                return false;
+
+            return a.ID == b.ID
+                   && a.OnlineID == b.OnlineID
+                   && a.TotalScore == b.TotalScore
+                   && a.Rank == b.Rank
+                   && a.Position == b.Position
+                   && string.Equals(a.Hash, b.Hash, StringComparison.Ordinal)
+                   && a.UserID == b.UserID
+                   && string.Equals(a.User?.Team?.ShortName, b.User?.Team?.ShortName, StringComparison.Ordinal);
+        }
+
         private void clearScores(bool keepPersonalBest = false)
         {
+            displayedTopScores = null;
+            displayedUserScore = null;
+            displayedTotalCount = null;
+            displayedScope = null;
+
             float delay = 0;
             float scrollCurrent = (float)scoresScroll.Current;
             float scrollHeight = scoresScroll.DrawHeight;

@@ -472,6 +472,22 @@ namespace osu.Game.Beatmaps
 
             public override Texture GetBackground() => getBackgroundFromStore(resources.LargeTextureStore);
 
+            public override Texture TryGetCachedBackground()
+            {
+                if (string.IsNullOrEmpty(Metadata?.BackgroundFile))
+                    return null;
+
+                string fileStorePath = getBackgroundStoragePath();
+                if (string.IsNullOrEmpty(fileStorePath))
+                    return null;
+
+                if (resources.LargeTextureStore is RetainingLargeTextureStore retainingStore
+                    && retainingStore.TryGetRetainedOrCached(fileStorePath, out var cached))
+                    return cached;
+
+                return null;
+            }
+
             public override async Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
             {
                 Task<Texture> loadTask = BackgroundLoadTask;

@@ -66,12 +66,15 @@ namespace osu.Game.Beatmaps
 
         private ModSettingChangeTracker? modSettingChangeTracker;
         private ScheduledDelegate? debouncedModSettingsChange;
+        private Mod[] cachedOrderedCurrentMods = Array.Empty<Mod>();
 
         protected override void LoadComplete()
         {
             base.LoadComplete();
 
             currentRuleset.BindValueChanged(_ => Scheduler.AddOnce(updateTrackedBindables));
+
+            cachedOrderedCurrentMods = DifficultyCacheLookup.OrderModsSnapshot(currentMods.Value);
 
             currentMods.BindValueChanged(mods =>
             {
@@ -85,6 +88,7 @@ namespace osu.Game.Beatmaps
                 modSettingChangeTracker?.Dispose();
                 modSettingChangeTracker = null;
 
+                cachedOrderedCurrentMods = DifficultyCacheLookup.OrderModsSnapshot(mods.NewValue);
                 Scheduler.AddOnce(updateTrackedBindables);
 
                 if (mods.NewValue.Count > 0)
@@ -146,7 +150,7 @@ namespace osu.Game.Beatmaps
 
             lock (bindableUpdateLock)
             {
-                if (tryApplyCachedDifficulty(bindable, currentRuleset.Value, currentMods.Value))
+                if (tryApplyCachedDifficulty(bindable, currentRuleset.Value, cachedOrderedCurrentMods))
                 {
                     trackedBindables.Add(bindable);
                     return bindable;
@@ -155,7 +159,7 @@ namespace osu.Game.Beatmaps
                 var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(trackedUpdateCancellationSource.Token, cancellationToken);
                 linkedCancellationSources.Add(linkedSource);
 
-                updateBindable(bindable, currentRuleset.Value, currentMods.Value, linkedSource, computationDelay);
+                updateBindable(bindable, currentRuleset.Value, cachedOrderedCurrentMods, linkedSource, computationDelay);
 
                 trackedBindables.Add(bindable);
             }
@@ -263,7 +267,7 @@ namespace osu.Game.Beatmaps
                     if (b.CancellationToken.IsCancellationRequested)
                         continue;
 
-                    if (tryApplyCachedDifficulty(b, currentRuleset.Value, currentMods.Value))
+                    if (tryApplyCachedDifficulty(b, currentRuleset.Value, cachedOrderedCurrentMods))
                         continue;
 
                     CancellationTokenSource linkedSource;
@@ -279,7 +283,7 @@ namespace osu.Game.Beatmaps
 
                     linkedCancellationSources.Add(linkedSource);
 
-                    updateBindable(b, currentRuleset.Value, currentMods.Value, linkedSource);
+                    updateBindable(b, currentRuleset.Value, cachedOrderedCurrentMods, linkedSource);
                 }
             }
         }
@@ -489,6 +493,9 @@ namespace osu.Game.Beatmaps
 
                 return new DifficultyCacheLookup(BeatmapInfo, Ruleset, cloned);
             }
+
+            internal static Mod[] OrderModsSnapshot(IReadOnlyList<Mod>? mods)
+                => orderMods(mods, cloneMods: false);
 
             private static Mod[] orderMods(IEnumerable<Mod>? mods, bool cloneMods)
             {
