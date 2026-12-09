@@ -34,8 +34,15 @@ namespace osu.Game.Database
                 ? new List<T>(roc.Count)
                 : (items is ICollection<T> col ? new List<T>(col.Count) : new List<T>());
 
+            DetachContext? context = typeof(T) == typeof(BeatmapSetInfo)
+                                     || typeof(T) == typeof(BeatmapInfo)
+                                     || typeof(T) == typeof(ScoreInfo)
+                                     || typeof(T) == typeof(BeatmapMetadata)
+                ? new DetachContext()
+                : null;
+
             foreach (var obj in items)
-                list.Add(obj.Detach());
+                list.Add(detach(obj, context));
 
             return list;
         }
@@ -49,24 +56,26 @@ namespace osu.Game.Database
         /// <param name="item">The managed <see cref="RealmObject"/> to detach.</param>
         /// <typeparam name="T">The type of object.</typeparam>
         /// <returns>A non-managed copy of provided item. Will return the provided item if already detached.</returns>
-        public static T Detach<T>(this T item) where T : RealmObjectBase
+        public static T Detach<T>(this T item) where T : RealmObjectBase => detach(item, context: null);
+
+        private static T detach<T>(T item, DetachContext? context) where T : RealmObjectBase
         {
             if (!item.IsManaged)
                 return item;
 
             RealmObjectBase detached = item switch
             {
-                BeatmapSetInfo beatmapSet => detachBeatmapSet(beatmapSet, includeFiles: false, existingBeatmap: null),
-                BeatmapInfo beatmap => detachBeatmap(beatmap, parentSet: null),
-                ScoreInfo score => detachScore(score),
+                BeatmapSetInfo beatmapSet => detachBeatmapSet(beatmapSet, includeFiles: false, existingBeatmap: null, context ?? (beatmapSet.Beatmaps.Count > 1 ? new DetachContext() : null)),
+                BeatmapInfo beatmap => detachBeatmap(beatmap, parentSet: null, context ?? (beatmap.BeatmapSet != null ? new DetachContext() : null)),
+                ScoreInfo score => detachScore(score, context),
                 SkinInfo skin => detachSkin(skin),
                 BeatmapCollection collection => detachBeatmapCollection(collection),
                 RealmKeyBinding keyBinding => detachKeyBinding(keyBinding),
-                RulesetInfo ruleset => detachRuleset(ruleset),
-                BeatmapMetadata metadata => detachBeatmapMetadata(metadata),
+                RulesetInfo ruleset => detachRuleset(ruleset, context),
+                BeatmapMetadata metadata => detachBeatmapMetadata(metadata, context),
                 BeatmapDifficulty difficulty => detachBeatmapDifficulty(difficulty),
                 BeatmapUserSettings userSettings => detachBeatmapUserSettings(userSettings),
-                RealmUser user => detachRealmUser(user),
+                RealmUser user => detachRealmUser(user, context),
                 RealmFile file => detachRealmFile(file),
                 RealmNamedFileUsage fileUsage => detachRealmNamedFileUsage(fileUsage),
                 RealmOnlineAsset onlineAsset => detachRealmOnlineAsset(onlineAsset),
@@ -76,7 +85,55 @@ namespace osu.Game.Database
             return (T)detached;
         }
 
-        private static BeatmapSetInfo detachBeatmapSet(BeatmapSetInfo source, bool includeFiles, BeatmapInfo? existingBeatmap)
+        private sealed class DetachContext
+        {
+            private readonly HashSet<string> stringPool = new HashSet<string>(StringComparer.Ordinal);
+            private Dictionary<string, RulesetInfo>? rulesetPool;
+
+            public string Intern(string value)
+            {
+                if (value == null)
+                    return null!;
+
+                if (value.Length == 0)
+                    return string.Empty;
+
+                if (stringPool.TryGetValue(value, out string? existing))
+                    return existing;
+
+                stringPool.Add(value);
+                return value;
+            }
+
+            public RulesetInfo DetachRuleset(RulesetInfo source)
+            {
+                string shortName = Intern(source.ShortName);
+                rulesetPool ??= new Dictionary<string, RulesetInfo>(4, StringComparer.Ordinal);
+
+                if (rulesetPool.TryGetValue(shortName, out var existing)
+                    && existing.OnlineID == source.OnlineID
+                    && existing.Available == source.Available
+                    && existing.LastAppliedDifficultyVersion == source.LastAppliedDifficultyVersion)
+                {
+                    return existing;
+                }
+
+                var detached = new RulesetInfo
+                {
+                    ShortName = shortName,
+                    OnlineID = source.OnlineID,
+                    Name = Intern(source.Name),
+                    InstantiationInfo = Intern(source.InstantiationInfo),
+                    LastAppliedDifficultyVersion = source.LastAppliedDifficultyVersion,
+                    Available = source.Available,
+                };
+
+                rulesetPool[shortName] = detached;
+                return detached;
+            }
+        }
+
+        private static BeatmapSetInfo detachBeatmapSet(BeatmapSetInfo source, bool includeFiles, BeatmapInfo? existingBeatmap, DetachContext? context)
         {
             var detached = new BeatmapSetInfo(source.ID)
             {
@@ -86,7 +143,7 @@ namespace osu.Game.Database
                 DateRanked = source.DateRanked,
                 StatusInt = source.StatusInt,
                 DeletePending = source.DeletePending,
-                Hash = source.Hash,
+                Hash = normalizeEmpty(source.Hash),
                 Protected = source.Protected,
                 OnlineOffset = source.OnlineOffset,
             };
@@ -108,7 +165,7 @@ namespace osu.Game.Database
                 }
                 else
                 {
-                    detached.Beatmaps.Add(detachBeatmap(sourceBeatmap, parentSet: detached));
+                    detached.Beatmaps.Add(detachBeatmap(sourceBeatmap, parentSet: detached, context));
                 }
             }
 
@@ -118,25 +175,42 @@ namespace osu.Game.Database
             return detached;
         }
 
-        private static BeatmapInfo detachBeatmap(BeatmapInfo source, BeatmapSetInfo? parentSet)
+        private static BeatmapInfo detachBeatmap(BeatmapInfo source, BeatmapSetInfo? parentSet, DetachContext? context)
         {
+            string md5Hash = normalizeEmpty(source.MD5Hash);
+            string onlineMD5Hash = source.OnlineMD5Hash;
+
+            if (onlineMD5Hash != null)
+            {
+                if (onlineMD5Hash.Length == 0)
+                    onlineMD5Hash = string.Empty;
+                else if (onlineMD5Hash == md5Hash)
+                    onlineMD5Hash = md5Hash;
+            }
+
+            string difficultyName = source.DifficultyName;
+            if (context != null)
+                difficultyName = context.Intern(difficultyName);
+            else
+                difficultyName = normalizeEmpty(difficultyName);
+
             var detached = new BeatmapInfo(
                 source.ID,
-                detachRuleset(source.Ruleset),
+                detachRuleset(source.Ruleset, context),
                 detachBeatmapDifficulty(source.Difficulty),
-                detachBeatmapMetadata(source.Metadata),
+                detachBeatmapMetadata(source.Metadata, context),
                 source.UserSettings != null ? detachBeatmapUserSettings(source.UserSettings) : new BeatmapUserSettings())
             {
-                DifficultyName = source.DifficultyName,
+                DifficultyName = difficultyName,
                 BeatmapSet = parentSet,
                 StatusInt = source.StatusInt,
                 OnlineID = source.OnlineID,
                 Length = source.Length,
                 BPM = source.BPM,
-                Hash = source.Hash,
+                Hash = normalizeEmpty(source.Hash),
                 StarRating = source.StarRating,
-                MD5Hash = source.MD5Hash,
-                OnlineMD5Hash = source.OnlineMD5Hash,
+                MD5Hash = md5Hash,
+                OnlineMD5Hash = onlineMD5Hash!,
                 LastLocalUpdate = source.LastLocalUpdate,
                 LastOnlineUpdate = source.LastOnlineUpdate,
                 Hidden = source.Hidden,
@@ -148,18 +222,18 @@ namespace osu.Game.Database
             };
 
             if (parentSet == null && source.BeatmapSet != null)
-                detached.BeatmapSet = detachBeatmapSet(source.BeatmapSet, includeFiles: true, existingBeatmap: detached);
+                detached.BeatmapSet = detachBeatmapSet(source.BeatmapSet, includeFiles: true, existingBeatmap: detached, context);
 
             return detached;
         }
 
-        private static ScoreInfo detachScore(ScoreInfo source)
+        private static ScoreInfo detachScore(ScoreInfo source, DetachContext? context)
         {
             var detached = new ScoreInfo(
                 source.ID,
-                source.BeatmapInfo != null ? detachBeatmap(source.BeatmapInfo, parentSet: null) : null,
-                detachRuleset(source.Ruleset),
-                source.RealmUser != null ? detachRealmUser(source.RealmUser) : new RealmUser())
+                source.BeatmapInfo != null ? detachBeatmap(source.BeatmapInfo, parentSet: null, context) : null,
+                detachRuleset(source.Ruleset, context),
+                source.RealmUser != null ? detachRealmUser(source.RealmUser, context) : new RealmUser())
             {
                 ClientVersion = source.ClientVersion,
                 BeatmapHash = source.BeatmapHash,
@@ -237,29 +311,37 @@ namespace osu.Game.Database
         private static RealmKeyBinding detachKeyBinding(RealmKeyBinding source)
             => new RealmKeyBinding(source.ID, source.ActionInt, source.KeyCombinationString, source.RulesetName, source.Variant);
 
-        private static RulesetInfo detachRuleset(RulesetInfo source) => new RulesetInfo
-        {
-            ShortName = source.ShortName,
-            OnlineID = source.OnlineID,
-            Name = source.Name,
-            InstantiationInfo = source.InstantiationInfo,
-            LastAppliedDifficultyVersion = source.LastAppliedDifficultyVersion,
-            Available = source.Available,
-        };
+        private static string normalizeEmpty(string value) => value != null && value.Length == 0 ? string.Empty : value!;
 
-        private static BeatmapMetadata detachBeatmapMetadata(BeatmapMetadata source)
+        private static RulesetInfo detachRuleset(RulesetInfo source, DetachContext? context)
         {
-            var detached = new BeatmapMetadata(source.Author != null ? detachRealmUser(source.Author) : new RealmUser())
+            if (context != null)
+                return context.DetachRuleset(source);
+
+            return new RulesetInfo
             {
-                Title = source.Title,
-                TitleUnicode = source.TitleUnicode,
-                Artist = source.Artist,
-                ArtistUnicode = source.ArtistUnicode,
-                Source = source.Source,
-                Tags = source.Tags,
+                ShortName = normalizeEmpty(source.ShortName),
+                OnlineID = source.OnlineID,
+                Name = normalizeEmpty(source.Name),
+                InstantiationInfo = normalizeEmpty(source.InstantiationInfo),
+                LastAppliedDifficultyVersion = source.LastAppliedDifficultyVersion,
+                Available = source.Available,
+            };
+        }
+
+        private static BeatmapMetadata detachBeatmapMetadata(BeatmapMetadata source, DetachContext? context)
+        {
+            var detached = new BeatmapMetadata(source.Author != null ? detachRealmUser(source.Author, context) : new RealmUser())
+            {
+                Title = context != null ? context.Intern(source.Title) : normalizeEmpty(source.Title),
+                TitleUnicode = context != null ? context.Intern(source.TitleUnicode) : normalizeEmpty(source.TitleUnicode),
+                Artist = context != null ? context.Intern(source.Artist) : normalizeEmpty(source.Artist),
+                ArtistUnicode = context != null ? context.Intern(source.ArtistUnicode) : normalizeEmpty(source.ArtistUnicode),
+                Source = context != null ? context.Intern(source.Source) : normalizeEmpty(source.Source),
+                Tags = context != null ? context.Intern(source.Tags) : normalizeEmpty(source.Tags),
                 PreviewTime = source.PreviewTime,
-                AudioFile = source.AudioFile,
-                BackgroundFile = source.BackgroundFile,
+                AudioFile = context != null ? context.Intern(source.AudioFile) : normalizeEmpty(source.AudioFile),
+                BackgroundFile = context != null ? context.Intern(source.BackgroundFile) : normalizeEmpty(source.BackgroundFile),
             };
 
             var sourceTags = source.UserTags;
@@ -271,7 +353,7 @@ namespace osu.Game.Database
                     detachedTagsList.Capacity = tagCount;
 
                 for (int i = 0; i < tagCount; i++)
-                    detached.UserTags.Add(sourceTags[i]);
+                    detached.UserTags.Add(context != null ? context.Intern(sourceTags[i]) : normalizeEmpty(sourceTags[i]));
             }
 
             return detached;
@@ -292,11 +374,11 @@ namespace osu.Game.Database
             Offset = source.Offset,
         };
 
-        private static RealmUser detachRealmUser(RealmUser source) => new RealmUser
+        private static RealmUser detachRealmUser(RealmUser source, DetachContext? context) => new RealmUser
         {
             OnlineID = source.OnlineID,
-            Username = source.Username,
-            CountryString = source.CountryString,
+            Username = context != null ? context.Intern(source.Username) : normalizeEmpty(source.Username),
+            CountryString = context != null ? context.Intern(source.CountryString) : normalizeEmpty(source.CountryString),
         };
 
         private static RealmFile detachRealmFile(RealmFile source) => new RealmFile

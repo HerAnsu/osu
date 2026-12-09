@@ -42,10 +42,9 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
                     var xPositionData = obj as IHasXPosition;
                     var yPositionData = obj as IHasYPosition;
                     var sliderVelocityData = obj as IHasSliderVelocity;
-                    target.Add(new JuiceStream
+                    var juiceStream = new JuiceStream
                     {
                         StartTime = obj.StartTime,
-                        Samples = obj.Samples,
                         Path = curveData.Path,
                         NodeSamples = curveData.NodeSamples,
                         RepeatCount = curveData.RepeatCount,
@@ -57,32 +56,36 @@ namespace osu.Game.Rulesets.Catch.Beatmaps
                         // this results in more (or less) ticks being generated in <v8 maps for the same time duration.
                         TickDistanceMultiplier = beatmap.BeatmapVersion < 8 ? 1f / ((LegacyControlPointInfo)beatmap.ControlPointInfo).DifficultyPointAt(obj.StartTime).SliderVelocity : 1,
                         SliderVelocityMultiplier = sliderVelocityData?.SliderVelocityMultiplier ?? 1
-                    });
+                    };
+                    juiceStream.CopySamplesFrom(obj);
+                    target.Add(juiceStream);
                     break;
 
                 case IHasDuration endTime:
-                    target.Add(new BananaShower
+                    var bananaShower = new BananaShower
                     {
                         StartTime = obj.StartTime,
-                        Samples = obj.Samples,
                         Duration = endTime.Duration,
                         NewCombo = comboData?.NewCombo ?? false,
                         ComboOffset = comboData?.ComboOffset ?? 0,
-                    });
+                    };
+                    bananaShower.CopySamplesFrom(obj);
+                    target.Add(bananaShower);
                     break;
 
                 default:
                     var xPos = obj as IHasXPosition;
                     var yPos = obj as IHasYPosition;
-                    target.Add(new Fruit
+                    var fruit = new Fruit
                     {
                         StartTime = obj.StartTime,
-                        Samples = obj.Samples,
                         NewCombo = comboData?.NewCombo ?? false,
                         ComboOffset = comboData?.ComboOffset ?? 0,
                         X = xPos?.X ?? 0,
                         LegacyConvertedY = yPos?.Y ?? CatchHitObject.DEFAULT_LEGACY_CONVERT_Y
-                    });
+                    };
+                    fruit.CopySamplesFrom(obj);
+                    target.Add(fruit);
                     break;
             }
         }

@@ -19,24 +19,24 @@ namespace osu.Game.Beatmaps
     public class Beatmap<T> : IBeatmap<T>, IHitObjectSpanProvider, IBeatmapDrainLengthCache
         where T : HitObject
     {
-        private BeatmapDifficulty difficulty = new BeatmapDifficulty();
+        private BeatmapDifficulty? difficulty;
 
         public BeatmapDifficulty Difficulty
         {
-            get => difficulty;
+            get => difficulty ??= ensureBeatmapInfo().Difficulty;
             set
             {
                 difficulty = value;
 
-                beatmapInfo.Difficulty = difficulty.Clone();
+                ensureBeatmapInfo().Difficulty = difficulty.Clone();
             }
         }
 
-        private BeatmapInfo beatmapInfo;
+        private BeatmapInfo? beatmapInfo;
 
         public BeatmapInfo BeatmapInfo
         {
-            get => beatmapInfo;
+            get => ensureBeatmapInfo();
             set
             {
                 beatmapInfo = value;
@@ -45,29 +45,39 @@ namespace osu.Game.Beatmaps
             }
         }
 
+        private BeatmapInfo ensureBeatmapInfo()
+        {
+            if (beatmapInfo == null)
+            {
+                var diff = difficulty ??= new BeatmapDifficulty();
+                beatmapInfo = new BeatmapInfo
+                {
+                    Metadata = new BeatmapMetadata
+                    {
+                        Artist = @"Unknown",
+                        Title = @"Unknown",
+                        Author = { Username = @"Unknown Creator" },
+                    },
+                    DifficultyName = @"Normal",
+                    Difficulty = diff,
+                };
+            }
+
+            return beatmapInfo;
+        }
+
         public Beatmap()
         {
-            beatmapInfo = new BeatmapInfo
-            {
-                Metadata = new BeatmapMetadata
-                {
-                    Artist = @"Unknown",
-                    Title = @"Unknown",
-                    Author = { Username = @"Unknown Creator" },
-                },
-                DifficultyName = @"Normal",
-                Difficulty = Difficulty,
-            };
         }
 
         [JsonIgnore]
         public BeatmapMetadata Metadata => BeatmapInfo.Metadata;
 
-        private ControlPointInfo controlPointInfo = new ControlPointInfo();
+        private ControlPointInfo? controlPointInfo;
 
         public ControlPointInfo ControlPointInfo
         {
-            get => controlPointInfo;
+            get => controlPointInfo ??= new ControlPointInfo();
             set
             {
                 controlPointInfo = value;
@@ -75,11 +85,11 @@ namespace osu.Game.Beatmaps
             }
         }
 
-        private SortedList<BreakPeriod> breaks = new SortedList<BreakPeriod>(Comparer<BreakPeriod>.Default);
+        private SortedList<BreakPeriod>? breaks;
 
         public SortedList<BreakPeriod> Breaks
         {
-            get => breaks;
+            get => breaks ??= new SortedList<BreakPeriod>(Comparer<BreakPeriod>.Default);
             set
             {
                 breaks = value;
@@ -92,20 +102,23 @@ namespace osu.Game.Beatmaps
         {
             get
             {
-                var breaks = Breaks;
+                var currentBreaks = breaks;
+                if (currentBreaks == null || currentBreaks.Count == 0)
+                    return 0;
+
                 double total = 0;
-                for (int i = 0; i < breaks.Count; i++)
-                    total += breaks[i].Duration;
+                for (int i = 0; i < currentBreaks.Count; i++)
+                    total += currentBreaks[i].Duration;
                 return total;
             }
         }
 
-        private List<T> hitObjects = new List<T>();
+        private List<T>? hitObjects;
 
         [JsonConverter(typeof(TypedListConverter<HitObject>))]
         public List<T> HitObjects
         {
-            get => hitObjects;
+            get => hitObjects ??= new List<T>();
             set
             {
                 hitObjects = value;

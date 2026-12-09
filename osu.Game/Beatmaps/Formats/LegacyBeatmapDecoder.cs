@@ -165,6 +165,16 @@ namespace osu.Game.Beatmaps.Formats
                 applyDefaults(hitObject, ref tracker);
                 applySamples(hitObject, ref tracker);
             }
+
+            if (legacyControlPoints != null)
+            {
+                var samplePoints = legacyControlPoints.SamplePointsList;
+                for (int i = 0; i < samplePoints.Count; i++)
+                {
+                    if (samplePoints[i] is LegacySampleControlPoint legacySample)
+                        legacySample.ClearCustomAppliedCache();
+                }
+            }
         }
 
         /// <summary>
@@ -262,7 +272,7 @@ namespace osu.Game.Beatmaps.Formats
             if (hitObject is IHasRepeats hasRepeats)
             {
                 SampleControlPoint sampleControlPoint = tracker.SamplePointAt(hitObject.StartTime + CONTROL_POINT_LENIENCY + 1);
-                applySamplePoint(hitObject.Samples, sampleControlPoint);
+                hitObject.ApplySamplePoint(sampleControlPoint);
 
                 int spanCount = hasRepeats.SpanCount();
                 double spanDuration = spanCount > 0 ? hasRepeats.Duration / spanCount : 0;
@@ -279,12 +289,18 @@ namespace osu.Game.Beatmaps.Formats
             {
                 double time = (hitObject is IHasDuration hasDuration ? hasDuration.EndTime : hitObject.StartTime) + CONTROL_POINT_LENIENCY;
                 SampleControlPoint sampleControlPoint = tracker.SamplePointAt(time);
-                applySamplePoint(hitObject.Samples, sampleControlPoint);
+                hitObject.ApplySamplePoint(sampleControlPoint);
             }
         }
 
         private static void applySamplePoint(IList<HitSampleInfo> samples, SampleControlPoint sampleControlPoint)
         {
+            if (samples is ConvertHitObjectParser.SingleSampleList singleList)
+            {
+                singleList.ApplySamplePoint(sampleControlPoint);
+                return;
+            }
+
             if (samples is List<HitSampleInfo> list)
             {
                 var span = CollectionsMarshal.AsSpan(list);
@@ -497,7 +513,12 @@ namespace osu.Game.Beatmaps.Formats
             return -1;
         }
 
+        protected override bool UsesSpanLineParsing => true;
+
         protected override void ParseLine(Beatmap beatmap, Section section, string line, bool isPrimaryStream)
+            => ParseLine(beatmap, section, line.AsSpan(), isPrimaryStream);
+
+        protected override void ParseLine(Beatmap beatmap, Section section, ReadOnlySpan<char> line, bool isPrimaryStream)
         {
             switch (section)
             {
@@ -533,9 +554,9 @@ namespace osu.Game.Beatmaps.Formats
             base.ParseLine(beatmap, section, line, isPrimaryStream);
         }
 
-        private void handleGeneral(string line)
+        private void handleGeneral(ReadOnlySpan<char> line)
         {
-            var (key, val) = SplitKeyVal(line.AsSpan());
+            var (key, val) = SplitKeyVal(line);
 
             var metadata = beatmap.BeatmapInfo.Metadata;
 
@@ -614,9 +635,9 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private void handleEditor(string line)
+        private void handleEditor(ReadOnlySpan<char> line)
         {
-            var (key, val) = SplitKeyVal(line.AsSpan());
+            var (key, val) = SplitKeyVal(line);
 
             switch (key)
             {
@@ -736,9 +757,9 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private void handleMetadata(string line)
+        private void handleMetadata(ReadOnlySpan<char> line)
         {
-            var (key, val) = SplitKeyVal(line.AsSpan());
+            var (key, val) = SplitKeyVal(line);
 
             var metadata = beatmap.BeatmapInfo.Metadata;
 
@@ -786,9 +807,9 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private void handleDifficulty(string line)
+        private void handleDifficulty(ReadOnlySpan<char> line)
         {
-            var (key, val) = SplitKeyVal(line.AsSpan());
+            var (key, val) = SplitKeyVal(line);
 
             var difficulty = beatmap.Difficulty;
 
@@ -823,10 +844,9 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private void handleEvent(string line)
+        private void handleEvent(ReadOnlySpan<char> lineSpan)
         {
             Span<Range> split = stackalloc Range[8];
-            ReadOnlySpan<char> lineSpan = line.AsSpan();
             int splitCount = lineSpan.Split(split, ',');
             if (splitCount == 0)
                 return;
@@ -885,11 +905,10 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private void handleTimingPoint(string line)
+        private void handleTimingPoint(ReadOnlySpan<char> lineSpan)
         {
             Span<Range> split = stackalloc Range[10];
-            int splitCount = line.AsSpan().Split(split, ',');
-            ReadOnlySpan<char> lineSpan = line.AsSpan();
+            int splitCount = lineSpan.Split(split, ',');
 
             double time = getOffsetTime(Parsing.ParseDouble(lineSpan[split[0]].Trim()));
 
@@ -964,55 +983,47 @@ namespace osu.Game.Beatmaps.Formats
 
                 if (!pendingHasNonTimingDifficulty && pendingDifficultyPoint == null)
                 {
-                    pendingDifficultyPoint = new DifficultyControlPoint
-                    {
-                        GenerateTicks = !double.IsNaN(beatLength),
-                        SliderVelocity = speedMultiplier,
-                    };
+                    var diffPoint = takeSpareDifficultyPoint();
+                    diffPoint.GenerateTicks = !double.IsNaN(beatLength);
+                    diffPoint.SliderVelocity = speedMultiplier;
+                    pendingDifficultyPoint = diffPoint;
                 }
 
                 if (!pendingHasNonTimingEffect && pendingEffectPoint == null)
                 {
                     int onlineRulesetID = beatmap.BeatmapInfo.Ruleset.OnlineID;
-                    var effectPoint = new EffectControlPoint
-                    {
-                        KiaiMode = kiaiMode,
-                    };
-                    if (onlineRulesetID == 1 || onlineRulesetID == 3)
-                        effectPoint.ScrollSpeed = speedMultiplier;
+                    var effectPoint = takeSpareEffectPoint();
+                    effectPoint.KiaiMode = kiaiMode;
+                    effectPoint.ScrollSpeed = (onlineRulesetID == 1 || onlineRulesetID == 3) ? speedMultiplier : 1;
 
                     pendingEffectPoint = effectPoint;
                 }
 
                 if (!pendingHasNonTimingSample && pendingSamplePoint == null)
                 {
-                    pendingSamplePoint = new LegacySampleControlPoint
-                    {
-                        SampleBank = stringSampleSet,
-                        SampleVolume = sampleVolume,
-                        CustomSampleBank = customSampleBank,
-                    };
+                    var samplePoint = takeSpareSamplePoint();
+                    samplePoint.SampleBank = stringSampleSet;
+                    samplePoint.SampleVolume = sampleVolume;
+                    samplePoint.CustomSampleBank = customSampleBank;
+                    pendingSamplePoint = samplePoint;
                 }
             }
             else
             {
-                if (pendingDifficultyPoint == null)
-                    pendingDifficultyPoint = new DifficultyControlPoint();
+                pendingDifficultyPoint ??= takeSpareDifficultyPoint();
 
                 pendingDifficultyPoint.GenerateTicks = !double.IsNaN(beatLength);
                 pendingDifficultyPoint.SliderVelocity = speedMultiplier;
                 pendingHasNonTimingDifficulty = true;
 
                 int onlineRulesetID = beatmap.BeatmapInfo.Ruleset.OnlineID;
-                if (pendingEffectPoint == null)
-                    pendingEffectPoint = new EffectControlPoint();
+                pendingEffectPoint ??= takeSpareEffectPoint();
 
                 pendingEffectPoint.KiaiMode = kiaiMode;
                 pendingEffectPoint.ScrollSpeed = (onlineRulesetID == 1 || onlineRulesetID == 3) ? speedMultiplier : 1;
                 pendingHasNonTimingEffect = true;
 
-                if (pendingSamplePoint == null)
-                    pendingSamplePoint = new LegacySampleControlPoint();
+                pendingSamplePoint ??= takeSpareSamplePoint();
 
                 pendingSamplePoint.SampleBank = stringSampleSet;
                 pendingSamplePoint.SampleVolume = sampleVolume;
@@ -1025,11 +1036,50 @@ namespace osu.Game.Beatmaps.Formats
         private DifficultyControlPoint? pendingDifficultyPoint;
         private EffectControlPoint? pendingEffectPoint;
         private LegacySampleControlPoint? pendingSamplePoint;
+        private DifficultyControlPoint? spareDifficultyPoint;
+        private EffectControlPoint? spareEffectPoint;
+        private LegacySampleControlPoint? spareSamplePoint;
         private bool pendingHasNonTimingDifficulty;
         private bool pendingHasNonTimingEffect;
         private bool pendingHasNonTimingSample;
         private double pendingControlPointsTime = double.NaN;
         private bool hasApproachRate;
+
+        private DifficultyControlPoint takeSpareDifficultyPoint()
+        {
+            var point = spareDifficultyPoint;
+            if (point != null)
+            {
+                spareDifficultyPoint = null;
+                return point;
+            }
+
+            return new DifficultyControlPoint();
+        }
+
+        private EffectControlPoint takeSpareEffectPoint()
+        {
+            var point = spareEffectPoint;
+            if (point != null)
+            {
+                spareEffectPoint = null;
+                return point;
+            }
+
+            return new EffectControlPoint();
+        }
+
+        private LegacySampleControlPoint takeSpareSamplePoint()
+        {
+            var point = spareSamplePoint;
+            if (point != null)
+            {
+                spareSamplePoint = null;
+                return point;
+            }
+
+            return new LegacySampleControlPoint();
+        }
 
         private void flushPendingPoints()
         {
@@ -1041,35 +1091,44 @@ namespace osu.Game.Beatmaps.Formats
 
             if (pendingDifficultyPoint != null)
             {
-                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingDifficultyPoint);
+                if (!beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingDifficultyPoint))
+                    spareDifficultyPoint = pendingDifficultyPoint;
+
                 pendingDifficultyPoint = null;
                 pendingHasNonTimingDifficulty = false;
             }
 
             if (pendingEffectPoint != null)
             {
-                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingEffectPoint);
+                if (!beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingEffectPoint))
+                    spareEffectPoint = pendingEffectPoint;
+
                 pendingEffectPoint = null;
                 pendingHasNonTimingEffect = false;
             }
 
             if (pendingSamplePoint != null)
             {
-                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingSamplePoint);
+                if (!beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingSamplePoint))
+                {
+                    pendingSamplePoint.ResetAppliedCache();
+                    spareSamplePoint = pendingSamplePoint;
+                }
+
                 pendingSamplePoint = null;
                 pendingHasNonTimingSample = false;
             }
         }
 
-        private void handleHitObject(string line)
+        private void handleHitObject(ReadOnlySpan<char> line)
         {
             if (DecodeForImport)
             {
-                countHitObjectForImport(line.AsSpan());
+                countHitObjectForImport(line);
                 return;
             }
 
-            var obj = parser.Parse(line.AsSpan())!;
+            var obj = parser.Parse(line)!;
             beatmap.HitObjects.Add(obj);
         }
 

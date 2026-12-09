@@ -290,21 +290,22 @@ namespace osu.Game.Rulesets.Mania.Beatmaps
                     StartTime = original.StartTime,
                     Duration = endTimeData.Duration,
                     Column = column,
-                    Samples = original.Samples,
                     PlaySlidingSamples = playSlidingSamples,
                 };
+                holdNote.CopySamplesFrom(original);
 
                 holdNote.NodeSamples = (original as IHasRepeats)?.NodeSamples ?? HoldNote.CreateDefaultNodeSamples(holdNote);
                 target.Add(holdNote);
             }
             else
             {
-                target.Add(new Note
+                var note = new Note
                 {
                     StartTime = original.StartTime,
-                    Samples = original.Samples,
                     Column = column
-                });
+                };
+                note.CopySamplesFrom(original);
+                target.Add(note);
             }
         }
 

@@ -66,11 +66,11 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                     Path = curveData.Path,
                     RepeatCount = curveData.RepeatCount,
                     NodeSamples = curveData.NodeSamples,
-                    Samples = original.Samples,
                     Position = pos,
                     NewCombo = newCombo,
                     ComboOffset = comboOffset,
                 };
+                slider.CopySamplesFrom(original);
                 // prior to v8, speed multipliers don't adjust for how many ticks are generated over the same distance.
                 // this results in more (or less) ticks being generated in <v8 maps for the same time duration.
                 if (beatmap.BeatmapVersion < 8)
@@ -85,28 +85,30 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
             {
                 var positionData = original as IHasPosition;
                 var comboData = original as IHasCombo;
-                target.Add(new Spinner
+                var spinner = new Spinner
                 {
                     StartTime = original.StartTime,
-                    Samples = original.Samples,
                     EndTime = endTimeData.EndTime,
                     Position = positionData != null ? positionData.Position : OsuPlayfield.BASE_SIZE / 2,
                     NewCombo = comboData?.NewCombo ?? false,
                     ComboOffset = comboData?.ComboOffset ?? 0,
-                });
+                };
+                spinner.CopySamplesFrom(original);
+                target.Add(spinner);
             }
             else
             {
                 var positionData = original as IHasPosition;
                 var comboData = original as IHasCombo;
-                target.Add(new HitCircle
+                var hitCircle = new HitCircle
                 {
                     StartTime = original.StartTime,
-                    Samples = original.Samples,
                     Position = positionData?.Position ?? Vector2.Zero,
                     NewCombo = comboData?.NewCombo ?? false,
                     ComboOffset = comboData?.ComboOffset ?? 0,
-                });
+                };
+                hitCircle.CopySamplesFrom(original);
+                target.Add(hitCircle);
             }
         }
 

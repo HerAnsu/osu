@@ -38,7 +38,7 @@ namespace osu.Game.Beatmaps
         private readonly WeakList<BeatmapManagerWorkingBeatmap> workingCache = new WeakList<BeatmapManagerWorkingBeatmap>();
         private readonly System.Collections.Generic.Dictionary<Guid, WeakReference<BeatmapManagerWorkingBeatmap>> fastWorkingCache = new System.Collections.Generic.Dictionary<Guid, WeakReference<BeatmapManagerWorkingBeatmap>>();
         private int missCounter;
-        private const int max_strong_cache_size = 64;
+        private const int max_strong_cache_size = 12;
         private readonly System.Collections.Generic.List<BeatmapManagerWorkingBeatmap> strongCache = new System.Collections.Generic.List<BeatmapManagerWorkingBeatmap>(max_strong_cache_size);
 
         private void touchStrongCache(BeatmapManagerWorkingBeatmap working)
@@ -84,8 +84,8 @@ namespace osu.Game.Beatmaps
             this.resources = resources;
             this.host = host;
             this.files = files;
-            largeTextureStore = new RetainingLargeTextureStore(host?.Renderer ?? new DummyRenderer(), host?.CreateTextureLoaderStore(files), capacity: 16);
-            beatmapPanelTextureStore = new RetainingLargeTextureStore(host?.Renderer ?? new DummyRenderer(), new BeatmapPanelBackgroundTextureLoaderStore(host?.CreateTextureLoaderStore(files)), capacity: 256);
+            largeTextureStore = new RetainingLargeTextureStore(host?.Renderer ?? new DummyRenderer(), host?.CreateTextureLoaderStore(files), capacity: 6);
+            beatmapPanelTextureStore = new RetainingLargeTextureStore(host?.Renderer ?? new DummyRenderer(), new BeatmapPanelBackgroundTextureLoaderStore(host?.CreateTextureLoaderStore(files)), capacity: 96);
             this.trackStore = trackStore;
             this.realm = realm;
         }
@@ -131,14 +131,23 @@ namespace osu.Game.Beatmaps
             string backgroundFile = info.Metadata?.BackgroundFile;
             if (!string.IsNullOrEmpty(backgroundFile))
             {
-                var file = info.BeatmapSet?.Files?.FirstOrDefault(f => string.Equals(f.Filename, backgroundFile, StringComparison.OrdinalIgnoreCase));
-                if (file != null)
+                var setFiles = info.BeatmapSet?.Files;
+                if (setFiles != null)
                 {
-                    string storagePath = ModelExtensions.GetStoragePathFromHash(file.File?.Hash);
-                    if (!string.IsNullOrEmpty(storagePath))
+                    for (int i = 0; i < setFiles.Count; i++)
                     {
-                        beatmapPanelTextureStore.Invalidate(storagePath);
-                        largeTextureStore.Invalidate(storagePath);
+                        var file = setFiles[i];
+                        if (string.Equals(file.Filename, backgroundFile, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string storagePath = ModelExtensions.GetStoragePathFromHash(file.File?.Hash);
+                            if (!string.IsNullOrEmpty(storagePath))
+                            {
+                                beatmapPanelTextureStore.Invalidate(storagePath);
+                                largeTextureStore.Invalidate(storagePath);
+                            }
+
+                            break;
+                        }
                     }
                 }
             }
@@ -248,7 +257,7 @@ namespace osu.Game.Beatmaps
             private readonly IBeatmapResourceProvider resources;
 
             [CanBeNull]
-            private byte[] rawBeatmapBytes;
+            private WeakReference<byte[]> rawBeatmapBytes;
 
             private string backgroundStoragePath;
             private bool backgroundStoragePathResolved;
@@ -360,8 +369,8 @@ namespace osu.Game.Beatmaps
             [CanBeNull]
             private byte[] getRawBeatmapBytes()
             {
-                if (rawBeatmapBytes != null)
-                    return rawBeatmapBytes;
+                if (rawBeatmapBytes != null && rawBeatmapBytes.TryGetTarget(out byte[] cached))
+                    return cached;
 
                 if (BeatmapInfo.Path == null)
                     return null;
@@ -376,7 +385,13 @@ namespace osu.Game.Beatmaps
                         return null;
                     }
 
-                    return rawBeatmapBytes = stream.ReadAllBytesToArray();
+                    byte[] bytes = stream.ReadAllBytesToArray();
+                    if (rawBeatmapBytes == null)
+                        rawBeatmapBytes = new WeakReference<byte[]>(bytes);
+                    else
+                        rawBeatmapBytes.SetTarget(bytes);
+
+                    return bytes;
                 }
             }
 

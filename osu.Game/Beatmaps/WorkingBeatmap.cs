@@ -60,18 +60,41 @@ namespace osu.Game.Beatmaps
             }
         }
 
-        public Storyboard Storyboard => storyboard.Value;
+        public Storyboard Storyboard
+        {
+            get
+            {
+                var existing = storyboard;
+                if (existing != null)
+                    return existing;
 
-        public ISkin Skin => skin.Value;
+                lock (resourceLock)
+                    return storyboard ??= GetStoryboard();
+            }
+        }
+
+        public ISkin Skin
+        {
+            get
+            {
+                var existing = skin;
+                if (existing != null)
+                    return existing;
+
+                lock (resourceLock)
+                    return skin ??= GetSkin();
+            }
+        }
 
         private AudioManager audioManager { get; }
 
-        private CancellationTokenSource loadCancellationSource = new CancellationTokenSource();
+        private CancellationTokenSource loadCancellationSource;
 
         private readonly Lock beatmapFetchLock = new Lock();
+        private readonly Lock resourceLock = new Lock();
 
-        private readonly Lazy<Storyboard> storyboard;
-        private readonly Lazy<ISkin> skin;
+        private volatile Storyboard storyboard;
+        private volatile ISkin skin;
 
         private Track track; // track is not Lazy as we allow transferring and loading multiple times.
         private Waveform waveform; // waveform is also not Lazy as the track may change.
@@ -82,9 +105,6 @@ namespace osu.Game.Beatmaps
 
             BeatmapInfo = beatmapInfo;
             BeatmapSetInfo = beatmapInfo.BeatmapSet ?? new BeatmapSetInfo();
-
-            storyboard = new Lazy<Storyboard>(GetStoryboard);
-            skin = new Lazy<ISkin>(GetSkin);
         }
 
         #region Resource getters
@@ -235,7 +255,7 @@ namespace osu.Game.Beatmaps
             lock (beatmapFetchLock)
             {
                 loadCancellationSource?.Cancel();
-                loadCancellationSource = new CancellationTokenSource();
+                loadCancellationSource = null;
 
                 if (beatmapLoadTask?.IsCompletedSuccessfully != true)
                 {
@@ -489,6 +509,7 @@ namespace osu.Game.Beatmaps
                 if (beatmapLoadTask != null && beatmapLoadTask.IsCompletedSuccessfully)
                     return beatmapLoadTask;
 
+                loadCancellationSource ??= new CancellationTokenSource();
                 var token = loadCancellationSource.Token;
 
                 return beatmapLoadTask = Task.Run(() =>
@@ -698,7 +719,7 @@ namespace osu.Game.Beatmaps
         /// <returns>The applicable <see cref="IBeatmapConverter"/>.</returns>
         protected virtual IBeatmapConverter CreateBeatmapConverter(IBeatmap beatmap, Ruleset ruleset) => ruleset.CreateBeatmapConverter(beatmap);
 
-        private readonly Dictionary<string, IReadOnlyList<BeatmapStatistic>> cachedStatistics = new Dictionary<string, IReadOnlyList<BeatmapStatistic>>();
+        private Dictionary<string, IReadOnlyList<BeatmapStatistic>> cachedStatistics;
 
         /// <summary>
         /// Attempts to synchronously retrieve cached beatmap statistics for the specified ruleset without computing or converting.
@@ -711,8 +732,16 @@ namespace osu.Game.Beatmaps
                 return false;
             }
 
-            lock (cachedStatistics)
+            lock (resourceLock)
+            {
+                if (cachedStatistics == null)
+                {
+                    statistics = null;
+                    return false;
+                }
+
                 return cachedStatistics.TryGetValue(ruleset.ShortName, out statistics);
+            }
         }
 
         /// <summary>
@@ -724,9 +753,9 @@ namespace osu.Game.Beatmaps
 
             string key = ruleset.ShortName;
 
-            lock (cachedStatistics)
+            lock (resourceLock)
             {
-                if (cachedStatistics.TryGetValue(key, out var stats))
+                if (cachedStatistics != null && cachedStatistics.TryGetValue(key, out var stats))
                     return stats;
             }
 
@@ -800,8 +829,9 @@ namespace osu.Game.Beatmaps
                         }
                     };
 
-                    lock (cachedStatistics)
+                    lock (resourceLock)
                     {
+                        cachedStatistics ??= new Dictionary<string, IReadOnlyList<BeatmapStatistic>>(1);
                         cachedStatistics[key] = listStats;
                     }
 
@@ -816,8 +846,9 @@ namespace osu.Game.Beatmaps
                 IBeatmap converted = converter.Convert();
                 var convertedStats = converted.GetStatistics() as BeatmapStatistic[] ?? converted.GetStatistics().ToArray();
 
-                lock (cachedStatistics)
+                lock (resourceLock)
                 {
+                    cachedStatistics ??= new Dictionary<string, IReadOnlyList<BeatmapStatistic>>(1);
                     cachedStatistics[key] = convertedStats;
                 }
 

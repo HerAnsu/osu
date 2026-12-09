@@ -18,7 +18,13 @@ namespace osu.Game.Beatmaps.ControlPoints
         /// </summary>
         public event Action<ControlPoint>? Changed;
 
-        protected void RaiseChanged() => Changed?.Invoke(this);
+        internal ControlPointGroup? OwnerGroup;
+
+        protected void RaiseChanged()
+        {
+            OwnerGroup?.NotifyItemChanged(this);
+            Changed?.Invoke(this);
+        }
 
         private double time;
 

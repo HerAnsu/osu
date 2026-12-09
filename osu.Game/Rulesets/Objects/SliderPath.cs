@@ -379,6 +379,49 @@ namespace osu.Game.Rulesets.Objects
             expectedDistanceValue = expectedDistance;
         }
 
+        internal SliderPath(PointSnapshot[] controlPoints, double? expectedDistance = null)
+        {
+            if (controlPoints.Length > 0)
+            {
+                sharedControlPoints = controlPoints;
+                cachedSnapshot = controlPoints;
+            }
+
+            expectedDistanceValue = expectedDistance;
+        }
+
+        internal bool IsAlmostZeroLength()
+        {
+            if (computedPath != null)
+                return Precision.AlmostEquals(computedPath.PathDistance, 0);
+
+            var points = sharedControlPoints;
+            if (points != null && points.Length >= 2)
+            {
+                bool expectedOk = !expectedDistanceValue.HasValue
+                                  || (double.IsFinite(expectedDistanceValue.Value) && expectedDistanceValue.Value > 1e-3);
+
+                if (expectedOk)
+                {
+                    int segStart = 0;
+
+                    for (int i = 1; i < points.Length; i++)
+                    {
+                        if (points[i].Type != null || i == points.Length - 1)
+                        {
+                            float distSq = Vector2.DistanceSquared(points[segStart].Position, points[i].Position);
+                            if (float.IsFinite(distSq) && distSq > 0.01f)
+                                return false;
+
+                            segStart = i;
+                        }
+                    }
+                }
+            }
+
+            return Precision.AlmostEquals(Distance, 0);
+        }
+
         public SliderPath(PathType type, Vector2[] controlPoints, double? expectedDistance = null)
         {
             if (controlPoints != null && controlPoints.Length > 0)
@@ -967,7 +1010,7 @@ namespace osu.Game.Rulesets.Objects
             return new Vector2(p0.X + (p1.X - p0.X) * wf, p0.Y + (p1.Y - p0.Y) * wf);
         }
 
-        private readonly struct PointSnapshot
+        internal readonly struct PointSnapshot
         {
             public readonly Vector2 Position;
             public readonly PathType? Type;

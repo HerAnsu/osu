@@ -73,7 +73,8 @@ namespace osu.Game.Rulesets.Objects
             clone.startTimeBindable = null;
             clone.trackNestedStartTime = false;
             clone.nestedHitObjects = null;
-            clone.samplesWrapper = null;
+            if (clone.samplesStorage is NotifyingSampleList notifying)
+                clone.samplesStorage = notifying.Inner;
             return clone;
         }
 
@@ -138,32 +139,39 @@ namespace osu.Game.Rulesets.Objects
         /// </summary>
         protected virtual bool PropagateComboToNestedDirectly => false;
 
-        private BindableList<HitSampleInfo> samplesBindable;
-        private List<HitSampleInfo> samplesBacking;
-        private HitSampleInfo singleSample;
-        private NotifyingSampleList samplesWrapper;
+        // Polymorphic single-field storage for samples:
+        // null | HitSampleInfo (single) | List<HitSampleInfo> | NotifyingSampleList | BindableList<HitSampleInfo>
+        private object samplesStorage;
 
         public BindableList<HitSampleInfo> SamplesBindable
         {
             get
             {
-                if (samplesBindable == null)
+                if (samplesStorage is BindableList<HitSampleInfo> bindable)
+                    return bindable;
+
+                var list = new BindableList<HitSampleInfo>();
+
+                switch (samplesStorage)
                 {
-                    samplesBindable = new BindableList<HitSampleInfo>();
-                    if (samplesBacking != null && samplesBacking.Count > 0)
-                        samplesBindable.AddRange(samplesBacking);
-                    else if (singleSample != null)
-                        samplesBindable.Add(singleSample);
+                    case HitSampleInfo single:
+                        list.Add(single);
+                        break;
 
-                    samplesBacking = null;
-                    singleSample = null;
-                    samplesWrapper = null;
+                    case List<HitSampleInfo> backing when backing.Count > 0:
+                        list.AddRange(backing);
+                        break;
 
-                    if (ObserveSampleChanges)
-                        samplesBindable.CollectionChanged += (_, _) => OnSamplesChanged();
+                    case NotifyingSampleList notifying when notifying.Inner.Count > 0:
+                        list.AddRange(notifying.Inner);
+                        break;
                 }
 
-                return samplesBindable;
+                if (ObserveSampleChanges)
+                    list.CollectionChanged += (_, _) => OnSamplesChanged();
+
+                samplesStorage = list;
+                return list;
             }
         }
 
@@ -178,49 +186,80 @@ namespace osu.Game.Rulesets.Objects
         {
             get
             {
-                if (samplesBindable != null)
-                    return samplesBindable;
-
-                if (samplesBacking == null)
+                switch (samplesStorage)
                 {
-                    if (singleSample != null)
+                    case BindableList<HitSampleInfo> bindable:
+                        return bindable;
+
+                    case NotifyingSampleList notifying:
+                        return notifying;
+
+                    case List<HitSampleInfo> backing:
+                        if (ObserveSampleChanges)
+                        {
+                            var wrapped = new NotifyingSampleList(backing, this);
+                            samplesStorage = wrapped;
+                            return wrapped;
+                        }
+
+                        return backing;
+
+                    case HitSampleInfo single:
                     {
-                        samplesBacking = new List<HitSampleInfo>(1) { singleSample };
-                        singleSample = null;
+                        var backing = new List<HitSampleInfo>(1) { single };
+                        if (ObserveSampleChanges)
+                        {
+                            var wrapped = new NotifyingSampleList(backing, this);
+                            samplesStorage = wrapped;
+                            return wrapped;
+                        }
+
+                        samplesStorage = backing;
+                        return backing;
                     }
-                    else
+
+                    default:
                     {
-                        samplesBacking = new List<HitSampleInfo>();
+                        var backing = new List<HitSampleInfo>();
+                        if (ObserveSampleChanges)
+                        {
+                            var wrapped = new NotifyingSampleList(backing, this);
+                            samplesStorage = wrapped;
+                            return wrapped;
+                        }
+
+                        samplesStorage = backing;
+                        return backing;
                     }
                 }
-
-                if (ObserveSampleChanges)
-                    return samplesWrapper ??= new NotifyingSampleList(samplesBacking, this);
-
-                return samplesBacking;
             }
             set
             {
-                if (samplesBindable != null)
+                if (samplesStorage is BindableList<HitSampleInfo> bindable)
                 {
-                    samplesBindable.Clear();
+                    bindable.Clear();
                     if (value != null && value.Count > 0)
-                        samplesBindable.AddRange(value);
+                        bindable.AddRange(value);
                     return;
                 }
+
+                List<HitSampleInfo> existingList = samplesStorage as List<HitSampleInfo> ?? (samplesStorage as NotifyingSampleList)?.Inner;
 
                 if (value == null || value.Count == 0)
                 {
                     bool hadSamples = false;
 
-                    if (samplesBacking != null && samplesBacking.Count > 0)
+                    if (existingList != null)
                     {
-                        samplesBacking.Clear();
-                        hadSamples = true;
+                        if (existingList.Count > 0)
+                        {
+                            existingList.Clear();
+                            hadSamples = true;
+                        }
                     }
-                    else if (singleSample != null)
+                    else if (samplesStorage is HitSampleInfo)
                     {
-                        singleSample = null;
+                        samplesStorage = null;
                         hadSamples = true;
                     }
 
@@ -230,28 +269,27 @@ namespace osu.Game.Rulesets.Objects
                     return;
                 }
 
-                if (samplesBacking == null && value.Count == 1)
+                if (existingList == null && value.Count == 1)
                 {
-                    singleSample = value[0];
+                    samplesStorage = value[0];
                     if (ObserveSampleChanges)
                         OnSamplesChanged();
                     return;
                 }
 
-                singleSample = null;
-
-                if (samplesBacking == null)
+                if (existingList == null)
                 {
-                    samplesBacking = new List<HitSampleInfo>(value.Count);
+                    existingList = new List<HitSampleInfo>(value.Count);
+                    samplesStorage = existingList;
                 }
                 else
                 {
-                    samplesBacking.Clear();
-                    samplesBacking.EnsureCapacity(value.Count);
+                    existingList.Clear();
+                    existingList.EnsureCapacity(value.Count);
                 }
 
                 for (int i = 0; i < value.Count; i++)
-                    samplesBacking.Add(value[i]);
+                    existingList.Add(value[i]);
 
                 if (ObserveSampleChanges)
                     OnSamplesChanged();
@@ -261,79 +299,156 @@ namespace osu.Game.Rulesets.Objects
         /// <summary>
         /// The number of samples currently attached to this <see cref="HitObject"/> without allocating a backing list.
         /// </summary>
-        protected int SampleCount
+        protected int SampleCount => samplesStorage switch
         {
-            get
-            {
-                if (samplesBindable != null)
-                    return samplesBindable.Count;
-                if (samplesBacking != null)
-                    return samplesBacking.Count;
-                return singleSample != null ? 1 : 0;
-            }
-        }
+            null => 0,
+            HitSampleInfo => 1,
+            List<HitSampleInfo> list => list.Count,
+            NotifyingSampleList notifying => notifying.Inner.Count,
+            BindableList<HitSampleInfo> bindable => bindable.Count,
+            _ => 0
+        };
 
         /// <summary>
         /// Retrieves the sample at <paramref name="index"/> without allocating a backing list.
         /// </summary>
-        protected HitSampleInfo GetSample(int index)
+        protected HitSampleInfo GetSample(int index) => samplesStorage switch
         {
-            if (samplesBindable != null)
-                return samplesBindable[index];
-            if (samplesBacking != null)
-                return samplesBacking[index];
-            if (singleSample != null && index == 0)
-                return singleSample;
-
-            throw new ArgumentOutOfRangeException(nameof(index));
-        }
+            HitSampleInfo single when index == 0 => single,
+            List<HitSampleInfo> list => list[index],
+            NotifyingSampleList notifying => notifying.Inner[index],
+            BindableList<HitSampleInfo> bindable => bindable[index],
+            _ => throw new ArgumentOutOfRangeException(nameof(index))
+        };
 
         /// <summary>
         /// Assigns a single sample to <paramref name="target"/> without allocating a backing list when possible.
         /// </summary>
         protected static void SetSingleSample(HitObject target, HitSampleInfo sample)
         {
-            if (target.samplesBindable != null)
+            if (target.samplesStorage is BindableList<HitSampleInfo> bindable)
             {
-                target.samplesBindable.Clear();
+                bindable.Clear();
                 if (sample != null)
-                    target.samplesBindable.Add(sample);
+                    bindable.Add(sample);
                 return;
             }
 
-            if (target.samplesBacking != null)
+            List<HitSampleInfo> existingList = target.samplesStorage as List<HitSampleInfo> ?? (target.samplesStorage as NotifyingSampleList)?.Inner;
+            if (existingList != null)
             {
-                target.samplesBacking.Clear();
+                existingList.Clear();
                 if (sample != null)
-                    target.samplesBacking.Add(sample);
+                    existingList.Add(sample);
 
                 if (target.ObserveSampleChanges)
                     target.OnSamplesChanged();
                 return;
             }
 
-            target.singleSample = sample;
+            target.samplesStorage = sample;
             if (target.ObserveSampleChanges)
                 target.OnSamplesChanged();
+        }
+
+        internal bool HasSamples => SampleCount > 0;
+
+        internal void SetSingleSampleInternal(HitSampleInfo sample) => SetSingleSample(this, sample);
+
+        internal void SetSamplesDirect(List<HitSampleInfo> samples)
+        {
+            if (samplesStorage is BindableList<HitSampleInfo> bindable)
+            {
+                bindable.Clear();
+                if (samples != null && samples.Count > 0)
+                    bindable.AddRange(samples);
+                return;
+            }
+
+            samplesStorage = samples;
+            if (ObserveSampleChanges)
+                OnSamplesChanged();
+        }
+
+        internal void ApplySamplePoint(SampleControlPoint sampleControlPoint)
+        {
+            switch (samplesStorage)
+            {
+                case HitSampleInfo single:
+                    samplesStorage = sampleControlPoint.ApplyTo(single);
+                    if (ObserveSampleChanges)
+                        OnSamplesChanged();
+                    return;
+
+                case List<HitSampleInfo> list:
+                {
+                    var span = CollectionsMarshal.AsSpan(list);
+                    for (int i = 0; i < span.Length; i++)
+                        span[i] = sampleControlPoint.ApplyTo(span[i]);
+
+                    if (ObserveSampleChanges && span.Length > 0)
+                        OnSamplesChanged();
+                    return;
+                }
+
+                case NotifyingSampleList notifying:
+                {
+                    var span = CollectionsMarshal.AsSpan(notifying.Inner);
+                    for (int i = 0; i < span.Length; i++)
+                        span[i] = sampleControlPoint.ApplyTo(span[i]);
+
+                    if (ObserveSampleChanges && span.Length > 0)
+                        OnSamplesChanged();
+                    return;
+                }
+
+                case BindableList<HitSampleInfo> bindable:
+                    for (int i = 0; i < bindable.Count; i++)
+                        bindable[i] = sampleControlPoint.ApplyTo(bindable[i]);
+                    return;
+            }
+        }
+
+        /// <summary>
+        /// Copies samples from <paramref name="source"/> without forcing allocation of a backing list on either object when possible.
+        /// </summary>
+        public void CopySamplesFrom(HitObject source)
+        {
+            switch (source.samplesStorage)
+            {
+                case null:
+                    Samples = null;
+                    return;
+
+                case HitSampleInfo single:
+                    SetSingleSample(this, single);
+                    return;
+
+                case List<HitSampleInfo> list:
+                    Samples = list;
+                    return;
+
+                case NotifyingSampleList notifying:
+                    Samples = notifying.Inner;
+                    return;
+
+                case BindableList<HitSampleInfo> bindable:
+                    Samples = bindable;
+                    return;
+            }
         }
 
         /// <summary>
         /// Returns the current sample list without forcing allocation when empty, for read-only inspection.
         /// </summary>
-        protected IReadOnlyList<HitSampleInfo> SamplesReadOnly
+        protected IReadOnlyList<HitSampleInfo> SamplesReadOnly => samplesStorage switch
         {
-            get
-            {
-                if (samplesBindable != null)
-                    return samplesBindable;
-                if (samplesBacking != null)
-                    return samplesBacking;
-                if (singleSample != null)
-                    return new[] { singleSample };
-
-                return Array.Empty<HitSampleInfo>();
-            }
-        }
+            BindableList<HitSampleInfo> bindable => bindable,
+            List<HitSampleInfo> list => list,
+            NotifyingSampleList notifying => notifying.Inner,
+            HitSampleInfo single => new[] { single },
+            _ => Array.Empty<HitSampleInfo>()
+        };
 
         /// <summary>
         /// Any samples which may be used by this hit object that are non-standard.
@@ -656,58 +771,58 @@ namespace osu.Game.Rulesets.Objects
 
         private sealed class NotifyingSampleList : IList<HitSampleInfo>
         {
-            private readonly List<HitSampleInfo> inner;
+            internal readonly List<HitSampleInfo> Inner;
             private readonly HitObject owner;
 
             public NotifyingSampleList(List<HitSampleInfo> inner, HitObject owner)
             {
-                this.inner = inner;
+                Inner = inner;
                 this.owner = owner;
             }
 
             public HitSampleInfo this[int index]
             {
-                get => inner[index];
+                get => Inner[index];
                 set
                 {
-                    inner[index] = value;
+                    Inner[index] = value;
                     owner.OnSamplesChanged();
                 }
             }
 
-            public int Count => inner.Count;
+            public int Count => Inner.Count;
             public bool IsReadOnly => false;
 
             public void Add(HitSampleInfo item)
             {
-                inner.Add(item);
+                Inner.Add(item);
                 owner.OnSamplesChanged();
             }
 
             public void Clear()
             {
-                if (inner.Count == 0)
+                if (Inner.Count == 0)
                     return;
 
-                inner.Clear();
+                Inner.Clear();
                 owner.OnSamplesChanged();
             }
 
-            public bool Contains(HitSampleInfo item) => inner.Contains(item);
-            public void CopyTo(HitSampleInfo[] array, int arrayIndex) => inner.CopyTo(array, arrayIndex);
-            public IEnumerator<HitSampleInfo> GetEnumerator() => inner.GetEnumerator();
-            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => inner.GetEnumerator();
-            public int IndexOf(HitSampleInfo item) => inner.IndexOf(item);
+            public bool Contains(HitSampleInfo item) => Inner.Contains(item);
+            public void CopyTo(HitSampleInfo[] array, int arrayIndex) => Inner.CopyTo(array, arrayIndex);
+            public IEnumerator<HitSampleInfo> GetEnumerator() => Inner.GetEnumerator();
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => Inner.GetEnumerator();
+            public int IndexOf(HitSampleInfo item) => Inner.IndexOf(item);
 
             public void Insert(int index, HitSampleInfo item)
             {
-                inner.Insert(index, item);
+                Inner.Insert(index, item);
                 owner.OnSamplesChanged();
             }
 
             public bool Remove(HitSampleInfo item)
             {
-                if (!inner.Remove(item))
+                if (!Inner.Remove(item))
                     return false;
 
                 owner.OnSamplesChanged();
@@ -716,7 +831,7 @@ namespace osu.Game.Rulesets.Objects
 
             public void RemoveAt(int index)
             {
-                inner.RemoveAt(index);
+                Inner.RemoveAt(index);
                 owner.OnSamplesChanged();
             }
         }

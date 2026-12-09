@@ -114,6 +114,14 @@ namespace osu.Game.Audio
             => new HitSampleInfo(newName.GetOr(Name), newBank.GetOr(Bank), newSuffix.GetOr(Suffix), newVolume.GetOr(Volume),
                 newEditorAutoBank.GetOr(EditorAutoBank), newUseBeatmapSamples.GetOr(UseBeatmapSamples));
 
+        [JsonIgnore]
+        private HitSampleInfo? cachedSliderTick;
+
+        /// <summary>
+        /// Returns a cached variant of this sample with <see cref="Name"/> set to <c>"slidertick"</c>.
+        /// </summary>
+        public HitSampleInfo WithSliderTick() => cachedSliderTick ??= With("slidertick");
+
         public virtual bool Equals(HitSampleInfo? other)
             => other != null && Name == other.Name && Bank == other.Bank && Suffix == other.Suffix && UseBeatmapSamples == other.UseBeatmapSamples;
 

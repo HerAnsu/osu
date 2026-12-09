@@ -53,14 +53,55 @@ namespace osu.Game.Rulesets.Osu.Objects
         public double TimePreempt { get; set; } = 600;
         public double TimeFadeIn = 400;
 
-        private HitObjectProperty<Vector2> position;
+        private sealed class OsuHitObjectBindables
+        {
+            public Bindable<Vector2>? Position;
+            public Bindable<int>? StackHeight;
+            public Bindable<float>? Scale;
+            public Bindable<int>? ComboOffset;
+            public Bindable<int>? IndexInCurrentCombo;
+            public Bindable<int>? ComboIndex;
+            public Bindable<int>? ComboIndexWithOffsets;
+            public Bindable<bool>? LastInCombo;
+        }
 
-        public Bindable<Vector2> PositionBindable => position.Bindable;
+        private OsuHitObjectBindables? bindables;
+
+        public override HitObject CloneWithoutEvents()
+        {
+            var clone = (OsuHitObject)base.CloneWithoutEvents();
+            clone.bindables = null;
+            return clone;
+        }
+
+        private Vector2 position;
+
+        public Bindable<Vector2> PositionBindable
+        {
+            get
+            {
+                var store = bindables ??= new OsuHitObjectBindables();
+                if (store.Position == null)
+                {
+                    var b = new Bindable<Vector2>() { Value = position };
+                    b.ValueChanged += e => position = e.NewValue;
+                    store.Position = b;
+                }
+
+                return store.Position;
+            }
+        }
 
         public virtual Vector2 Position
         {
-            get => position.Value;
-            set => position.Value = value;
+            get => bindables?.Position is { } b ? b.Value : position;
+            set
+            {
+                position = value;
+                var b = bindables?.Position;
+                if (b != null)
+                    b.Value = value;
+            }
         }
 
         public float X
@@ -81,35 +122,48 @@ namespace osu.Game.Rulesets.Osu.Objects
 
         public Vector2 StackedEndPosition => EndPosition + StackOffset;
 
-        private HitObjectProperty<int> stackHeight;
-
-        private bool stackHeightBindableSubscribed;
+        private int stackHeight;
 
         public Bindable<int> StackHeightBindable
         {
             get
             {
-                var bindable = stackHeight.Bindable;
-
-                if (!stackHeightBindableSubscribed)
+                var store = bindables ??= new OsuHitObjectBindables();
+                if (store.StackHeight == null)
                 {
-                    stackHeightBindableSubscribed = true;
-                    bindable.ValueChanged += onStackHeightBindableChanged;
+                    var b = new Bindable<int>() { Value = stackHeight };
+                    b.ValueChanged += onStackHeightBindableChanged;
+                    store.StackHeight = b;
                 }
 
-                return bindable;
+                return store.StackHeight;
             }
         }
 
-        private void onStackHeightBindableChanged(ValueChangedEvent<int> height) => updateNestedStackHeight(height.NewValue);
+        private void onStackHeightBindableChanged(ValueChangedEvent<int> height)
+        {
+            stackHeight = height.NewValue;
+            updateNestedStackHeight(height.NewValue);
+        }
 
         public int StackHeight
         {
-            get => stackHeight.Value;
+            get => bindables?.StackHeight is { } b ? b.Value : stackHeight;
             set
             {
-                stackHeight.Value = value;
-                updateNestedStackHeight(value);
+                stackHeight = value;
+                var b = bindables?.StackHeight;
+                if (b != null)
+                {
+                    if (b.Value == value)
+                        updateNestedStackHeight(value);
+                    else
+                        b.Value = value;
+                }
+                else
+                {
+                    updateNestedStackHeight(value);
+                }
             }
         }
 
@@ -130,59 +184,109 @@ namespace osu.Game.Rulesets.Osu.Objects
 
         public double Radius => OBJECT_RADIUS * Scale;
 
-        private HitObjectProperty<float> scale = new HitObjectProperty<float>(1);
+        private float scale = 1;
 
-        public Bindable<float> ScaleBindable => scale.Bindable;
+        public Bindable<float> ScaleBindable
+        {
+            get
+            {
+                var store = bindables ??= new OsuHitObjectBindables();
+                if (store.Scale == null)
+                {
+                    var b = new Bindable<float>(1) { Value = scale };
+                    b.ValueChanged += e => scale = e.NewValue;
+                    store.Scale = b;
+                }
+
+                return store.Scale;
+            }
+        }
 
         public float Scale
         {
-            get => scale.Value;
-            set => scale.Value = value;
+            get => bindables?.Scale is { } b ? b.Value : scale;
+            set
+            {
+                scale = value;
+                var b = bindables?.Scale;
+                if (b != null)
+                    b.Value = value;
+            }
         }
 
         public virtual bool NewCombo { get; set; }
 
-        private HitObjectProperty<int> comboOffset;
+        private int comboOffset;
 
-        public Bindable<int> ComboOffsetBindable => comboOffset.Bindable;
+        public Bindable<int> ComboOffsetBindable
+        {
+            get
+            {
+                var store = bindables ??= new OsuHitObjectBindables();
+                if (store.ComboOffset == null)
+                {
+                    var b = new Bindable<int>() { Value = comboOffset };
+                    b.ValueChanged += e => comboOffset = e.NewValue;
+                    store.ComboOffset = b;
+                }
+
+                return store.ComboOffset;
+            }
+        }
 
         public int ComboOffset
         {
-            get => comboOffset.Value;
-            set => comboOffset.Value = value;
+            get => bindables?.ComboOffset is { } b ? b.Value : comboOffset;
+            set
+            {
+                comboOffset = value;
+                var b = bindables?.ComboOffset;
+                if (b != null)
+                    b.Value = value;
+            }
         }
 
         protected override bool PropagateComboToNestedDirectly => true;
 
-        private HitObjectProperty<int> indexInCurrentCombo;
-        private bool indexInCurrentComboBindableSubscribed;
+        private int indexInCurrentCombo;
 
         public Bindable<int> IndexInCurrentComboBindable
         {
             get
             {
-                var bindable = indexInCurrentCombo.Bindable;
-
-                if (!indexInCurrentComboBindableSubscribed)
+                var store = bindables ??= new OsuHitObjectBindables();
+                if (store.IndexInCurrentCombo == null)
                 {
-                    indexInCurrentComboBindableSubscribed = true;
-                    bindable.ValueChanged += onIndexInCurrentComboChanged;
+                    var b = new Bindable<int>() { Value = indexInCurrentCombo };
+                    b.ValueChanged += onIndexInCurrentComboChanged;
+                    store.IndexInCurrentCombo = b;
                 }
 
-                return bindable;
+                return store.IndexInCurrentCombo;
             }
         }
 
-        private void onIndexInCurrentComboChanged(ValueChangedEvent<int> e) => propagateIndexInCurrentCombo(e.NewValue);
+        private void onIndexInCurrentComboChanged(ValueChangedEvent<int> e)
+        {
+            indexInCurrentCombo = e.NewValue;
+            propagateIndexInCurrentCombo(e.NewValue);
+        }
 
         public virtual int IndexInCurrentCombo
         {
-            get => indexInCurrentCombo.Value;
+            get => bindables?.IndexInCurrentCombo is { } b ? b.Value : indexInCurrentCombo;
             set
             {
-                indexInCurrentCombo.Value = value;
-                if (!indexInCurrentComboBindableSubscribed)
+                indexInCurrentCombo = value;
+                var b = bindables?.IndexInCurrentCombo;
+                if (b != null)
+                {
+                    b.Value = value;
+                }
+                else
+                {
                     propagateIndexInCurrentCombo(value);
+                }
             }
         }
 
@@ -199,35 +303,45 @@ namespace osu.Game.Rulesets.Osu.Objects
             }
         }
 
-        private HitObjectProperty<int> comboIndex;
-        private bool comboIndexBindableSubscribed;
+        private int comboIndex;
 
         public Bindable<int> ComboIndexBindable
         {
             get
             {
-                var bindable = comboIndex.Bindable;
-
-                if (!comboIndexBindableSubscribed)
+                var store = bindables ??= new OsuHitObjectBindables();
+                if (store.ComboIndex == null)
                 {
-                    comboIndexBindableSubscribed = true;
-                    bindable.ValueChanged += onComboIndexChanged;
+                    var b = new Bindable<int>() { Value = comboIndex };
+                    b.ValueChanged += onComboIndexChanged;
+                    store.ComboIndex = b;
                 }
 
-                return bindable;
+                return store.ComboIndex;
             }
         }
 
-        private void onComboIndexChanged(ValueChangedEvent<int> e) => propagateComboIndex(e.NewValue);
+        private void onComboIndexChanged(ValueChangedEvent<int> e)
+        {
+            comboIndex = e.NewValue;
+            propagateComboIndex(e.NewValue);
+        }
 
         public virtual int ComboIndex
         {
-            get => comboIndex.Value;
+            get => bindables?.ComboIndex is { } b ? b.Value : comboIndex;
             set
             {
-                comboIndex.Value = value;
-                if (!comboIndexBindableSubscribed)
+                comboIndex = value;
+                var b = bindables?.ComboIndex;
+                if (b != null)
+                {
+                    b.Value = value;
+                }
+                else
+                {
                     propagateComboIndex(value);
+                }
             }
         }
 
@@ -244,35 +358,45 @@ namespace osu.Game.Rulesets.Osu.Objects
             }
         }
 
-        private HitObjectProperty<int> comboIndexWithOffsets;
-        private bool comboIndexWithOffsetsBindableSubscribed;
+        private int comboIndexWithOffsets;
 
         public Bindable<int> ComboIndexWithOffsetsBindable
         {
             get
             {
-                var bindable = comboIndexWithOffsets.Bindable;
-
-                if (!comboIndexWithOffsetsBindableSubscribed)
+                var store = bindables ??= new OsuHitObjectBindables();
+                if (store.ComboIndexWithOffsets == null)
                 {
-                    comboIndexWithOffsetsBindableSubscribed = true;
-                    bindable.ValueChanged += onComboIndexWithOffsetsChanged;
+                    var b = new Bindable<int>() { Value = comboIndexWithOffsets };
+                    b.ValueChanged += onComboIndexWithOffsetsChanged;
+                    store.ComboIndexWithOffsets = b;
                 }
 
-                return bindable;
+                return store.ComboIndexWithOffsets;
             }
         }
 
-        private void onComboIndexWithOffsetsChanged(ValueChangedEvent<int> e) => propagateComboIndexWithOffsets(e.NewValue);
+        private void onComboIndexWithOffsetsChanged(ValueChangedEvent<int> e)
+        {
+            comboIndexWithOffsets = e.NewValue;
+            propagateComboIndexWithOffsets(e.NewValue);
+        }
 
         public int ComboIndexWithOffsets
         {
-            get => comboIndexWithOffsets.Value;
+            get => bindables?.ComboIndexWithOffsets is { } b ? b.Value : comboIndexWithOffsets;
             set
             {
-                comboIndexWithOffsets.Value = value;
-                if (!comboIndexWithOffsetsBindableSubscribed)
+                comboIndexWithOffsets = value;
+                var b = bindables?.ComboIndexWithOffsets;
+                if (b != null)
+                {
+                    b.Value = value;
+                }
+                else
+                {
                     propagateComboIndexWithOffsets(value);
+                }
             }
         }
 
@@ -289,14 +413,34 @@ namespace osu.Game.Rulesets.Osu.Objects
             }
         }
 
-        private HitObjectProperty<bool> lastInCombo;
+        private bool lastInCombo;
 
-        public Bindable<bool> LastInComboBindable => lastInCombo.Bindable;
+        public Bindable<bool> LastInComboBindable
+        {
+            get
+            {
+                var store = bindables ??= new OsuHitObjectBindables();
+                if (store.LastInCombo == null)
+                {
+                    var b = new Bindable<bool>() { Value = lastInCombo };
+                    b.ValueChanged += e => lastInCombo = e.NewValue;
+                    store.LastInCombo = b;
+                }
+
+                return store.LastInCombo;
+            }
+        }
 
         public bool LastInCombo
         {
-            get => lastInCombo.Value;
-            set => lastInCombo.Value = value;
+            get => bindables?.LastInCombo is { } b ? b.Value : lastInCombo;
+            set
+            {
+                lastInCombo = value;
+                var b = bindables?.LastInCombo;
+                if (b != null)
+                    b.Value = value;
+            }
         }
 
         [ThreadStatic]

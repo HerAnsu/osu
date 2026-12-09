@@ -255,7 +255,7 @@ namespace osu.Game.Rulesets.Osu.Objects
                 }
             }
             hitSample ??= sampleCount > 0 ? GetSample(0) : null;
-            HitSampleInfo tickSample = hitSample?.With("slidertick");
+            HitSampleInfo tickSample = hitSample?.WithSliderTick();
 
             var pos = Position;
             int stack = StackHeight;
@@ -393,7 +393,7 @@ namespace osu.Game.Rulesets.Osu.Objects
                 }
             }
             hitSample ??= sampleCount > 0 ? GetSample(0) : null;
-            HitSampleInfo tickSample = hitSample?.With("slidertick");
+            HitSampleInfo tickSample = hitSample?.WithSliderTick();
 
             for (int i = 0; i < count; i++)
             {

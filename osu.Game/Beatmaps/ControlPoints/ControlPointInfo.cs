@@ -27,25 +27,21 @@ namespace osu.Game.Beatmaps.ControlPoints
         [CanBeNull]
         public event Action ControlPointsChanged;
 
-        private Action<ControlPoint> groupItemAddedHandler;
-        private Action<ControlPoint> groupItemChangedHandler;
-        private Action<ControlPoint> groupItemRemovedHandler;
+        internal void NotifyGroupItemAdded(ControlPoint controlPoint) => GroupItemAdded(controlPoint);
+
+        internal void NotifyGroupItemChanged(ControlPoint controlPoint) => raiseControlPointsChanged(controlPoint);
+
+        internal void NotifyGroupItemRemoved(ControlPoint controlPoint) => GroupItemRemoved(controlPoint);
 
         private void attachGroupHandlers(ControlPointGroup group)
         {
-            group.ItemAdded += groupItemAddedHandler ??= GroupItemAdded;
-            group.ItemChanged += groupItemChangedHandler ??= raiseControlPointsChanged;
-            group.ItemRemoved += groupItemRemovedHandler ??= GroupItemRemoved;
+            group.OwnerInfo = this;
         }
 
         private void detachGroupHandlers(ControlPointGroup group)
         {
-            if (groupItemAddedHandler != null)
-                group.ItemAdded -= groupItemAddedHandler;
-            if (groupItemChangedHandler != null)
-                group.ItemChanged -= groupItemChangedHandler;
-            if (groupItemRemovedHandler != null)
-                group.ItemRemoved -= groupItemRemovedHandler;
+            if (ReferenceEquals(group.OwnerInfo, this))
+                group.OwnerInfo = null;
         }
 
         /// <summary>
@@ -99,9 +95,10 @@ namespace osu.Game.Beatmaps.ControlPoints
                 var list = new List<ControlPoint>();
                 for (int i = 0; i < groups.Count; i++)
                 {
-                    var cps = groups[i].ControlPointsList;
-                    for (int j = 0; j < cps.Count; j++)
-                        list.Add(cps[j]);
+                    var g = groups[i];
+                    int count = g.ControlPointCount;
+                    for (int j = 0; j < count; j++)
+                        list.Add(g.GetControlPointAt(j));
                 }
                 return list;
             }
@@ -271,6 +268,8 @@ namespace osu.Game.Beatmaps.ControlPoints
         public virtual void Clear()
         {
             Version++;
+            for (int i = 0; i < groups.Count; i++)
+                detachGroupHandlers(groups[i]);
             groups.Clear();
             timingPoints.Clear();
             effectPoints.Clear();
@@ -343,9 +342,8 @@ namespace osu.Game.Beatmaps.ControlPoints
             if (group == null)
                 return;
 
-            var points = group.ControlPointsList;
-            for (int i = points.Count - 1; i >= 0; i--)
-                group.Remove(points[i]);
+            for (int i = group.ControlPointCount - 1; i >= 0; i--)
+                group.Remove(group.GetControlPointAt(i));
 
             detachGroupHandlers(group);
 
@@ -943,10 +941,10 @@ namespace osu.Game.Beatmaps.ControlPoints
             {
                 var group = groups[i];
                 var newGroup = controlPointInfo.CreateAndAddGroup(group.Time);
-                var points = group.ControlPointsList;
+                int count = group.ControlPointCount;
 
-                for (int j = 0; j < points.Count; j++)
-                    newGroup.AddFast(points[j].DeepClone());
+                for (int j = 0; j < count; j++)
+                    newGroup.AddFast(group.GetControlPointAt(j).DeepClone());
             }
 
             return controlPointInfo;

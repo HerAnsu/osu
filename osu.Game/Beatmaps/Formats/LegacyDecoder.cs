@@ -36,26 +36,89 @@ namespace osu.Game.Beatmaps.Formats
             FormatVersion = version;
         }
 
+        /// <summary>
+        /// Whether this decoder overrides <see cref="ParseLine(T, Section, ReadOnlySpan{char}, bool)"/> to avoid per-line string allocations.
+        /// </summary>
+        protected virtual bool UsesSpanLineParsing => false;
+
         protected override void ParseStreamInto(LineBufferedReader stream, bool isPrimaryStream, T output)
         {
             Section section = Section.General;
 
-            string? line;
             int lineNumber = 0;
 
-            while ((line = stream.ReadLine()) != null)
+            if (UsesSpanLineParsing)
+            {
+                using var lineReader = stream.CreateSpanLineReader();
+
+                while (lineReader.TryReadLine(out ReadOnlySpan<char> line))
+                {
+                    lineNumber++;
+
+                    if (ShouldSkipLineSpan(line))
+                        continue;
+
+                    if (ShouldSkipSection(section))
+                    {
+                        if (line.Length > 0 && line[0] != '[' && !char.IsWhiteSpace(line[0]))
+                            continue;
+
+                        ReadOnlySpan<char> trimmedStart = line.TrimStart();
+                        if (!trimmedStart.StartsWith('['))
+                            continue;
+                    }
+
+                    if (section != Section.Metadata)
+                    {
+                        // comments should not be stripped from metadata lines, as the song metadata may contain "//" as valid data.
+                        line = StripComments(line);
+                    }
+
+                    if (line.Length > 0 && char.IsWhiteSpace(line[^1]))
+                        line = line.TrimEnd();
+
+                    if (line.Length >= 2 && line[0] == '[' && line[^1] == ']')
+                    {
+                        var sectionSpan = line.Slice(1, line.Length - 2);
+                        if (!parseSection(sectionSpan, out section))
+                            Logger.Log($"Unknown section \"{line.ToString()}\" in \"{output}\"");
+
+                        OnBeginNewSection(section);
+                        continue;
+                    }
+
+                    if (ShouldSkipSection(section))
+                        continue;
+
+                    try
+                    {
+                        ParseLine(output, section, line, isPrimaryStream);
+                    }
+                    catch (Exception e)
+                    {
+                        const int line_length_limit = 50;
+                        Logger.Log($"Failed to process line {lineNumber} \"{(line.Length <= line_length_limit ? line.ToString() : string.Concat(line.Slice(0, line_length_limit), "…"))}\" into \"{output}\": {e.Message}");
+                    }
+                }
+
+                return;
+            }
+
+            string? strLine;
+
+            while ((strLine = stream.ReadLine()) != null)
             {
                 lineNumber++;
 
-                if (ShouldSkipLine(line))
+                if (ShouldSkipLine(strLine))
                     continue;
 
                 if (ShouldSkipSection(section))
                 {
-                    if (line.Length > 0 && line[0] != '[' && !char.IsWhiteSpace(line[0]))
+                    if (strLine.Length > 0 && strLine[0] != '[' && !char.IsWhiteSpace(strLine[0]))
                         continue;
 
-                    ReadOnlySpan<char> trimmedStart = line.AsSpan().TrimStart();
+                    ReadOnlySpan<char> trimmedStart = strLine.AsSpan().TrimStart();
                     if (!trimmedStart.StartsWith('['))
                         continue;
                 }
@@ -63,17 +126,17 @@ namespace osu.Game.Beatmaps.Formats
                 if (section != Section.Metadata)
                 {
                     // comments should not be stripped from metadata lines, as the song metadata may contain "//" as valid data.
-                    line = StripComments(line);
+                    strLine = StripComments(strLine);
                 }
 
-                if (line.Length > 0 && char.IsWhiteSpace(line[^1]))
-                    line = line.TrimEnd();
+                if (strLine.Length > 0 && char.IsWhiteSpace(strLine[^1]))
+                    strLine = strLine.TrimEnd();
 
-                if (line.Length >= 2 && line[0] == '[' && line[^1] == ']')
+                if (strLine.Length >= 2 && strLine[0] == '[' && strLine[^1] == ']')
                 {
-                    var sectionSpan = line.AsSpan(1, line.Length - 2);
+                    var sectionSpan = strLine.AsSpan(1, strLine.Length - 2);
                     if (!parseSection(sectionSpan, out section))
-                        Logger.Log($"Unknown section \"{line}\" in \"{output}\"");
+                        Logger.Log($"Unknown section \"{strLine}\" in \"{output}\"");
 
                     OnBeginNewSection(section);
                     continue;
@@ -84,12 +147,12 @@ namespace osu.Game.Beatmaps.Formats
 
                 try
                 {
-                    ParseLine(output, section, line, isPrimaryStream);
+                    ParseLine(output, section, strLine, isPrimaryStream);
                 }
                 catch (Exception e)
                 {
                     const int line_length_limit = 50;
-                    Logger.Log($"Failed to process line {lineNumber} \"{(line.Length <= line_length_limit ? line : string.Concat(line.AsSpan(0, line_length_limit), "…"))}\" into \"{output}\": {e.Message}");
+                    Logger.Log($"Failed to process line {lineNumber} \"{(strLine.Length <= line_length_limit ? strLine : string.Concat(strLine.AsSpan(0, line_length_limit), "…"))}\" into \"{output}\": {e.Message}");
                 }
             }
         }
@@ -101,7 +164,9 @@ namespace osu.Game.Beatmaps.Formats
         /// <returns><c>true</c> if lines in this section should be skipped; otherwise, <c>false</c>.</returns>
         protected virtual bool ShouldSkipSection(Section section) => false;
 
-        protected virtual bool ShouldSkipLine(string line)
+        protected virtual bool ShouldSkipLine(string line) => ShouldSkipLineSpan(line.AsSpan());
+
+        protected static bool ShouldSkipLineSpan(ReadOnlySpan<char> line)
         {
             if (line.Length == 0)
                 return true;
@@ -112,7 +177,7 @@ namespace osu.Game.Beatmaps.Formats
 
             if (char.IsWhiteSpace(first))
             {
-                ReadOnlySpan<char> span = line.AsSpan().TrimStart();
+                ReadOnlySpan<char> span = line.TrimStart();
                 return span.IsEmpty || span.StartsWith("//");
             }
 
@@ -127,7 +192,7 @@ namespace osu.Game.Beatmaps.Formats
         {
         }
 
-        protected virtual void ParseLine(T output, Section section, string line, bool isPrimaryStream)
+        protected virtual void ParseLine(T output, Section section, ReadOnlySpan<char> line, bool isPrimaryStream)
         {
             switch (section)
             {
@@ -135,6 +200,25 @@ namespace osu.Game.Beatmaps.Formats
                     HandleColours(output, line, false);
                     return;
             }
+        }
+
+        protected virtual void ParseLine(T output, Section section, string line, bool isPrimaryStream)
+        {
+            switch (section)
+            {
+                case Section.Colours:
+                    HandleColours(output, line.AsSpan(), false);
+                    return;
+            }
+        }
+
+        protected static ReadOnlySpan<char> StripComments(ReadOnlySpan<char> line)
+        {
+            int index = line.IndexOf("//", StringComparison.Ordinal);
+            if (index > 0)
+                return line[..index];
+
+            return line;
         }
 
         protected string StripComments(string line)
@@ -146,13 +230,13 @@ namespace osu.Game.Beatmaps.Formats
             return line;
         }
 
-        private Color4 convertSettingStringToColor4(ReadOnlySpan<char> valSpan, bool allowAlpha, string originalValue)
+        private Color4 convertSettingStringToColor4(ReadOnlySpan<char> valSpan, bool allowAlpha, ReadOnlySpan<char> originalValue)
         {
             Span<Range> split = stackalloc Range[5];
             int count = valSpan.Split(split, ',');
 
             if (count != 3 && count != 4)
-                throw new InvalidOperationException($@"Color specified in incorrect format (should be R,G,B or R,G,B,A): {originalValue}");
+                throw new InvalidOperationException($@"Color specified in incorrect format (should be R,G,B or R,G,B,A): {originalValue.ToString()}");
 
             Color4 colour;
 
@@ -191,9 +275,11 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        protected void HandleColours<TModel>(TModel output, string line, bool allowAlpha)
+        protected void HandleColours<TModel>(TModel output, string line, bool allowAlpha) => HandleColours(output, line.AsSpan(), allowAlpha);
+
+        protected void HandleColours<TModel>(TModel output, ReadOnlySpan<char> line, bool allowAlpha)
         {
-            var (key, val) = SplitKeyVal(line.AsSpan());
+            var (key, val) = SplitKeyVal(line);
 
             Color4 colour = convertSettingStringToColor4(val, allowAlpha, line);
 
@@ -331,9 +417,11 @@ namespace osu.Game.Beatmaps.Formats
             public int CustomSampleBank;
 
             private HitSampleInfo? cachedAppliedNormal;
+            private HitSampleInfo? cachedAppliedLayeredNormal;
             private HitSampleInfo? cachedAppliedFinish;
             private HitSampleInfo? cachedAppliedWhistle;
             private HitSampleInfo? cachedAppliedClap;
+            private Dictionary<ConvertHitObjectParser.LegacyHitSampleInfo, HitSampleInfo>? cachedAppliedCustom;
 
             public override HitSampleInfo ApplyTo(HitSampleInfo hitSampleInfo)
             {
@@ -341,6 +429,9 @@ namespace osu.Game.Beatmaps.Formats
                 {
                     if (ReferenceEquals(legacy, ConvertHitObjectParser.default_normal_sample))
                         return cachedAppliedNormal ??= applyToInternal(legacy);
+
+                    if (ReferenceEquals(legacy, ConvertHitObjectParser.default_layered_normal_sample))
+                        return cachedAppliedLayeredNormal ??= applyToInternal(legacy);
 
                     if (ReferenceEquals(legacy, ConvertHitObjectParser.default_finish_sample))
                         return cachedAppliedFinish ??= applyToInternal(legacy);
@@ -351,7 +442,14 @@ namespace osu.Game.Beatmaps.Formats
                     if (ReferenceEquals(legacy, ConvertHitObjectParser.default_clap_sample))
                         return cachedAppliedClap ??= applyToInternal(legacy);
 
-                    return applyToInternal(legacy);
+                    cachedAppliedCustom ??= new Dictionary<ConvertHitObjectParser.LegacyHitSampleInfo, HitSampleInfo>(4, ReferenceEqualityComparer.Instance);
+                    if (!cachedAppliedCustom.TryGetValue(legacy, out var applied))
+                    {
+                        applied = applyToInternal(legacy);
+                        cachedAppliedCustom[legacy] = applied;
+                    }
+
+                    return applied;
                 }
 
                 return base.ApplyTo(hitSampleInfo);
@@ -373,6 +471,18 @@ namespace osu.Game.Beatmaps.Formats
                 );
             }
 
+            public override ControlPoint DeepClone()
+            {
+                var copy = new LegacySampleControlPoint
+                {
+                    SampleBank = SampleBank,
+                    SampleVolume = SampleVolume,
+                    CustomSampleBank = CustomSampleBank,
+                };
+                copy.SetTimeDirect(Time);
+                return copy;
+            }
+
             public override bool IsRedundant(ControlPoint? existing)
                 => base.IsRedundant(existing)
                    && existing is LegacySampleControlPoint existingSample
@@ -383,10 +493,22 @@ namespace osu.Game.Beatmaps.Formats
                 base.CopyFrom(other);
 
                 CustomSampleBank = ((LegacySampleControlPoint)other).CustomSampleBank;
+                ResetAppliedCache();
+            }
+
+            internal void ClearCustomAppliedCache()
+            {
+                cachedAppliedCustom = null;
+            }
+
+            internal void ResetAppliedCache()
+            {
                 cachedAppliedNormal = null;
+                cachedAppliedLayeredNormal = null;
                 cachedAppliedFinish = null;
                 cachedAppliedWhistle = null;
                 cachedAppliedClap = null;
+                cachedAppliedCustom?.Clear();
             }
 
             public override bool Equals(ControlPoint? other)
