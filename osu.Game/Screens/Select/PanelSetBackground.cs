@@ -42,6 +42,14 @@ namespace osu.Game.Screens.Select
         private static double last_apply_frame_time = double.NaN;
         private static int applies_this_frame;
 
+        /// <summary>
+        /// Caps concurrent background decode/GPU-upload dispatches per frame so returning to Song Select
+        /// or settling a scroll does not saturate the renderer's texture upload queue.
+        /// </summary>
+        private const int max_dispatches_per_frame = 4;
+        private static double last_dispatch_frame_time = double.NaN;
+        private static int dispatches_this_frame;
+
         [Resolved]
         private BeatmapCarousel? beatmapCarousel { get; set; }
 
@@ -251,7 +259,7 @@ namespace osu.Game.Screens.Select
             {
                 if (token.IsCancellationRequested || target != working || sprite == null)
                 {
-                    texture.Dispose();
+                    RetainingLargeTextureStore.DisposeIfRefCounted(texture);
                     return;
                 }
 
@@ -291,9 +299,25 @@ namespace osu.Game.Screens.Select
 
             bool onScreen = isSpriteOnScreen();
 
-            // Prioritise visible panels over off-screen preloads so visible covers always appear first.
-            if (!onScreen && Volatile.Read(ref active_visible_loads) > 0)
+            // Prioritise visible panels over off-screen preloads so visible covers always appear first,
+            // and keep at least one decode slot reserved for visible panels.
+            if (!onScreen && (Volatile.Read(ref active_visible_loads) > 0 || load_semaphore.CurrentCount <= 1))
                 return;
+
+            if (!DebugUtils.IsNUnitRunning)
+            {
+                double frameTime = Time.Current;
+                if (frameTime != last_dispatch_frame_time)
+                {
+                    last_dispatch_frame_time = frameTime;
+                    dispatches_this_frame = 0;
+                }
+
+                if (dispatches_this_frame >= max_dispatches_per_frame || (!onScreen && dispatches_this_frame > 0))
+                    return;
+
+                dispatches_this_frame++;
+            }
 
             var cts = loadCancellation = new CancellationTokenSource();
             var token = cts.Token;

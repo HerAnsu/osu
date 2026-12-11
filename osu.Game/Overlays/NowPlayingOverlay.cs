@@ -19,6 +19,7 @@ using osu.Game.Beatmaps;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Sprites;
+using osu.Game.Graphics.Textures;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Localisation;
 using osu.Game.Overlays.Music;
@@ -288,7 +289,9 @@ namespace osu.Game.Overlays
 
         protected override void PopIn()
         {
-            if (currentBeatmap != null && currentBeatmap != backgroundBeatmap)
+            if (hasPendingBeatmapSwitch)
+                applyPendingBeatmapSwitch();
+            else if (currentBeatmap != null && currentBeatmap != backgroundBeatmap)
                 loadBackground(currentBeatmap);
 
             this.FadeIn(transition_length, Easing.OutQuint);
@@ -335,11 +338,8 @@ namespace osu.Game.Overlays
         {
             base.Update();
 
-            if (pendingBeatmapSwitch != null)
-            {
-                pendingBeatmapSwitch();
-                pendingBeatmapSwitch = null;
-            }
+            if (hasPendingBeatmapSwitch)
+                applyPendingBeatmapSwitch();
 
             var track = musicController.CurrentTrack;
 
@@ -386,12 +386,28 @@ namespace osu.Game.Overlays
             }
         }
 
-        private Action? pendingBeatmapSwitch;
+        private bool hasPendingBeatmapSwitch;
+        private TrackChangeDirection pendingBeatmapDirection;
 
         private CancellationTokenSource? backgroundLoadCancellation;
 
         private WorkingBeatmap? currentBeatmap;
         private WorkingBeatmap? backgroundBeatmap;
+
+        private void applyPendingBeatmapSwitch()
+        {
+            hasPendingBeatmapSwitch = false;
+
+            if (currentBeatmap == null)
+                return;
+
+            BeatmapMetadata metadata = currentBeatmap.Metadata;
+            title.SetText(new RomanisableString(metadata.TitleUnicode, metadata.Title));
+            artist.SetText(new RomanisableString(metadata.ArtistUnicode, metadata.Artist));
+
+            if (State.Value == Visibility.Visible)
+                loadBackground(currentBeatmap, pendingBeatmapDirection);
+        }
 
         private void loadBackground(WorkingBeatmap beatmap, TrackChangeDirection direction = TrackChangeDirection.None)
         {
@@ -399,6 +415,8 @@ namespace osu.Game.Overlays
                 return;
 
             backgroundLoadCancellation?.Cancel();
+            backgroundLoadCancellation?.Dispose();
+            backgroundLoadCancellation = new CancellationTokenSource();
 
             LoadComponentAsync(new Background(beatmap) { Depth = float.MaxValue }, newBackground =>
             {
@@ -428,36 +446,14 @@ namespace osu.Game.Overlays
                 backgroundBeatmap = beatmap;
 
                 playerContainer.Add(newBackground);
-            }, (backgroundLoadCancellation = new CancellationTokenSource()).Token);
+            }, backgroundLoadCancellation.Token);
         }
 
         private void trackChanged(WorkingBeatmap beatmap, TrackChangeDirection direction = TrackChangeDirection.None)
         {
             currentBeatmap = beatmap;
-
-            // avoid using scheduler as our scheduler may not be run for a long time, holding references to beatmaps.
-            pendingBeatmapSwitch = delegate
-            {
-                BeatmapMetadata metadata = beatmap.Metadata;
-
-                title.CreateContent = () => new OsuSpriteText
-                {
-                    Text = new RomanisableString(metadata.TitleUnicode, metadata.Title),
-                    Font = title_font,
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                };
-                artist.CreateContent = () => new OsuSpriteText
-                {
-                    Text = new RomanisableString(metadata.ArtistUnicode, metadata.Artist),
-                    Font = artist_font,
-                    Anchor = Anchor.Centre,
-                    Origin = Anchor.Centre,
-                };
-
-                if (State.Value == Visibility.Visible)
-                    loadBackground(beatmap, direction);
-            };
+            pendingBeatmapDirection = direction;
+            hasPendingBeatmapSwitch = true;
         }
 
         private void updateEnabledStates()
@@ -476,6 +472,10 @@ namespace osu.Game.Overlays
 
         protected override void Dispose(bool isDisposing)
         {
+            backgroundLoadCancellation?.Cancel();
+            backgroundLoadCancellation?.Dispose();
+            backgroundLoadCancellation = null;
+
             base.Dispose(isDisposing);
 
             if (musicController.IsNotNull())
@@ -544,6 +544,15 @@ namespace osu.Game.Overlays
             private void load(LargeTextureStore textures)
             {
                 sprite.Texture = beatmap.GetBackground() ?? textures.Get(@"Backgrounds/bg2");
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                var oldTexture = sprite.Texture;
+                sprite.Texture = null;
+                RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
+
+                base.Dispose(isDisposing);
             }
         }
 

@@ -64,12 +64,23 @@ namespace osu.Game.Beatmaps.Formats
             return sb;
         }
 
+        protected override void ParseBytesInto(ReadOnlySpan<byte> utf8Bytes, bool isPrimaryStream, Storyboard storyboard)
+        {
+            prepareParseInto(storyboard);
+            base.ParseBytesInto(utf8Bytes, isPrimaryStream, storyboard);
+        }
+
         protected override void ParseStreamInto(LineBufferedReader stream, bool isPrimaryStream, Storyboard storyboard)
+        {
+            prepareParseInto(storyboard);
+            base.ParseStreamInto(stream, isPrimaryStream, storyboard);
+        }
+
+        private void prepareParseInto(Storyboard storyboard)
         {
             this.storyboard = storyboard;
             lastLayerName = null;
             lastLayer = null;
-            base.ParseStreamInto(stream, isPrimaryStream, storyboard);
         }
 
         private StoryboardLayer getLayerCached(string layerName)

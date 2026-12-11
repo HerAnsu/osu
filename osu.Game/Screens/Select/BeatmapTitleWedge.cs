@@ -143,6 +143,11 @@ namespace osu.Game.Screens.Select
                                 Child = titleLabel = new MarqueeContainer
                                 {
                                     OverflowSpacing = 50,
+                                    CreateContent = () => new OsuSpriteText
+                                    {
+                                        Shadow = true,
+                                        Font = OsuFont.Style.Title,
+                                    },
                                 }
                             }
                         }),
@@ -160,6 +165,11 @@ namespace osu.Game.Screens.Select
                                 Child = artistLabel = new MarqueeContainer
                                 {
                                     OverflowSpacing = 50,
+                                    CreateContent = () => new OsuSpriteText
+                                    {
+                                        Shadow = true,
+                                        Font = OsuFont.Style.Heading2,
+                                    },
                                 }
                             }
                         }),
@@ -267,26 +277,14 @@ namespace osu.Game.Screens.Select
             string titleString = metadata.Title;
             if (DisplayedTitle != titleString)
             {
-                var titleText = romanised.Title;
-                titleLabel.CreateContent = () => new OsuSpriteText
-                {
-                    Text = titleText,
-                    Shadow = true,
-                    Font = OsuFont.Style.Title,
-                };
+                titleLabel.SetText(romanised.Title);
                 DisplayedTitle = titleString;
             }
 
             string artistString = metadata.Artist;
             if (DisplayedArtist != artistString)
             {
-                var artistText = romanised.Artist;
-                artistLabel.CreateContent = () => new OsuSpriteText
-                {
-                    Text = artistText,
-                    Shadow = true,
-                    Font = OsuFont.Style.Heading2,
-                };
+                artistLabel.SetText(romanised.Artist);
                 DisplayedArtist = artistString;
             }
 
@@ -392,6 +390,10 @@ namespace osu.Game.Screens.Select
 
                 playCount.Value = onlineBeatmap == null ? StatisticPlayCount.Data.Empty : new StatisticPlayCount.Data(onlineBeatmap.PlayCount, onlineBeatmap.UserPlayCount);
                 favouriteButton.SetBeatmapSet(onlineLookupResult.Value.Result);
+
+                // Local/unsubmitted beatmaps with no online result have no status updates to reconcile with Realm.
+                if (onlineLookupResult.Value.Result == null)
+                    return;
 
                 onlineDisplayCancellationSource = new CancellationTokenSource();
                 var token = onlineDisplayCancellationSource.Token;

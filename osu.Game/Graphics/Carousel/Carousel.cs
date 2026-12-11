@@ -480,16 +480,16 @@ namespace osu.Game.Graphics.Carousel
         {
             long startTimestamp = Stopwatch.GetTimestamp();
             var cts = new CancellationTokenSource();
+            var cancellationToken = cts.Token;
             int opId = cts.GetHashCode();
 
             var previousCancellationSource = Interlocked.Exchange(ref cancellationSource, cts);
             await previousCancellationSource.CancelAsync().ConfigureAwait(true);
-            previousCancellationSource.Dispose();
 
             if (DebounceDelay > 0)
             {
                 log($"Filter operation queued, waiting for {DebounceDelay} ms debounce");
-                await Task.Delay(DebounceDelay, cts.Token).ConfigureAwait(true);
+                await Task.Delay(DebounceDelay, cancellationToken).ConfigureAwait(true);
             }
 
             // Copy must be performed on update thread for now (see ConfigureAwait above).
@@ -544,11 +544,15 @@ namespace osu.Game.Graphics.Carousel
                     {
                         foreach (var filter in Filters)
                         {
+                            cancellationToken.ThrowIfCancellationRequested();
+
                             log($"Performing {filter.GetType().ReadableName()}");
                             items = filter is ISynchronousCarouselFilter syncFilter
-                                ? syncFilter.RunSync(items, cts.Token)
-                                : await filter.Run(items, cts.Token).ConfigureAwait(false);
+                                ? syncFilter.RunSync(items, cancellationToken)
+                                : await filter.Run(items, cancellationToken).ConfigureAwait(false);
                         }
+
+                        cancellationToken.ThrowIfCancellationRequested();
 
                         log("Updating Y positions");
                         updateYPositions(items, visibleHalfHeight);
@@ -557,7 +561,7 @@ namespace osu.Game.Graphics.Carousel
                     {
                         log("Cancelled due to newer request arriving");
                     }
-                }, cts.Token).ConfigureAwait(false);
+                }, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -565,7 +569,7 @@ namespace osu.Game.Graphics.Carousel
                     Volatile.Write(ref filterInputBufferInUse[acquiredBufferIndex], 0);
             }
 
-            if (cts.Token.IsCancellationRequested)
+            if (cancellationToken.IsCancellationRequested)
                 return Array.Empty<CarouselItem>();
 
             Schedule(() =>

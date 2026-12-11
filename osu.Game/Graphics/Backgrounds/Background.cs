@@ -11,6 +11,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
 using osu.Framework.Graphics.Textures;
 using osu.Framework.Graphics.Transforms;
+using osu.Game.Graphics.Textures;
 using osuTK;
 
 namespace osu.Game.Graphics.Backgrounds
@@ -45,6 +46,18 @@ namespace osu.Game.Graphics.Backgrounds
         {
             if (!string.IsNullOrEmpty(textureName))
                 Sprite.Texture = textures.Get(textureName);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            if (Sprite != null)
+            {
+                var oldTexture = Sprite.Texture;
+                Sprite.Texture = null;
+                RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
+            }
+
+            base.Dispose(isDisposing);
         }
 
         public Vector2 BlurSigma => Vector2.Divide(bufferedContainer?.BlurSigma ?? Vector2.Zero, blurScale);

@@ -2,11 +2,14 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using osu.Framework.Allocation;
 using osu.Framework.Caching;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Sprites;
 using osu.Framework.Layout;
+using osu.Framework.Localisation;
 using osuTK;
 
 namespace osu.Game.Overlays
@@ -44,12 +47,38 @@ namespace osu.Game.Overlays
             set
             {
                 createContent = value;
+                hasPendingText = false;
                 if (IsLoaded)
                     updateContent();
             }
         }
 
         private Func<Drawable>? createContent;
+        private LocalisableString pendingText;
+        private bool hasPendingText;
+
+        /// <summary>
+        /// Updates the displayed text on existing <see cref="SpriteText"/> instances in-place,
+        /// avoiding clearing, reallocating, and synchronously loading child drawables on the update thread.
+        /// </summary>
+        public void SetText(LocalisableString text)
+        {
+            if (mainContent is SpriteText mainSprite && fillerContent is SpriteText fillerSprite)
+            {
+                hasPendingText = false;
+
+                if (EqualityComparer<LocalisableString>.Default.Equals(mainSprite.Text, text))
+                    return;
+
+                mainSprite.Text = text;
+                fillerSprite.Text = text;
+                scrollCached.Invalidate();
+                return;
+            }
+
+            pendingText = text;
+            hasPendingText = true;
+        }
 
         public new MarginPadding Padding
         {
@@ -106,6 +135,14 @@ namespace osu.Game.Overlays
 
             flow.Add(mainContent = createContent());
             flow.Add(fillerContent = createContent().With(d => d.Alpha = 0));
+
+            if (hasPendingText && mainContent is SpriteText mainSprite && fillerContent is SpriteText fillerSprite)
+            {
+                mainSprite.Text = pendingText;
+                fillerSprite.Text = pendingText;
+                hasPendingText = false;
+            }
+
             scrollCached.Invalidate();
         }
 
