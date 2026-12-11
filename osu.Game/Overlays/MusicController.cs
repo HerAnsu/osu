@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using Realms;
 using osu.Framework.Allocation;
 using osu.Framework.Audio;
 using osu.Framework.Audio.Track;
@@ -403,47 +404,79 @@ namespace osu.Game.Overlays
             BeatmapSetInfo? chosen = null;
             BeatmapSetInfo? fallbackNonCurrent = null;
 
-            foreach (var set in queryPlayableBeatmapSets(allowProtectedTracks))
-            {
-                if (!isSeasonallyAllowed(set))
-                    continue;
+            var query = queryPlayableBeatmapSets(allowProtectedTracks);
+            var collection = query.AsRealmCollection();
+            int rawCount = collection.Count;
 
-                totalCount++;
-                firstPlayable ??= set;
-
-                if (currentSetId.HasValue && set.ID == currentSetId.Value)
-                    continue;
-
-                if (isPermutation)
-                {
-                    if (RNG.Next(++fallbackNonCurrentCount) == 0)
-                        fallbackNonCurrent = set;
-
-                    if (!randomHistoryIds.Contains(set.ID) && RNG.Next(++eligibleCount) == 0)
-                        chosen = set;
-                }
-                else
-                {
-                    if (RNG.Next(++eligibleCount) == 0)
-                        chosen = set;
-                }
-            }
-
-            if (totalCount == 0)
+            if (rawCount == 0)
                 return null;
 
-            if (totalCount == 1)
-                return new RealmLive<BeatmapSetInfo>(firstPlayable!, realm);
-
-            if (isPermutation && chosen == null)
+            // Fast-path O(1) random index probes on the backing Realm results to avoid scanning and wrapping the whole library.
+            if (rawCount > 2)
             {
-                randomHistory.Clear();
-                randomHistoryIds.Clear();
-                chosen = fallbackNonCurrent;
+                const int max_probes = 16;
+
+                for (int probe = 0; probe < max_probes; probe++)
+                {
+                    var candidate = collection[RNG.Next(rawCount)];
+                    if (!isSeasonallyAllowed(candidate))
+                        continue;
+
+                    if (currentSetId.HasValue && candidate.ID == currentSetId.Value)
+                        continue;
+
+                    if (isPermutation && randomHistoryIds.Contains(candidate.ID))
+                        continue;
+
+                    chosen = candidate;
+                    break;
+                }
             }
 
             if (chosen == null)
-                return null;
+            {
+                foreach (var set in query)
+                {
+                    if (!isSeasonallyAllowed(set))
+                        continue;
+
+                    totalCount++;
+                    firstPlayable ??= set;
+
+                    if (currentSetId.HasValue && set.ID == currentSetId.Value)
+                        continue;
+
+                    if (isPermutation)
+                    {
+                        if (RNG.Next(++fallbackNonCurrentCount) == 0)
+                            fallbackNonCurrent = set;
+
+                        if (!randomHistoryIds.Contains(set.ID) && RNG.Next(++eligibleCount) == 0)
+                            chosen = set;
+                    }
+                    else
+                    {
+                        if (RNG.Next(++eligibleCount) == 0)
+                            chosen = set;
+                    }
+                }
+
+                if (totalCount == 0)
+                    return null;
+
+                if (totalCount == 1)
+                    return new RealmLive<BeatmapSetInfo>(firstPlayable!, realm);
+
+                if (isPermutation && chosen == null)
+                {
+                    randomHistory.Clear();
+                    randomHistoryIds.Clear();
+                    chosen = fallbackNonCurrent;
+                }
+
+                if (chosen == null)
+                    return null;
+            }
 
             var result = new RealmLive<BeatmapSetInfo>(chosen, realm);
 
@@ -490,9 +523,15 @@ namespace osu.Game.Overlays
                 if (!foundCurrent)
                 {
                     if (currentSetId.HasValue && set.ID == currentSetId.Value)
+                    {
                         foundCurrent = true;
+                        if (previousPlayable != null)
+                            break;
+                    }
                     else
+                    {
                         previousPlayable = set;
+                    }
                 }
 
                 lastPlayable = set;
