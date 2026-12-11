@@ -869,7 +869,9 @@ namespace osu.Game.Database
             for (int i = 0; i < filenames.Count; i++)
             {
                 string file = filenames[i];
-                string shortened = file.Substring(prefix.Length).ToStandardisedPath();
+                string shortened = prefix.Length == 0
+                    ? ModelExtensions.StandardisePath(file)
+                    : ModelExtensions.StandardisePath(file.AsSpan(prefix.Length));
 
                 if (!seenFilenames.Add(shortened))
                     throw new InvalidOperationException($@"Multiple files with the name ""{shortened}"" (ignoring case) are present. Only one of them can be kept.");

@@ -51,10 +51,12 @@ namespace osu.Game.Skinning
             new Color4(242, 24, 57, 255),
         };
 
+        private List<Color4>? defaultComboColours;
+
         /// <summary>
         /// The default colours which are provided by the base skin.
         /// </summary>
-        public List<Color4> DefaultComboColours { get; } = new List<Color4>(DEFAULT_COMBO_COLOURS);
+        public List<Color4> DefaultComboColours => defaultComboColours ??= new List<Color4>(DEFAULT_COMBO_COLOURS);
 
         /// <summary>
         /// User override combo colours.
@@ -69,7 +71,7 @@ namespace osu.Game.Skinning
                     return CustomComboColours;
 
                 if (AllowDefaultComboColoursFallback)
-                    return DefaultComboColours;
+                    return defaultComboColours ?? DEFAULT_COMBO_COLOURS;
 
                 return null;
             }

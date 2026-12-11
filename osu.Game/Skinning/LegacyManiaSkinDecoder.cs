@@ -19,6 +19,8 @@ namespace osu.Game.Skinning
         {
         }
 
+        protected override bool UsesSpanLineParsing => true;
+
         protected override bool ShouldSkipSection(Section section) => section != Section.Mania;
 
         private readonly List<string> pendingLines = new List<string>();
@@ -34,16 +36,19 @@ namespace osu.Game.Skinning
         }
 
         protected override void ParseLine(List<LegacyManiaSkinConfiguration> output, Section section, string line, bool isPrimaryStream)
+            => ParseLine(output, section, line.AsSpan(), isPrimaryStream);
+
+        protected override void ParseLine(List<LegacyManiaSkinConfiguration> output, Section section, ReadOnlySpan<char> line, bool isPrimaryStream)
         {
             switch (section)
             {
                 case Section.Mania:
-                    var pair = SplitKeyVal(line);
+                    var (key, val) = SplitKeyVal(line);
 
-                    switch (pair.Key)
+                    switch (key)
                     {
                         case "Keys":
-                            currentConfig = new LegacyManiaSkinConfiguration(int.Parse(pair.Value, CultureInfo.InvariantCulture));
+                            currentConfig = new LegacyManiaSkinConfiguration(int.Parse(val, CultureInfo.InvariantCulture));
 
                             // Silently ignore duplicate configurations.
                             bool exists = false;
@@ -60,15 +65,15 @@ namespace osu.Game.Skinning
                                 output.Add(currentConfig);
 
                             // All existing lines can be flushed now that we have a valid configuration.
-                            flushPendingLines();
+                            if (pendingLines.Count > 0)
+                                flushPendingLines();
                             break;
 
                         default:
-                            pendingLines.Add(line);
-
-                            // Hold all lines until a "Keys" item is found.
                             if (currentConfig != null)
-                                flushPendingLines();
+                                parseManiaLine(line, key, val);
+                            else
+                                pendingLines.Add(line.ToString());
                             break;
                     }
 
@@ -80,142 +85,150 @@ namespace osu.Game.Skinning
         {
             Debug.Assert(currentConfig != null);
 
-            foreach (string line in pendingLines)
+            for (int i = 0; i < pendingLines.Count; i++)
             {
-                var pair = SplitKeyVal(line);
-
-                switch (pair.Key)
-                {
-                    case "ColumnLineWidth":
-                        parseArrayValue(pair.Value, currentConfig.ColumnLineWidth, false);
-                        break;
-
-                    case "ColumnSpacing":
-                        parseArrayValue(pair.Value, currentConfig.ColumnSpacing);
-                        break;
-
-                    case "ColumnWidth":
-                        parseArrayValue(pair.Value, currentConfig.ColumnWidth);
-                        break;
-
-                    case "BarlineHeight":
-                        currentConfig.BarLineHeight = float.Parse(pair.Value, CultureInfo.InvariantCulture);
-                        break;
-
-                    case "HitPosition":
-                        currentConfig.HitPosition = (480 - Math.Clamp(float.Parse(pair.Value, CultureInfo.InvariantCulture), 240, 480)) * LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
-                        break;
-
-                    case "LightPosition":
-                        currentConfig.LightPosition = (480 - float.Parse(pair.Value, CultureInfo.InvariantCulture)) * LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
-                        break;
-
-                    case "ComboPosition":
-                        currentConfig.ComboPosition = float.Parse(pair.Value, CultureInfo.InvariantCulture) * LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
-                        break;
-
-                    case "ScorePosition":
-                        currentConfig.ScorePosition = float.Parse(pair.Value, CultureInfo.InvariantCulture) * LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
-                        break;
-
-                    case "JudgementLine":
-                        currentConfig.ShowJudgementLine = pair.Value == "1";
-                        break;
-
-                    case "KeysUnderNotes":
-                        currentConfig.KeysUnderNotes = pair.Value == "1";
-                        break;
-
-                    case "LightingNWidth":
-                        parseArrayValue(pair.Value, currentConfig.ExplosionWidth);
-                        break;
-
-                    case "LightingLWidth":
-                        parseArrayValue(pair.Value, currentConfig.HoldNoteLightWidth);
-                        break;
-
-                    case "NoteBodyStyle":
-                        if (Enum.TryParse<LegacyManiaSkinConfiguration.LegacyNoteBodyStyle>(pair.Value, out var style))
-                            currentConfig.NoteBodyStyle = style;
-                        break;
-
-                    case "WidthForNoteHeightScale":
-                        currentConfig.WidthForNoteHeightScale = float.Parse(pair.Value, CultureInfo.InvariantCulture) * LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
-                        break;
-
-                    case "LightFramePerSecond":
-                        int lightFramePerSecond = int.Parse(pair.Value, CultureInfo.InvariantCulture);
-                        currentConfig.LightFramePerSecond = lightFramePerSecond > 0 ? lightFramePerSecond : 24;
-                        break;
-
-                    case @"SpecialStyle":
-                        if (Enum.TryParse<LegacyManiaSkinConfiguration.LegacySpecialStyle>(pair.Value, out var specialStyle))
-                            currentConfig.SpecialStyle = specialStyle;
-                        break;
-
-                    case @"ColumnStart":
-                        currentConfig.ColumnStart = float.Parse(pair.Value, CultureInfo.InvariantCulture); // TODO: likely needs POSITION_SCALE_FACTOR
-                        break;
-
-                    case @"ColumnRight":
-                        currentConfig.ColumnRight = float.Parse(pair.Value, CultureInfo.InvariantCulture); // TODO: likely needs POSITION_SCALE_FACTOR
-                        break;
-
-                    case @"UpsideDown":
-                        currentConfig.UpsideDown = pair.Value == "1";
-                        break;
-
-                    case @"SeparateScore":
-                        currentConfig.SeparateScore = pair.Value == "1";
-                        break;
-
-                    case @"SplitStages":
-                        currentConfig.SplitStages = pair.Value == "1";
-                        break;
-
-                    case @"StageSeparation":
-                        currentConfig.StageSeparation = float.Parse(pair.Value, CultureInfo.InvariantCulture);
-                        break;
-
-                    case @"ComboBurstStyle":
-                        if (Enum.TryParse<LegacyManiaSkinConfiguration.LegacyComboBurstStyle>(pair.Value, out var comboBurstStyle))
-                            currentConfig.ComboBurstStyle = comboBurstStyle;
-                        break;
-
-                    case string when pair.Key.StartsWith("Colour", StringComparison.Ordinal):
-                        HandleColours(currentConfig, line, true);
-                        break;
-
-                    // Custom sprite paths
-                    case string when pair.Key.StartsWith("NoteImage", StringComparison.Ordinal):
-                    case string when pair.Key.StartsWith("KeyImage", StringComparison.Ordinal):
-                    case string when pair.Key.StartsWith("Hit", StringComparison.Ordinal):
-                    case string when pair.Key.StartsWith("Stage", StringComparison.Ordinal):
-                    case string when pair.Key.StartsWith("Lighting", StringComparison.Ordinal):
-                    case @"WarningArrow":
-                        currentConfig.ImageLookups[pair.Key] = pair.Value;
-                        break;
-
-                    case string when pair.Key.StartsWith(@"KeyFlipWhenUpsideDown", StringComparison.Ordinal):
-                    case string when pair.Key.StartsWith(@"NoteFlipWhenUpsideDown", StringComparison.Ordinal):
-                        currentConfig.FlipSettings[pair.Key] = pair.Value;
-                        break;
-                }
+                ReadOnlySpan<char> line = pendingLines[i].AsSpan();
+                var (key, val) = SplitKeyVal(line);
+                parseManiaLine(line, key, val);
             }
 
             pendingLines.Clear();
         }
 
-        private void parseArrayValue(string value, float[] output, bool applyScaleFactor = true)
+        private void parseManiaLine(ReadOnlySpan<char> line, ReadOnlySpan<char> key, ReadOnlySpan<char> val)
         {
-            string[] values = value.Split(',');
-
-            for (int i = 0; i < values.Length; i++)
+            switch (key)
             {
-                if (i >= output.Length)
+                case "ColumnLineWidth":
+                    parseArrayValue(val, currentConfig.ColumnLineWidth, false);
                     break;
 
-                if (!float.TryParse(values[i], NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedValue))
+                case "ColumnSpacing":
+                    parseArrayValue(val, currentConfig.ColumnSpacing);
+                    break;
+
+                case "ColumnWidth":
+                    parseArrayValue(val, currentConfig.ColumnWidth);
+                    break;
+
+                case "BarlineHeight":
+                    currentConfig.BarLineHeight = float.Parse(val, CultureInfo.InvariantCulture);
+                    break;
+
+                case "HitPosition":
+                    currentConfig.HitPosition = (480 - Math.Clamp(float.Parse(val, CultureInfo.InvariantCulture), 240, 480)) * LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
+                    break;
+
+                case "LightPosition":
+                    currentConfig.LightPosition = (480 - float.Parse(val, CultureInfo.InvariantCulture)) * LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
+                    break;
+
+                case "ComboPosition":
+                    currentConfig.ComboPosition = float.Parse(val, CultureInfo.InvariantCulture) * LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
+                    break;
+
+                case "ScorePosition":
+                    currentConfig.ScorePosition = float.Parse(val, CultureInfo.InvariantCulture) * LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
+                    break;
+
+                case "JudgementLine":
+                    currentConfig.ShowJudgementLine = val.SequenceEqual("1");
+                    break;
+
+                case "KeysUnderNotes":
+                    currentConfig.KeysUnderNotes = val.SequenceEqual("1");
+                    break;
+
+                case "LightingNWidth":
+                    parseArrayValue(val, currentConfig.ExplosionWidth);
+                    break;
+
+                case "LightingLWidth":
+                    parseArrayValue(val, currentConfig.HoldNoteLightWidth);
+                    break;
+
+                case "NoteBodyStyle":
+                    if (Enum.TryParse<LegacyManiaSkinConfiguration.LegacyNoteBodyStyle>(val, out var style))
+                        currentConfig.NoteBodyStyle = style;
+                    break;
+
+                case "WidthForNoteHeightScale":
+                    currentConfig.WidthForNoteHeightScale = float.Parse(val, CultureInfo.InvariantCulture) * LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
+                    break;
+
+                case "LightFramePerSecond":
+                    int lightFramePerSecond = int.Parse(val, CultureInfo.InvariantCulture);
+                    currentConfig.LightFramePerSecond = lightFramePerSecond > 0 ? lightFramePerSecond : 24;
+                    break;
+
+                case @"SpecialStyle":
+                    if (Enum.TryParse<LegacyManiaSkinConfiguration.LegacySpecialStyle>(val, out var specialStyle))
+                        currentConfig.SpecialStyle = specialStyle;
+                    break;
+
+                case @"ColumnStart":
+                    currentConfig.ColumnStart = float.Parse(val, CultureInfo.InvariantCulture); // TODO: likely needs POSITION_SCALE_FACTOR
+                    break;
+
+                case @"ColumnRight":
+                    currentConfig.ColumnRight = float.Parse(val, CultureInfo.InvariantCulture); // TODO: likely needs POSITION_SCALE_FACTOR
+                    break;
+
+                case @"UpsideDown":
+                    currentConfig.UpsideDown = val.SequenceEqual("1");
+                    break;
+
+                case @"SeparateScore":
+                    currentConfig.SeparateScore = val.SequenceEqual("1");
+                    break;
+
+                case @"SplitStages":
+                    currentConfig.SplitStages = val.SequenceEqual("1");
+                    break;
+
+                case @"StageSeparation":
+                    currentConfig.StageSeparation = float.Parse(val, CultureInfo.InvariantCulture);
+                    break;
+
+                case @"ComboBurstStyle":
+                    if (Enum.TryParse<LegacyManiaSkinConfiguration.LegacyComboBurstStyle>(val, out var comboBurstStyle))
+                        currentConfig.ComboBurstStyle = comboBurstStyle;
+                    break;
+
+                default:
+                    if (key.StartsWith("Colour", StringComparison.Ordinal))
+                    {
+                        HandleColours(currentConfig, line, true);
+                    }
+                    else if (key.StartsWith("NoteImage", StringComparison.Ordinal)
+                             || key.StartsWith("KeyImage", StringComparison.Ordinal)
+                             || key.StartsWith("Hit", StringComparison.Ordinal)
+                             || key.StartsWith("Stage", StringComparison.Ordinal)
+                             || key.StartsWith("Lighting", StringComparison.Ordinal)
+                             || key.SequenceEqual(@"WarningArrow"))
+                    {
+                        currentConfig.ImageLookups[key.ToString()] = val.ToString();
+                    }
+                    else if (key.StartsWith(@"KeyFlipWhenUpsideDown", StringComparison.Ordinal)
+                             || key.StartsWith(@"NoteFlipWhenUpsideDown", StringComparison.Ordinal))
+                    {
+                        currentConfig.FlipSettings[key.ToString()] = val.ToString();
+                    }
+
+                    break;
+            }
+        }
+
+        private void parseArrayValue(ReadOnlySpan<char> value, float[] output, bool applyScaleFactor = true)
+        {
+            int index = 0;
+
+            while (index < output.Length)
+            {
+                int commaIdx = value.IndexOf(',');
+                ReadOnlySpan<char> part = commaIdx >= 0 ? value[..commaIdx] : value;
+
+                if (!float.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedValue))
                     // some skins may provide incorrect entries in array values. to match stable behaviour, read such entries as zero.
                     // see: https://github.com/ppy/osu/issues/26464, stable code: https://github.com/peppy/osu-stable-reference/blob/3ea48705eb67172c430371dcfc8a16a002ed0d3d/osu!/Graphics/Skinning/Components/Section.cs#L134-L137
                     parsedValue = 0;
@@ -223,7 +236,12 @@ namespace osu.Game.Skinning
                 if (applyScaleFactor)
                     parsedValue *= LegacySkin.STABLE_MAGIC_SCALE_FACTOR;
 
-                output[i] = parsedValue;
+                output[index++] = parsedValue;
+
+                if (commaIdx < 0)
+                    break;
+
+                value = value[(commaIdx + 1)..];
             }
         }
     }

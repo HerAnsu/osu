@@ -4,6 +4,7 @@
 #nullable disable
 
 using System;
+using System.Buffers;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
@@ -333,16 +334,103 @@ namespace osu.Game.Beatmaps
                 return beatmapFileStorePath;
             }
 
-            private string getStoryboardFileStorePath(string mainStoryboardFilename)
+            private string getStoryboardFileStorePath()
             {
                 if (!storyboardFileStorePathResolved)
                 {
-                    storyboardFileStorePath = !string.IsNullOrEmpty(mainStoryboardFilename) && BeatmapSetInfo != null
-                        ? BeatmapSetInfo.GetPathForFile(mainStoryboardFilename)
-                        : null;
+                    storyboardFileStorePath = resolveStoryboardStoragePath(BeatmapSetInfo);
                     storyboardFileStorePathResolved = true;
                 }
                 return storyboardFileStorePath;
+            }
+
+            private static string resolveStoryboardStoragePath(BeatmapSetInfo beatmapSetInfo)
+            {
+                var files = beatmapSetInfo?.Files;
+                if (files == null || files.Count == 0)
+                    return null;
+
+                bool hasAnyOsb = false;
+
+                for (int i = 0; i < files.Count; i++)
+                {
+                    if (files[i].Filename.EndsWith(@".osb", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasAnyOsb = true;
+                        break;
+                    }
+                }
+
+                if (!hasAnyOsb)
+                    return null;
+
+                var metadata = beatmapSetInfo.Metadata;
+                ReadOnlySpan<char> artist = metadata.Artist.AsSpan();
+                ReadOnlySpan<char> title = artist.Length > 0 ? metadata.Title.AsSpan() : ReadOnlySpan<char>.Empty;
+                ReadOnlySpan<char> baseName = artist.Length > 0
+                    ? ReadOnlySpan<char>.Empty
+                    : Path.GetFileNameWithoutExtension(metadata.AudioFile.AsSpan());
+                ReadOnlySpan<char> author = metadata.Author.Username.AsSpan();
+
+                int maxRawLen = (artist.Length > 0 ? artist.Length + 3 + title.Length : baseName.Length)
+                                + (author.Length > 0 ? 3 + author.Length : 0)
+                                + 4;
+
+                char[] rented = null;
+                Span<char> rawBuf = maxRawLen <= 256 ? stackalloc char[maxRawLen] : (rented = ArrayPool<char>.Shared.Rent(maxRawLen));
+                char[] validRented = null;
+                Span<char> validBuf = maxRawLen <= 256 ? stackalloc char[maxRawLen] : (validRented = ArrayPool<char>.Shared.Rent(maxRawLen));
+
+                try
+                {
+                    int pos = 0;
+
+                    if (artist.Length > 0)
+                    {
+                        artist.CopyTo(rawBuf);
+                        pos += artist.Length;
+                        @" - ".AsSpan().CopyTo(rawBuf[pos..]);
+                        pos += 3;
+                        title.CopyTo(rawBuf[pos..]);
+                        pos += title.Length;
+                    }
+                    else
+                    {
+                        baseName.CopyTo(rawBuf);
+                        pos += baseName.Length;
+                    }
+
+                    if (author.Length > 0)
+                    {
+                        @" (".AsSpan().CopyTo(rawBuf[pos..]);
+                        pos += 2;
+                        author.CopyTo(rawBuf[pos..]);
+                        pos += author.Length;
+                        rawBuf[pos++] = ')';
+                    }
+
+                    @".osb".AsSpan().CopyTo(rawBuf[pos..]);
+                    pos += 4;
+
+                    int validLen = ModelExtensions.CopyValidFilename(rawBuf[..pos], validBuf);
+                    ReadOnlySpan<char> expected = validBuf[..validLen];
+
+                    for (int i = 0; i < files.Count; i++)
+                    {
+                        var f = files[i];
+                        if (f.Filename.AsSpan().Equals(expected, StringComparison.OrdinalIgnoreCase))
+                            return f.File.GetStoragePath();
+                    }
+
+                    return null;
+                }
+                finally
+                {
+                    if (rented != null)
+                        ArrayPool<char>.Shared.Return(rented);
+                    if (validRented != null)
+                        ArrayPool<char>.Shared.Return(validRented);
+                }
             }
 
             private static bool md5Equals(ReadOnlySpan<byte> hash, ReadOnlySpan<char> hex)
@@ -385,7 +473,29 @@ namespace osu.Game.Beatmaps
                         return null;
                     }
 
-                    byte[] bytes = stream.ReadAllBytesToArray();
+                    byte[] bytes;
+
+                    if (stream.CanSeek)
+                    {
+                        long remaining = stream.Length - stream.Position;
+
+                        if (remaining == 0)
+                            bytes = Array.Empty<byte>();
+                        else if (remaining > 0 && remaining <= int.MaxValue)
+                        {
+                            bytes = GC.AllocateUninitializedArray<byte>((int)remaining);
+                            stream.ReadExactly(bytes);
+                        }
+                        else
+                        {
+                            bytes = stream.ReadAllBytesToArray();
+                        }
+                    }
+                    else
+                    {
+                        bytes = stream.ReadAllBytesToArray();
+                    }
+
                     if (rawBeatmapBytes == null)
                         rawBeatmapBytes = new WeakReference<byte[]>(bytes);
                     else
@@ -409,21 +519,14 @@ namespace osu.Game.Beatmaps
 
                     Span<byte> hashBytes = stackalloc byte[16];
                     MD5.HashData(bytes, hashBytes);
-                    string streamMD5;
 
-                    if (!string.IsNullOrEmpty(BeatmapInfo.MD5Hash) && md5Equals(hashBytes, BeatmapInfo.MD5Hash.AsSpan()))
+                    if (string.IsNullOrEmpty(BeatmapInfo.MD5Hash) || !md5Equals(hashBytes, BeatmapInfo.MD5Hash.AsSpan()))
                     {
-                        streamMD5 = BeatmapInfo.MD5Hash;
+                        Logger.Log($"Beatmap failed to load (file {BeatmapInfo.Path} does not have the expected hash).", level: LogLevel.Error);
+                        return null;
                     }
-                    else
-                    {
-                        streamMD5 = Convert.ToHexStringLower(hashBytes);
-                        if (streamMD5 != BeatmapInfo.MD5Hash)
-                        {
-                            Logger.Log($"Beatmap failed to load (file {BeatmapInfo.Path} does not have the expected hash).", level: LogLevel.Error);
-                            return null;
-                        }
-                    }
+
+                    string streamMD5 = BeatmapInfo.MD5Hash;
 
                     string streamSHA2;
                     if (!string.IsNullOrEmpty(BeatmapInfo.Hash))
@@ -437,28 +540,24 @@ namespace osu.Game.Beatmaps
                         streamSHA2 = Convert.ToHexStringLower(shaBytes);
                     }
 
-                    using var memoryStream = new MemoryStream(bytes, false);
-                    using (var reader = new LineBufferedReader(memoryStream))
+                    var beatmap = Decoder.Decode<Beatmap>(bytes);
+
+                    beatmap.BeatmapInfo.MD5Hash = streamMD5;
+                    beatmap.BeatmapInfo.Hash = streamSHA2;
+
+                    if (BeatmapInfo.TotalObjectCount > 0 && BeatmapInfo.Length > 0)
                     {
-                        var beatmap = Decoder.GetDecoder<Beatmap>(reader).Decode(reader);
-
-                        beatmap.BeatmapInfo.MD5Hash = streamMD5;
-                        beatmap.BeatmapInfo.Hash = streamSHA2;
-
-                        if (BeatmapInfo.TotalObjectCount > 0 && BeatmapInfo.Length > 0)
-                        {
-                            beatmap.BeatmapInfo.Length = BeatmapInfo.Length;
-                            beatmap.BeatmapInfo.BPM = BeatmapInfo.BPM;
-                            beatmap.BeatmapInfo.EndTimeObjectCount = BeatmapInfo.EndTimeObjectCount;
-                            beatmap.BeatmapInfo.TotalObjectCount = BeatmapInfo.TotalObjectCount;
-                        }
-                        else
-                        {
-                            beatmap.BeatmapInfo.UpdateStatisticsFromBeatmap(beatmap);
-                        }
-
-                        return beatmap;
+                        beatmap.BeatmapInfo.Length = BeatmapInfo.Length;
+                        beatmap.BeatmapInfo.BPM = BeatmapInfo.BPM;
+                        beatmap.BeatmapInfo.EndTimeObjectCount = BeatmapInfo.EndTimeObjectCount;
+                        beatmap.BeatmapInfo.TotalObjectCount = BeatmapInfo.TotalObjectCount;
                     }
+                    else
+                    {
+                        beatmap.BeatmapInfo.UpdateStatisticsFromBeatmap(beatmap);
+                    }
+
+                    return beatmap;
                 }
                 catch (Exception e)
                 {
@@ -694,33 +793,27 @@ namespace osu.Game.Beatmaps
                     if (bytes == null)
                         return new Storyboard();
 
-                    using (var beatmapFileStream = new MemoryStream(bytes, false))
-                    using (var reader = new LineBufferedReader(beatmapFileStream))
+                    Stream storyboardFileStream = null;
+                    string storyboardFileStorePath = getStoryboardFileStorePath();
+
+                    if (storyboardFileStorePath != null)
                     {
-                        var decoder = Decoder.GetDecoder<Storyboard>(reader);
+                        storyboardFileStream = GetStream(storyboardFileStorePath);
 
-                        Stream storyboardFileStream = null;
+                        if (storyboardFileStream == null)
+                            Logger.Log($"Storyboard failed to load (file {getMainStoryboardFilename(BeatmapSetInfo.Metadata)} not found on disk at expected location {storyboardFileStorePath})", level: LogLevel.Error);
+                    }
 
-                        string mainStoryboardFilename = getMainStoryboardFilename(BeatmapSetInfo.Metadata);
-                        string storyboardFileStorePath = getStoryboardFileStorePath(mainStoryboardFilename);
-
-                        if (storyboardFileStorePath != null)
-                        {
-                            storyboardFileStream = GetStream(storyboardFileStorePath);
-
-                            if (storyboardFileStream == null)
-                                Logger.Log($"Storyboard failed to load (file {mainStoryboardFilename} not found on disk at expected location {storyboardFileStorePath})", level: LogLevel.Error);
-                        }
-
-                        if (storyboardFileStream != null)
-                        {
-                            // Stand-alone storyboard was found, so parse in addition to the beatmap's local storyboard.
-                            using (storyboardFileStream)
-                            using (var secondaryReader = new LineBufferedReader(storyboardFileStream))
-                                storyboard = decoder.Decode(reader, secondaryReader);
-                        }
-                        else
-                            storyboard = decoder.Decode(reader);
+                    if (storyboardFileStream != null)
+                    {
+                        // Stand-alone storyboard was found, so parse in addition to the beatmap's local storyboard.
+                        using (storyboardFileStream)
+                        using (var secondaryReader = new LineBufferedReader(storyboardFileStream))
+                            storyboard = Decoder.Decode<Storyboard>(bytes, secondaryReader);
+                    }
+                    else
+                    {
+                        storyboard = Decoder.Decode<Storyboard>(bytes);
                     }
                 }
                 catch (Exception e)
@@ -739,9 +832,9 @@ namespace osu.Game.Beatmaps
                 try
                 {
                     byte[] bytes = getRawBeatmapBytes();
-                    Stream skinStream = bytes != null ? new MemoryStream(bytes, false) : null;
-
-                    return new LegacyBeatmapSkin(BeatmapInfo, resources, skinStream);
+                    return bytes != null
+                        ? new LegacyBeatmapSkin(BeatmapInfo, resources, bytes.AsMemory())
+                        : new LegacyBeatmapSkin(BeatmapInfo, resources);
                 }
                 catch (Exception e)
                 {

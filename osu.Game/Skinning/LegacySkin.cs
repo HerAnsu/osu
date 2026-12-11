@@ -67,8 +67,29 @@ namespace osu.Game.Skinning
         {
         }
 
+        internal LegacySkin(SkinInfo skin, IStorageResourceProvider? resources, IResourceStore<byte[]>? fallbackStore, string? configurationFilename, Stream? configurationStream, ReadOnlyMemory<byte> configurationBytes)
+            : base(skin, resources, fallbackStore, configurationFilename, configurationStream, configurationBytes)
+        {
+        }
+
         protected override IResourceStore<TextureUpload> CreateTextureLoaderStore(IStorageResourceProvider resources, IResourceStore<byte[]> storage)
             => new LegacyTextureLoaderStore(base.CreateTextureLoaderStore(resources, storage));
+
+        protected override void ParseConfigurationBytes(LegacySkinDecoder decoder, ReadOnlySpan<byte> bytes)
+        {
+            base.ParseConfigurationBytes(decoder, bytes);
+
+            if (AllowManiaConfigLookups)
+            {
+                var maniaList = new LegacyManiaSkinDecoder().DecodeBytes(bytes);
+
+                for (int i = 0; i < maniaList.Count; i++)
+                {
+                    var config = maniaList[i];
+                    ManiaConfigurations[config.Keys] = config;
+                }
+            }
+        }
 
         protected override void ParseConfigurationStream(LegacySkinDecoder decoder, Stream stream)
         {

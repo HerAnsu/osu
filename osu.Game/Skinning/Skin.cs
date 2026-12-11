@@ -90,6 +90,11 @@ namespace osu.Game.Skinning
         /// <param name="configurationFilename">An optional filename to read the skin configuration from. If not provided, the configuration will be retrieved from the storage using "skin.ini".</param>
         /// <param name="configurationStream">An optional stream containing configuration to parse, bypassing disk reads from storage.</param>
         protected Skin(SkinInfo skin, IStorageResourceProvider? resources, IResourceStore<byte[]>? fallbackStore = null, string? configurationFilename = @"skin.ini", Stream? configurationStream = null)
+            : this(skin, resources, fallbackStore, configurationFilename, configurationStream, ReadOnlyMemory<byte>.Empty)
+        {
+        }
+
+        internal Skin(SkinInfo skin, IStorageResourceProvider? resources, IResourceStore<byte[]>? fallbackStore, string? configurationFilename, Stream? configurationStream, ReadOnlyMemory<byte> configurationBytes)
         {
             this.resources = resources;
             Name = skin.Name;
@@ -115,43 +120,53 @@ namespace osu.Game.Skinning
             if (fallbackStore != null)
                 store.AddStore(fallbackStore);
 
-            Stream? streamToParse = configurationStream;
-            bool shouldDisposeStream = false;
-
-            if (streamToParse == null && configurationFilename != null)
+            if (!configurationBytes.IsEmpty)
             {
-                streamToParse = store.GetStream(configurationFilename);
-                shouldDisposeStream = true;
-            }
-
-            if (streamToParse != null)
-            {
-                try
-                {
-                    var decoder = new LegacySkinDecoder();
-
-                    Configuration = decoder.CreateTemplateObject();
-
-                    SetDefaultConfiguration();
-
-                    // stream will be closed after use by LineBufferedReader.
-                    ParseConfigurationStream(decoder, streamToParse);
-                }
-                finally
-                {
-                    if (shouldDisposeStream)
-                        streamToParse.Dispose();
-                }
+                var decoder = new LegacySkinDecoder();
+                Configuration = decoder.CreateTemplateObject();
+                SetDefaultConfiguration();
+                ParseConfigurationBytes(decoder, configurationBytes.Span);
             }
             else
             {
-                Configuration = new SkinConfiguration
-                {
-                    LegacyVersion = SkinConfiguration.LATEST_VERSION,
-                    IsLatestVersion = true,
-                };
+                Stream? streamToParse = configurationStream;
+                bool shouldDisposeStream = false;
 
-                SetDefaultConfiguration();
+                if (streamToParse == null && configurationFilename != null)
+                {
+                    streamToParse = store.GetStream(configurationFilename);
+                    shouldDisposeStream = true;
+                }
+
+                if (streamToParse != null)
+                {
+                    try
+                    {
+                        var decoder = new LegacySkinDecoder();
+
+                        Configuration = decoder.CreateTemplateObject();
+
+                        SetDefaultConfiguration();
+
+                        // stream will be closed after use by LineBufferedReader.
+                        ParseConfigurationStream(decoder, streamToParse);
+                    }
+                    finally
+                    {
+                        if (shouldDisposeStream)
+                            streamToParse.Dispose();
+                    }
+                }
+                else
+                {
+                    Configuration = new SkinConfiguration
+                    {
+                        LegacyVersion = SkinConfiguration.LATEST_VERSION,
+                        IsLatestVersion = true,
+                    };
+
+                    SetDefaultConfiguration();
+                }
             }
 
             if (HasCustomLayouts)
@@ -234,6 +249,9 @@ namespace osu.Game.Skinning
             using (LineBufferedReader reader = new LineBufferedReader(stream, true))
                 decoder.DecodeInto(reader, Configuration);
         }
+
+        protected virtual void ParseConfigurationBytes(LegacySkinDecoder decoder, ReadOnlySpan<byte> bytes)
+            => decoder.DecodeInto(bytes, Configuration);
 
         /// <summary>
         /// Remove all stored customisations for the provided target.

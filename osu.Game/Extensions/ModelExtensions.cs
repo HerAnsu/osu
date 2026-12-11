@@ -206,11 +206,52 @@ namespace osu.Game.Extensions
         public static string GetValidFilename(this string filename)
         {
             ReadOnlySpan<char> span = filename.AsSpan();
-            int firstInvalid = span.IndexOfAny(invalid_filename_search_values);
-            if (firstInvalid < 0)
+            if (!TryMeasureValidFilename(span, out int firstInvalid, out int validCount))
                 return filename;
 
-            int validCount = firstInvalid;
+            if (validCount == 0)
+                return string.Empty;
+
+            return string.Create(validCount, (filename, firstInvalid), static (dest, state) =>
+                WriteValidFilename(state.filename.AsSpan(), state.firstInvalid, dest));
+        }
+
+        internal static string GetValidFilenameFromSpan(ReadOnlySpan<char> filename)
+        {
+            if (filename.IsEmpty)
+                return string.Empty;
+
+            if (!TryMeasureValidFilename(filename, out int firstInvalid, out int validCount))
+                return filename.ToString();
+
+            if (validCount == 0)
+                return string.Empty;
+
+            char[]? rented = null;
+            Span<char> dest = validCount <= 256 ? stackalloc char[validCount] : (rented = ArrayPool<char>.Shared.Rent(validCount));
+
+            try
+            {
+                WriteValidFilename(filename, firstInvalid, dest[..validCount]);
+                return new string(dest[..validCount]);
+            }
+            finally
+            {
+                if (rented != null)
+                    ArrayPool<char>.Shared.Return(rented);
+            }
+        }
+
+        internal static bool TryMeasureValidFilename(ReadOnlySpan<char> span, out int firstInvalid, out int validCount)
+        {
+            firstInvalid = span.IndexOfAny(invalid_filename_search_values);
+            if (firstInvalid < 0)
+            {
+                validCount = span.Length;
+                return false;
+            }
+
+            validCount = firstInvalid;
 
             for (int i = firstInvalid + 1; i < span.Length; i++)
             {
@@ -218,24 +259,86 @@ namespace osu.Game.Extensions
                     validCount++;
             }
 
-            if (validCount == 0)
+            return true;
+        }
+
+        internal static int CopyValidFilename(ReadOnlySpan<char> src, Span<char> dest)
+        {
+            if (!TryMeasureValidFilename(src, out int firstInvalid, out int validCount))
+            {
+                src.CopyTo(dest);
+                return src.Length;
+            }
+
+            WriteValidFilename(src, firstInvalid, dest[..validCount]);
+            return validCount;
+        }
+
+        internal static void WriteValidFilename(ReadOnlySpan<char> src, int firstInvalid, Span<char> dest)
+        {
+            src[..firstInvalid].CopyTo(dest);
+            int writePos = firstInvalid;
+
+            for (int i = firstInvalid + 1; i < src.Length; i++)
+            {
+                char c = src[i];
+                if (!invalid_filename_search_values.Contains(c))
+                    dest[writePos++] = c;
+            }
+        }
+
+        /// <summary>
+        /// Replaces Windows backslashes with standardised forward slashes without intermediate allocations.
+        /// </summary>
+        public static string StandardisePath(string path)
+        {
+            if (string.IsNullOrEmpty(path) || path.IndexOf('\\') < 0)
+                return path;
+
+            return string.Create(path.Length, path, static (dest, src) => CopyStandardisedPath(src.AsSpan(), dest));
+        }
+
+        /// <summary>
+        /// Replaces Windows backslashes with standardised forward slashes directly from a <see cref="ReadOnlySpan{Char}"/>.
+        /// </summary>
+        public static string StandardisePath(ReadOnlySpan<char> path)
+        {
+            if (path.IsEmpty)
                 return string.Empty;
 
-            return string.Create(validCount, (filename, firstInvalid), static (dest, state) =>
+            int backslashIdx = path.IndexOf('\\');
+            if (backslashIdx < 0)
+                return path.ToString();
+
+            char[]? rented = null;
+            Span<char> buf = path.Length <= 256 ? stackalloc char[path.Length] : (rented = ArrayPool<char>.Shared.Rent(path.Length));
+
+            try
             {
-                ReadOnlySpan<char> src = state.filename.AsSpan();
-                int start = state.firstInvalid;
-                src[..start].CopyTo(dest);
+                CopyStandardisedPath(path, buf);
+                return new string(buf[..path.Length]);
+            }
+            finally
+            {
+                if (rented != null)
+                    ArrayPool<char>.Shared.Return(rented);
+            }
+        }
 
-                int writePos = start;
+        internal static void CopyStandardisedPath(ReadOnlySpan<char> src, Span<char> dest)
+        {
+            src.CopyTo(dest);
 
-                for (int i = start + 1; i < src.Length; i++)
-                {
-                    char c = src[i];
-                    if (!invalid_filename_search_values.Contains(c))
-                        dest[writePos++] = c;
-                }
-            });
+            int idx = dest[..src.Length].IndexOf('\\');
+            while (idx >= 0)
+            {
+                dest[idx] = '/';
+                int next = dest.Slice(idx + 1, src.Length - idx - 1).IndexOf('\\');
+                if (next < 0)
+                    break;
+
+                idx += 1 + next;
+            }
         }
 
         public static bool RequiresSupporter(this BeatmapLeaderboardScope scope, bool filterMods)

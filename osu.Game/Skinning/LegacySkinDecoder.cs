@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Globalization;
 using osu.Game.Beatmaps.Formats;
 
@@ -13,35 +14,40 @@ namespace osu.Game.Skinning
         {
         }
 
+        protected override bool UsesSpanLineParsing => true;
+
         protected override bool ShouldSkipSection(Section section) =>
             section is Section.HitObjects or Section.TimingPoints or Section.Difficulty or Section.Editor or Section.Metadata or Section.Events or Section.Variables;
 
         protected override void ParseLine(SkinConfiguration skin, Section section, string line, bool isPrimaryStream)
+            => ParseLine(skin, section, line.AsSpan(), isPrimaryStream);
+
+        protected override void ParseLine(SkinConfiguration skin, Section section, ReadOnlySpan<char> line, bool isPrimaryStream)
         {
             if (section != Section.Colours)
             {
-                var pair = SplitKeyVal(line);
+                var (key, val) = SplitKeyVal(line);
 
                 switch (section)
                 {
                     case Section.General:
-                        switch (pair.Key)
+                        switch (key)
                         {
                             case @"Name":
-                                skin.SkinInfo.Name = pair.Value;
+                                skin.SkinInfo.Name = val.ToString();
                                 return;
 
                             case @"Author":
-                                skin.SkinInfo.Creator = pair.Value;
+                                skin.SkinInfo.Creator = val.ToString();
                                 return;
 
                             case @"Version":
-                                if (pair.Value == "latest")
+                                if (val.SequenceEqual("latest"))
                                 {
                                     skin.LegacyVersion = SkinConfiguration.LATEST_VERSION;
                                     skin.IsLatestVersion = true;
                                 }
-                                else if (decimal.TryParse(pair.Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal version))
+                                else if (decimal.TryParse(val, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal version))
                                 {
                                     skin.LegacyVersion = version;
                                     skin.IsLatestVersion = false;
@@ -66,8 +72,8 @@ namespace osu.Game.Skinning
                         return;
                 }
 
-                if (!string.IsNullOrEmpty(pair.Key))
-                    skin.ConfigDictionary[pair.Key] = pair.Value;
+                if (!key.IsEmpty)
+                    skin.ConfigDictionary[key.ToString()] = val.ToString();
             }
 
             base.ParseLine(skin, section, line, isPrimaryStream);

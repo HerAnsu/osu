@@ -26,12 +26,12 @@ namespace osu.Game.Beatmaps.Formats
         private string? lastLayerName;
         private StoryboardLayer? lastLayer;
 
-        private readonly List<(string Key, string Value)> variableList = new List<(string Key, string Value)>();
-        private readonly Dictionary<string, int> variableIndices = new Dictionary<string, int>();
+        private List<(string Key, string Value)>? variableList;
+        private Dictionary<string, int>? variableIndices;
         private bool allVariablesStartWithDollar = true;
 
-        private readonly Dictionary<string, string> cleanedPathCache = new Dictionary<string, string>();
-        private readonly Dictionary<string, string> triggerNameCache = new Dictionary<string, string>();
+        private Dictionary<string, string>? cleanedPathCache;
+        private Dictionary<string, string>? triggerNameCache;
 
         public LegacyStoryboardDecoder(int version = LATEST_VERSION)
             : base(version)
@@ -41,13 +41,17 @@ namespace osu.Game.Beatmaps.Formats
         public static void Register()
         {
             // note that this isn't completely correct
-            AddDecoder<Storyboard>(@"osu file format v", m =>
-            {
-                int lastV = m.LastIndexOf('v');
-                return new LegacyStoryboardDecoder(lastV >= 0 ? Parsing.ParseInt(m.AsSpan(lastV + 1)) : LATEST_VERSION);
-            });
-            AddDecoder<Storyboard>(@"[Events]", _ => new LegacyStoryboardDecoder());
+            AddDecoder<Storyboard>(@"osu file format v",
+                m => createFromVersionSpan(m),
+                m => createFromVersionSpan(m));
+            AddDecoder<Storyboard>(@"[Events]", _ => new LegacyStoryboardDecoder(), _ => new LegacyStoryboardDecoder());
             SetFallbackDecoder<Storyboard>(() => new LegacyStoryboardDecoder());
+        }
+
+        private static LegacyStoryboardDecoder createFromVersionSpan(ReadOnlySpan<char> magic)
+        {
+            int lastV = magic.LastIndexOf('v');
+            return new LegacyStoryboardDecoder(lastV >= 0 ? Parsing.ParseInt(magic[(lastV + 1)..]) : LATEST_VERSION);
         }
 
         public override Storyboard CreateTemplateObject()
@@ -79,19 +83,21 @@ namespace osu.Game.Beatmaps.Formats
 
         private string cleanFilenameCached(ReadOnlySpan<char> rawSpan)
         {
+            cleanedPathCache ??= new Dictionary<string, string>();
             var lookup = cleanedPathCache.GetAlternateLookup<ReadOnlySpan<char>>();
 
             if (lookup.TryGetValue(rawSpan, out string? cached))
                 return cached;
 
-            string raw = rawSpan.ToString();
-            string cleaned = CleanFilename(raw);
-            cleanedPathCache[raw] = cleaned;
+            string cleaned = CleanFilename(rawSpan);
+            string key = rawSpan.SequenceEqual(cleaned) ? cleaned : rawSpan.ToString();
+            cleanedPathCache[key] = cleaned;
             return cleaned;
         }
 
         private string internTriggerName(ReadOnlySpan<char> span)
         {
+            triggerNameCache ??= new Dictionary<string, string>();
             var lookup = triggerNameCache.GetAlternateLookup<ReadOnlySpan<char>>();
 
             if (lookup.TryGetValue(span, out string? cached))
@@ -102,10 +108,15 @@ namespace osu.Game.Beatmaps.Formats
             return value;
         }
 
+        protected override bool UsesSpanLineParsing => true;
+
         protected override bool ShouldSkipSection(Section section) =>
             section is not (Section.General or Section.Events or Section.Variables);
 
         protected override void ParseLine(Storyboard storyboard, Section section, string line, bool isPrimaryStream)
+            => ParseLine(storyboard, section, line.AsSpan(), isPrimaryStream);
+
+        protected override void ParseLine(Storyboard storyboard, Section section, ReadOnlySpan<char> line, bool isPrimaryStream)
         {
             switch (section)
             {
@@ -125,9 +136,9 @@ namespace osu.Game.Beatmaps.Formats
             base.ParseLine(storyboard, section, line, isPrimaryStream);
         }
 
-        private void handleGeneral(Storyboard storyboard, string line)
+        private void handleGeneral(Storyboard storyboard, ReadOnlySpan<char> line)
         {
-            var (key, val) = SplitKeyVal(line.AsSpan());
+            var (key, val) = SplitKeyVal(line);
 
             switch (key)
             {
@@ -141,31 +152,31 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private void handleEvents(string line, bool isPrimaryStream)
+        private void handleEvents(ReadOnlySpan<char> rawLine, bool isPrimaryStream)
         {
-            decodeVariables(ref line);
-
-            ReadOnlySpan<char> span = line.AsSpan();
-            int depth = 0;
-
-            while (depth < span.Length && (span[depth] == ' ' || span[depth] == '_'))
-                depth++;
-
-            ReadOnlySpan<char> content = span[depth..];
-
-            Span<Range> split = stackalloc Range[16];
-            int splitCount = content.Split(split, ',');
+            char[]? rentedLineBuffer = null;
             Range[]? rentedSplit = null;
-
-            if (splitCount > 16)
-            {
-                rentedSplit = ArrayPool<Range>.Shared.Rent(splitCount);
-                content.Split(rentedSplit.AsSpan(0, splitCount), ',');
-                split = rentedSplit.AsSpan(0, splitCount);
-            }
 
             try
             {
+                ReadOnlySpan<char> span = tryExpandVariables(rawLine, ref rentedLineBuffer);
+
+                int depth = 0;
+
+                while (depth < span.Length && (span[depth] == ' ' || span[depth] == '_'))
+                    depth++;
+
+                ReadOnlySpan<char> content = span[depth..];
+
+                Span<Range> split = stackalloc Range[16];
+                int splitCount = content.Split(split, ',');
+
+                if (splitCount > 16)
+                {
+                    rentedSplit = ArrayPool<Range>.Shared.Rent(splitCount);
+                    content.Split(rentedSplit.AsSpan(0, splitCount), ',');
+                    split = rentedSplit.AsSpan(0, splitCount);
+                }
                 if (depth == 0)
                 {
                     storyboardSprite = null;
@@ -415,6 +426,9 @@ namespace osu.Game.Beatmaps.Formats
             {
                 if (rentedSplit != null)
                     ArrayPool<Range>.Shared.Return(rentedSplit);
+
+                if (rentedLineBuffer != null)
+                    ArrayPool<char>.Shared.Return(rentedLineBuffer);
             }
         }
 
@@ -518,68 +532,172 @@ namespace osu.Game.Beatmaps.Formats
             return AnimationLoopType.LoopForever;
         }
 
-        private void handleVariables(string line)
+        private void handleVariables(ReadOnlySpan<char> line)
         {
-            var pair = SplitKeyVal(line, '=', false);
+            var (keySpan, valSpan) = SplitKeyVal(line, '=', false);
 
-            if (pair.Key.Length == 0 || pair.Key[0] != '$')
+            if (keySpan.Length == 0 || keySpan[0] != '$')
                 allVariablesStartWithDollar = false;
 
-            if (variableIndices.TryGetValue(pair.Key, out int existingIndex))
+            variableList ??= new List<(string Key, string Value)>();
+            variableIndices ??= new Dictionary<string, int>();
+
+            var lookup = variableIndices.GetAlternateLookup<ReadOnlySpan<char>>();
+
+            if (lookup.TryGetValue(keySpan, out int existingIndex))
             {
-                variableList[existingIndex] = (pair.Key, pair.Value);
+                string existingKey = variableList[existingIndex].Key;
+                variableList[existingIndex] = (existingKey, valSpan.ToString());
             }
             else
             {
-                variableIndices[pair.Key] = variableList.Count;
-                variableList.Add((pair.Key, pair.Value));
+                string key = keySpan.ToString();
+                variableIndices[key] = variableList.Count;
+                variableList.Add((key, valSpan.ToString()));
             }
         }
 
         /// <summary>
-        /// Decodes any beatmap variables present in a line into their real values.
+        /// Expands any beatmap variables present in <paramref name="line"/> using a pooled buffer when substitutions occur,
+        /// avoiding intermediate heap string allocations on the common fast path.
         /// </summary>
-        /// <remarks>
-        /// Each defined variable is substituted a single time. Storyboard variables are plain text
-        /// substitutions and are not expected to reference other variables, so a single pass resolves
-        /// every well-formed reference. This intentionally avoids repeatedly re-scanning the line,
-        /// which would otherwise never terminate for a self-referential definition (e.g. <c>$a=x$a</c>).
-        /// </remarks>
-        /// <seealso href="https://github.com/peppy/osu-stable-reference/blob/c34a74fb61c17c5667486a12548485d1f03baa2e/osu!/GameplayElements/HitObjectManager_LoadSave.cs#L1105-L1110"/>
-        /// <param name="line">The line which may contains variables.</param>
-        private void decodeVariables(ref string line)
+        private ReadOnlySpan<char> tryExpandVariables(ReadOnlySpan<char> line, ref char[]? rentedResult)
         {
+            if (variableList == null || variableList.Count == 0)
+                return line;
+
             int count = variableList.Count;
-            if (count == 0)
-                return;
 
             int dollarIdx = line.IndexOf('$');
-            if (dollarIdx < 0)
-                return;
+            if (allVariablesStartWithDollar && dollarIdx < 0)
+                return line;
+
+            char[]? workBufferA = null;
+            char[]? workBufferB = null;
+            bool currentInA = false;
+            ReadOnlySpan<char> current = line;
+            bool modified = false;
 
             for (int i = 0; i < count; i++)
             {
                 var (key, value) = variableList[i];
+                ReadOnlySpan<char> keySpan = key.AsSpan();
+                ReadOnlySpan<char> valueSpan = value.AsSpan();
+
+                int searchStart = 0;
 
                 if (allVariablesStartWithDollar)
                 {
-                    if (line.IndexOf(key, dollarIdx, StringComparison.Ordinal) < 0)
-                        continue;
-
-                    line = line.Replace(key, value, StringComparison.Ordinal);
-
-                    dollarIdx = line.IndexOf('$');
                     if (dollarIdx < 0)
-                        return;
-                }
-                else
-                {
-                    if (line.IndexOf(key, StringComparison.Ordinal) < 0)
-                        continue;
+                        break;
 
-                    line = line.Replace(key, value, StringComparison.Ordinal);
+                    searchStart = dollarIdx;
+                }
+
+                int matchOffset = current[searchStart..].IndexOf(keySpan, StringComparison.Ordinal);
+                if (matchOffset < 0)
+                    continue;
+
+                int firstMatch = searchStart + matchOffset;
+                int requiredLength = computeExpandedLength(current, firstMatch, keySpan, valueSpan.Length);
+                bool writeToA = !modified || !currentInA;
+                char[] targetBuffer = writeToA
+                    ? ensureCapacity(ref workBufferA, requiredLength)
+                    : ensureCapacity(ref workBufferB, requiredLength);
+
+                int newLength = replaceAllOrdinal(current, firstMatch, keySpan, valueSpan, targetBuffer);
+                current = targetBuffer.AsSpan(0, newLength);
+                currentInA = writeToA;
+                modified = true;
+
+                if (allVariablesStartWithDollar)
+                {
+                    dollarIdx = current.IndexOf('$');
+                    if (dollarIdx < 0)
+                        break;
                 }
             }
+
+            if (!modified)
+                return line;
+
+            if (currentInA)
+            {
+                if (workBufferB != null)
+                    ArrayPool<char>.Shared.Return(workBufferB);
+
+                rentedResult = workBufferA;
+            }
+            else
+            {
+                if (workBufferA != null)
+                    ArrayPool<char>.Shared.Return(workBufferA);
+
+                rentedResult = workBufferB;
+            }
+
+            return rentedResult.AsSpan(0, current.Length);
+        }
+
+        private static char[] ensureCapacity(ref char[]? buffer, int requiredLength)
+        {
+            if (buffer != null && buffer.Length >= requiredLength)
+                return buffer;
+
+            if (buffer != null)
+                ArrayPool<char>.Shared.Return(buffer);
+
+            return buffer = ArrayPool<char>.Shared.Rent(Math.Max(256, requiredLength));
+        }
+
+        private static int computeExpandedLength(ReadOnlySpan<char> source, int firstMatch, ReadOnlySpan<char> key, int valueLength)
+        {
+            if (valueLength <= key.Length)
+                return source.Length;
+
+            int occurrences = 1;
+            int pos = firstMatch + key.Length;
+
+            while (pos < source.Length)
+            {
+                int next = source[pos..].IndexOf(key, StringComparison.Ordinal);
+                if (next < 0)
+                    break;
+
+                occurrences++;
+                pos += next + key.Length;
+            }
+
+            return source.Length + occurrences * (valueLength - key.Length);
+        }
+
+        private static int replaceAllOrdinal(ReadOnlySpan<char> source, int firstMatch, ReadOnlySpan<char> key, ReadOnlySpan<char> value, Span<char> destination)
+        {
+            source[..firstMatch].CopyTo(destination);
+            value.CopyTo(destination[firstMatch..]);
+
+            int srcPos = firstMatch + key.Length;
+            int dstPos = firstMatch + value.Length;
+
+            while (srcPos < source.Length)
+            {
+                int next = source[srcPos..].IndexOf(key, StringComparison.Ordinal);
+                if (next < 0)
+                {
+                    ReadOnlySpan<char> tail = source[srcPos..];
+                    tail.CopyTo(destination[dstPos..]);
+                    dstPos += tail.Length;
+                    break;
+                }
+
+                source.Slice(srcPos, next).CopyTo(destination[dstPos..]);
+                dstPos += next;
+                value.CopyTo(destination[dstPos..]);
+                dstPos += value.Length;
+                srcPos += next + key.Length;
+            }
+
+            return dstPos;
         }
     }
 }

@@ -41,69 +41,44 @@ namespace osu.Game.Beatmaps.Formats
         /// </summary>
         protected virtual bool UsesSpanLineParsing => false;
 
+        protected override void ParseBytesInto(ReadOnlySpan<byte> utf8Bytes, bool isPrimaryStream, T output)
+        {
+            if (!UsesSpanLineParsing)
+            {
+                base.ParseBytesInto(utf8Bytes, isPrimaryStream, output);
+                return;
+            }
+
+            LineBufferedReader.SpanLineReader lineReader = LineBufferedReader.CreateSpanLineReader(utf8Bytes);
+            try
+            {
+                parseSpanReaderInto(ref lineReader, isPrimaryStream, output);
+            }
+            finally
+            {
+                lineReader.Dispose();
+            }
+        }
+
         protected override void ParseStreamInto(LineBufferedReader stream, bool isPrimaryStream, T output)
         {
-            Section section = Section.General;
-
-            int lineNumber = 0;
-
             if (UsesSpanLineParsing)
             {
-                using var lineReader = stream.CreateSpanLineReader();
-
-                while (lineReader.TryReadLine(out ReadOnlySpan<char> line))
+                LineBufferedReader.SpanLineReader lineReader = stream.CreateSpanLineReader();
+                try
                 {
-                    lineNumber++;
-
-                    if (ShouldSkipLineSpan(line))
-                        continue;
-
-                    if (ShouldSkipSection(section))
-                    {
-                        if (line.Length > 0 && line[0] != '[' && !char.IsWhiteSpace(line[0]))
-                            continue;
-
-                        ReadOnlySpan<char> trimmedStart = line.TrimStart();
-                        if (!trimmedStart.StartsWith('['))
-                            continue;
-                    }
-
-                    if (section != Section.Metadata)
-                    {
-                        // comments should not be stripped from metadata lines, as the song metadata may contain "//" as valid data.
-                        line = StripComments(line);
-                    }
-
-                    if (line.Length > 0 && char.IsWhiteSpace(line[^1]))
-                        line = line.TrimEnd();
-
-                    if (line.Length >= 2 && line[0] == '[' && line[^1] == ']')
-                    {
-                        var sectionSpan = line.Slice(1, line.Length - 2);
-                        if (!parseSection(sectionSpan, out section))
-                            Logger.Log($"Unknown section \"{line.ToString()}\" in \"{output}\"");
-
-                        OnBeginNewSection(section);
-                        continue;
-                    }
-
-                    if (ShouldSkipSection(section))
-                        continue;
-
-                    try
-                    {
-                        ParseLine(output, section, line, isPrimaryStream);
-                    }
-                    catch (Exception e)
-                    {
-                        const int line_length_limit = 50;
-                        Logger.Log($"Failed to process line {lineNumber} \"{(line.Length <= line_length_limit ? line.ToString() : string.Concat(line.Slice(0, line_length_limit), "…"))}\" into \"{output}\": {e.Message}");
-                    }
+                    parseSpanReaderInto(ref lineReader, isPrimaryStream, output);
+                }
+                finally
+                {
+                    lineReader.Dispose();
                 }
 
                 return;
             }
 
+            Section section = Section.General;
+            int lineNumber = 0;
             string? strLine;
 
             while ((strLine = stream.ReadLine()) != null)
@@ -153,6 +128,62 @@ namespace osu.Game.Beatmaps.Formats
                 {
                     const int line_length_limit = 50;
                     Logger.Log($"Failed to process line {lineNumber} \"{(strLine.Length <= line_length_limit ? strLine : string.Concat(strLine.AsSpan(0, line_length_limit), "…"))}\" into \"{output}\": {e.Message}");
+                }
+            }
+        }
+
+        private void parseSpanReaderInto(ref LineBufferedReader.SpanLineReader lineReader, bool isPrimaryStream, T output)
+        {
+            Section section = Section.General;
+            int lineNumber = 0;
+
+            while (lineReader.TryReadLine(out ReadOnlySpan<char> line))
+            {
+                lineNumber++;
+
+                if (ShouldSkipLineSpan(line))
+                    continue;
+
+                if (ShouldSkipSection(section))
+                {
+                    if (line.Length > 0 && line[0] != '[' && !char.IsWhiteSpace(line[0]))
+                        continue;
+
+                    ReadOnlySpan<char> trimmedStart = line.TrimStart();
+                    if (!trimmedStart.StartsWith('['))
+                        continue;
+                }
+
+                if (section != Section.Metadata)
+                {
+                    // comments should not be stripped from metadata lines, as the song metadata may contain "//" as valid data.
+                    line = StripComments(line);
+                }
+
+                if (line.Length > 0 && char.IsWhiteSpace(line[^1]))
+                    line = line.TrimEnd();
+
+                if (line.Length >= 2 && line[0] == '[' && line[^1] == ']')
+                {
+                    var sectionSpan = line.Slice(1, line.Length - 2);
+                    if (!parseSection(sectionSpan, out section))
+                        Logger.Log($"Unknown section \"{line.ToString()}\" in \"{output}\"");
+
+                    OnBeginNewSection(section);
+                    continue;
+                }
+
+                if (ShouldSkipSection(section))
+                    continue;
+
+                try
+                {
+                    ParseLine(output, section, line, isPrimaryStream);
+                }
+                catch (Exception e)
+                {
+                    const int line_length_limit = 50;
+                    Logger.Log($"Failed to process line {lineNumber} \"{(line.Length <= line_length_limit ? line.ToString() : string.Concat(line.Slice(0, line_length_limit), "…"))}\" into \"{output}\": {e.Message}");
                 }
             }
         }
@@ -333,11 +364,50 @@ namespace osu.Game.Beatmaps.Formats
             return new KeyValuePair<string, string>(key, val);
         }
 
-        protected string CleanFilename(string path) => path
-                                                       // User error which is supported by stable (https://github.com/ppy/osu/issues/21204)
-                                                       .Replace(@"\\", @"\")
-                                                       .Trim('"')
-                                                       .ToStandardisedPath();
+        protected string CleanFilename(string path) => CleanFilename(path.AsSpan());
+
+        protected static string CleanFilename(ReadOnlySpan<char> path)
+        {
+            ReadOnlySpan<char> trimmed = path.Trim('"');
+            if (trimmed.IsEmpty)
+                return string.Empty;
+
+            if (trimmed.IndexOf('\\') < 0)
+                return trimmed.ToString();
+
+            // User error which is supported by stable (https://github.com/ppy/osu/issues/21204)
+            char[]? rented = null;
+            Span<char> buffer = trimmed.Length <= 256 ? stackalloc char[trimmed.Length] : (rented = System.Buffers.ArrayPool<char>.Shared.Rent(trimmed.Length));
+
+            try
+            {
+                int written = 0;
+
+                for (int i = 0; i < trimmed.Length; i++)
+                {
+                    char c = trimmed[i];
+
+                    if (c == '\\')
+                    {
+                        if (i + 1 < trimmed.Length && trimmed[i + 1] == '\\')
+                            i++;
+
+                        buffer[written++] = '/';
+                    }
+                    else
+                    {
+                        buffer[written++] = c;
+                    }
+                }
+
+                return new string(buffer[..written]);
+            }
+            finally
+            {
+                if (rented != null)
+                    System.Buffers.ArrayPool<char>.Shared.Return(rented);
+            }
+        }
 
         private static bool parseSection(ReadOnlySpan<char> span, out Section section)
         {

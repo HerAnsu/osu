@@ -47,12 +47,32 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
         public double Velocity = 1;
 
-        public BindableNumber<double> SliderVelocityMultiplierBindable { get; } = new BindableDouble(1);
+        private double sliderVelocityMultiplier = 1;
+        private BindableDouble? sliderVelocityMultiplierBindable;
+
+        public BindableNumber<double> SliderVelocityMultiplierBindable
+        {
+            get
+            {
+                if (sliderVelocityMultiplierBindable == null)
+                {
+                    sliderVelocityMultiplierBindable = new BindableDouble(sliderVelocityMultiplier);
+                    sliderVelocityMultiplierBindable.BindValueChanged(e => sliderVelocityMultiplier = e.NewValue);
+                }
+
+                return sliderVelocityMultiplierBindable;
+            }
+        }
 
         public double SliderVelocityMultiplier
         {
-            get => SliderVelocityMultiplierBindable.Value;
-            set => SliderVelocityMultiplierBindable.Value = value;
+            get => sliderVelocityMultiplierBindable?.Value ?? sliderVelocityMultiplier;
+            set
+            {
+                sliderVelocityMultiplier = value;
+                if (sliderVelocityMultiplierBindable != null)
+                    sliderVelocityMultiplierBindable.Value = value;
+            }
         }
 
         public bool GenerateTicks { get; set; } = true;

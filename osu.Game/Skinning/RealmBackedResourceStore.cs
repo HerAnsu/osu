@@ -2,10 +2,10 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using osu.Framework.Extensions;
 using osu.Framework.IO.Stores;
 using osu.Game.Database;
 using osu.Game.Extensions;
@@ -49,14 +49,32 @@ namespace osu.Game.Skinning
         {
             foreach (string filename in base.GetFilenames(name))
             {
-                string? path = getPathForFile(filename.ToStandardisedPath());
+                string? path = getPathForFile(filename);
                 if (path != null)
                     yield return path;
             }
         }
 
-        private string? getPathForFile(string filename) =>
-            fileToStoragePathMapping.Value.GetValueOrDefault(filename);
+        private string? getPathForFile(string filename)
+        {
+            var dict = fileToStoragePathMapping.Value;
+            if (filename.IndexOf('\\') < 0)
+                return dict.GetValueOrDefault(filename);
+
+            char[]? rented = null;
+            Span<char> buf = filename.Length <= 256 ? stackalloc char[filename.Length] : (rented = ArrayPool<char>.Shared.Rent(filename.Length));
+
+            try
+            {
+                ModelExtensions.CopyStandardisedPath(filename.AsSpan(), buf);
+                return dict.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(buf[..filename.Length], out string? path) ? path : null;
+            }
+            finally
+            {
+                if (rented != null)
+                    ArrayPool<char>.Shared.Return(rented);
+            }
+        }
 
         private void invalidateCache()
         {
@@ -72,7 +90,7 @@ namespace osu.Game.Skinning
             for (int i = 0; i < files.Count; i++)
             {
                 var f = files[i];
-                dictionary[f.Filename.ToStandardisedPath()] = f.File.GetStoragePath();
+                dictionary[ModelExtensions.StandardisePath(f.Filename)] = f.File.GetStoragePath();
             }
 
             return dictionary;

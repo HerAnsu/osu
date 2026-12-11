@@ -22,7 +22,13 @@ namespace osu.Game.Storyboards
         private int cachedFileLookupCount = -1;
         private Dictionary<string, string>? filePathLookup;
 
-        public BeatmapInfo BeatmapInfo { get; set; } = new BeatmapInfo();
+        private BeatmapInfo? beatmapInfo;
+        public BeatmapInfo BeatmapInfo
+        {
+            get => beatmapInfo ??= new BeatmapInfo();
+            set => beatmapInfo = value;
+        }
+
         public IBeatmap Beatmap { get; set; } = new Beatmap();
 
         /// <summary>

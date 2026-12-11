@@ -22,12 +22,16 @@ namespace osu.Game.Beatmaps.Formats
 
         public new static void Register()
         {
-            AddDecoder<Beatmap>(@"osu file format v", m =>
-            {
-                int lastV = m.LastIndexOf('v');
-                return new LegacyDifficultyCalculatorBeatmapDecoder(lastV >= 0 ? Parsing.ParseInt(m.AsSpan(lastV + 1)) : LATEST_VERSION);
-            });
+            AddDecoder<Beatmap>(@"osu file format v",
+                m => createFromVersionSpan(m),
+                m => createFromVersionSpan(m));
             SetFallbackDecoder<Beatmap>(() => new LegacyDifficultyCalculatorBeatmapDecoder());
+        }
+
+        private static LegacyDifficultyCalculatorBeatmapDecoder createFromVersionSpan(ReadOnlySpan<char> magic)
+        {
+            int lastV = magic.LastIndexOf('v');
+            return new LegacyDifficultyCalculatorBeatmapDecoder(lastV >= 0 ? Parsing.ParseInt(magic[(lastV + 1)..]) : LATEST_VERSION);
         }
     }
 }

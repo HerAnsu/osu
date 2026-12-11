@@ -15,6 +15,7 @@ using osu.Game.Audio;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Beatmaps.Legacy;
 using osu.Game.Beatmaps.Timing;
+using osu.Game.Extensions;
 using osu.Game.IO;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Objects;
@@ -57,12 +58,16 @@ namespace osu.Game.Beatmaps.Formats
 
         public static void Register()
         {
-            AddDecoder<Beatmap>(@"osu file format v", m =>
-            {
-                int lastV = m.LastIndexOf('v');
-                return new LegacyBeatmapDecoder(lastV >= 0 ? Parsing.ParseInt(m.AsSpan(lastV + 1)) : LATEST_VERSION);
-            });
+            AddDecoder<Beatmap>(@"osu file format v",
+                m => createFromVersionSpan(m),
+                m => createFromVersionSpan(m));
             SetFallbackDecoder<Beatmap>(() => new LegacyBeatmapDecoder());
+        }
+
+        private static LegacyBeatmapDecoder createFromVersionSpan(ReadOnlySpan<char> magic)
+        {
+            int lastV = magic.LastIndexOf('v');
+            return new LegacyBeatmapDecoder(lastV >= 0 ? Parsing.ParseInt(magic[(lastV + 1)..]) : LATEST_VERSION);
         }
 
         /// <summary>
@@ -101,7 +106,23 @@ namespace osu.Game.Beatmaps.Formats
             return templateBeatmap;
         }
 
+        private RulesetInfo? defaultLegacyRuleset;
+
         protected override void ParseStreamInto(LineBufferedReader stream, bool isPrimaryStream, Beatmap beatmap)
+        {
+            beginParseBeatmap(beatmap, stream.Length);
+            base.ParseStreamInto(stream, isPrimaryStream, beatmap);
+            finishParseBeatmap(beatmap);
+        }
+
+        protected override void ParseBytesInto(ReadOnlySpan<byte> utf8Bytes, bool isPrimaryStream, Beatmap beatmap)
+        {
+            beginParseBeatmap(beatmap, utf8Bytes.Length);
+            base.ParseBytesInto(utf8Bytes, isPrimaryStream, beatmap);
+            finishParseBeatmap(beatmap);
+        }
+
+        private void beginParseBeatmap(Beatmap beatmap, long? streamLength)
         {
             this.beatmap = beatmap;
             this.beatmap.BeatmapVersion = FormatVersion;
@@ -109,21 +130,23 @@ namespace osu.Game.Beatmaps.Formats
             DecodedEndTimeObjectCount = 0;
             pendingControlPointsTime = double.NaN;
 
-            ApplyLegacyDefaults(this.beatmap);
+            defaultLegacyRuleset = RulesetStore?.GetRuleset(0);
+            ApplyLegacyDefaults(this.beatmap, defaultLegacyRuleset);
 
             if (!DecodeForImport)
             {
                 parser = new ConvertHitObjectParser(getOffsetTime(), FormatVersion);
 
-                if (stream.Length is long streamLength and > 0)
+                if (streamLength is long length and > 0)
                 {
-                    int estimatedHitObjects = Math.Clamp((int)(streamLength / 40), 64, 8192);
+                    int estimatedHitObjects = Math.Clamp((int)(length / 40), 64, 8192);
                     this.beatmap.HitObjects.EnsureCapacity(estimatedHitObjects);
                 }
             }
+        }
 
-            base.ParseStreamInto(stream, isPrimaryStream, beatmap);
-
+        private void finishParseBeatmap(Beatmap beatmap)
+        {
             applyDifficultyRestrictions(beatmap.Difficulty, beatmap);
 
             if (DecodeForImport)
@@ -462,12 +485,15 @@ namespace osu.Game.Beatmaps.Formats
         /// See also: https://osu.ppy.sh/wiki/en/Client/File_formats/Osu_%28file_format%29
         /// </summary>
         internal static void ApplyLegacyDefaults(Beatmap beatmap)
+            => ApplyLegacyDefaults(beatmap, RulesetStore?.GetRuleset(0));
+
+        internal static void ApplyLegacyDefaults(Beatmap beatmap, RulesetInfo? defaultRuleset)
         {
             beatmap.WidescreenStoryboard = false;
             // in a perfect world this would throw if osu! ruleset couldn't be found,
             // but unfortunately there are "legitimate" cases where it's not there (i.e. ruleset test projects),
             // so attempt to trudge on with whatever it is that's in `BeatmapInfo` if the lookup fails.
-            beatmap.BeatmapInfo.Ruleset = RulesetStore?.GetRuleset(0) ?? beatmap.BeatmapInfo.Ruleset;
+            beatmap.BeatmapInfo.Ruleset = defaultRuleset ?? beatmap.BeatmapInfo.Ruleset;
         }
 
         protected override bool ShouldSkipSection(Section section) =>
@@ -481,14 +507,14 @@ namespace osu.Game.Beatmaps.Formats
         internal int DecodeBeatmapSetIdOnly(LineBufferedReader stream)
         {
             bool inMetadata = false;
-            string? line;
+            using var lineReader = stream.CreateSpanLineReader();
 
-            while ((line = stream.ReadLine()) != null)
+            while (lineReader.TryReadLine(out ReadOnlySpan<char> line))
             {
-                if (ShouldSkipLine(line))
+                if (ShouldSkipLineSpan(line))
                     continue;
 
-                ReadOnlySpan<char> trimmed = line.AsSpan().Trim();
+                ReadOnlySpan<char> trimmed = line.Trim();
                 if (trimmed.IsEmpty)
                     continue;
 
@@ -563,7 +589,7 @@ namespace osu.Game.Beatmaps.Formats
             switch (key)
             {
                 case @"AudioFilename":
-                    metadata.AudioFile = val.ToString().ToStandardisedPath();
+                    metadata.AudioFile = ModelExtensions.StandardisePath(val);
                     break;
 
                 case @"AudioLeadIn":
@@ -595,8 +621,12 @@ namespace osu.Game.Beatmaps.Formats
                     break;
 
                 case @"Mode":
-                    beatmap.BeatmapInfo.Ruleset = RulesetStore?.GetRuleset(Parsing.ParseInt(val)) ?? throw new ArgumentException("Ruleset is not available locally.");
+                {
+                    int mode = Parsing.ParseInt(val);
+                    beatmap.BeatmapInfo.Ruleset = (mode == 0 && defaultLegacyRuleset != null ? defaultLegacyRuleset : RulesetStore?.GetRuleset(mode))
+                                                  ?? throw new ArgumentException("Ruleset is not available locally.");
                     break;
+                }
 
                 case @"LetterboxInBreaks":
                     beatmap.LetterboxInBreaks = Parsing.ParseInt(val) == 1;
@@ -766,19 +796,19 @@ namespace osu.Game.Beatmaps.Formats
             switch (key)
             {
                 case @"Title":
-                    metadata.Title = val.ToString();
+                    metadata.Title = !val.IsEmpty && val.SequenceEqual(metadata.TitleUnicode) ? metadata.TitleUnicode : val.ToString();
                     break;
 
                 case @"TitleUnicode":
-                    metadata.TitleUnicode = val.ToString();
+                    metadata.TitleUnicode = !val.IsEmpty && val.SequenceEqual(metadata.Title) ? metadata.Title : val.ToString();
                     break;
 
                 case @"Artist":
-                    metadata.Artist = val.ToString();
+                    metadata.Artist = !val.IsEmpty && val.SequenceEqual(metadata.ArtistUnicode) ? metadata.ArtistUnicode : val.ToString();
                     break;
 
                 case @"ArtistUnicode":
-                    metadata.ArtistUnicode = val.ToString();
+                    metadata.ArtistUnicode = !val.IsEmpty && val.SequenceEqual(metadata.Artist) ? metadata.Artist : val.ToString();
                     break;
 
                 case @"Creator":
@@ -867,7 +897,7 @@ namespace osu.Game.Beatmaps.Formats
                     // Allow the first sprite (by file order) to act as the background in such cases.
                     if (splitCount > 3 && string.IsNullOrEmpty(beatmap.BeatmapInfo.Metadata.BackgroundFile))
                     {
-                        beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(lineSpan[split[3]].ToString());
+                        beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(lineSpan[split[3]]);
                     }
 
                     break;
@@ -875,7 +905,7 @@ namespace osu.Game.Beatmaps.Formats
                 case LegacyEventType.Video:
                     if (splitCount > 2)
                     {
-                        string filename = CleanFilename(lineSpan[split[2]].ToString());
+                        string filename = CleanFilename(lineSpan[split[2]]);
 
                         // Some very old beatmaps had incorrect type specifications for their backgrounds (ie. using 1 for VIDEO
                         // instead of 0 for BACKGROUND). To handle this gracefully, check the file extension against known supported
@@ -890,7 +920,7 @@ namespace osu.Game.Beatmaps.Formats
 
                 case LegacyEventType.Background:
                     if (splitCount > 2)
-                        beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(lineSpan[split[2]].ToString());
+                        beatmap.BeatmapInfo.Metadata.BackgroundFile = CleanFilename(lineSpan[split[2]]);
                     break;
 
                 case LegacyEventType.Break:
@@ -905,6 +935,7 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
+        [SkipLocalsInit]
         private void handleTimingPoint(ReadOnlySpan<char> lineSpan)
         {
             Span<Range> split = stackalloc Range[10];

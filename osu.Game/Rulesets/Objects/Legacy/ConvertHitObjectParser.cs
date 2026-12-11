@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using osu.Framework.Utils;
 using osu.Game.Audio;
 using osu.Game.Beatmaps.ControlPoints;
@@ -70,6 +71,7 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
         public override HitObject Parse(string text) => Parse(text.AsSpan());
 
+        [SkipLocalsInit]
         public override HitObject Parse(ReadOnlySpan<char> text)
         {
             Span<Range> split = stackalloc Range[16];
@@ -252,6 +254,7 @@ namespace osu.Game.Rulesets.Objects.Legacy
             return result;
         }
 
+        [SkipLocalsInit]
         private void readCustomSampleBanks(ReadOnlySpan<char> str, ref SampleBankInfo bankInfo, bool banksOnly = false)
         {
             if (str.IsEmpty || str.SequenceEqual("0:0:0:0:") || str.SequenceEqual("0:0:0:0") || (banksOnly && str.SequenceEqual("0:0")))
@@ -366,13 +369,24 @@ namespace osu.Game.Rulesets.Objects.Legacy
         /// <param name="pointString">The point string.</param>
         /// <param name="offset">The positional offset to apply to the control points.</param>
         /// <returns>All control points in the resultant path.</returns>
+        [SkipLocalsInit]
         private SliderPath.PointSnapshot[] convertPathString(ReadOnlySpan<char> pointString, Vector2 offset)
         {
             // This code takes on the responsibility of handling explicit segments of the path ("X" & "Y" from above). Implicit segments are handled by calls to convertPoints().
-            int pipeCount = pointString.Count('|') + 1;
+            const int stack_limit = 32;
+            int pipeCount = pointString.Length < stack_limit ? stack_limit : pointString.Count('|') + 1;
 
-            var pointsBuffer = ArrayPool<Vector2>.Shared.Rent(pipeCount);
-            var segmentsBuffer = ArrayPool<(PathType Type, int StartIndex)>.Shared.Rent(pipeCount);
+            Vector2[]? rentedPoints = null;
+            (PathType Type, int StartIndex)[]? rentedSegments = null;
+            SliderPath.PointSnapshot[]? rentedSnapshots = null;
+
+            Span<Vector2> pointsBuffer = pipeCount <= stack_limit
+                ? stackalloc Vector2[stack_limit]
+                : (rentedPoints = ArrayPool<Vector2>.Shared.Rent(pipeCount));
+            Span<(PathType Type, int StartIndex)> segmentsBuffer = pipeCount <= stack_limit
+                ? stackalloc (PathType, int)[stack_limit]
+                : (rentedSegments = ArrayPool<(PathType, int)>.Shared.Rent(pipeCount));
+
             int currentPointsIndex = 0;
             int currentSegmentsIndex = 0;
 
@@ -410,44 +424,43 @@ namespace osu.Game.Rulesets.Objects.Legacy
                 if (pointsCount == 0 || segmentsCount == 0)
                     return Array.Empty<SliderPath.PointSnapshot>();
 
-                var snapshotBuffer = ArrayPool<SliderPath.PointSnapshot>.Shared.Rent(pointsCount);
+                Span<SliderPath.PointSnapshot> snapshotBuffer = pointsCount <= stack_limit
+                    ? stackalloc SliderPath.PointSnapshot[stack_limit]
+                    : (rentedSnapshots = ArrayPool<SliderPath.PointSnapshot>.Shared.Rent(pointsCount));
                 int outCount = 0;
 
-                try
-                {
-                    ReadOnlySpan<Vector2> allPoints = pointsBuffer.AsSpan(0, pointsCount);
+                ReadOnlySpan<Vector2> allPoints = pointsBuffer[..pointsCount];
 
-                    for (int i = 0; i < segmentsCount; i++)
+                for (int i = 0; i < segmentsCount; i++)
+                {
+                    if (i < segmentsCount - 1)
                     {
-                        if (i < segmentsCount - 1)
-                        {
-                            int startIndex = segmentsBuffer[i].StartIndex;
-                            int endIndex = segmentsBuffer[i + 1].StartIndex;
-                            convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex, endIndex - startIndex), pointsBuffer[endIndex], snapshotBuffer, ref outCount);
-                        }
-                        else
-                        {
-                            int startIndex = segmentsBuffer[i].StartIndex;
-                            convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex), null, snapshotBuffer, ref outCount);
-                        }
+                        int startIndex = segmentsBuffer[i].StartIndex;
+                        int endIndex = segmentsBuffer[i + 1].StartIndex;
+                        convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex, endIndex - startIndex), pointsBuffer[endIndex], snapshotBuffer, ref outCount);
                     }
-
-                    if (outCount == 0)
-                        return Array.Empty<SliderPath.PointSnapshot>();
-
-                    var result = new SliderPath.PointSnapshot[outCount];
-                    snapshotBuffer.AsSpan(0, outCount).CopyTo(result);
-                    return result;
+                    else
+                    {
+                        int startIndex = segmentsBuffer[i].StartIndex;
+                        convertPoints(segmentsBuffer[i].Type, allPoints.Slice(startIndex), null, snapshotBuffer, ref outCount);
+                    }
                 }
-                finally
-                {
-                    ArrayPool<SliderPath.PointSnapshot>.Shared.Return(snapshotBuffer);
-                }
+
+                if (outCount == 0)
+                    return Array.Empty<SliderPath.PointSnapshot>();
+
+                var result = new SliderPath.PointSnapshot[outCount];
+                snapshotBuffer[..outCount].CopyTo(result);
+                return result;
             }
             finally
             {
-                ArrayPool<Vector2>.Shared.Return(pointsBuffer);
-                ArrayPool<(PathType, int)>.Shared.Return(segmentsBuffer);
+                if (rentedSnapshots != null)
+                    ArrayPool<SliderPath.PointSnapshot>.Shared.Return(rentedSnapshots);
+                if (rentedPoints != null)
+                    ArrayPool<Vector2>.Shared.Return(rentedPoints);
+                if (rentedSegments != null)
+                    ArrayPool<(PathType, int)>.Shared.Return(rentedSegments);
             }
 
             Vector2 readPoint(ReadOnlySpan<char> value, Vector2 startPos)
@@ -474,7 +487,7 @@ namespace osu.Game.Rulesets.Objects.Legacy
         /// <summary>
         /// Converts a given point list into a set of path segments as lightweight <see cref="SliderPath.PointSnapshot"/> values.
         /// </summary>
-        private void convertPoints(PathType type, ReadOnlySpan<Vector2> points, Vector2? endPoint, SliderPath.PointSnapshot[] outBuffer, ref int outCount)
+        private void convertPoints(PathType type, ReadOnlySpan<Vector2> points, Vector2? endPoint, Span<SliderPath.PointSnapshot> outBuffer, ref int outCount)
         {
             int length = points.Length;
             if (length == 0)

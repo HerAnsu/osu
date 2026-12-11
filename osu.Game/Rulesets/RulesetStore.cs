@@ -52,14 +52,56 @@ namespace osu.Game.Rulesets
         /// </summary>
         /// <param name="id">The ruleset's internal ID.</param>
         /// <returns>A ruleset, if available, else null.</returns>
-        public RulesetInfo? GetRuleset(int id) => AvailableRulesets.FirstOrDefault(r => r.OnlineID == id);
+        public RulesetInfo? GetRuleset(int id)
+        {
+            if (AvailableRulesets is IReadOnlyList<RulesetInfo> list)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    RulesetInfo r = list[i];
+                    if (r.OnlineID == id)
+                        return r;
+                }
+
+                return null;
+            }
+
+            foreach (RulesetInfo r in AvailableRulesets)
+            {
+                if (r.OnlineID == id)
+                    return r;
+            }
+
+            return null;
+        }
 
         /// <summary>
         /// Retrieve a ruleset using a known short name.
         /// </summary>
         /// <param name="shortName">The ruleset's short name.</param>
         /// <returns>A ruleset, if available, else null.</returns>
-        public RulesetInfo? GetRuleset(string shortName) => AvailableRulesets.FirstOrDefault(r => r.ShortName == shortName);
+        public RulesetInfo? GetRuleset(string shortName)
+        {
+            if (AvailableRulesets is IReadOnlyList<RulesetInfo> list)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    RulesetInfo r = list[i];
+                    if (r.ShortName == shortName)
+                        return r;
+                }
+
+                return null;
+            }
+
+            foreach (RulesetInfo r in AvailableRulesets)
+            {
+                if (r.ShortName == shortName)
+                    return r;
+            }
+
+            return null;
+        }
 
         private Assembly? resolveRulesetDependencyAssembly(object? sender, ResolveEventArgs args)
         {

@@ -1,5 +1,6 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
+using System;
 using System.IO;
 using osu.Framework.Audio.Sample;
 using osu.Framework.Bindables;
@@ -37,6 +38,13 @@ namespace osu.Game.Skinning
         /// <param name="configurationStream">An optional stream containing the beatmap configuration.</param>
         public LegacyBeatmapSkin(BeatmapInfo beatmapInfo, IStorageResourceProvider? resources, Stream? configurationStream = null)
             : base(createSkinInfo(beatmapInfo), resources, createRealmBackedStore(beatmapInfo, resources), configurationStream != null ? null : beatmapInfo.Path.AsNonNull(), configurationStream)
+        {
+            // Disallow default colours fallback on beatmap skins to allow using parent skin combo colours. (via SkinProvidingContainer)
+            Configuration.AllowDefaultComboColoursFallback = false;
+        }
+
+        internal LegacyBeatmapSkin(BeatmapInfo beatmapInfo, IStorageResourceProvider? resources, ReadOnlyMemory<byte> configurationBytes)
+            : base(createSkinInfo(beatmapInfo), resources, createRealmBackedStore(beatmapInfo, resources), null, null, configurationBytes)
         {
             // Disallow default colours fallback on beatmap skins to allow using parent skin combo colours. (via SkinProvidingContainer)
             Configuration.AllowDefaultComboColoursFallback = false;

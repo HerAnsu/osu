@@ -5,6 +5,7 @@ using System;
 using System.Buffers;
 using System.IO;
 using System.Text;
+using System.Text.Unicode;
 
 namespace osu.Game.IO
 {
@@ -14,7 +15,16 @@ namespace osu.Game.IO
     /// </summary>
     public class LineBufferedReader : IDisposable
     {
-        private readonly StreamReader streamReader;
+        private StreamReader? streamReader;
+        private readonly MemoryStream? rawMemoryStream;
+        private byte[]? rawBuffer;
+        private int rawBaseOffset;
+        private int rawEnd;
+        private int rawPos;
+        private long lastStreamPosition = -1;
+        private bool rawInitialized;
+        private readonly bool leaveOpen;
+        private readonly int bufferSize;
 
         private string? peekedLine;
 
@@ -22,14 +32,128 @@ namespace osu.Game.IO
 
         public LineBufferedReader(Stream stream, bool leaveOpen = false, int bufferSize = DEFAULT_BUFFER_SIZE)
         {
-            streamReader = new StreamReader(stream, Encoding.UTF8, true, bufferSize, leaveOpen);
+            this.leaveOpen = leaveOpen;
+            this.bufferSize = bufferSize;
+
+            if (stream is MemoryStream ms && ms.CanRead && ms.TryGetBuffer(out ArraySegment<byte> segment))
+            {
+                rawMemoryStream = ms;
+
+                // Defer snapshot when the MemoryStream is still empty (e.g. caller writes/seeks after constructing reader).
+                if (segment.Count > 0)
+                    initFromSegment(ms, segment);
+            }
+            else
+            {
+                streamReader = new StreamReader(stream, Encoding.UTF8, true, bufferSize, leaveOpen);
+            }
+        }
+
+        private void initFromSegment(MemoryStream ms, ArraySegment<byte> segment)
+        {
+            rawInitialized = true;
+
+            long currentStreamPos = ms.Position;
+            int posInSegment = (int)currentStreamPos;
+            int start = segment.Offset + posInSegment;
+            int end = segment.Offset + segment.Count;
+            ReadOnlySpan<byte> slice = start <= end ? segment.Array.AsSpan(start, end - start) : ReadOnlySpan<byte>.Empty;
+
+            if (start <= end && (currentStreamPos > 0 || !hasNonUtf8Bom(slice, out _)))
+            {
+                int bomSkip = currentStreamPos == 0 && slice.Length >= 3 && slice[0] == 0xEF && slice[1] == 0xBB && slice[2] == 0xBF ? 3 : 0;
+
+                rawBuffer = segment.Array;
+                rawBaseOffset = segment.Offset;
+                rawPos = start + bomSkip;
+                rawEnd = end;
+                if (bomSkip > 0)
+                    ms.Position = posInSegment + bomSkip;
+                lastStreamPosition = ms.Position;
+                return;
+            }
+
+            rawBuffer = null;
+            streamReader = new StreamReader(ms, Encoding.UTF8, true, bufferSize, leaveOpen);
+        }
+
+        private void syncFromMemoryStream()
+        {
+            if (rawMemoryStream == null || streamReader != null)
+                return;
+
+            if (rawInitialized && rawMemoryStream.Position == lastStreamPosition)
+                return;
+
+            peekedLine = null;
+
+            if (rawMemoryStream.TryGetBuffer(out ArraySegment<byte> segment))
+            {
+                initFromSegment(rawMemoryStream, segment);
+                return;
+            }
+
+            rawInitialized = true;
+            rawBuffer = null;
+            streamReader = new StreamReader(rawMemoryStream, Encoding.UTF8, true, bufferSize, leaveOpen);
+        }
+
+        private void commitRawPosition()
+        {
+            if (rawMemoryStream != null && rawMemoryStream.CanSeek)
+            {
+                long newPos = rawPos - rawBaseOffset;
+                rawMemoryStream.Position = newPos;
+                lastStreamPosition = newPos;
+            }
+        }
+
+        internal static bool TryStripUtf8OrRejectNonUtf8Bom(ReadOnlySpan<byte> data, out ReadOnlySpan<byte> stripped)
+        {
+            if (hasNonUtf8Bom(data, out int utf8BomLength))
+            {
+                stripped = default;
+                return false;
+            }
+
+            stripped = utf8BomLength > 0 ? data[utf8BomLength..] : data;
+            return true;
+        }
+
+        private static bool hasNonUtf8Bom(ReadOnlySpan<byte> data, out int utf8BomLength)
+        {
+            utf8BomLength = 0;
+
+            if (data.Length >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF)
+            {
+                utf8BomLength = 3;
+                return false;
+            }
+
+            if (data.Length >= 2)
+            {
+                if ((data[0] == 0xFF && data[1] == 0xFE) || (data[0] == 0xFE && data[1] == 0xFF))
+                    return true;
+
+                if (data.Length >= 4 && data[0] == 0x00 && data[1] == 0x00 && data[2] == 0xFE && data[3] == 0xFF)
+                    return true;
+            }
+
+            return false;
         }
 
         internal SpanLineReader CreateSpanLineReader() => new SpanLineReader(this);
 
+        internal static SpanLineReader CreateSpanLineReader(ReadOnlySpan<byte> utf8Bytes)
+            => new SpanLineReader(utf8Bytes);
+
         internal ref struct SpanLineReader
         {
-            private readonly LineBufferedReader owner;
+            private readonly LineBufferedReader? owner;
+            private readonly ReadOnlySpan<byte> rawSpan;
+            private int rawPos;
+            private readonly bool isRawUtf8;
+
             private char[]? chunkBuffer;
             private int chunkPos;
             private int chunkLen;
@@ -39,7 +163,35 @@ namespace osu.Game.IO
 
             public SpanLineReader(LineBufferedReader owner)
             {
+                owner.syncFromMemoryStream();
                 this.owner = owner;
+                chunkBuffer = null;
+                chunkPos = 0;
+                chunkLen = 0;
+                lineBuffer = null;
+                skipLeadingLineFeed = false;
+                eof = false;
+
+                if (owner.rawBuffer != null)
+                {
+                    isRawUtf8 = true;
+                    rawSpan = owner.rawBuffer.AsSpan(owner.rawPos, owner.rawEnd - owner.rawPos);
+                    rawPos = 0;
+                }
+                else
+                {
+                    isRawUtf8 = false;
+                    rawSpan = default;
+                    rawPos = 0;
+                }
+            }
+
+            public SpanLineReader(ReadOnlySpan<byte> utf8Bytes)
+            {
+                owner = null;
+                rawSpan = utf8Bytes;
+                rawPos = 0;
+                isRawUtf8 = true;
                 chunkBuffer = null;
                 chunkPos = 0;
                 chunkLen = 0;
@@ -50,7 +202,7 @@ namespace osu.Game.IO
 
             public bool TryReadLine(out ReadOnlySpan<char> line)
             {
-                if (owner.peekedLine != null)
+                if (owner?.peekedLine != null)
                 {
                     line = owner.peekedLine.AsSpan();
                     owner.peekedLine = null;
@@ -71,7 +223,7 @@ namespace osu.Game.IO
                 {
                     if (chunkPos >= chunkLen)
                     {
-                        chunkLen = owner.streamReader.Read(chunkBuffer, 0, chunkBuffer.Length);
+                        chunkLen = fillChunkBuffer();
                         chunkPos = 0;
 
                         if (chunkLen == 0)
@@ -146,6 +298,25 @@ namespace osu.Game.IO
                 }
             }
 
+            private int fillChunkBuffer()
+            {
+                if (!isRawUtf8)
+                    return owner!.streamReader!.Read(chunkBuffer!, 0, chunkBuffer!.Length);
+
+                if (rawPos >= rawSpan.Length)
+                    return 0;
+
+                ReadOnlySpan<byte> remaining = rawSpan[rawPos..];
+                Utf8.ToUtf16(remaining, chunkBuffer!, out int bytesRead, out int charsWritten, replaceInvalidSequences: true);
+
+                // Defensive progress guard in case chunkBuffer wasn't able to hold a single surrogate pair.
+                if (bytesRead == 0)
+                    return 0;
+
+                rawPos += bytesRead;
+                return charsWritten;
+            }
+
             private void ensureLineBufferCapacity(int existingLength, int required)
             {
                 if (lineBuffer != null && lineBuffer.Length >= required)
@@ -166,6 +337,12 @@ namespace osu.Game.IO
 
             public void Dispose()
             {
+                if (owner != null && owner.rawBuffer != null)
+                {
+                    owner.rawPos += rawPos;
+                    owner.commitRawPosition();
+                }
+
                 if (chunkBuffer != null)
                 {
                     ArrayPool<char>.Shared.Return(chunkBuffer);
@@ -183,13 +360,133 @@ namespace osu.Game.IO
         /// <summary>
         /// The length of the underlying stream in bytes, if seekable.
         /// </summary>
-        public long? Length => streamReader.BaseStream.CanSeek ? streamReader.BaseStream.Length : null;
+        public long? Length => rawMemoryStream != null ? rawMemoryStream.Length : (streamReader!.BaseStream.CanSeek ? streamReader.BaseStream.Length : null);
+
+        /// <summary>
+        /// Peeks the first non-empty trimmed line without consuming it, using <paramref name="scratch"/> to avoid string allocation
+        /// when backed by a raw UTF-8 buffer. Leading whitespace-only lines are consumed.
+        /// Returns <c>false</c> at end of stream.
+        /// </summary>
+        internal bool TryPeekNonEmptyTrimmedLine(Span<char> scratch, out ReadOnlySpan<char> line)
+        {
+            syncFromMemoryStream();
+
+            if (rawBuffer != null)
+            {
+                while (true)
+                {
+                    if (peekedLine != null)
+                    {
+                        ReadOnlySpan<char> peekSpan = peekedLine.AsSpan().Trim();
+                        if (!peekSpan.IsEmpty)
+                        {
+                            line = peekSpan;
+                            return true;
+                        }
+
+                        peekedLine = null;
+                    }
+
+                    if (rawPos >= rawEnd)
+                    {
+                        line = default;
+                        return false;
+                    }
+
+                    ReadOnlySpan<byte> remaining = rawBuffer.AsSpan(rawPos, rawEnd - rawPos);
+                    int newlineIdx = remaining.IndexOfAny((byte)'\r', (byte)'\n');
+                    ReadOnlySpan<byte> rawLine = newlineIdx >= 0 ? remaining[..newlineIdx] : remaining;
+                    ReadOnlySpan<byte> trimmedBytes = trimAsciiWhitespace(rawLine);
+
+                    if (trimmedBytes.IsEmpty)
+                    {
+                        int consumed = newlineIdx >= 0 ? newlineIdx + 1 : remaining.Length;
+                        if (newlineIdx >= 0 && remaining[newlineIdx] == (byte)'\r' && consumed < remaining.Length && remaining[consumed] == (byte)'\n')
+                            consumed++;
+
+                        rawPos += consumed;
+                        commitRawPosition();
+                        continue;
+                    }
+
+                    // If trimming left non-ASCII whitespace or line exceeds scratch buffer, fall back to string PeekLine.
+                    if (trimmedBytes.Length < scratch.Length && Ascii.ToUtf16(trimmedBytes, scratch, out int charsWritten) == OperationStatus.Done)
+                    {
+                        line = scratch[..charsWritten].Trim();
+                        if (line.IsEmpty)
+                        {
+                            int consumed = newlineIdx >= 0 ? newlineIdx + 1 : remaining.Length;
+                            if (newlineIdx >= 0 && remaining[newlineIdx] == (byte)'\r' && consumed < remaining.Length && remaining[consumed] == (byte)'\n')
+                                consumed++;
+
+                            rawPos += consumed;
+                            commitRawPosition();
+                            continue;
+                        }
+
+                        return true;
+                    }
+
+                    string? peeked = PeekLine();
+                    if (peeked == null)
+                    {
+                        line = default;
+                        return false;
+                    }
+
+                    ReadOnlySpan<char> trimmedChars = peeked.AsSpan().Trim();
+                    if (!trimmedChars.IsEmpty)
+                    {
+                        line = trimmedChars;
+                        return true;
+                    }
+
+                    ReadLine();
+                }
+            }
+
+            string? fallbackLine = PeekLine();
+
+            while (fallbackLine != null && fallbackLine.AsSpan().Trim().IsEmpty)
+            {
+                ReadLine();
+                fallbackLine = PeekLine();
+            }
+
+            if (fallbackLine == null)
+            {
+                line = default;
+                return false;
+            }
+
+            line = fallbackLine.AsSpan().Trim();
+            return true;
+        }
+
+        private static ReadOnlySpan<byte> trimAsciiWhitespace(ReadOnlySpan<byte> span)
+        {
+            int start = 0;
+            while (start < span.Length && isAsciiSpaceOrTab(span[start]))
+                start++;
+
+            int end = span.Length - 1;
+            while (end >= start && isAsciiSpaceOrTab(span[end]))
+                end--;
+
+            return span.Slice(start, end - start + 1);
+        }
+
+        private static bool isAsciiSpaceOrTab(byte b) => b == (byte)' ' || b == (byte)'\t';
 
         /// <summary>
         /// Reads the next line from the stream without consuming it.
         /// Subsequent calls to <see cref="PeekLine"/> without a <see cref="ReadLine"/> will return the same string.
         /// </summary>
-        public string? PeekLine() => peekedLine ??= streamReader.ReadLine();
+        public string? PeekLine()
+        {
+            syncFromMemoryStream();
+            return peekedLine ??= readRawLineString();
+        }
 
         /// <summary>
         /// Reads the next line from the stream and consumes it.
@@ -197,10 +494,44 @@ namespace osu.Game.IO
         /// </summary>
         public string? ReadLine()
         {
-            string? line = peekedLine ?? streamReader.ReadLine();
+            syncFromMemoryStream();
+            string? line = peekedLine ?? readRawLineString();
 
             peekedLine = null;
             return line;
+        }
+
+        private string? readRawLineString()
+        {
+            syncFromMemoryStream();
+
+            if (rawBuffer == null)
+                return streamReader!.ReadLine();
+
+            if (rawPos >= rawEnd)
+                return null;
+
+            ReadOnlySpan<byte> remaining = rawBuffer.AsSpan(rawPos, rawEnd - rawPos);
+            int newlineIdx = remaining.IndexOfAny((byte)'\r', (byte)'\n');
+            ReadOnlySpan<byte> lineBytes;
+
+            if (newlineIdx >= 0)
+            {
+                byte nl = remaining[newlineIdx];
+                lineBytes = remaining[..newlineIdx];
+                rawPos += newlineIdx + 1;
+
+                if (nl == (byte)'\r' && rawPos < rawEnd && rawBuffer[rawPos] == (byte)'\n')
+                    rawPos++;
+            }
+            else
+            {
+                lineBytes = remaining;
+                rawPos = rawEnd;
+            }
+
+            commitRawPosition();
+            return lineBytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(lineBytes);
         }
 
         /// <summary>
@@ -209,14 +540,31 @@ namespace osu.Game.IO
         /// </summary>
         public string ReadToEnd()
         {
-            string remainingText = streamReader.ReadToEnd();
+            syncFromMemoryStream();
+            string remainingText;
+
+            if (rawBuffer != null)
+            {
+                int remainingCount = rawEnd - rawPos;
+                remainingText = remainingCount > 0 ? Encoding.UTF8.GetString(rawBuffer, rawPos, remainingCount) : string.Empty;
+                rawPos = rawEnd;
+                commitRawPosition();
+            }
+            else
+            {
+                remainingText = streamReader!.ReadToEnd();
+            }
+
             if (peekedLine == null)
                 return remainingText;
 
-            var builder = new StringBuilder();
+            string peeked = peekedLine;
+            peekedLine = null;
+
+            var builder = new StringBuilder(peeked.Length + remainingText.Length + 2);
 
             // this might not be completely correct due to varying platform line endings
-            builder.AppendLine(peekedLine);
+            builder.AppendLine(peeked);
             builder.Append(remainingText);
 
             return builder.ToString();
@@ -224,7 +572,22 @@ namespace osu.Game.IO
 
         public void Dispose()
         {
-            streamReader.Dispose();
+            if (rawMemoryStream != null && streamReader == null)
+            {
+                if (leaveOpen)
+                {
+                    if (rawInitialized && rawMemoryStream.CanSeek)
+                        rawMemoryStream.Position = rawPos - rawBaseOffset;
+                }
+                else
+                {
+                    rawMemoryStream.Dispose();
+                }
+
+                return;
+            }
+
+            streamReader?.Dispose();
         }
     }
 }
