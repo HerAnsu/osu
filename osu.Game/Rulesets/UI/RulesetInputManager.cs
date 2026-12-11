@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -228,7 +229,35 @@ namespace osu.Game.Rulesets.UI
             {
                 base.ReloadMappings(realmKeyBindings);
 
-                KeyBindings = KeyBindings.Where(static b => RealmKeyBindingStore.CheckValidForGameplay(b.KeyCombination)).ToList();
+                if (KeyBindings is IList<RealmKeyBinding> bindings)
+                {
+                    int invalidCount = 0;
+
+                    for (int i = 0; i < bindings.Count; i++)
+                    {
+                        if (!RealmKeyBindingStore.CheckValidForGameplay(bindings[i].KeyCombination))
+                            invalidCount++;
+                    }
+
+                    if (invalidCount > 0)
+                    {
+                        var filtered = new List<IKeyBinding>(bindings.Count - invalidCount);
+
+                        for (int i = 0; i < bindings.Count; i++)
+                        {
+                            var b = bindings[i];
+                            if (RealmKeyBindingStore.CheckValidForGameplay(b.KeyCombination))
+                                filtered.Add(b);
+                        }
+
+                        KeyBindings = filtered;
+                    }
+                }
+                else
+                {
+                    KeyBindings = KeyBindings.Where(static b => RealmKeyBindingStore.CheckValidForGameplay(b.KeyCombination)).ToList();
+                }
+
                 RealmKeyBindingStore.ClearDuplicateBindings(KeyBindings);
             }
         }

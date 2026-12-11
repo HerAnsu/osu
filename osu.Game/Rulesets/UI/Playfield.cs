@@ -535,15 +535,21 @@ namespace osu.Game.Rulesets.UI
         }
 
         private readonly Dictionary<ISampleInfo, DrawablePool<PoolableSkinnableSample>> samplePools = new Dictionary<ISampleInfo, DrawablePool<PoolableSkinnableSample>>();
+        private ISampleInfo lastPreparedSampleInfo;
+        private DrawablePool<PoolableSkinnableSample> lastPreparedSamplePool;
 
         public PoolableSkinnableSample GetPooledSample(ISampleInfo sampleInfo) => prepareSamplePool(sampleInfo).Get();
 
         private DrawablePool<PoolableSkinnableSample> prepareSamplePool(ISampleInfo sampleInfo)
         {
-            if (samplePools.TryGetValue(sampleInfo, out var pool)) return pool;
+            if (ReferenceEquals(lastPreparedSampleInfo, sampleInfo) && lastPreparedSamplePool != null)
+                return lastPreparedSamplePool;
 
-            AddInternal(samplePools[sampleInfo] = pool = new DrawableSamplePool(sampleInfo, 1));
+            if (!samplePools.TryGetValue(sampleInfo, out var pool))
+                AddInternal(samplePools[sampleInfo] = pool = new DrawableSamplePool(sampleInfo, 1));
 
+            lastPreparedSampleInfo = sampleInfo;
+            lastPreparedSamplePool = pool;
             return pool;
         }
 

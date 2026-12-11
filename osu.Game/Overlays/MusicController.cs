@@ -78,6 +78,7 @@ namespace osu.Game.Overlays
         private readonly Bindable<RandomSelectAlgorithm> randomSelectAlgorithm = new Bindable<RandomSelectAlgorithm>();
 
         private readonly LinkedList<Live<BeatmapSetInfo>> randomHistory = new LinkedList<Live<BeatmapSetInfo>>();
+        private readonly HashSet<Guid> randomHistoryIds = new HashSet<Guid>();
         private LinkedListNode<Live<BeatmapSetInfo>>? currentRandomHistoryPosition;
 
         [BackgroundDependencyLoader]
@@ -259,10 +260,7 @@ namespace osu.Game.Overlays
             if (Shuffle.Value)
                 playableSet = getNextRandom(-1, allowProtectedTracks);
             else
-            {
-                playableSet = getBeatmapSets(allowProtectedTracks).TakeWhile(i => !i.Value.Equals(current?.BeatmapSetInfo)).LastOrDefault()
-                              ?? getBeatmapSets(allowProtectedTracks).LastOrDefault();
-            }
+                playableSet = findPreviousBeatmapSet(allowProtectedTracks);
 
             if (playableSet != null)
             {
@@ -355,10 +353,7 @@ namespace osu.Game.Overlays
             if (Shuffle.Value)
                 playableSet = getNextRandom(1, allowProtectedTracks);
             else
-            {
-                playableSet = getBeatmapSets(allowProtectedTracks).SkipWhile(i => !i.Value.Equals(current?.BeatmapSetInfo)).ElementAtOrDefault(1)
-                              ?? getBeatmapSets(allowProtectedTracks).FirstOrDefault();
-            }
+                playableSet = findNextBeatmapSet(allowProtectedTracks);
 
             var playableBeatmap = playableSet?.Value.Beatmaps.FirstOrDefault();
 
@@ -374,72 +369,96 @@ namespace osu.Game.Overlays
 
         private Live<BeatmapSetInfo>? getNextRandom(int direction, bool allowProtectedTracks)
         {
-            Live<BeatmapSetInfo> result;
-
-            var possibleSets = getBeatmapSets(allowProtectedTracks).ToList();
-
-            if (possibleSets.Count == 0)
-                return null;
-
-            // if there is only one possible set left, play it, even if it is the same as the current track.
-            // looping is preferable over playing nothing.
-            if (possibleSets.Count == 1)
-                return possibleSets.Single();
-
-            // now that we actually know there is a choice, do not allow the current track to be played again.
-            possibleSets.RemoveAll(s => s.Value.Equals(current?.BeatmapSetInfo));
-
             if (currentRandomHistoryPosition != null)
             {
-                if (direction < 0 && currentRandomHistoryPosition.Previous != null)
-                {
-                    currentRandomHistoryPosition = currentRandomHistoryPosition.Previous;
-                    return currentRandomHistoryPosition.Value;
-                }
+                LinkedListNode<Live<BeatmapSetInfo>>? candidate = null;
 
-                if (direction > 0 && currentRandomHistoryPosition.Next != null)
+                if (direction < 0)
+                    candidate = currentRandomHistoryPosition.Previous;
+                else if (direction > 0)
+                    candidate = currentRandomHistoryPosition.Next;
+
+                if (candidate != null)
                 {
-                    currentRandomHistoryPosition = currentRandomHistoryPosition.Next;
-                    return currentRandomHistoryPosition.Value;
+                    var managed = realm.Realm.Find<BeatmapSetInfo>(candidate.Value.ID);
+                    if (managed != null && !managed.DeletePending && (allowProtectedTracks || !managed.Protected) && isSeasonallyAllowed(managed))
+                    {
+                        currentRandomHistoryPosition = candidate;
+                        return candidate.Value;
+                    }
                 }
             }
 
-            // if the early-return above didn't cover it, it means that we have no history to fall back on
-            // and need to actually choose something random.
+            Guid? currentSetId = current?.BeatmapSetInfo.ID;
+            bool isPermutation = randomSelectAlgorithm.Value == RandomSelectAlgorithm.RandomPermutation;
 
-            switch (randomSelectAlgorithm.Value)
+            if (!isPermutation && randomSelectAlgorithm.Value != RandomSelectAlgorithm.Random)
+                throw new ArgumentOutOfRangeException(nameof(randomSelectAlgorithm), randomSelectAlgorithm.Value, "Unsupported random select algorithm");
+
+            int totalCount = 0;
+            int eligibleCount = 0;
+            int fallbackNonCurrentCount = 0;
+
+            BeatmapSetInfo? firstPlayable = null;
+            BeatmapSetInfo? chosen = null;
+            BeatmapSetInfo? fallbackNonCurrent = null;
+
+            foreach (var set in queryPlayableBeatmapSets(allowProtectedTracks))
             {
-                case RandomSelectAlgorithm.Random:
-                    result = possibleSets[RNG.Next(possibleSets.Count)];
-                    break;
+                if (!isSeasonallyAllowed(set))
+                    continue;
 
-                case RandomSelectAlgorithm.RandomPermutation:
-                    var notYetPlayedSets = possibleSets.Except(randomHistory).ToList();
+                totalCount++;
+                firstPlayable ??= set;
 
-                    if (notYetPlayedSets.Count == 0)
-                    {
-                        possibleSets.RemoveAll(s => s.Value.Equals(current?.BeatmapSetInfo));
-                        notYetPlayedSets = possibleSets;
-                        randomHistory.Clear();
-                    }
+                if (currentSetId.HasValue && set.ID == currentSetId.Value)
+                    continue;
 
-                    result = notYetPlayedSets[RNG.Next(notYetPlayedSets.Count)];
+                if (isPermutation)
+                {
+                    if (RNG.Next(++fallbackNonCurrentCount) == 0)
+                        fallbackNonCurrent = set;
 
-                    Debug.Assert(randomHistory.Count == 0
-                                 || (currentRandomHistoryPosition == randomHistory.First && direction < 0)
-                                 || (currentRandomHistoryPosition == randomHistory.Last && direction > 0));
+                    if (!randomHistoryIds.Contains(set.ID) && RNG.Next(++eligibleCount) == 0)
+                        chosen = set;
+                }
+                else
+                {
+                    if (RNG.Next(++eligibleCount) == 0)
+                        chosen = set;
+                }
+            }
 
-                    // notably, this depends solely on `direction` specifically, because when there are less than 2 items in `randomHistory`,
-                    // we have `randomHistory.First == randomHistory.Last` (either `null` if no items, or the single item).
-                    // the assert above should make that safe to depend on.
-                    if (direction > 0)
-                        currentRandomHistoryPosition = randomHistory.AddLast(result);
-                    else if (direction < 0)
-                        currentRandomHistoryPosition = randomHistory.AddFirst(result);
-                    break;
+            if (totalCount == 0)
+                return null;
 
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(randomSelectAlgorithm), randomSelectAlgorithm.Value, "Unsupported random select algorithm");
+            if (totalCount == 1)
+                return new RealmLive<BeatmapSetInfo>(firstPlayable!, realm);
+
+            if (isPermutation && chosen == null)
+            {
+                randomHistory.Clear();
+                randomHistoryIds.Clear();
+                chosen = fallbackNonCurrent;
+            }
+
+            if (chosen == null)
+                return null;
+
+            var result = new RealmLive<BeatmapSetInfo>(chosen, realm);
+
+            if (isPermutation)
+            {
+                Debug.Assert(randomHistory.Count == 0
+                             || (currentRandomHistoryPosition == randomHistory.First && direction < 0)
+                             || (currentRandomHistoryPosition == randomHistory.Last && direction > 0));
+
+                if (direction > 0)
+                    currentRandomHistoryPosition = randomHistory.AddLast(result);
+                else if (direction < 0)
+                    currentRandomHistoryPosition = randomHistory.AddFirst(result);
+
+                randomHistoryIds.Add(chosen.ID);
             }
 
             return result;
@@ -456,12 +475,68 @@ namespace osu.Game.Overlays
 
         private TrackChangeDirection? queuedDirection;
 
-        private IEnumerable<Live<BeatmapSetInfo>> getBeatmapSets(bool allowProtectedTracks) =>
-            realm.Realm.All<BeatmapSetInfo>().Where(s => !s.DeletePending)
-                 .AsEnumerable()
-                 .Select(s => new RealmLive<BeatmapSetInfo>(s, realm))
-                 .Where(i => (allowProtectedTracks || !i.Value.Protected)
-                             && (SeasonalUIConfig.ENABLED || i.Value.Hash != IntroChristmas.CHRISTMAS_BEATMAP_SET_HASH));
+        private Live<BeatmapSetInfo>? findPreviousBeatmapSet(bool allowProtectedTracks)
+        {
+            Guid? currentSetId = current?.BeatmapSetInfo.ID;
+            BeatmapSetInfo? previousPlayable = null;
+            BeatmapSetInfo? lastPlayable = null;
+            bool foundCurrent = false;
+
+            foreach (var set in queryPlayableBeatmapSets(allowProtectedTracks))
+            {
+                if (!isSeasonallyAllowed(set))
+                    continue;
+
+                if (!foundCurrent)
+                {
+                    if (currentSetId.HasValue && set.ID == currentSetId.Value)
+                        foundCurrent = true;
+                    else
+                        previousPlayable = set;
+                }
+
+                lastPlayable = set;
+            }
+
+            BeatmapSetInfo? chosen = foundCurrent ? (previousPlayable ?? lastPlayable) : lastPlayable;
+            return chosen != null ? new RealmLive<BeatmapSetInfo>(chosen, realm) : null;
+        }
+
+        private Live<BeatmapSetInfo>? findNextBeatmapSet(bool allowProtectedTracks)
+        {
+            Guid? currentSetId = current?.BeatmapSetInfo.ID;
+            BeatmapSetInfo? firstPlayable = null;
+            BeatmapSetInfo? nextPlayable = null;
+            bool foundCurrent = false;
+
+            foreach (var set in queryPlayableBeatmapSets(allowProtectedTracks))
+            {
+                if (!isSeasonallyAllowed(set))
+                    continue;
+
+                firstPlayable ??= set;
+
+                if (foundCurrent)
+                {
+                    nextPlayable = set;
+                    break;
+                }
+
+                if (currentSetId.HasValue && set.ID == currentSetId.Value)
+                    foundCurrent = true;
+            }
+
+            BeatmapSetInfo? chosen = nextPlayable ?? firstPlayable;
+            return chosen != null ? new RealmLive<BeatmapSetInfo>(chosen, realm) : null;
+        }
+
+        private IQueryable<BeatmapSetInfo> queryPlayableBeatmapSets(bool allowProtectedTracks) =>
+            allowProtectedTracks
+                ? realm.Realm.All<BeatmapSetInfo>().Where(s => !s.DeletePending)
+                : realm.Realm.All<BeatmapSetInfo>().Where(s => !s.DeletePending && !s.Protected);
+
+        private static bool isSeasonallyAllowed(BeatmapSetInfo set) =>
+            SeasonalUIConfig.ENABLED || set.Hash != IntroChristmas.CHRISTMAS_BEATMAP_SET_HASH;
 
         private void changeBeatmap(WorkingBeatmap newWorking)
         {
