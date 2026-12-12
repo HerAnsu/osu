@@ -156,6 +156,34 @@ namespace osu.Game.Beatmaps
 
         public event Action<WorkingBeatmap> OnInvalidated;
 
+        internal bool TryGetCachedWorkingBeatmap([CanBeNull] BeatmapInfo beatmapInfo, out WorkingBeatmap working)
+        {
+            if (beatmapInfo == null || ReferenceEquals(beatmapInfo, DefaultBeatmap.BeatmapInfo))
+            {
+                working = DefaultBeatmap;
+                return true;
+            }
+
+            if (beatmapInfo.ID == Guid.Empty)
+            {
+                working = null;
+                return false;
+            }
+
+            lock (workingCache)
+            {
+                if (fastWorkingCache.TryGetValue(beatmapInfo.ID, out var weakWorking) && weakWorking.TryGetTarget(out var cached))
+                {
+                    touchStrongCache(cached);
+                    working = cached;
+                    return true;
+                }
+            }
+
+            working = null;
+            return false;
+        }
+
         public virtual WorkingBeatmap GetWorkingBeatmap([CanBeNull] BeatmapInfo beatmapInfo)
         {
             if (beatmapInfo == null || ReferenceEquals(beatmapInfo, DefaultBeatmap.BeatmapInfo))

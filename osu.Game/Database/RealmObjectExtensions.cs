@@ -85,7 +85,7 @@ namespace osu.Game.Database
             return (T)detached;
         }
 
-        private sealed class DetachContext
+        internal sealed class DetachContext
         {
             private readonly HashSet<string> stringPool = new HashSet<string>(StringComparer.Ordinal);
             private Dictionary<string, RulesetInfo>? rulesetPool;
@@ -110,13 +110,8 @@ namespace osu.Game.Database
                 string shortName = Intern(source.ShortName);
                 rulesetPool ??= new Dictionary<string, RulesetInfo>(4, StringComparer.Ordinal);
 
-                if (rulesetPool.TryGetValue(shortName, out var existing)
-                    && existing.OnlineID == source.OnlineID
-                    && existing.Available == source.Available
-                    && existing.LastAppliedDifficultyVersion == source.LastAppliedDifficultyVersion)
-                {
+                if (rulesetPool.TryGetValue(shortName, out var existing))
                     return existing;
-                }
 
                 var detached = new RulesetInfo
                 {
@@ -227,11 +222,19 @@ namespace osu.Game.Database
             return detached;
         }
 
-        private static ScoreInfo detachScore(ScoreInfo source, DetachContext? context)
+        internal static ScoreInfo Detach(this ScoreInfo source, BeatmapInfo? sharedBeatmap, DetachContext? context)
+        {
+            if (!source.IsManaged)
+                return source;
+
+            return detachScore(source, context, sharedBeatmap);
+        }
+
+        private static ScoreInfo detachScore(ScoreInfo source, DetachContext? context, BeatmapInfo? sharedBeatmap = null)
         {
             var detached = new ScoreInfo(
                 source.ID,
-                source.BeatmapInfo != null ? detachBeatmap(source.BeatmapInfo, parentSet: null, context) : null,
+                sharedBeatmap ?? (source.BeatmapInfo != null ? detachBeatmap(source.BeatmapInfo, parentSet: null, context) : null),
                 detachRuleset(source.Ruleset, context),
                 source.RealmUser != null ? detachRealmUser(source.RealmUser, context) : new RealmUser())
             {

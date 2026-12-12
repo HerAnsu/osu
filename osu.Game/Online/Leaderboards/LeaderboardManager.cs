@@ -179,11 +179,19 @@ namespace osu.Game.Online.Leaderboards
 
             var detachedScores = new List<ScoreInfo>(sender.Count);
             var exactMods = CurrentCriteria.ExactMods;
+            var detachContext = new RealmObjectExtensions.DetachContext();
+            BeatmapInfo? sharedBeatmap = null;
+
+            ScoreInfo detachWithSharedBeatmap(ScoreInfo score)
+            {
+                sharedBeatmap ??= score.BeatmapInfo?.Detach();
+                return score.Detach(sharedBeatmap, detachContext);
+            }
 
             if (exactMods == null)
             {
                 for (int i = 0; i < sender.Count; i++)
-                    detachedScores.Add(sender[i].Detach());
+                    detachedScores.Add(detachWithSharedBeatmap(sender[i]));
             }
             else if (exactMods.Length == 0)
             {
@@ -192,7 +200,7 @@ namespace osu.Game.Online.Leaderboards
                 {
                     var s = sender[i];
                     if (s.APIMods.Length == 0)
-                        detachedScores.Add(s.Detach());
+                        detachedScores.Add(detachWithSharedBeatmap(s));
                 }
             }
             else
@@ -222,7 +230,7 @@ namespace osu.Game.Online.Leaderboards
                     }
 
                     if (allMatch)
-                        detachedScores.Add(s.Detach());
+                        detachedScores.Add(detachWithSharedBeatmap(s));
                 }
             }
 

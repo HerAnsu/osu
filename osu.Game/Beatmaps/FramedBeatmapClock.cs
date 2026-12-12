@@ -116,9 +116,14 @@ namespace osu.Game.Beatmaps
                 experimentalAudio = audioManager.UseExperimentalWasapi.GetBoundCopy();
                 experimentalAudio.BindValueChanged(_ => updatePlatformOffset(), true);
 
-                // TODO: this doesn't update when using ChangeSource() to change beatmap.
-                beatmapOffsetSubscription = realm.RegisterForNotifications(
-                    r => r.All<BeatmapInfo>().Where(b => b.ID == beatmap.Value.BeatmapInfo.ID),
+                var initialBeatmapInfo = beatmap.Value.BeatmapInfo;
+                onlineOffsetClock.Offset = -initialBeatmapInfo.BeatmapSet?.OnlineOffset ?? 0;
+                userBeatmapOffsetClock.Offset = initialBeatmapInfo.UserSettings.Offset;
+
+                if (initialBeatmapInfo.ID != Guid.Empty)
+                    // TODO: this doesn't update when using ChangeSource() to change beatmap.
+                    beatmapOffsetSubscription = realm.RegisterForNotifications(
+                        r => r.All<BeatmapInfo>().Where(b => b.ID == beatmap.Value.BeatmapInfo.ID),
                     (result, _) =>
                     {
                         var beatmapInfo = result.SingleOrDefault();

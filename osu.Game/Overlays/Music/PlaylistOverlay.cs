@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
@@ -80,19 +81,46 @@ namespace osu.Game.Overlays.Music
         {
             base.LoadComplete();
 
-            beatmapSubscription = realm.RegisterForNotifications(r => r.All<BeatmapSetInfo>().Where(s => !s.DeletePending && !s.Protected), beatmapsChanged);
-
             list.RowData.BindTo(beatmapSets);
-            beatmap.BindValueChanged(working => SelectedSet.Value = working.NewValue.BeatmapSetInfo.ToLive(realm), true);
+            beatmap.BindValueChanged(_ =>
+            {
+                if (State.Value == Visibility.Visible)
+                    updateSelectedSet();
+            }, true);
+        }
+
+        private void ensureSubscribed()
+        {
+            beatmapSubscription ??= realm.RegisterForNotifications(r => r.All<BeatmapSetInfo>().Where(s => !s.DeletePending && !s.Protected), beatmapsChanged);
+        }
+
+        private void updateSelectedSet()
+        {
+            var newSet = beatmap.Value?.BeatmapSetInfo;
+
+            if (newSet == null)
+            {
+                SelectedSet.Value = null;
+                return;
+            }
+
+            if (SelectedSet.Value?.ID == newSet.ID)
+                return;
+
+            SelectedSet.Value = newSet.ToLive(realm);
         }
 
         private void beatmapsChanged(IRealmCollection<BeatmapSetInfo> sender, ChangeSet? changes)
         {
             if (changes == null)
             {
+                var newSets = new List<Live<BeatmapSetInfo>>(sender.Count);
+                foreach (var b in sender)
+                    newSets.Add(b.ToLive(realm));
+
                 beatmapSets.Clear();
                 // must use AddRange to avoid RearrangeableList sort overhead per add op.
-                beatmapSets.AddRange(sender.Select(b => b.ToLive(realm)));
+                beatmapSets.AddRange(newSets);
                 return;
             }
 
@@ -105,14 +133,27 @@ namespace osu.Game.Overlays.Music
 
         protected override void PopIn()
         {
+            ensureSubscribed();
+            updateSelectedSet();
+
             this.ResizeTo(new Vector2(1, RelativeSizeAxes.HasFlag(Axes.Y) ? 1f : PLAYLIST_HEIGHT), transition_duration, Easing.OutQuint);
             this.FadeIn(transition_duration, Easing.OutQuint);
         }
 
         protected override void PopOut()
         {
+            beatmapSubscription?.Dispose();
+            beatmapSubscription = null;
+
             this.ResizeTo(new Vector2(1, 0), transition_duration, Easing.OutQuint);
-            this.FadeOut(transition_duration);
+            this.FadeOut(transition_duration).OnComplete(_ =>
+            {
+                if (State.Value == Visibility.Hidden && beatmapSubscription == null)
+                {
+                    beatmapSets.Clear();
+                    SelectedSet.Value = null;
+                }
+            });
         }
 
         public void ItemSelected(Live<BeatmapSetInfo> beatmapSet)

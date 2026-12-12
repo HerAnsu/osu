@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using osu.Framework.Allocation;
 using osu.Framework.Input.Bindings;
 using osu.Game.Database;
@@ -25,9 +26,9 @@ namespace osu.Game.Input.Bindings
 
         private readonly int? variant;
 
-        private IDisposable realmSubscription;
-        private bool skipNextInitialNotification;
-        private Dictionary<int, int> defaultActionOrder;
+        private SharedKeyBindingCache keyBindingCache;
+        private Action onMappingsChangedAction;
+        private IReadOnlyDictionary<int, int> defaultActionOrder;
 
         [Resolved]
         private RealmAccess realm { get; set; }
@@ -53,38 +54,33 @@ namespace osu.Game.Input.Bindings
 
         protected override void LoadComplete()
         {
-            skipNextInitialNotification = true;
-
-            realmSubscription = realm.RegisterForNotifications(queryRealmKeyBindings, (sender, changes) =>
-            {
-                if (changes == null && skipNextInitialNotification && sender is not RealmResetEmptySet<RealmKeyBinding>)
-                {
-                    skipNextInitialNotification = false;
-                    return;
-                }
-
-                // Reload on changes or after a context recycle.
-                ReloadMappings(sender.AsQueryable());
-            });
+            onMappingsChangedAction ??= ReloadMappings;
+            ensureCache().Subscribe(onMappingsChangedAction);
 
             base.LoadComplete();
         }
 
-        protected sealed override void ReloadMappings() => ReloadMappings(queryRealmKeyBindings(realm.Realm));
+        private SharedKeyBindingCache ensureCache() =>
+            keyBindingCache ??= SharedKeyBindingCache.GetFor(realm);
 
-        private IQueryable<RealmKeyBinding> queryRealmKeyBindings(Realm realm)
+        protected sealed override void ReloadMappings()
         {
-            string rulesetName = ruleset?.ShortName;
-            return realm.All<RealmKeyBinding>()
-                        .Where(b => b.RulesetName == rulesetName && b.Variant == variant);
+            var bindings = ensureCache().GetBindings(ruleset?.ShortName, variant);
+            ReloadMappings(bindings.AsQueryable());
         }
 
         protected virtual void ReloadMappings(IQueryable<RealmKeyBinding> realmKeyBindings)
         {
-            var newBindings = new List<RealmKeyBinding>();
+            var newBindings = realmKeyBindings is ICollection<RealmKeyBinding> collection
+                ? new List<RealmKeyBinding>(collection.Count)
+                : new List<RealmKeyBinding>();
 
             foreach (var binding in realmKeyBindings)
-                newBindings.Add(binding.Detach());
+            {
+                newBindings.Add(binding.IsManaged
+                    ? binding.Detach()
+                    : new RealmKeyBinding(binding.ID, binding.ActionInt, binding.KeyCombinationString, binding.RulesetName, binding.Variant));
+            }
 
             // In the case no bindings were found in the database, presume this usage is for a non-databased ruleset.
             // This actually should never be required and can be removed if it is ever deemed to cause a problem.
@@ -96,14 +92,7 @@ namespace osu.Game.Input.Bindings
                 return;
             }
 
-            if (defaultActionOrder == null)
-            {
-                defaultActionOrder = new Dictionary<int, int>();
-                int index = 0;
-
-                foreach (var d in DefaultKeyBindings)
-                    defaultActionOrder.TryAdd((int)d.Action, index++);
-            }
+            defaultActionOrder ??= SharedKeyBindingCache.GetOrCreateActionOrder(GetType(), ruleset?.ShortName, variant, () => DefaultKeyBindings);
 
             // Stable insertion sort preserves DB ordering for bindings with the same action (matching Enumerable.OrderBy)
             // so song select / UI actions aren't re-ordered relative to music controller bindings.
@@ -125,14 +114,164 @@ namespace osu.Game.Input.Bindings
             KeyBindings = newBindings;
         }
 
-        private static int getActionOrder(Dictionary<int, int> orderMap, int actionInt) =>
+        private static int getActionOrder(IReadOnlyDictionary<int, int> orderMap, int actionInt) =>
             orderMap.TryGetValue(actionInt, out int order) ? order : -1;
 
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
 
-            realmSubscription?.Dispose();
+            if (keyBindingCache != null && onMappingsChangedAction != null)
+            {
+                keyBindingCache.Unsubscribe(onMappingsChangedAction);
+                onMappingsChangedAction = null;
+            }
         }
+    }
+
+    internal sealed class SharedKeyBindingCache
+    {
+        private static readonly ConditionalWeakTable<RealmAccess, SharedKeyBindingCache> caches = new ConditionalWeakTable<RealmAccess, SharedKeyBindingCache>();
+        private static readonly Dictionary<(Type, string, int?), IReadOnlyDictionary<int, int>> action_order_cache = new Dictionary<(Type, string, int?), IReadOnlyDictionary<int, int>>();
+
+        public static SharedKeyBindingCache GetFor(RealmAccess realm) => caches.GetValue(realm, static r => new SharedKeyBindingCache(r));
+
+        public static IReadOnlyDictionary<int, int> GetOrCreateActionOrder(Type containerType, string rulesetName, int? variant, Func<IEnumerable<IKeyBinding>> getDefaults)
+        {
+            var key = (containerType, rulesetName, variant);
+
+            lock (action_order_cache)
+            {
+                if (action_order_cache.TryGetValue(key, out var existing))
+                    return existing;
+            }
+
+            var map = new Dictionary<int, int>();
+            int index = 0;
+
+            foreach (var d in getDefaults())
+                map.TryAdd((int)d.Action, index++);
+
+            lock (action_order_cache)
+            {
+                action_order_cache[key] = map;
+            }
+
+            return map;
+        }
+
+        private readonly RealmAccess realm;
+        private readonly Dictionary<KeyBindingGroupKey, List<RealmKeyBinding>> bindingsByGroup = new Dictionary<KeyBindingGroupKey, List<RealmKeyBinding>>();
+
+        private IDisposable subscription;
+        private int subscriberCount;
+        private bool initialized;
+        private bool skipNextInitialNotification;
+
+        private event Action bindingsChanged;
+
+        private SharedKeyBindingCache(RealmAccess realm)
+        {
+            this.realm = realm;
+        }
+
+        public void Subscribe(Action handler)
+        {
+            bindingsChanged += handler;
+            subscriberCount++;
+
+            if (subscription == null)
+            {
+                refreshFromRealm();
+                skipNextInitialNotification = true;
+                subscription = realm.RegisterForNotifications(static r => r.All<RealmKeyBinding>(), onRealmBindingsChanged);
+            }
+        }
+
+        public void Unsubscribe(Action handler)
+        {
+            bindingsChanged -= handler;
+            subscriberCount = Math.Max(0, subscriberCount - 1);
+
+            if (subscriberCount == 0)
+            {
+                subscription?.Dispose();
+                subscription = null;
+                bindingsByGroup.Clear();
+                initialized = false;
+                skipNextInitialNotification = false;
+            }
+        }
+
+        public IReadOnlyList<RealmKeyBinding> GetBindings(string rulesetName, int? variant)
+        {
+            if (!initialized)
+                refreshFromRealm();
+
+            return bindingsByGroup.TryGetValue(new KeyBindingGroupKey(rulesetName, variant), out var list)
+                ? list
+                : Array.Empty<RealmKeyBinding>();
+        }
+
+        private void refreshFromRealm()
+        {
+            try
+            {
+                realm.Run(r => rebuild(r.All<RealmKeyBinding>()));
+            }
+            catch (ObjectDisposedException)
+            {
+                bindingsByGroup.Clear();
+                initialized = false;
+            }
+        }
+
+        private void onRealmBindingsChanged(IRealmCollection<RealmKeyBinding> sender, ChangeSet changes)
+        {
+            if (changes == null && skipNextInitialNotification && sender is not RealmResetEmptySet<RealmKeyBinding>)
+            {
+                skipNextInitialNotification = false;
+                return;
+            }
+
+            if (sender is RealmResetEmptySet<RealmKeyBinding>)
+            {
+                skipNextInitialNotification = false;
+                bindingsByGroup.Clear();
+                initialized = true;
+                bindingsChanged?.Invoke();
+                return;
+            }
+
+            if (initialized && changes != null && !changes.HasCollectionChanges() && changes.NewModifiedIndices.Length == 0)
+                return;
+
+            skipNextInitialNotification = false;
+            rebuild(sender);
+            bindingsChanged?.Invoke();
+        }
+
+        private void rebuild(IEnumerable<RealmKeyBinding> source)
+        {
+            bindingsByGroup.Clear();
+
+            foreach (var b in source)
+            {
+                var detached = b.IsManaged
+                    ? new RealmKeyBinding(b.ID, b.ActionInt, b.KeyCombinationString, b.RulesetName, b.Variant)
+                    : b;
+
+                var key = new KeyBindingGroupKey(detached.RulesetName, detached.Variant);
+
+                if (!bindingsByGroup.TryGetValue(key, out var list))
+                    bindingsByGroup[key] = list = new List<RealmKeyBinding>(16);
+
+                list.Add(detached);
+            }
+
+            initialized = true;
+        }
+
+        private readonly record struct KeyBindingGroupKey(string RulesetName, int? Variant);
     }
 }

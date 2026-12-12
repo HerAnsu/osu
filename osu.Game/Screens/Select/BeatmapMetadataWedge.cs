@@ -11,6 +11,7 @@ using osu.Framework.Bindables;
 using osu.Framework.Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Threading;
 using osu.Framework.Utils;
 using osu.Game.Beatmaps;
 using osu.Game.Database;
@@ -486,58 +487,72 @@ namespace osu.Game.Screens.Select
             updateSubWedgeVisibility();
         }
 
+        private ScheduledDelegate? userTagsScheduledDelegate;
         private CancellationTokenSource? userTagsCancellationSource;
 
         private void updateUserTags()
         {
+            userTagsScheduledDelegate?.Cancel();
+            userTagsScheduledDelegate = null;
+            userTagsCancellationSource?.Cancel();
+            userTagsCancellationSource?.Dispose();
+            userTagsCancellationSource = null;
+
             if (State.Value != Visibility.Visible)
                 return;
 
-            userTagsCancellationSource?.Cancel();
-            userTagsCancellationSource?.Dispose();
             userTagsCancellationSource = new CancellationTokenSource();
 
             var token = userTagsCancellationSource.Token;
+            var beatmapId = beatmap.Value.BeatmapInfo.ID;
 
-            realm.RunAsync(r =>
+            userTagsScheduledDelegate = Scheduler.AddDelayed(() =>
             {
                 if (token.IsCancellationRequested)
-                    return Array.Empty<string>();
+                    return;
 
-                // need to refetch because `beatmap.Value.BeatmapInfo` is not going to have the latest tags
-                var refetchedBeatmap = r.Find<BeatmapInfo>(beatmap.Value.BeatmapInfo.ID);
-                var userTagsList = refetchedBeatmap?.Metadata.UserTags;
-                if (userTagsList == null || userTagsList.Count == 0)
-                    return Array.Empty<string>();
-
-                var copy = new string[userTagsList.Count];
-                for (int i = 0; i < copy.Length; i++)
-                    copy[i] = userTagsList[i];
-                return copy;
-            }, token).ContinueWith(t =>
-            {
-                string[] tags = t.GetResultSafely();
-
-                Schedule(() =>
+                realm.RunAsync(r =>
                 {
                     if (token.IsCancellationRequested)
-                        return;
+                        return Array.Empty<string>();
 
-                    if (tags.Length == 0)
+                    // need to refetch because `beatmap.Value.BeatmapInfo` is not going to have the latest tags
+                    var refetchedBeatmap = r.Find<BeatmapInfo>(beatmapId);
+                    var userTagsList = refetchedBeatmap?.Metadata.UserTags;
+                    if (userTagsList == null || userTagsList.Count == 0)
+                        return Array.Empty<string>();
+
+                    var copy = new string[userTagsList.Count];
+                    for (int i = 0; i < copy.Length; i++)
+                        copy[i] = userTagsList[i];
+                    return copy;
+                }, token).ContinueWith(t =>
+                {
+                    string[] tags = t.GetResultSafely();
+
+                    Schedule(() =>
                     {
-                        userTags.FadeOut(transition_duration, Easing.OutQuint);
-                        return;
-                    }
+                        if (token.IsCancellationRequested)
+                            return;
 
-                    userTags.FadeIn(transition_duration, Easing.OutQuint);
-                    onUserTagSearchAction ??= tag => songSelect?.AddToSearch($@"tag=""{tag}""!");
-                    userTags.Tags = (tags, onUserTagSearchAction);
-                });
-            }, token);
+                        if (tags.Length == 0)
+                        {
+                            userTags.FadeOut(transition_duration, Easing.OutQuint);
+                            return;
+                        }
+
+                        userTags.FadeIn(transition_duration, Easing.OutQuint);
+                        onUserTagSearchAction ??= tag => songSelect?.AddToSearch($@"tag=""{tag}""!");
+                        userTags.Tags = (tags, onUserTagSearchAction);
+                    });
+                }, token);
+            }, 50);
         }
 
         protected override void Dispose(bool isDisposing)
         {
+            userTagsScheduledDelegate?.Cancel();
+            userTagsScheduledDelegate = null;
             userTagsCancellationSource?.Cancel();
             userTagsCancellationSource?.Dispose();
             userTagsCancellationSource = null;

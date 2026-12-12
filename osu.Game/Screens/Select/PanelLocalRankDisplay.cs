@@ -146,6 +146,7 @@ namespace osu.Game.Screens.Select
             private int subscriberCount;
             private int currentUserId = int.MinValue;
             private bool initialized;
+            private bool skipNextInitialNotification;
 
             private event Action? ranksUpdated;
 
@@ -163,6 +164,7 @@ namespace osu.Game.Screens.Select
                 {
                     currentUserId = userId;
                     refreshFromRealm();
+                    skipNextInitialNotification = initialized;
                     subscription = realm.RegisterForNotifications(
                         r => r.All<ScoreInfo>().Filter(active_scores_filter),
                         onScoresChanged);
@@ -230,6 +232,14 @@ namespace osu.Game.Screens.Select
 
             private void onScoresChanged(IRealmCollection<ScoreInfo> sender, ChangeSet? changes)
             {
+                if (changes == null && skipNextInitialNotification && sender is not RealmResetEmptySet<ScoreInfo>)
+                {
+                    skipNextInitialNotification = false;
+                    return;
+                }
+
+                skipNextInitialNotification = false;
+
                 // This subscription may fire from changes to linked beatmaps, which we don't care about.
                 // Scores are immutable post-insertion, so modifications without collection changes can be skipped once initialized.
                 if (initialized && changes != null)

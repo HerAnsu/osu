@@ -359,10 +359,13 @@ namespace osu.Game.Screens.Select
             }, 25);
         }
 
+        private ScheduledDelegate? onlineDisplayScheduledDelegate;
         private CancellationTokenSource? onlineDisplayCancellationSource;
 
         private void updateOnlineDisplay()
         {
+            onlineDisplayScheduledDelegate?.Cancel();
+            onlineDisplayScheduledDelegate = null;
             onlineDisplayCancellationSource?.Cancel();
             onlineDisplayCancellationSource?.Dispose();
             onlineDisplayCancellationSource = null;
@@ -397,32 +400,43 @@ namespace osu.Game.Screens.Select
 
                 onlineDisplayCancellationSource = new CancellationTokenSource();
                 var token = onlineDisplayCancellationSource.Token;
+                var beatmapId = working.Value.BeatmapInfo.ID;
 
-                // the online fetch may have also updated the beatmap's status.
-                // this needs to be checked against the *local* beatmap model rather than the online one, because it's not known here whether the status change has occurred or not
-                // (think scenarios like the beatmap being locally modified).
-                // it also has to be handled explicitly like this because the working beatmap's `BeatmapInfo` will not receive these updates due to being detached
-                // (and because of https://github.com/ppy/osu/blob/4b73afd1957a9161e2956fc4191c8114d9958372/osu.Game/Screens/SelectV2/SongSelect.cs#L487-L488
-                // which prevents working beatmap refetches caused by changes to the realm model of perceived low importance).
-                realm.RunAsync(r =>
+                // Debounce Realm status reconciliation so rapid beatmap scrolling skips intermediate DB tasks.
+                onlineDisplayScheduledDelegate = Scheduler.AddDelayed(() =>
                 {
-                    var refetchedBeatmap = r.Find<BeatmapInfo>(working.Value.BeatmapInfo.ID);
-                    return refetchedBeatmap?.Status;
-                }, token).ContinueWith(t =>
-                {
-                    var status = t.GetResultSafely();
+                    if (token.IsCancellationRequested)
+                        return;
 
-                    if (status != null)
+                    // the online fetch may have also updated the beatmap's status.
+                    // this needs to be checked against the *local* beatmap model rather than the online one, because it's not known here whether the status change has occurred or not
+                    // (think scenarios like the beatmap being locally modified).
+                    // it also has to be handled explicitly like this because the working beatmap's `BeatmapInfo` will not receive these updates due to being detached
+                    // (and because of https://github.com/ppy/osu/blob/4b73afd1957a9161e2956fc4191c8114d9958372/osu.Game/Screens/SelectV2/SongSelect.cs#L487-L488
+                    // which prevents working beatmap refetches caused by changes to the realm model of perceived low importance).
+                    realm.RunAsync(r =>
                     {
-                        Schedule(() =>
-                        {
-                            if (token.IsCancellationRequested)
-                                return;
+                        if (token.IsCancellationRequested)
+                            return (BeatmapOnlineStatus?)null;
 
-                            statusPill.Status = status.Value;
-                        });
-                    }
-                }, token);
+                        var refetchedBeatmap = r.Find<BeatmapInfo>(beatmapId);
+                        return refetchedBeatmap?.Status;
+                    }, token).ContinueWith(t =>
+                    {
+                        var status = t.GetResultSafely();
+
+                        if (status != null)
+                        {
+                            Schedule(() =>
+                            {
+                                if (token.IsCancellationRequested)
+                                    return;
+
+                                statusPill.Status = status.Value;
+                            });
+                        }
+                    }, token);
+                }, 50);
             }
         }
 
@@ -431,6 +445,8 @@ namespace osu.Game.Screens.Select
             lengthBpmScheduledDelegate?.Cancel();
             lengthBpmCancellationSource?.Dispose();
             lengthBpmCancellationSource = null;
+            onlineDisplayScheduledDelegate?.Cancel();
+            onlineDisplayScheduledDelegate = null;
             onlineDisplayCancellationSource?.Dispose();
             onlineDisplayCancellationSource = null;
             base.Dispose(isDisposing);

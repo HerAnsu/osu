@@ -686,7 +686,16 @@ namespace osu.Game.Beatmaps
             if (beatmapInfo != null)
             {
                 if (refetch)
+                {
                     workingBeatmapCache.Invalidate(beatmapInfo);
+                }
+                else if (!beatmapInfo.IsManaged && workingBeatmapCache.TryGetCachedWorkingBeatmap(beatmapInfo, out var cached))
+                {
+                    // Avoid hitting Realm to re-detach the entire BeatmapSetInfo + Files when the cache already holds
+                    // an instance with files populated (or when the source already had files).
+                    if (beatmapInfo.BeatmapSet?.Files.Count != 0 || cached.BeatmapInfo.BeatmapSet?.Files.Count > 0)
+                        return cached;
+                }
 
                 // Detached beatmapsets don't come with files as an optimisation (see `RealmObjectExtensions.beatmap_set_mapper`).
                 // If we seem to be missing files, now is a good time to re-fetch.
