@@ -133,5 +133,109 @@ namespace osu.Game.Tests.Beatmaps
             Assert.That(preserveCollection.BeatmapMD5Hashes, Does.Contain(finalHash));
             Assert.That(noNewCollection.BeatmapMD5Hashes, Does.Not.Contain(finalHash));
         });
+
+        [Test]
+        public void TestCloneWithFilesPreservesDetachedData() => AddStep("run test", () =>
+        {
+            var beatmap = importedSet.Beatmaps.First();
+            Assert.That(beatmap.BeatmapSet?.Files, Is.Empty);
+
+            BeatmapInfo? cloned = Realm.Run(r =>
+            {
+                var managedSet = r.Find<BeatmapSetInfo>(importedSet.ID)!;
+                return beatmap.CloneWithFiles(managedSet);
+            });
+
+            Assert.That(cloned, Is.Not.Null);
+            Assert.That(cloned!.IsManaged, Is.False);
+            Assert.That(cloned.BeatmapSet, Is.Not.SameAs(importedSet));
+            Assert.That(cloned.BeatmapSet!.Files, Has.Count.GreaterThan(0));
+            Assert.That(cloned.BeatmapSet.Beatmaps, Has.Count.EqualTo(importedSet.Beatmaps.Count));
+            Assert.That(importedSet.Files, Is.Empty);
+
+            // Stale detached snapshot (mismatched set hash) must return null and fall back safely to full detach.
+            cloned.BeatmapSet.Hash = "stale-hash";
+            BeatmapInfo? staleResult = Realm.Run(r =>
+            {
+                var managedSet = r.Find<BeatmapSetInfo>(importedSet.ID)!;
+                return cloned.CloneWithFiles(managedSet);
+            });
+            Assert.That(staleResult, Is.Null);
+        });
+
+        [Test]
+        public void TestPanelWorkingBeatmapResolvesBackgroundAndCachesHash() => AddStep("run test", () =>
+        {
+            var beatmap = importedSet.Beatmaps.First();
+            Assert.That(beatmap.BeatmapSet?.Files, Is.Empty);
+            Assert.That(beatmap.Metadata.BackgroundFile, Is.Not.Null.And.Not.Empty);
+
+            string? expectedHash = Realm.Run(r => r.Find<BeatmapSetInfo>(importedSet.ID)?.GetFile(beatmap.Metadata.BackgroundFile)?.File.Hash);
+            Assert.That(expectedHash, Is.Not.Null.And.Not.Empty);
+
+            // Simulate a cold carousel miss (where WorkingBeatmap is not already alive in fastWorkingCache).
+            ((IWorkingBeatmapCache)beatmaps).Invalidate(importedSet);
+
+            var panelWorking1 = beatmaps.GetPanelWorkingBeatmap(beatmap);
+            Assert.That(panelWorking1.BeatmapSetInfo.Files, Is.Empty);
+            Assert.That(panelWorking1.TryGetCachedBackgroundFileHash(out _), Is.False);
+
+            Assert.That(panelWorking1.BackgroundFileHash, Is.EqualTo(expectedHash));
+            Assert.That(panelWorking1.BeatmapSetInfo.Files, Is.Empty);
+            Assert.That(importedSet.Files, Is.Empty);
+
+            // Next panel wrapper reuses cached hash without touching Realm.
+            var panelWorking2 = beatmaps.GetPanelWorkingBeatmap(beatmap);
+            Assert.That(panelWorking2.TryGetCachedBackgroundFileHash(out string? cachedHash), Is.True);
+            Assert.That(cachedHash, Is.EqualTo(expectedHash));
+
+            // Invalidating clears cached background hash as well.
+            ((IWorkingBeatmapCache)beatmaps).Invalidate(importedSet);
+            var panelWorking3 = beatmaps.GetPanelWorkingBeatmap(beatmap);
+            Assert.That(panelWorking3.TryGetCachedBackgroundFileHash(out _), Is.False);
+
+            // Once full WorkingBeatmap is cached, GetPanelWorkingBeatmap reuses it cleanly.
+            var fullWorking = beatmaps.GetWorkingBeatmap(beatmap);
+            var panelFromFull = beatmaps.GetPanelWorkingBeatmap(beatmap);
+            Assert.That(panelFromFull, Is.SameAs(fullWorking));
+        });
+
+        [Test]
+        public void TestSiblingDifficultyReusesSetFilesCache() => AddStep("run test", () =>
+        {
+            Assert.That(importedSet.Beatmaps.Count, Is.GreaterThanOrEqualTo(2));
+
+            var firstDiff = importedSet.Beatmaps[0];
+            var secondDiff = importedSet.Beatmaps[1];
+
+            Assert.That(firstDiff.BeatmapSet?.Files, Is.Empty);
+            Assert.That(secondDiff.BeatmapSet?.Files, Is.Empty);
+
+            // Seed cache via first difficulty, then retrieve second difficulty cleanly.
+            var firstWorking = beatmaps.GetWorkingBeatmap(firstDiff);
+            int expectedFileCount = firstWorking.BeatmapSetInfo.Files.Count;
+            Assert.That(expectedFileCount, Is.GreaterThan(0));
+
+            var secondWorking = beatmaps.GetWorkingBeatmap(secondDiff);
+            Assert.That(secondWorking, Is.Not.SameAs(firstWorking));
+            Assert.That(secondWorking.BeatmapSetInfo.Files, Has.Count.EqualTo(expectedFileCount));
+            Assert.That(secondWorking.BeatmapSetInfo.Files, Is.Not.SameAs(firstWorking.BeatmapSetInfo.Files));
+            Assert.That(importedSet.Files, Is.Empty);
+
+            // Refetch invalidates sibling set files cache and still returns valid files.
+            var refetchedSecond = beatmaps.GetWorkingBeatmap(secondDiff, refetch: true);
+            Assert.That(refetchedSecond, Is.Not.SameAs(secondWorking));
+            Assert.That(refetchedSecond.BeatmapSetInfo.Files, Has.Count.EqualTo(expectedFileCount));
+        });
+
+        [Test]
+        public void TestNullDefaultBeatmapDoesNotThrow() => AddStep("run test", () =>
+        {
+            var cacheWithoutDefault = new WorkingBeatmapCache(null!, null!, null!, Resources, defaultBeatmap: null, realm: Realm);
+
+            Assert.That(cacheWithoutDefault.GetPanelWorkingBeatmap(null), Is.Null);
+            Assert.That(cacheWithoutDefault.GetWorkingBeatmap(null), Is.Null);
+            Assert.That(cacheWithoutDefault.GetPanelWorkingBeatmap(importedSet.Beatmaps.First()), Is.Not.Null);
+        });
     }
 }

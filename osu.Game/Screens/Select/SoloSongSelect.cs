@@ -165,7 +165,7 @@ namespace osu.Game.Screens.Select
             if (!this.IsCurrentScreen())
                 return;
 
-            SelectAndRun(beatmap, () => this.Push(new EditorLoader()));
+            SelectAndRun(beatmap, () => this.Push(new EditorLoader()), forceRefetch: true);
         }
 
         public override void OnResuming(ScreenTransitionEvent e)

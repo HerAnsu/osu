@@ -12,6 +12,7 @@ using osu.Framework.Bindables;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Textures;
 using osu.Framework.Logging;
+using osu.Framework.Threading;
 using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Graphics.Backgrounds;
@@ -31,10 +32,13 @@ namespace osu.Game.Screens.Backgrounds
 
         protected Background Background => dimmable.CurrentBackground;
 
+        private const double switch_decode_delay_ms = 60;
+
         private WorkingBeatmap beatmap;
         private WorkingBeatmap currentBeatmap;
         private WorkingBeatmap loadingBeatmap;
         private CancellationTokenSource cancellationSource;
+        private ScheduledDelegate pendingLoadDelegate;
         private LargeTextureStore textures;
 
         /// <summary>
@@ -115,11 +119,20 @@ namespace osu.Game.Screens.Backgrounds
                 void triggerLoad()
                 {
                     if (currentBeatmap?.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) == true)
+                    {
+                        pendingLoadDelegate?.Cancel();
+                        pendingLoadDelegate = null;
                         return;
+                    }
 
-                    if (loadingBeatmap?.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) == true && cancellationSource?.IsCancellationRequested == false)
+                    if (loadingBeatmap?.BeatmapInfo.BackgroundEquals(beatmap?.BeatmapInfo) == true
+                        && (cancellationSource?.IsCancellationRequested == false || pendingLoadDelegate?.State == ScheduledDelegate.RunState.Waiting))
+                    {
                         return;
+                    }
 
+                    pendingLoadDelegate?.Cancel();
+                    pendingLoadDelegate = null;
                     cancellationSource?.Cancel();
                     cancellationSource?.Dispose();
                     cancellationSource = null;
@@ -140,50 +153,68 @@ namespace osu.Game.Screens.Backgrounds
                         }
                     }
 
-                    cancellationSource = new CancellationTokenSource();
-                    loadingBeatmap = targetBeatmap;
-                    var token = cancellationSource.Token;
-
-                    Task.Run(async () =>
+                    void startAsyncLoad()
                     {
-                        Texture texture = null;
-
-                        try
-                        {
-                            if (targetBeatmap != null)
-                                texture = await targetBeatmap.GetBackgroundAsync(token).ConfigureAwait(false);
-                        }
-                        catch (OperationCanceledException)
-                        {
+                        if (targetBeatmap != beatmap)
                             return;
-                        }
-                        catch (Exception e)
-                        {
-                            Logger.Error(e, "Failed to load beatmap background asynchronously.");
-                        }
 
-                        if (token.IsCancellationRequested)
-                        {
-                            texture?.Dispose();
-                            return;
-                        }
+                        cancellationSource = new CancellationTokenSource();
+                        loadingBeatmap = targetBeatmap;
+                        var token = cancellationSource.Token;
 
-                        texture ??= textures?.Get(@"Backgrounds/bg1");
-
-                        Schedule(() =>
+                        Task.Run(async () =>
                         {
+                            Texture texture = null;
+
+                            try
+                            {
+                                if (targetBeatmap != null)
+                                    texture = await targetBeatmap.GetBackgroundAsync(token).ConfigureAwait(false);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                return;
+                            }
+                            catch (Exception e)
+                            {
+                                Logger.Error(e, "Failed to load beatmap background asynchronously.");
+                            }
+
                             if (token.IsCancellationRequested)
                             {
                                 texture?.Dispose();
                                 return;
                             }
 
-                            loadingBeatmap = null;
-                            currentBeatmap = targetBeatmap;
+                            texture ??= textures?.Get(@"Backgrounds/bg1");
 
-                            dimmable.CrossFade(texture);
-                        });
-                    }, token);
+                            Schedule(() =>
+                            {
+                                if (token.IsCancellationRequested)
+                                {
+                                    texture?.Dispose();
+                                    return;
+                                }
+
+                                loadingBeatmap = null;
+                                currentBeatmap = targetBeatmap;
+
+                                dimmable.CrossFade(texture);
+                            });
+                        }, token);
+                    }
+
+                    // Coalesce cold full-resolution background decodes when rapidly switching beatmaps
+                    // so intermediate 1080p/4K images do not flood ImageSharp and the GPU upload queue.
+                    if (!DebugUtils.IsNUnitRunning && currentBeatmap != null && targetBeatmap != null)
+                    {
+                        loadingBeatmap = targetBeatmap;
+                        pendingLoadDelegate = Scheduler.AddDelayed(startAsyncLoad, switch_decode_delay_ms);
+                    }
+                    else
+                    {
+                        startAsyncLoad();
+                    }
                 }
 
                 if (!IsLoaded)
@@ -205,6 +236,9 @@ namespace osu.Game.Screens.Backgrounds
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
+
+            pendingLoadDelegate?.Cancel();
+            pendingLoadDelegate = null;
 
             try
             {

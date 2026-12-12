@@ -29,12 +29,12 @@ namespace osu.Game.Rulesets.Osu.Skinning
         /// <summary>
         /// Offset in absolute coordinates from the start of the curve.
         /// </summary>
-        public virtual Vector2 PathOffset => path.PositionInBoundingBox(path.Vertices[0]);
+        public virtual Vector2 PathOffset => path.Vertices.Count > 0 ? path.PositionInBoundingBox(path.Vertices[0]) : Vector2.Zero;
 
         /// <summary>
         /// Offset in absolute coordinates from the end of the curve.
         /// </summary>
-        public virtual Vector2 PathEndOffset => path.PositionInBoundingBox(path.Vertices[^1]);
+        public virtual Vector2 PathEndOffset => path.Vertices.Count > 0 ? path.PositionInBoundingBox(path.Vertices[^1]) : Vector2.Zero;
 
         /// <summary>
         /// Used to colour the path.
@@ -89,16 +89,45 @@ namespace osu.Game.Rulesets.Osu.Skinning
         /// <summary>
         /// Initialises a new <see cref="DrawableSliderPath"/>, releasing all resources retained by the old one.
         /// </summary>
-        public virtual void RecyclePath()
+        public virtual void RecyclePath() => recyclePath(preserveVertices: true);
+
+        /// <summary>
+        /// Clears vertices on return to pool, only replacing the underlying <see cref="DrawableSliderPath"/>
+        /// when its buffered backing texture exceeds a modest area threshold, avoiding continuous
+        /// <see cref="osu.Framework.Graphics.Lines.Path"/> and uniform-buffer recreation.
+        /// </summary>
+        public virtual void ReleasePathForPool()
         {
+            if (path == null)
+                return;
+
+            const float max_retained_path_area = 256 * 256;
+
+            if (path.DrawSize.X * path.DrawSize.Y > max_retained_path_area)
+            {
+                recyclePath(preserveVertices: false);
+                return;
+            }
+
+            if (path.Vertices.Count > 0)
+                path.ClearVertices();
+        }
+
+        private void recyclePath(bool preserveVertices)
+        {
+            if (path != null && path.Vertices.Count == 0 && !preserveVertices)
+                return;
+
+            var oldPath = path;
+
             InternalChild = path = CreateSliderPath().With(p =>
             {
-                p.Position = path?.Position ?? Vector2.Zero;
-                p.PathRadius = path?.PathRadius ?? 10;
-                p.AccentColour = path?.AccentColour ?? Color4.White;
-                p.BorderColour = path?.BorderColour ?? Color4.White;
-                p.BorderSize = path?.BorderSize ?? 1;
-                p.Vertices = path?.Vertices ?? Array.Empty<Vector2>();
+                p.Position = oldPath?.Position ?? Vector2.Zero;
+                p.PathRadius = oldPath?.PathRadius ?? 10;
+                p.AccentColour = oldPath?.AccentColour ?? Color4.White;
+                p.BorderColour = oldPath?.BorderColour ?? Color4.White;
+                p.BorderSize = oldPath?.BorderSize ?? 1;
+                p.Vertices = preserveVertices ? (oldPath?.Vertices ?? Array.Empty<Vector2>()) : Array.Empty<Vector2>();
             });
         }
 

@@ -14,6 +14,7 @@ using osu.Game.Beatmaps.Formats;
 using osu.Game.Database;
 using osu.Game.IO;
 using osu.Game.IO.Archives;
+using osu.Game.Models;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Skinning;
@@ -39,11 +40,16 @@ namespace osu.Game.Benchmarks
         private WorkingBeatmapCache workingBeatmapCache = null!;
 
         private BeatmapInfo importedBeatmapInfo = null!;
+        private BeatmapSetInfo detachedSetWithoutFiles = null!;
+        private BeatmapInfo detachedTargetWithoutFiles = null!;
+        private WorkingBeatmapCache warmPanelWorkingBeatmapCache = null!;
         private RulesetInfo osuRulesetInfo = null!;
 
         private Func<BeatmapInfo, WorkingBeatmapCache, WorkingBeatmap> createWorkingBeatmap = null!;
         private Func<WorkingBeatmap, IBeatmap> invokeGetBeatmap = null!;
         private Func<WorkingBeatmap, Storyboard> invokeGetStoryboard = null!;
+        private Func<BeatmapInfo, BeatmapSetInfo, BeatmapInfo?> cloneWithManagedSet = null!;
+        private Func<BeatmapInfo, string, System.Collections.Generic.IList<RealmNamedFileUsage>, BeatmapInfo?> cloneWithCachedFiles = null!;
         private WorkingBeatmap warmWorkingBeatmap = null!;
 
         public override void SetUp()
@@ -79,7 +85,12 @@ namespace osu.Game.Benchmarks
             importedBeatmapInfo = realm.Run(r => r.Find<BeatmapInfo>(insaneId)!.Detach());
             osuRulesetInfo = new OsuRuleset().RulesetInfo;
 
+            detachedSetWithoutFiles = realm.Run(r => r.Find<BeatmapSetInfo>(importedSet.ID)!.Detach());
+            detachedTargetWithoutFiles = detachedSetWithoutFiles.Beatmaps.First(b => b.ID == insaneId);
+
             workingBeatmapCache = new WorkingBeatmapCache(null, null, null, fileStore.Store, null, null, realm);
+            warmPanelWorkingBeatmapCache = new WorkingBeatmapCache(null, null, null, fileStore.Store, null, null, realm);
+            _ = warmPanelWorkingBeatmapCache.GetPanelWorkingBeatmap(detachedTargetWithoutFiles).BackgroundFileHash;
 
             var workingType = typeof(WorkingBeatmapCache).GetNestedType("BeatmapManagerWorkingBeatmap", BindingFlags.NonPublic)
                               ?? throw new InvalidOperationException("BeatmapManagerWorkingBeatmap nested type not found.");
@@ -97,6 +108,12 @@ namespace osu.Game.Benchmarks
 
             var getStoryboardMethod = typeof(WorkingBeatmap).GetMethod("GetStoryboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
             invokeGetStoryboard = (Func<WorkingBeatmap, Storyboard>)Delegate.CreateDelegate(typeof(Func<WorkingBeatmap, Storyboard>), getStoryboardMethod);
+
+            var cloneManagedMethod = typeof(RealmObjectExtensions).GetMethod("CloneWithFiles", BindingFlags.Static | BindingFlags.NonPublic, new[] { typeof(BeatmapInfo), typeof(BeatmapSetInfo) })!;
+            cloneWithManagedSet = (Func<BeatmapInfo, BeatmapSetInfo, BeatmapInfo?>)Delegate.CreateDelegate(typeof(Func<BeatmapInfo, BeatmapSetInfo, BeatmapInfo?>), cloneManagedMethod);
+
+            var cloneCachedMethod = typeof(RealmObjectExtensions).GetMethod("CloneWithFiles", BindingFlags.Static | BindingFlags.NonPublic, new[] { typeof(BeatmapInfo), typeof(string), typeof(System.Collections.Generic.IList<RealmNamedFileUsage>) })!;
+            cloneWithCachedFiles = (Func<BeatmapInfo, string, System.Collections.Generic.IList<RealmNamedFileUsage>, BeatmapInfo?>)Delegate.CreateDelegate(typeof(Func<BeatmapInfo, string, System.Collections.Generic.IList<RealmNamedFileUsage>, BeatmapInfo?>), cloneCachedMethod);
 
             warmWorkingBeatmap = createWorkingBeatmap(importedBeatmapInfo, workingBeatmapCache);
             _ = invokeGetBeatmap(warmWorkingBeatmap);
@@ -194,6 +211,41 @@ namespace osu.Game.Benchmarks
             }
 
             return acc;
+        }
+
+        [Benchmark]
+        public BeatmapInfo RealmFullDetachBeatmapById()
+        {
+            Guid id = detachedTargetWithoutFiles.ID;
+            return realm.Run(r => r.Find<BeatmapInfo>(id)!.Detach());
+        }
+
+        [Benchmark]
+        public BeatmapInfo RealmCloneWithFilesOnly()
+        {
+            Guid setId = detachedSetWithoutFiles.ID;
+            return realm.Run(r => cloneWithManagedSet(detachedTargetWithoutFiles, r.Find<BeatmapSetInfo>(setId)!)!);
+        }
+
+        [Benchmark]
+        public BeatmapInfo SiblingCloneWithCachedFilesMemory()
+        {
+            return cloneWithCachedFiles(detachedTargetWithoutFiles, detachedSetWithoutFiles.Hash, importedBeatmapInfo.BeatmapSet!.Files)!;
+        }
+
+        [Benchmark]
+        public string? PanelWorkingBeatmapColdBackgroundHash()
+        {
+            workingBeatmapCache.Invalidate(detachedSetWithoutFiles);
+            var panel = workingBeatmapCache.GetPanelWorkingBeatmap(detachedTargetWithoutFiles);
+            return panel.BackgroundFileHash;
+        }
+
+        [Benchmark]
+        public bool PanelWorkingBeatmapWarmBackgroundHash()
+        {
+            var panel = warmPanelWorkingBeatmapCache.GetPanelWorkingBeatmap(detachedTargetWithoutFiles);
+            return panel.TryGetCachedBackgroundFileHash(out _);
         }
 
         [GlobalCleanup]

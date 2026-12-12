@@ -56,10 +56,26 @@ namespace osu.Game.Screens.Backgrounds
         {
             base.LoadComplete();
 
-            user.ValueChanged += _ => Scheduler.AddOnce(next);
-            skin.ValueChanged += _ => Scheduler.AddOnce(next);
-            source.ValueChanged += _ => Scheduler.AddOnce(next);
-            beatmap.ValueChanged += _ => Scheduler.AddOnce(next);
+            user.ValueChanged += u =>
+            {
+                if (u.OldValue?.IsSupporter != u.NewValue?.IsSupporter)
+                    Scheduler.AddOnce(next);
+            };
+            skin.ValueChanged += _ =>
+            {
+                if (user.Value?.IsSupporter == true && source.Value == BackgroundSource.Skin)
+                    Scheduler.AddOnce(next);
+            };
+            source.ValueChanged += _ =>
+            {
+                if (user.Value?.IsSupporter == true)
+                    Scheduler.AddOnce(next);
+            };
+            beatmap.ValueChanged += _ =>
+            {
+                if (user.Value?.IsSupporter == true && (source.Value == BackgroundSource.Beatmap || source.Value == BackgroundSource.BeatmapWithStoryboard))
+                    Scheduler.AddOnce(next);
+            };
             introSequence.ValueChanged += _ => Scheduler.AddOnce(next);
             seasonalBackgroundLoader.SeasonalBackgroundChanged += () => Scheduler.AddOnce(next);
 
@@ -95,6 +111,7 @@ namespace osu.Game.Screens.Backgrounds
             base.OnResuming(e);
         }
 
+        private Background pendingBackground;
         private ScheduledDelegate nextTask;
         private CancellationTokenSource cancellationTokenSource;
 
@@ -104,15 +121,23 @@ namespace osu.Game.Screens.Backgrounds
         /// <returns>Whether a new background was queued for load. May return false if the current background is still valid.</returns>
         public virtual bool Next()
         {
+            var nextBackground = createBackground();
+
+            // If an identical transition is already queued/loading, keep it alive instead of queueing twice.
+            if (pendingBackground != null && nextBackground != background && nextBackground?.Equals(pendingBackground) == true)
+                return false;
+
             cancellationTokenSource?.Cancel();
             nextTask?.Cancel();
 
-            var nextBackground = createBackground();
-
             // in the case that the background hasn't changed, we want to avoid queueing unnecessary tasks.
             if (nextBackground == background)
+            {
+                pendingBackground = null;
                 return false;
+            }
 
+            pendingBackground = nextBackground;
             cancellationTokenSource = new CancellationTokenSource();
 
             Logger.Log(@"🌅 Global background change queued");
@@ -128,17 +153,22 @@ namespace osu.Game.Screens.Backgrounds
 
         private void displayNext(Background newBackground)
         {
+            pendingBackground = null;
+
             background?.FadeOut(800, Easing.OutQuint);
             background?.Expire();
 
             AddInternal(background = newBackground);
-            currentDisplay++;
+            if (newBackground is SeasonalBackground)
+                seasonalBackgroundLoader.Advance();
+            else
+                currentDisplay++;
         }
 
         private Background createBackground()
         {
             // seasonal background loading gets highest priority.
-            Background newBackground = seasonalBackgroundLoader.LoadNextBackground();
+            Background newBackground = seasonalBackgroundLoader.PeekNextBackground();
 
             if (newBackground == null && user.Value?.IsSupporter == true)
             {

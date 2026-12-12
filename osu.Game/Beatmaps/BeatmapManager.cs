@@ -683,6 +683,8 @@ namespace osu.Game.Beatmaps
         /// <returns>A <see cref="WorkingBeatmap"/> instance correlating to the provided <see cref="BeatmapInfo"/>.</returns>
         public WorkingBeatmap GetWorkingBeatmap(BeatmapInfo? beatmapInfo, bool refetch = false)
         {
+            bool hydratedFromSetFilesCache = false;
+
             if (beatmapInfo != null)
             {
                 if (refetch)
@@ -708,13 +710,50 @@ namespace osu.Game.Beatmaps
                 else if (refetch || missingFiles)
                 {
                     Guid id = beatmapInfo.ID;
-                    beatmapInfo = Realm.Run(r => r.Find<BeatmapInfo>(id)?.Detach()) ?? beatmapInfo;
+                    Guid setId = beatmapInfo.BeatmapSet?.ID ?? Guid.Empty;
+                    string setHash = beatmapInfo.BeatmapSet?.Hash ?? string.Empty;
+
+                    BeatmapInfo? hydrated = null;
+
+                    if (!refetch && setId != Guid.Empty && workingBeatmapCache.TryGetCachedSetFiles(setId, setHash, out var cachedFiles))
+                    {
+                        hydrated = beatmapInfo.CloneWithFiles(setHash, cachedFiles);
+                        hydratedFromSetFilesCache = hydrated != null;
+                    }
+
+                    beatmapInfo = hydrated ?? Realm.Run(r =>
+                    {
+                        if (!refetch && setId != Guid.Empty)
+                        {
+                            var managedSet = r.Find<BeatmapSetInfo>(setId);
+                            if (managedSet != null)
+                            {
+                                var cloned = beatmapInfo.CloneWithFiles(managedSet);
+                                if (cloned != null)
+                                    return cloned;
+                            }
+                        }
+
+                        return r.Find<BeatmapInfo>(id)?.Detach();
+                    }) ?? beatmapInfo;
                 }
 
                 Debug.Assert(beatmapInfo.IsManaged != true);
             }
 
-            return workingBeatmapCache.GetWorkingBeatmap(beatmapInfo);
+            return workingBeatmapCache.GetWorkingBeatmap(beatmapInfo, cacheSetFiles: !hydratedFromSetFilesCache);
+        }
+
+        /// <summary>
+        /// Retrieve a lightweight <see cref="WorkingBeatmap"/> suitable for carousel panel background loading
+        /// without hydrating full <see cref="BeatmapSetInfo.Files"/> or evicting <see cref="WorkingBeatmapCache"/> entries.
+        /// </summary>
+        public WorkingBeatmap GetPanelWorkingBeatmap(BeatmapInfo? beatmapInfo)
+        {
+            if (beatmapInfo != null && beatmapInfo.IsManaged)
+                beatmapInfo = beatmapInfo.Detach();
+
+            return workingBeatmapCache.GetPanelWorkingBeatmap(beatmapInfo);
         }
 
         WorkingBeatmap IWorkingBeatmapCache.GetWorkingBeatmap(BeatmapInfo beatmapInfo) => GetWorkingBeatmap(beatmapInfo);

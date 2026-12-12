@@ -67,7 +67,7 @@ namespace osu.Game.Beatmaps.Drawables
                 return new OnlineBeatmapSetCover(online, beatmapSetCoverType);
 
             if (model is BeatmapInfo localModel)
-                return new BeatmapBackgroundSprite(beatmaps.GetWorkingBeatmap(localModel));
+                return new BeatmapBackgroundSprite(beatmaps.GetPanelWorkingBeatmap(localModel));
 
             return new BeatmapBackgroundSprite(beatmaps.DefaultBeatmap);
         }

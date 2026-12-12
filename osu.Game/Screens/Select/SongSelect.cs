@@ -71,10 +71,10 @@ namespace osu.Game.Screens.Select
         public const int SELECTION_DEBOUNCE = 150;
 
         /// <summary>
-        /// An adaptive debounce for normal/single-step traversal to allow song select visuals to update quickly (~30ms)
-        /// while maintaining responsiveness.
+        /// An adaptive debounce for normal/single-step traversal to allow track/beatmap preloading (~45ms)
+        /// before committing global selection and updating song select visuals.
         /// </summary>
-        public const int ADAPTIVE_SELECTION_DEBOUNCE = 30;
+        public const int ADAPTIVE_SELECTION_DEBOUNCE = 45;
 
         /// <summary>
         /// A general "global" debounce to be applied to anything aggressive difficulty calculation at song select,
@@ -501,9 +501,9 @@ namespace osu.Game.Screens.Select
             if (!isFastNavigation && !isRapidSelectionTraversal)
             {
                 // On deliberate single-step navigation or direct click, begin async preloading immediately
-                // without waiting for scroll settling or debounce.
+                // without waiting for scroll settling or debounce (background screen handles coalesced background decode).
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(beatmap);
-                preloadedBeatmap.BeginAsyncLoad();
+                preloadedBeatmap.BeginAsyncLoad(includeBackground: false);
 
                 updateBackground(preloadedBeatmap);
             }
@@ -553,7 +553,7 @@ namespace osu.Game.Screens.Select
             else if (preloadedBeatmap == null && !isRapidSelectionTraversal)
             {
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
-                preloadedBeatmap.BeginAsyncLoad();
+                preloadedBeatmap.BeginAsyncLoad(includeBackground: false);
                 updateBackground(preloadedBeatmap);
             }
         }
@@ -669,7 +669,8 @@ namespace osu.Game.Screens.Select
         /// </summary>
         /// <param name="beatmap">The beatmap which should be selected. If not provided, the current globally selected beatmap will be used.</param>
         /// <param name="startAction">The action to perform if conditions are met to be able to proceed. May not be invoked if in an invalid state.</param>
-        protected void SelectAndRun(BeatmapInfo beatmap, Action startAction)
+        /// <param name="forceRefetch">Whether to force invalidation and refetching of the cached <see cref="WorkingBeatmap"/>.</param>
+        protected void SelectAndRun(BeatmapInfo beatmap, Action startAction, bool forceRefetch = false)
         {
             if (!this.IsCurrentScreen())
                 return;
@@ -681,8 +682,8 @@ namespace osu.Game.Screens.Select
             // Carousel selection will update to the forced selection via a call of `ensureGlobalBeatmapValid` below, or when song select becomes current again.
             cancelDebounceSelection();
 
-            // Forced refetch is important here to guarantee correct invalidation across all difficulties (editor specific).
-            Beatmap.Value = beatmaps.GetWorkingBeatmap(beatmap, true);
+            // Forced refetch is important when entering the editor to guarantee correct invalidation across all difficulties.
+            Beatmap.Value = beatmaps.GetWorkingBeatmap(beatmap, forceRefetch);
 
             if (Beatmap.IsDefault)
                 return;

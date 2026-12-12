@@ -43,6 +43,7 @@ using osu.Game.Database;
 using osu.Game.Extensions;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Cursor;
+using osu.Game.Graphics.Textures;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Input;
 using osu.Game.Input.Bindings;
@@ -231,6 +232,13 @@ namespace osu.Game
 
         protected SafeAreaContainer SafeAreaContainer { get; private set; }
 
+        private SizedAtlasTextureStore uiTextures;
+        private FontStore uiFonts;
+
+        public new TextureStore Textures => uiTextures ?? base.Textures;
+
+        public new FontStore Fonts => uiFonts ?? base.Fonts;
+
         /// <summary>
         /// For now, this is used as a source specifically for beat synced components.
         /// Going forward, it could potentially be used as the single source-of-truth for beatmap timing.
@@ -294,6 +302,18 @@ namespace osu.Game
 
             Resources.AddStore(new DllResourceStore(OsuResources.ResourceAssembly));
 
+            Host.Renderer.MaxTexturesUploadedPerFrame = Math.Max(Host.Renderer.MaxTexturesUploadedPerFrame, 24);
+            if (Host.Renderer.MaxTextureSize >= 4096)
+                Host.Renderer.MaxPixelsUploadedPerFrame = Math.Max(Host.Renderer.MaxPixelsUploadedPerFrame, 3 * 1024 * 1024);
+
+            uiTextures = new SizedAtlasTextureStore(
+                Host.Renderer,
+                Host.CreateTextureLoaderStore(new NamespacedResourceStore<byte[]>(Resources, @"Textures")),
+                DefaultTextureFilteringMode,
+                atlasSize: 2048);
+            uiTextures.AddTextureSource(Host.CreateTextureLoaderStore(CreateOnlineStore()));
+            dependencies.CacheAs<TextureStore>(uiTextures);
+
             dependencies.Cache(realm = new RealmAccess(Storage, CLIENT_DATABASE_FILENAME, Host.UpdateThread));
 
             dependencies.CacheAs<RulesetStore>(RulesetStore = new RealmRulesetStore(realm, Storage));
@@ -336,7 +356,7 @@ namespace osu.Game
 
             dependencies.CacheAs(API ??= new APIAccess(this, LocalConfig, endpoints, VersionHash));
 
-            var defaultBeatmap = new DummyWorkingBeatmap(Audio, Textures);
+            var defaultBeatmap = new DummyWorkingBeatmap(Audio, largeStore);
 
             dependencies.Cache(difficultyCache = new BeatmapDifficultyCache());
 
@@ -492,37 +512,50 @@ namespace osu.Game
 
         protected virtual void InitialiseFonts()
         {
-            AddFont(Resources, @"Fonts/Torus/Torus-Regular");
-            AddFont(Resources, @"Fonts/Torus/Torus-Light");
-            AddFont(Resources, @"Fonts/Torus/Torus-SemiBold");
-            AddFont(Resources, @"Fonts/Torus/Torus-Bold");
+            Storage fontCacheStorage = Host?.CacheStorage?.GetStorageForDirectory(@"fonts");
 
-            AddFont(Resources, @"Fonts/Torus-Alternate/Torus-Alternate-Regular");
-            AddFont(Resources, @"Fonts/Torus-Alternate/Torus-Alternate-Light");
-            AddFont(Resources, @"Fonts/Torus-Alternate/Torus-Alternate-SemiBold");
-            AddFont(Resources, @"Fonts/Torus-Alternate/Torus-Alternate-Bold");
+            // Keep Torus/Inter/Venera UI fonts in a dedicated 2048x2048 atlas store and Noto/CJK fallback fonts
+            // in a separate 2048x2048 atlas store so CJK beatmap browsing never evicts UI glyphs or bloats one upload queue.
+            var primaryFonts = new SizedAtlasFontStore(Host.Renderer, scaleAdjust: 100, cacheStorage: fontCacheStorage, atlasSize: 2048);
+            var notoFonts = new SizedAtlasFontStore(Host.Renderer, scaleAdjust: 100, cacheStorage: fontCacheStorage, atlasSize: 2048);
 
-            AddFont(Resources, @"Fonts/Inter/Inter-Regular");
-            AddFont(Resources, @"Fonts/Inter/Inter-RegularItalic");
-            AddFont(Resources, @"Fonts/Inter/Inter-Light");
-            AddFont(Resources, @"Fonts/Inter/Inter-LightItalic");
-            AddFont(Resources, @"Fonts/Inter/Inter-SemiBold");
-            AddFont(Resources, @"Fonts/Inter/Inter-SemiBoldItalic");
-            AddFont(Resources, @"Fonts/Inter/Inter-Bold");
-            AddFont(Resources, @"Fonts/Inter/Inter-BoldItalic");
+            AddFont(Resources, @"Fonts/Torus/Torus-Regular", primaryFonts);
+            AddFont(Resources, @"Fonts/Torus/Torus-Light", primaryFonts);
+            AddFont(Resources, @"Fonts/Torus/Torus-SemiBold", primaryFonts);
+            AddFont(Resources, @"Fonts/Torus/Torus-Bold", primaryFonts);
 
-            AddFont(Resources, @"Fonts/Noto/Noto-Basic");
-            AddFont(Resources, @"Fonts/Noto/Noto-Bopomofo");
-            AddFont(Resources, @"Fonts/Noto/Noto-CJK-Basic");
-            AddFont(Resources, @"Fonts/Noto/Noto-CJK-Compatibility");
-            AddFont(Resources, @"Fonts/Noto/Noto-Hangul");
-            AddFont(Resources, @"Fonts/Noto/Noto-Thai");
+            AddFont(Resources, @"Fonts/Torus-Alternate/Torus-Alternate-Regular", primaryFonts);
+            AddFont(Resources, @"Fonts/Torus-Alternate/Torus-Alternate-Light", primaryFonts);
+            AddFont(Resources, @"Fonts/Torus-Alternate/Torus-Alternate-SemiBold", primaryFonts);
+            AddFont(Resources, @"Fonts/Torus-Alternate/Torus-Alternate-Bold", primaryFonts);
 
-            AddFont(Resources, @"Fonts/Venera/Venera-Light");
-            AddFont(Resources, @"Fonts/Venera/Venera-Bold");
-            AddFont(Resources, @"Fonts/Venera/Venera-Black");
+            AddFont(Resources, @"Fonts/Inter/Inter-Regular", primaryFonts);
+            AddFont(Resources, @"Fonts/Inter/Inter-RegularItalic", primaryFonts);
+            AddFont(Resources, @"Fonts/Inter/Inter-Light", primaryFonts);
+            AddFont(Resources, @"Fonts/Inter/Inter-LightItalic", primaryFonts);
+            AddFont(Resources, @"Fonts/Inter/Inter-SemiBold", primaryFonts);
+            AddFont(Resources, @"Fonts/Inter/Inter-SemiBoldItalic", primaryFonts);
+            AddFont(Resources, @"Fonts/Inter/Inter-Bold", primaryFonts);
+            AddFont(Resources, @"Fonts/Inter/Inter-BoldItalic", primaryFonts);
 
-            Fonts.AddStore(new OsuIcon.OsuIconStore(Textures));
+            AddFont(Resources, @"Fonts/Venera/Venera-Light", primaryFonts);
+            AddFont(Resources, @"Fonts/Venera/Venera-Bold", primaryFonts);
+            AddFont(Resources, @"Fonts/Venera/Venera-Black", primaryFonts);
+
+            AddFont(Resources, @"Fonts/Noto/Noto-Basic", notoFonts);
+            AddFont(Resources, @"Fonts/Noto/Noto-Bopomofo", notoFonts);
+            AddFont(Resources, @"Fonts/Noto/Noto-CJK-Basic", notoFonts);
+            AddFont(Resources, @"Fonts/Noto/Noto-CJK-Compatibility", notoFonts);
+            AddFont(Resources, @"Fonts/Noto/Noto-Hangul", notoFonts);
+            AddFont(Resources, @"Fonts/Noto/Noto-Thai", notoFonts);
+
+            primaryFonts.AddStore(notoFonts);
+            if (base.Fonts != null)
+                primaryFonts.AddStore(base.Fonts);
+            primaryFonts.AddStore(new OsuIcon.OsuIconStore(Textures));
+
+            uiFonts = primaryFonts;
+            dependencies.CacheAs<FontStore>(uiFonts);
         }
 
         protected override void LoadComplete()
@@ -812,6 +845,8 @@ namespace osu.Game
             beatmapUpdater?.Dispose();
 
             onlineAssetStore?.Dispose();
+            uiTextures?.Dispose();
+            uiFonts?.Dispose();
 
             realm?.Dispose();
 

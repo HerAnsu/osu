@@ -64,17 +64,33 @@ namespace osu.Game.Graphics.Backgrounds
             api.PerformAsync(request);
         }
 
-        public SeasonalBackground LoadNextBackground()
+        public SeasonalBackground PeekNextBackground()
         {
             if (!shouldShowSeasonal)
                 return null;
 
             var backgrounds = seasonalBackgrounds.Value.Backgrounds;
-
-            current = (current + 1) % backgrounds.Count;
-            string url = backgrounds[current].Url;
+            string url = backgrounds[(current + 1) % backgrounds.Count].Url;
 
             return new SeasonalBackground(url);
+        }
+
+        public void Advance()
+        {
+            var backgrounds = seasonalBackgrounds.Value?.Backgrounds;
+            if (backgrounds == null || backgrounds.Count == 0)
+                return;
+
+            current = (current + 1) % backgrounds.Count;
+        }
+
+        public SeasonalBackground LoadNextBackground()
+        {
+            var next = PeekNextBackground();
+            if (next != null)
+                Advance();
+
+            return next;
         }
 
         private bool shouldShowSeasonal

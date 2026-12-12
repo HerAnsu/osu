@@ -137,6 +137,14 @@ namespace osu.Game.Rulesets.Osu.Skinning
             updatePathSize();
         }
 
+        public override void ReleasePathForPool()
+        {
+            SnakedStart = null;
+            SnakedEnd = null;
+            base.ReleasePathForPool();
+            updatePathSize();
+        }
+
         private void updatePathSize()
         {
             // Force the path to its final size to avoid excessive framebuffer resizes

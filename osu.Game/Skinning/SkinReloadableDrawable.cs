@@ -16,6 +16,13 @@ namespace osu.Game.Skinning
     public abstract partial class SkinReloadableDrawable : PoolableDrawable
     {
         private ScheduledDelegate? pendingSkinChange;
+        private bool pendingInitialSkinNotification;
+
+        /// <summary>
+        /// Whether initial skin resolution should happen during <see cref="BackgroundDependencyLoaderAttribute"/> loading
+        /// instead of waiting for <see cref="LoadAsyncComplete"/> on the update thread.
+        /// </summary>
+        protected virtual bool ApplySkinOnLoad => false;
 
         /// <summary>
         /// Invoked when <see cref="CurrentSkin"/> has changed.
@@ -32,12 +39,27 @@ namespace osu.Game.Skinning
         {
             CurrentSkin = source;
             CurrentSkin.SourceChanged += onChange;
+
+            if (ApplySkinOnLoad)
+            {
+                SkinChanged(CurrentSkin);
+                pendingInitialSkinNotification = true;
+            }
         }
 
         protected override void LoadAsyncComplete()
         {
             base.LoadAsyncComplete();
-            skinChanged();
+
+            if (pendingInitialSkinNotification)
+            {
+                pendingInitialSkinNotification = false;
+                OnSkinChanged?.Invoke();
+            }
+            else
+            {
+                skinChanged();
+            }
         }
 
         /// <summary>

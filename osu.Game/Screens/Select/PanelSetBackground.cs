@@ -36,19 +36,26 @@ namespace osu.Game.Screens.Select
         private static int active_visible_loads;
 
         /// <summary>
+        /// Caps total concurrent panel decode tasks so settling a scroll cannot queue 100+ pending GPU uploads.
+        /// </summary>
+        private const int max_active_decode_tasks = 8;
+        private static int active_decode_tasks;
+
+        /// <summary>
         /// Spreads newly decoded texture applications across frames to keep GPU upload frametime smooth.
         /// </summary>
-        private const int max_applies_per_frame = 3;
+        private const int max_applies_per_frame = 2;
         private static double last_apply_frame_time = double.NaN;
         private static int applies_this_frame;
 
         /// <summary>
-        /// Caps concurrent background decode/GPU-upload dispatches per frame so returning to Song Select
-        /// or settling a scroll does not saturate the renderer's texture upload queue.
+        /// Caps background decode dispatches per 16ms window so high-FPS update loops (300-1000 Hz)
+        /// do not flood the renderer's texture upload queue.
         /// </summary>
-        private const int max_dispatches_per_frame = 4;
-        private static double last_dispatch_frame_time = double.NaN;
-        private static int dispatches_this_frame;
+        private const double dispatch_window_ms = 16;
+        private const int max_dispatches_per_window = 3;
+        private static double last_dispatch_window_time = double.NaN;
+        private static int dispatches_this_window;
 
         [Resolved]
         private BeatmapCarousel? beatmapCarousel { get; set; }
@@ -105,8 +112,12 @@ namespace osu.Game.Screens.Select
                         return;
                     }
 
-                    if (getBackgroundFileHash(working) == getBackgroundFileHash(value))
+                    if (working.TryGetCachedBackgroundFileHash(out string? oldHash) &&
+                        value.TryGetCachedBackgroundFileHash(out string? newHash) &&
+                        oldHash == newHash)
+                    {
                         return;
+                    }
                 }
 
                 working = value;
@@ -125,9 +136,6 @@ namespace osu.Game.Screens.Select
             }
         }
 
-        private static string? getBackgroundFileHash(WorkingBeatmap? working)
-            => working?.BackgroundFileHash;
-
         public PanelSetBackground()
         {
             RelativeSizeAxes = Axes.Both;
@@ -145,11 +153,17 @@ namespace osu.Game.Screens.Select
             if (sprite == null || sprite.Texture != null || working == null || hasNoBackground)
                 return;
 
+            bool isFastScrolling = beatmapCarousel?.IsScrollingFast == true;
+
+            // Skip 1000 Hz lock-heavy cache polling when an async load is already in flight unless scrolling fast.
+            if (loadCancellation != null && !isFastScrolling)
+                return;
+
             // Always apply an already-cached VRAM texture immediately, even during fast scrolling.
             if (tryApplyCachedTexture())
                 return;
 
-            if (beatmapCarousel?.IsScrollingFast == true)
+            if (isFastScrolling)
             {
                 // Only cancel queued off-screen loads while scrolling fast; let visible panels already decoding finish cleanly.
                 if (loadCancellation != null && !isSpriteOnScreen())
@@ -306,17 +320,21 @@ namespace osu.Game.Screens.Select
 
             if (!DebugUtils.IsNUnitRunning)
             {
-                double frameTime = Time.Current;
-                if (frameTime != last_dispatch_frame_time)
-                {
-                    last_dispatch_frame_time = frameTime;
-                    dispatches_this_frame = 0;
-                }
-
-                if (dispatches_this_frame >= max_dispatches_per_frame || (!onScreen && dispatches_this_frame > 0))
+                int maxActive = onScreen ? max_active_decode_tasks + 4 : max_active_decode_tasks;
+                if (Volatile.Read(ref active_decode_tasks) >= maxActive)
                     return;
 
-                dispatches_this_frame++;
+                double frameTime = Time.Current;
+                if (double.IsNaN(last_dispatch_window_time) || frameTime - last_dispatch_window_time >= dispatch_window_ms)
+                {
+                    last_dispatch_window_time = frameTime;
+                    dispatches_this_window = 0;
+                }
+
+                if (dispatches_this_window >= max_dispatches_per_window || (!onScreen && dispatches_this_window > 0))
+                    return;
+
+                dispatches_this_window++;
             }
 
             var cts = loadCancellation = new CancellationTokenSource();
@@ -326,6 +344,8 @@ namespace osu.Game.Screens.Select
             if (onScreen)
                 Interlocked.Increment(ref active_visible_loads);
 
+            Interlocked.Increment(ref active_decode_tasks);
+
             Task.Run(async () =>
             {
                 bool acquired = false;
@@ -333,6 +353,9 @@ namespace osu.Game.Screens.Select
 
                 try
                 {
+                    if (token.IsCancellationRequested)
+                        return;
+
                     await load_semaphore.WaitAsync(token).ConfigureAwait(false);
                     acquired = true;
 
@@ -355,11 +378,13 @@ namespace osu.Game.Screens.Select
 
                     if (onScreen)
                         Interlocked.Decrement(ref active_visible_loads);
+
+                    Interlocked.Decrement(ref active_decode_tasks);
                 }
 
                 if (token.IsCancellationRequested)
                 {
-                    texture?.Dispose();
+                    RetainingLargeTextureStore.DisposeIfRefCounted(texture);
                     return;
                 }
 

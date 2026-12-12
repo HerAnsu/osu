@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using osu.Framework.Allocation;
 using osu.Framework.Audio.Track;
 using osu.Framework.Bindables;
@@ -14,6 +15,7 @@ using osu.Framework.Graphics.Pooling;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Input.Events;
+using osu.Game.Beatmaps;
 using osu.Game.Beatmaps.ControlPoints;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Carousel;
@@ -51,6 +53,10 @@ namespace osu.Game.Screens.Select
 
         private Container contentPaddingContainer = null!;
         protected Container Content { get; private set; } = null!;
+
+        private PanelUpdateBeatmapButton? updateButton;
+        private BeatmapSetInfo? activeUpdateBeatmapSet;
+        private bool updateButtonLoading;
 
         public Drawable Background
         {
@@ -443,6 +449,31 @@ namespace osu.Game.Screens.Select
         public BindableBool KeyboardSelected { get; } = new BindableBool();
 
         public double DrawYPosition { get; set; }
+
+        protected void UpdateBeatmapUpdateButton(BeatmapSetInfo? beatmapSet, FillFlowContainer targetFlow, int layoutPosition, Func<PanelUpdateBeatmapButton> createButton)
+        {
+            bool needsUpdate = beatmapSet?.AllBeatmapsUpToDate == false;
+            activeUpdateBeatmapSet = needsUpdate ? beatmapSet : null;
+
+            if (updateButton != null)
+            {
+                updateButton.BeatmapSet = activeUpdateBeatmapSet;
+                return;
+            }
+
+            if (!needsUpdate || updateButtonLoading)
+                return;
+
+            updateButtonLoading = true;
+            LoadComponentAsync(createButton(), button =>
+            {
+                updateButton = button;
+                updateButtonLoading = false;
+                targetFlow.Add(button);
+                targetFlow.SetLayoutPosition(button, layoutPosition);
+                button.BeatmapSet = activeUpdateBeatmapSet;
+            });
+        }
 
         public virtual void Activated()
         {

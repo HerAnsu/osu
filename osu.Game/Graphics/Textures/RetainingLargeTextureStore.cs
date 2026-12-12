@@ -86,20 +86,17 @@ namespace osu.Game.Graphics.Textures
             return usesMipmaps ? baseBytes + (baseBytes / 3) : baseBytes;
         }
 
-        private string getOrBuildKey(string name, WrapMode wrapModeS, WrapMode wrapModeT)
+        private string getOrBuildKeyLocked(string name, WrapMode wrapModeS, WrapMode wrapModeT)
         {
             if (wrapModeS == WrapMode.None && wrapModeT == WrapMode.None)
             {
-                lock (lruLock)
-                {
-                    if (defaultKeyCache.TryGetValue(name, out string? existingKey))
-                        return existingKey;
+                if (defaultKeyCache.TryGetValue(name, out string? existingKey))
+                    return existingKey;
 
-                    string created = string.Concat(name, ":wrap-0-0");
-                    if (defaultKeyCache.Count < Math.Max(capacity * 4, 256))
-                        defaultKeyCache[name] = created;
-                    return created;
-                }
+                string created = string.Concat(name, ":wrap-0-0");
+                if (defaultKeyCache.Count < Math.Max(capacity * 4, 256))
+                    defaultKeyCache[name] = created;
+                return created;
             }
 
             return $"{name}:wrap-{(int)wrapModeS}-{(int)wrapModeT}";
@@ -116,9 +113,7 @@ namespace osu.Game.Graphics.Textures
                 return false;
             }
 
-            string key = getOrBuildKey(name, wrapModeS, wrapModeT);
-
-            if (tryGetRetained(key, out texture))
+            if (tryGetRetained(name, wrapModeS, wrapModeT, out string key, out texture))
                 return true;
 
             if (TryGetCached(key, out texture))
@@ -132,10 +127,12 @@ namespace osu.Game.Graphics.Textures
             return false;
         }
 
-        private bool tryGetRetained(string key, out Texture? texture)
+        private bool tryGetRetained(string name, WrapMode wrapModeS, WrapMode wrapModeT, out string key, out Texture? texture)
         {
             lock (lruLock)
             {
+                key = getOrBuildKeyLocked(name, wrapModeS, wrapModeT);
+
                 if (retainedTextures.TryGetValue(key, out var existing))
                 {
                     if (existing.texture.Available)
@@ -167,9 +164,7 @@ namespace osu.Game.Graphics.Textures
             if (string.IsNullOrEmpty(name))
                 return null;
 
-            string key = getOrBuildKey(name, wrapModeS, wrapModeT);
-
-            if (tryGetRetained(key, out var cached))
+            if (tryGetRetained(name, wrapModeS, wrapModeT, out string key, out var cached))
                 return cached;
 
             if (TryGetCached(key, out cached))
@@ -184,7 +179,7 @@ namespace osu.Game.Graphics.Textures
 
             lock (inFlightLock)
             {
-                if (tryGetRetained(key, out cached) || TryGetCached(key, out cached))
+                if (tryGetRetained(name, wrapModeS, wrapModeT, out key, out cached) || TryGetCached(key, out cached))
                 {
                     if (capacity > 0)
                         retain(key);
@@ -243,9 +238,7 @@ namespace osu.Game.Graphics.Textures
             if (string.IsNullOrEmpty(name))
                 return null;
 
-            string key = getOrBuildKey(name, wrapModeS, wrapModeT);
-
-            if (tryGetRetained(key, out var cached))
+            if (tryGetRetained(name, wrapModeS, wrapModeT, out string key, out var cached))
                 return cached;
 
             if (TryGetCached(key, out cached))
@@ -260,7 +253,7 @@ namespace osu.Game.Graphics.Textures
 
             lock (inFlightLock)
             {
-                if (tryGetRetained(key, out cached) || TryGetCached(key, out cached))
+                if (tryGetRetained(name, wrapModeS, wrapModeT, out key, out cached) || TryGetCached(key, out cached))
                 {
                     if (capacity > 0)
                         retain(key);

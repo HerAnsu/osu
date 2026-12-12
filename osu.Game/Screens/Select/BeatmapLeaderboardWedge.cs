@@ -231,8 +231,8 @@ namespace osu.Game.Screens.Select
             base.LoadComplete();
 
             Scope.BindValueChanged(_ => RefetchScores());
-            Sorting.BindValueChanged(_ => RefetchScores());
-            FilterBySelectedMods.BindValueChanged(_ => RefetchScores());
+            Sorting.BindValueChanged(_ => RefetchScores(forceRefresh: false));
+            FilterBySelectedMods.BindValueChanged(_ => RefetchScores(forceRefresh: false));
             beatmap.BindValueChanged(_ => RefetchScores());
             ruleset.BindValueChanged(_ => RefetchScores());
             mods.BindValueChanged(_ => refetchScoresFromMods());
@@ -241,6 +241,7 @@ namespace osu.Game.Screens.Select
         }
 
         private bool needsRefetch;
+        private bool pendingForceRefresh;
 
         protected override void PopIn()
         {
@@ -258,7 +259,7 @@ namespace osu.Game.Screens.Select
         private void refetchScoresFromMods()
         {
             if (FilterBySelectedMods.Value)
-                RefetchScores();
+                RefetchScores(forceRefresh: false);
         }
 
         private bool initialFetchComplete;
@@ -269,8 +270,11 @@ namespace osu.Game.Screens.Select
         private Action? showLoadingAction;
         private Action<ScoreInfo>? showReplayAction;
 
-        public void RefetchScores()
+        public void RefetchScores() => RefetchScores(forceRefresh: true);
+
+        public void RefetchScores(bool forceRefresh)
         {
+            pendingForceRefresh |= forceRefresh;
             refetchOperation?.Cancel();
 
             if (State.Value == Visibility.Hidden)
@@ -296,6 +300,9 @@ namespace osu.Game.Screens.Select
         private void performRefetchScores()
         {
             var fetchScope = Scope.Value;
+            bool forceRefresh = pendingForceRefresh;
+            pendingForceRefresh = false;
+
             cancellationTokenSource?.Cancel();
             scoresContainer.FadeTo(0.4f, 200, Easing.OutQuint);
             SetState(LeaderboardState.Retrieving);
@@ -303,11 +310,10 @@ namespace osu.Game.Screens.Select
             var fetchRuleset = ruleset.Value ?? fetchBeatmapInfo.Ruleset;
             var fetchSorting = fetchScope == BeatmapLeaderboardScope.Local ? Sorting.Value : LeaderboardSortMode.Score;
 
-            // For now, we forcefully refresh to keep things simple.
-            // In the future, removing this requirement may be deemed useful, but will need ample testing of edge case scenarios
-            // (like returning from gameplay after setting a new score, returning to song select after main menu).
+            // For now, we forcefully refresh when beatmap/scope/ruleset may have updated externally (e.g. gameplay exit),
+            // while sorting and mod filtering reuse any active local subscription cleanly in memory.
             leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, FilterBySelectedMods.Value ? (mods.Value.Count == 0 ? Array.Empty<Mod>() : (mods.Value as Mod[] ?? mods.Value.ToArray())) : null, fetchSorting),
-                forceRefresh: true);
+                forceRefresh: forceRefresh);
 
             if (!initialFetchComplete)
             {

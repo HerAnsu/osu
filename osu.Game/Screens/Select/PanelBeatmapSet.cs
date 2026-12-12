@@ -46,7 +46,7 @@ namespace osu.Game.Screens.Select
         private OsuSpriteText titleText = null!;
         private OsuSpriteText artistText = null!;
         private Drawable chevronIcon = null!;
-        private PanelUpdateBeatmapButton updateButton = null!;
+        private FillFlowContainer statusFlow = null!;
         private BeatmapSetOnlineStatusPill statusPill = null!;
         private SpreadDisplay spreadDisplay = null!;
 
@@ -131,7 +131,7 @@ namespace osu.Game.Screens.Select
                         {
                             Font = OsuFont.Style.Body.With(weight: FontWeight.SemiBold),
                         },
-                        new FillFlowContainer
+                        statusFlow = new FillFlowContainer
                         {
                             Direction = FillDirection.Horizontal,
                             AutoSizeAxes = Axes.Both,
@@ -146,12 +146,6 @@ namespace osu.Game.Screens.Select
                                     Margin = new MarginPadding { Right = 5f },
                                     Animated = false,
                                 },
-                                updateButton = new PanelUpdateBeatmapButton
-                                {
-                                    Anchor = Anchor.CentreLeft,
-                                    Origin = Anchor.CentreLeft,
-                                    Margin = new MarginPadding { Right = 5f, Top = -2f },
-                                },
                                 spreadDisplay = new SpreadDisplay
                                 {
                                     Origin = Anchor.CentreLeft,
@@ -163,6 +157,9 @@ namespace osu.Game.Screens.Select
                     }
                 }
             };
+
+            statusFlow.SetLayoutPosition(statusPill, 0);
+            statusFlow.SetLayoutPosition(spreadDisplay, 2);
         }
 
         protected override void LoadComplete()
@@ -197,22 +194,29 @@ namespace osu.Game.Screens.Select
             var beatmapSet = groupedBeatmapSet.BeatmapSet;
 
             // Choice of background image matches BSS implementation (always uses the lowest `beatmap_id` from the set).
-            setBackground.Beatmap = beatmaps.GetWorkingBeatmap(getLowestOnlineIDBeatmap(beatmapSet));
+            setBackground.Beatmap = beatmaps.GetPanelWorkingBeatmap(getLowestOnlineIDBeatmap(beatmapSet));
 
             var strings = beatmapSet.Metadata.GetRomanisedStrings();
             titleText.Text = strings.Title;
             artistText.Text = strings.Artist;
-            updateButton.BeatmapSet = beatmapSet;
+            updateBeatmapUpdateButton(beatmapSet);
             statusPill.Status = beatmapSet.Status;
             spreadDisplay.BeatmapSet.Value = beatmapSet;
         }
+
+        private void updateBeatmapUpdateButton(BeatmapSetInfo? beatmapSet) => UpdateBeatmapUpdateButton(beatmapSet, statusFlow, 1, static () => new PanelUpdateBeatmapButton
+        {
+            Anchor = Anchor.CentreLeft,
+            Origin = Anchor.CentreLeft,
+            Margin = new MarginPadding { Right = 5f, Top = -2f },
+        });
 
         protected override void FreeAfterUse()
         {
             base.FreeAfterUse();
 
             setBackground.Beatmap = null;
-            updateButton.BeatmapSet = null;
+            updateBeatmapUpdateButton(null);
             spreadDisplay.BeatmapSet.Value = null;
         }
 

@@ -189,8 +189,11 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
             base.OnHoverLost(e);
         }
 
+        private bool hasBeenSelected;
+
         protected override void OnSelected()
         {
+            hasBeenSelected = true;
             updateVisualDefinition();
             base.OnSelected();
         }
@@ -206,7 +209,14 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.Sliders
                 endControlPointPlacement();
 
             updateVisualDefinition();
-            BodyPiece.RecyclePath();
+
+            // `base.OnDeselected()` already hides `BodyPiece`; only recycle oversized framebuffers after selection.
+            if (hasBeenSelected)
+            {
+                hasBeenSelected = false;
+                if (BodyPiece.DrawSize.X * BodyPiece.DrawSize.Y > 256 * 256)
+                    BodyPiece.RecyclePath();
+            }
         }
 
         private void updateVisualDefinition()

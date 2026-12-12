@@ -24,6 +24,7 @@ using osu.Game.Rulesets;
 using osu.Game.Rulesets.Osu;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Scoring;
+using osu.Game.Screens.Play.Leaderboards;
 using osu.Game.Screens.Select;
 using osu.Game.Tests.Resources;
 using osu.Game.Users;
@@ -122,6 +123,28 @@ namespace osu.Game.Tests.Visual.SongSelect
             {
                 for (int i = 0; i < 10; ++i)
                     importRandomScore(beatmapInfo);
+            });
+
+            AddStep(@"Fetch local scores and verify reuse/sorting", () =>
+            {
+                var detached = beatmapManager.GetAllUsableBeatmapSets().First(s => s.ID == beatmapInfo.BeatmapSet!.ID).Beatmaps.First(b => b.ID == beatmapInfo.ID);
+                leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(detached, new OsuRuleset().RulesetInfo, BeatmapLeaderboardScope.Local, null, LeaderboardSortMode.Score));
+            });
+
+            AddUntilStep(@"Wait for local scores", () => leaderboardManager.Scores.Value?.TopScores.Count == 10);
+
+            AddAssert(@"Detached criteria beatmap reused", () => ReferenceEquals(leaderboardManager.Scores.Value!.TopScores.First().BeatmapInfo, leaderboardManager.CurrentCriteria!.Beatmap));
+
+            AddStep(@"Resort in-memory by accuracy", () =>
+            {
+                var current = leaderboardManager.CurrentCriteria!;
+                leaderboardManager.FetchWithCriteria(current with { Sorting = LeaderboardSortMode.Accuracy });
+            });
+
+            AddUntilStep(@"Scores sorted by accuracy", () =>
+            {
+                var top = leaderboardManager.Scores.Value!.TopScores.ToList();
+                return top.Count == 10 && top.SequenceEqual(top.OrderByDescending(s => s.Accuracy).ThenBy(s => s.Date));
             });
 
             AddStep("Clear all scores", () => scoreManager.Delete());

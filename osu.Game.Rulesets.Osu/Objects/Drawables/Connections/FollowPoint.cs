@@ -45,7 +45,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
                     Anchor = Anchor.Centre,
                     Alpha = 0.5f,
                 }
-            });
+            }, preloadOnLoad: true);
         }
 
         public Bindable<double> AnimationStartTime { get; } = new BindableDouble();

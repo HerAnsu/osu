@@ -39,6 +39,7 @@ namespace osu.Game.Screens.Select
 
         private string? lastTagsRaw;
         private string[]? lastTagsSplit;
+        private bool mapperTagsInitialized;
         private Action<string>? onMapperTagSearchAction;
         private Action<string>? onUserTagSearchAction;
         private Action? openCreatorProfileAction;
@@ -425,19 +426,21 @@ namespace osu.Game.Screens.Select
 
             if (!string.IsNullOrEmpty(metadata.Tags))
             {
-                if (lastTagsRaw != metadata.Tags)
+                if (!mapperTagsInitialized || lastTagsRaw != metadata.Tags)
                 {
                     lastTagsRaw = metadata.Tags;
                     lastTagsSplit = metadata.Tags.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                }
+                    mapperTagsInitialized = true;
 
-                onMapperTagSearchAction ??= t => songSelect?.AddToSearch(t);
-                mapperTags.Tags = (lastTagsSplit!, onMapperTagSearchAction);
+                    onMapperTagSearchAction ??= t => songSelect?.AddToSearch(t);
+                    mapperTags.Tags = (lastTagsSplit, onMapperTagSearchAction);
+                }
             }
-            else
+            else if (!mapperTagsInitialized || lastTagsRaw != null)
             {
                 lastTagsRaw = null;
                 lastTagsSplit = null;
+                mapperTagsInitialized = true;
                 mapperTags.Tags = (Array.Empty<string>(), static _ => { });
             }
 

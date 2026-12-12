@@ -1033,6 +1033,13 @@ namespace osu.Game
 
         protected override void Dispose(bool isDisposing)
         {
+            var prewarmCts = Interlocked.Exchange(ref prewarmCancellation, null);
+            if (prewarmCts != null)
+            {
+                prewarmCts.Cancel();
+                prewarmCts.Dispose();
+            }
+
             // Without this, tests may deadlock due to cancellation token not becoming cancelled before disposal.
             // To reproduce, run `TestSceneButtonSystemNavigation` ensuring `TestConstructor` runs before `TestFastShortcutKeys`.
             detachedBeatmapStore?.Dispose();
@@ -1339,6 +1346,27 @@ namespace osu.Game
                     new BeatmapStateWebSocketDataSource(webSocketProvider)
                 ]);
             }
+
+            Schedule(() =>
+            {
+                var prewarmCts = prewarmCancellation;
+                if (IsDisposed || prewarmCts == null)
+                    return;
+
+                var cancellationToken = prewarmCts.Token;
+                var startupStream = asyncLoadStream;
+
+                asyncLoadStream = Task.Run(async () =>
+                {
+                    if (startupStream != null)
+                        await startupStream.ConfigureAwait(false);
+
+                    if (IsDisposed || cancellationToken.IsCancellationRequested)
+                        return;
+
+                    await StartupResourcePrewarmer.PrewarmAsync(Audio?.Samples, Fonts, cancellationToken).ConfigureAwait(false);
+                });
+            });
         }
 
         /// <summary>
@@ -1572,6 +1600,8 @@ namespace osu.Game
                 tabletLogNotifyOnWarning = false;
             }
         }
+
+        private CancellationTokenSource prewarmCancellation = new CancellationTokenSource();
 
         private Task asyncLoadStream;
 

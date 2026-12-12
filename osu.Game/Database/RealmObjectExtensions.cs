@@ -222,6 +222,80 @@ namespace osu.Game.Database
             return detached;
         }
 
+        /// <summary>
+        /// Clones an already-detached <see cref="BeatmapInfo"/> (along with its detached sibling difficulties and metadata in memory)
+        /// while copying <see cref="BeatmapSetInfo.Files"/> from <paramref name="managedSet"/>.
+        /// Returns <c>null</c> if the detached snapshot does not match <paramref name="managedSet"/>, allowing callers to fall back to a full detach.
+        /// </summary>
+        internal static BeatmapInfo? CloneWithFiles(this BeatmapInfo detachedSource, BeatmapSetInfo managedSet)
+        {
+            var sourceSet = detachedSource.BeatmapSet;
+            if (detachedSource.IsManaged || sourceSet == null || sourceSet.IsManaged || sourceSet.ID != managedSet.ID)
+                return null;
+
+            return cloneWithFilesCore(detachedSource, sourceSet, normalizeEmpty(managedSet.Hash), managedSet.Files);
+        }
+
+        /// <summary>
+        /// Clones an already-detached <see cref="BeatmapInfo"/> (along with its detached sibling difficulties and metadata in memory)
+        /// while copying <see cref="BeatmapSetInfo.Files"/> from an already-detached <paramref name="sourceFiles"/> snapshot.
+        /// Returns <c>null</c> if the detached snapshot hash does not match <paramref name="expectedSetHash"/>.
+        /// </summary>
+        internal static BeatmapInfo? CloneWithFiles(this BeatmapInfo detachedSource, string expectedSetHash, IList<RealmNamedFileUsage> sourceFiles)
+        {
+            var sourceSet = detachedSource.BeatmapSet;
+            if (detachedSource.IsManaged || sourceSet == null || sourceSet.IsManaged)
+                return null;
+
+            return cloneWithFilesCore(detachedSource, sourceSet, normalizeEmpty(expectedSetHash), sourceFiles);
+        }
+
+        private static BeatmapInfo? cloneWithFilesCore(BeatmapInfo detachedSource, BeatmapSetInfo sourceSet, string expectedSetHash, IList<RealmNamedFileUsage> sourceFiles)
+        {
+            if (!string.Equals(sourceSet.Hash, expectedSetHash, StringComparison.Ordinal))
+                return null;
+
+            var sourceBeatmaps = sourceSet.Beatmaps;
+            int beatmapCount = sourceBeatmaps.Count;
+            if (beatmapCount == 0)
+                return null;
+
+            var clonedSet = new BeatmapSetInfo(sourceSet.ID)
+            {
+                OnlineID = sourceSet.OnlineID,
+                DateAdded = sourceSet.DateAdded,
+                DateSubmitted = sourceSet.DateSubmitted,
+                DateRanked = sourceSet.DateRanked,
+                StatusInt = sourceSet.StatusInt,
+                DeletePending = sourceSet.DeletePending,
+                Hash = expectedSetHash,
+                Protected = sourceSet.Protected,
+                OnlineOffset = sourceSet.OnlineOffset,
+            };
+
+            if (clonedSet.Beatmaps is List<BeatmapInfo> clonedBeatmapsList)
+                clonedBeatmapsList.Capacity = beatmapCount;
+
+            BeatmapInfo? clonedTarget = null;
+
+            for (int i = 0; i < beatmapCount; i++)
+            {
+                var sourceBeatmap = sourceBeatmaps[i];
+                var clonedBeatmap = detachBeatmap(sourceBeatmap, parentSet: clonedSet, context: null);
+                clonedSet.Beatmaps.Add(clonedBeatmap);
+
+                if (sourceBeatmap.ID == detachedSource.ID)
+                    clonedTarget = clonedBeatmap;
+            }
+
+            if (clonedTarget == null)
+                return null;
+
+            copyDetachedFiles(sourceFiles, clonedSet.Files);
+
+            return clonedTarget;
+        }
+
         internal static ScoreInfo Detach(this ScoreInfo source, BeatmapInfo? sharedBeatmap, DetachContext? context)
         {
             if (!source.IsManaged)

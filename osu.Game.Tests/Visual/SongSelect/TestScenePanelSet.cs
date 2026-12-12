@@ -1,11 +1,13 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Testing;
 using osu.Framework.Utils;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics.Carousel;
@@ -55,6 +57,43 @@ namespace osu.Game.Tests.Visual.SongSelect
 
                 CreateThemedContent(OverlayColourScheme.Aquamarine);
             });
+        }
+
+        [Test]
+        public void TestLazyUpdateButton()
+        {
+            AddStep("display up-to-date set", () =>
+            {
+                beatmapSet = TestResources.CreateTestBeatmapSetInfo();
+                CreateThemedContent(OverlayColourScheme.Aquamarine);
+            });
+
+            AddAssert("no update button allocated", () => !this.ChildrenOfType<PanelUpdateBeatmapButton>().Any());
+
+            AddStep("assign outdated beatmap set", () =>
+            {
+                var outdatedSet = TestResources.CreateTestBeatmapSetInfo();
+                outdatedSet.Beatmaps[0].MD5Hash = "local";
+                outdatedSet.Beatmaps[0].OnlineMD5Hash = "remote";
+                outdatedSet.Beatmaps[0].LastOnlineUpdate = DateTimeOffset.Now;
+
+                var firstPanel = this.ChildrenOfType<PanelBeatmapSet>().First();
+                firstPanel.Item = new CarouselItem(new GroupedBeatmapSet(null, outdatedSet));
+            });
+
+            AddUntilStep("update button lazily loaded and visible", () =>
+            {
+                var buttons = this.ChildrenOfType<PanelBeatmapSet>().First().ChildrenOfType<PanelUpdateBeatmapButton>().ToList();
+                return buttons.Count == 1 && buttons[0].IsLoaded && buttons[0].Alpha == 1f;
+            });
+
+            AddStep("assign up-to-date set again", () =>
+            {
+                var firstPanel = this.ChildrenOfType<PanelBeatmapSet>().First();
+                firstPanel.Item = new CarouselItem(new GroupedBeatmapSet(null, TestResources.CreateTestBeatmapSetInfo()));
+            });
+
+            AddAssert("update button hidden", () => this.ChildrenOfType<PanelBeatmapSet>().First().ChildrenOfType<PanelUpdateBeatmapButton>().Single().Alpha == 0f);
         }
 
         protected override Drawable CreateContent()

@@ -21,6 +21,7 @@ using osu.Framework.Logging;
 using osu.Game.Audio;
 using osu.Game.Beatmaps.Formats;
 using osu.Game.Database;
+using osu.Game.Graphics.Textures;
 using osu.Game.IO;
 using osu.Game.Rulesets;
 using osu.Game.Screens.Play.HUD;
@@ -108,7 +109,7 @@ namespace osu.Game.Skinning
                 store.AddStore(new RealmBackedResourceStore<SkinInfo>(SkinInfo, resources.Files, resources.RealmAccess));
 
                 RecycleSamples();
-                Textures = new TextureStore(resources.Renderer, CreateTextureLoaderStore(resources, store));
+                Textures = new SizedAtlasTextureStore(resources.Renderer, CreateTextureLoaderStore(resources, store), atlasSize: 2048);
             }
             else
             {

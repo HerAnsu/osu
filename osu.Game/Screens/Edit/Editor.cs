@@ -91,6 +91,9 @@ namespace osu.Game.Screens.Edit
 
         protected override bool PlayExitSound => !ExitConfirmed && !switchingDifficulty;
 
+        private bool beatmapModifiedOrSaved;
+        private int lastSavedBeatmapInfoHash;
+
         protected bool HasUnsavedChanges
         {
             get
@@ -644,6 +647,7 @@ namespace osu.Game.Screens.Edit
 
             // no longer new after first user-triggered save.
             isNewBeatmap = false;
+            beatmapModifiedOrSaved = true;
             updateLastSavedHash();
             onScreenDisplay?.Display(new BeatmapEditorToast(ToastStrings.BeatmapSaved, editorBeatmap.BeatmapInfo.GetDisplayTitle()));
             Saved?.Invoke();
@@ -962,7 +966,11 @@ namespace osu.Game.Screens.Edit
             // `resetTrack()` MUST happen before `refetchBeatmap()`, because along other things, `refetchBeatmap()` causes a global working beatmap change,
             // which would cause `EditorClock` to reload the track and automatically reapply adjustments to it if not preceded by `resetTrack()`.
             resetTrack();
-            refetchBeatmap();
+
+            if (shouldRefetchBeatmap)
+                refetchBeatmap();
+            else
+                editorBeatmap.BeatmapInfo.EditorTimestamp = clock.CurrentTime;
 
             return base.OnExiting(e);
         }
@@ -974,11 +982,20 @@ namespace osu.Game.Screens.Edit
             // `resetTrack()` MUST happen before `refetchBeatmap()`, because along other things, `refetchBeatmap()` causes a global working beatmap change,
             // which would cause `EditorClock` to reload the track and automatically reapply adjustments to it if not preceded by `resetTrack()`.
             resetTrack();
-            refetchBeatmap();
+
+            if (shouldRefetchBeatmap)
+                refetchBeatmap();
         }
+
+        private bool shouldRefetchBeatmap
+            => beatmapModifiedOrSaved
+               || HasUnsavedChanges
+               || lastSavedBeatmapInfoHash != computeBeatmapInfoSnapshot(editorBeatmap.BeatmapInfo);
 
         private void refetchBeatmap()
         {
+            beatmapModifiedOrSaved = false;
+
             // To update the game-wide beatmap with any changes, perform a re-fetch on exit/suspend.
             // This is required as the editor makes its local changes via EditorBeatmap
             // (which are not propagated outwards to a potentially cached WorkingBeatmap).
@@ -1135,6 +1152,7 @@ namespace osu.Game.Screens.Edit
                         if (syncPreviewPoint)
                             beatmapInfo.Metadata.PreviewTime = sourcePreviewTime;
 
+                        beatmapModifiedOrSaved = true;
                         beatmapManager.Save(beatmapInfo, playable, targetWorking.GetSkin(), targetWorking.Storyboard);
                     }
                     catch (Exception e)
@@ -1548,6 +1566,45 @@ namespace osu.Game.Screens.Edit
         private void updateLastSavedHash()
         {
             lastSavedHash = changeHandler?.CurrentStateHash;
+            lastSavedBeatmapInfoHash = computeBeatmapInfoSnapshot(editorBeatmap.BeatmapInfo);
+        }
+
+        private static int computeBeatmapInfoSnapshot(BeatmapInfo info)
+        {
+            var hash = new HashCode();
+            hash.Add(info.DifficultyName);
+            hash.Add(info.BeatDivisor);
+            hash.Add(info.Hash);
+            hash.Add(info.MD5Hash);
+            hash.Add(info.StatusInt);
+
+            if (info.Metadata != null)
+            {
+                var m = info.Metadata;
+                hash.Add(m.Title);
+                hash.Add(m.TitleUnicode);
+                hash.Add(m.Artist);
+                hash.Add(m.ArtistUnicode);
+                hash.Add(m.Author?.Username);
+                hash.Add(m.Source);
+                hash.Add(m.Tags);
+                hash.Add(m.PreviewTime);
+                hash.Add(m.AudioFile);
+                hash.Add(m.BackgroundFile);
+            }
+
+            if (info.Difficulty != null)
+            {
+                var d = info.Difficulty;
+                hash.Add(d.DrainRate);
+                hash.Add(d.CircleSize);
+                hash.Add(d.OverallDifficulty);
+                hash.Add(d.ApproachRate);
+                hash.Add(d.SliderMultiplier);
+                hash.Add(d.SliderTickRate);
+            }
+
+            return hash.ToHashCode();
         }
 
         private IEnumerable<MenuItem> createFileMenuItems()
@@ -1727,6 +1784,7 @@ namespace osu.Game.Screens.Edit
                 // so that it will not show the save dialog on exit.
                 updateLastSavedHash();
 
+                beatmapModifiedOrSaved = true;
                 beatmapManager.DeleteDifficultyImmediately(difficultyToDelete);
 
                 int deletedIndex = difficultiesBeforeDeletion.IndexOf(difficultyToDelete);

@@ -59,7 +59,7 @@ namespace osu.Game.Screens.Select
 
         private OsuSpriteText titleText = null!;
         private OsuSpriteText artistText = null!;
-        private PanelUpdateBeatmapButton updateButton = null!;
+        private FillFlowContainer statusFlow = null!;
         private BeatmapSetOnlineStatusPill statusPill = null!;
 
         private ConstrainedIconContainer difficultyIcon = null!;
@@ -134,7 +134,7 @@ namespace osu.Game.Screens.Select
                                     Font = OsuFont.Style.Caption1.With(weight: FontWeight.SemiBold),
                                     Padding = new MarginPadding { Top = -2 },
                                 },
-                                new FillFlowContainer
+                                statusFlow = new FillFlowContainer
                                 {
                                     Direction = FillDirection.Horizontal,
                                     AutoSizeAxes = Axes.Both,
@@ -148,13 +148,6 @@ namespace osu.Game.Screens.Select
                                             Anchor = Anchor.BottomLeft,
                                             TextSize = OsuFont.Style.Caption2.Size,
                                             Margin = new MarginPadding { Right = 4f },
-                                        },
-                                        updateButton = new PanelUpdateBeatmapButton
-                                        {
-                                            Scale = new Vector2(0.8f),
-                                            Anchor = Anchor.BottomLeft,
-                                            Origin = Anchor.BottomLeft,
-                                            Margin = new MarginPadding { Right = 4f, Bottom = -1f },
                                         },
                                         keyCountText = new OsuSpriteText
                                         {
@@ -205,6 +198,11 @@ namespace osu.Game.Screens.Select
                     }
                 }
             };
+
+            statusFlow.SetLayoutPosition(statusPill, 0);
+            statusFlow.SetLayoutPosition(keyCountText, 2);
+            statusFlow.SetLayoutPosition(difficultyText, 3);
+            statusFlow.SetLayoutPosition(authorText, 4);
         }
 
         private static bool hasMultipleVariants(Ruleset ruleset)
@@ -272,12 +270,12 @@ namespace osu.Game.Screens.Select
 
             var beatmapSet = beatmap.BeatmapSet!;
 
-            beatmapBackground.Beatmap = beatmaps.GetWorkingBeatmap(beatmap);
+            beatmapBackground.Beatmap = beatmaps.GetPanelWorkingBeatmap(beatmap);
 
             var strings = beatmapSet.Metadata.GetRomanisedStrings();
             titleText.Text = strings.Title;
             artistText.Text = strings.Artist;
-            updateButton.BeatmapSet = beatmapSet;
+            updateBeatmapUpdateButton(beatmapSet);
             statusPill.Status = beatmap.Status;
 
             updateRulesetIcon(beatmap.Ruleset);
@@ -299,12 +297,20 @@ namespace osu.Game.Screens.Select
 
         private bool? lastHasRank;
 
+        private void updateBeatmapUpdateButton(BeatmapSetInfo? beatmapSet) => UpdateBeatmapUpdateButton(beatmapSet, statusFlow, 1, static () => new PanelUpdateBeatmapButton
+        {
+            Scale = new Vector2(0.8f),
+            Anchor = Anchor.BottomLeft,
+            Origin = Anchor.BottomLeft,
+            Margin = new MarginPadding { Right = 4f, Bottom = -1f },
+        });
+
         protected override void FreeAfterUse()
         {
             base.FreeAfterUse();
 
             beatmapBackground.Beatmap = null;
-            updateButton.BeatmapSet = null;
+            updateBeatmapUpdateButton(null);
             localRank.Beatmap = null;
 
             starDifficultyBindable?.UnbindAll();

@@ -55,6 +55,8 @@ namespace osu.Game.Skinning
             }
         }
 
+        private static readonly string[] cached_frame_indices = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"];
+
         public static Texture[] GetTextures(this ISkin? source, string componentName, WrapMode wrapModeS, WrapMode wrapModeT, bool animatable, string animationSeparator, Vector2? maxSize,
                                             out ISkin? retrievalSource)
         {
@@ -63,25 +65,51 @@ namespace osu.Game.Skinning
             if (source == null)
                 return Array.Empty<Texture>();
 
-            // find the first source which provides either the animated or non-animated version.
+            Texture? firstFrameTexture = null;
+            Texture? singleTexture = null;
+            string frame0Name = animatable ? getFrameName(0) : string.Empty;
+
+            // Find the first source which provides either the animated or non-animated version,
+            // capturing frame 0 / the single texture during the probe to avoid duplicate lookups.
             retrievalSource = (source as ISkinSource)?.FindProvider(s =>
             {
-                if (animatable && s.GetTexture(getFrameName(0)) != null)
-                    return true;
+                if (animatable)
+                {
+                    firstFrameTexture = s.GetTexture(frame0Name, wrapModeS, wrapModeT);
+                    if (firstFrameTexture != null)
+                        return true;
+                }
 
-                return s.GetTexture(componentName, wrapModeS, wrapModeT) != null;
+                singleTexture = s.GetTexture(componentName, wrapModeS, wrapModeT);
+                return singleTexture != null;
             }) ?? source;
 
-            if (animatable)
+            if (animatable && (firstFrameTexture != null || singleTexture == null))
             {
-                var textures = getTextures(retrievalSource).ToArray();
+                firstFrameTexture ??= retrievalSource.GetTexture(frame0Name, wrapModeS, wrapModeT);
 
-                if (textures.Length > 0)
-                    return textures;
+                if (firstFrameTexture != null)
+                {
+                    var textures = new List<Texture>(4)
+                    {
+                        maxSize != null ? firstFrameTexture.WithMaximumSize(maxSize.Value) : firstFrameTexture
+                    };
+
+                    for (int i = 1; true; i++)
+                    {
+                        var texture = retrievalSource.GetTexture(getFrameName(i), wrapModeS, wrapModeT);
+                        if (texture == null)
+                            break;
+
+                        textures.Add(maxSize != null ? texture.WithMaximumSize(maxSize.Value) : texture);
+                    }
+
+                    return textures.ToArray();
+                }
             }
 
-            // if an animation was not allowed or not found, fall back to a sprite retrieval.
-            var singleTexture = retrievalSource.GetTexture(componentName, wrapModeS, wrapModeT);
+            // If an animation was not allowed or not found, fall back to a sprite retrieval.
+            singleTexture ??= retrievalSource.GetTexture(componentName, wrapModeS, wrapModeT);
 
             if (singleTexture != null && maxSize != null)
                 singleTexture = singleTexture.WithMaximumSize(maxSize.Value);
@@ -90,23 +118,10 @@ namespace osu.Game.Skinning
                 ? new[] { singleTexture }
                 : Array.Empty<Texture>();
 
-            IEnumerable<Texture> getTextures(ISkin skin)
-            {
-                for (int i = 0; true; i++)
-                {
-                    var texture = skin.GetTexture(getFrameName(i), wrapModeS, wrapModeT);
-
-                    if (texture == null)
-                        break;
-
-                    if (maxSize != null)
-                        texture = texture.WithMaximumSize(maxSize.Value);
-
-                    yield return texture;
-                }
-            }
-
-            string getFrameName(int frameIndex) => $"{componentName}{animationSeparator}{frameIndex}";
+            string getFrameName(int frameIndex) =>
+                (uint)frameIndex < (uint)cached_frame_indices.Length
+                    ? string.Concat(componentName, animationSeparator, cached_frame_indices[frameIndex])
+                    : $"{componentName}{animationSeparator}{frameIndex}";
         }
 
         public static Texture WithMaximumSize(this Texture texture, Vector2 maxSize)

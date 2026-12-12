@@ -35,7 +35,10 @@ namespace osu.Game.Online.Leaderboards
         public LeaderboardCriteria? CurrentCriteria { get; private set; }
 
         private IDisposable? localScoreSubscription;
+        private (Guid beatmapId, string beatmapHash, string rulesetShortName)? activeLocalKey;
+        private ScoreInfo[]? cachedLocalRawScores;
         private GetScoresRequest? inFlightOnlineRequest;
+        private readonly HashSet<string> selectedModsScratch = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         [Resolved]
         private IAPIProvider api { get; set; } = null!;
@@ -66,12 +69,12 @@ namespace osu.Game.Online.Leaderboards
                 return;
 
             CurrentCriteria = newCriteria;
-            localScoreSubscription?.Dispose();
             inFlightOnlineRequest?.Cancel();
             scores.Value = null;
 
             if (newCriteria.Beatmap == null || newCriteria.Ruleset == null)
             {
+                resetLocalSubscription();
                 scores.Value = LeaderboardScores.Failure(LeaderboardFailState.NoneSelected);
                 return;
             }
@@ -80,6 +83,16 @@ namespace osu.Game.Online.Leaderboards
             {
                 case BeatmapLeaderboardScope.Local:
                 {
+                    var localKey = (newCriteria.Beatmap.ID, newCriteria.Beatmap.Hash, newCriteria.Ruleset.ShortName);
+
+                    if (!forceRefresh && localScoreSubscription != null && activeLocalKey == localKey && cachedLocalRawScores != null)
+                    {
+                        publishLocalScores(cachedLocalRawScores, newCriteria);
+                        return;
+                    }
+
+                    resetLocalSubscription();
+                    activeLocalKey = localKey;
                     localScoreSubscription = realm.RegisterForNotifications(r =>
                         r.All<ScoreInfo>().Filter(local_scores_filter, newCriteria.Beatmap.ID, newCriteria.Ruleset.ShortName), localScoresChanged);
                     return;
@@ -87,6 +100,7 @@ namespace osu.Game.Online.Leaderboards
 
                 default:
                 {
+                    resetLocalSubscription();
                     if (newCriteria.Sorting != LeaderboardSortMode.Score)
                         throw new NotSupportedException($@"Requesting online scores with a {nameof(LeaderboardSortMode)} other than {nameof(LeaderboardSortMode.Score)} is not supported");
 
@@ -168,6 +182,14 @@ namespace osu.Game.Online.Leaderboards
             }
         }
 
+        private void resetLocalSubscription()
+        {
+            localScoreSubscription?.Dispose();
+            localScoreSubscription = null;
+            activeLocalKey = null;
+            cachedLocalRawScores = null;
+        }
+
         private void localScoresChanged(IRealmCollection<ScoreInfo> sender, ChangeSet? changes)
         {
             Debug.Assert(CurrentCriteria != null);
@@ -177,52 +199,92 @@ namespace osu.Game.Online.Leaderboards
             if (changes?.HasCollectionChanges() == false)
                 return;
 
-            var detachedScores = new List<ScoreInfo>(sender.Count);
-            var exactMods = CurrentCriteria.ExactMods;
-            var detachContext = new RealmObjectExtensions.DetachContext();
+            int count = sender.Count;
+            if (count == 0)
+            {
+                cachedLocalRawScores = Array.Empty<ScoreInfo>();
+                scores.Value = LeaderboardScores.Success(Array.Empty<ScoreInfo>(), scoresRequested: 0, totalScores: 0, null);
+                return;
+            }
+
+            var raw = new ScoreInfo[count];
+            RealmObjectExtensions.DetachContext? detachContext = count > 1 ? new RealmObjectExtensions.DetachContext() : null;
+            BeatmapInfo? criteriaBeatmap = CurrentCriteria.Beatmap is { IsManaged: false } detachedCriteria ? detachedCriteria : null;
             BeatmapInfo? sharedBeatmap = null;
 
-            ScoreInfo detachWithSharedBeatmap(ScoreInfo score)
+            for (int i = 0; i < count; i++)
             {
-                sharedBeatmap ??= score.BeatmapInfo?.Detach();
-                return score.Detach(sharedBeatmap, detachContext);
+                var score = sender[i];
+
+                if (sharedBeatmap == null)
+                {
+                    // Reuse the already-detached criteria beatmap (matching what online leaderboards do)
+                    // when its hash matches the score's BeatmapHash, avoiding re-detaching the entire BeatmapSet + Files + UserTags.
+                    if (criteriaBeatmap != null && string.Equals(criteriaBeatmap.Hash, score.BeatmapHash, StringComparison.Ordinal))
+                        sharedBeatmap = criteriaBeatmap;
+                    else
+                        sharedBeatmap = score.BeatmapInfo?.Detach();
+                }
+
+                raw[i] = score.Detach(sharedBeatmap, detachContext);
             }
+
+            cachedLocalRawScores = raw;
+            publishLocalScores(raw, CurrentCriteria);
+        }
+
+        private void publishLocalScores(ScoreInfo[] rawScores, LeaderboardCriteria criteria)
+        {
+            if (rawScores.Length == 0)
+            {
+                scores.Value = LeaderboardScores.Success(Array.Empty<ScoreInfo>(), scoresRequested: 0, totalScores: 0, null);
+                return;
+            }
+
+            var exactMods = criteria.ExactMods;
+            var filteredScores = new List<ScoreInfo>(rawScores.Length);
 
             if (exactMods == null)
             {
-                for (int i = 0; i < sender.Count; i++)
-                    detachedScores.Add(detachWithSharedBeatmap(sender[i]));
+                filteredScores.AddRange(rawScores);
             }
             else if (exactMods.Length == 0)
             {
                 // we need to filter out all scores that have any mods to get all local nomod scores
-                for (int i = 0; i < sender.Count; i++)
+                for (int i = 0; i < rawScores.Length; i++)
                 {
-                    var s = sender[i];
-                    if (s.APIMods.Length == 0)
-                        detachedScores.Add(detachWithSharedBeatmap(s));
+                    var s = rawScores[i];
+                    string modsJson = s.ModsJson;
+                    if (string.IsNullOrEmpty(modsJson) || modsJson == @"[]" || s.APIMods.Length == 0)
+                        filteredScores.Add(s);
                 }
             }
             else
             {
                 // otherwise find all the scores that have all of the currently selected mods (similar to how web applies mod filters)
-                var selectedMods = new HashSet<string>(exactMods.Length, StringComparer.OrdinalIgnoreCase);
+                selectedModsScratch.Clear();
                 for (int i = 0; i < exactMods.Length; i++)
-                    selectedMods.Add(exactMods[i].Acronym);
+                    selectedModsScratch.Add(exactMods[i].Acronym);
 
-                for (int i = 0; i < sender.Count; i++)
+                int requiredModCount = selectedModsScratch.Count;
+
+                for (int i = 0; i < rawScores.Length; i++)
                 {
-                    var s = sender[i];
+                    var s = rawScores[i];
+                    string modsJson = s.ModsJson;
+                    if (string.IsNullOrEmpty(modsJson) || modsJson == @"[]")
+                        continue;
+
                     var scoreMods = s.APIMods;
 
-                    if (scoreMods.Length != selectedMods.Count)
+                    if (scoreMods.Length != requiredModCount)
                         continue;
 
                     bool allMatch = true;
 
                     for (int m = 0; m < scoreMods.Length; m++)
                     {
-                        if (!selectedMods.Contains(scoreMods[m].Acronym))
+                        if (!selectedModsScratch.Contains(scoreMods[m].Acronym))
                         {
                             allMatch = false;
                             break;
@@ -230,20 +292,21 @@ namespace osu.Game.Online.Leaderboards
                     }
 
                     if (allMatch)
-                        detachedScores.Add(detachWithSharedBeatmap(s));
+                        filteredScores.Add(s);
                 }
             }
 
-            detachedScores.SortByCriteria(CurrentCriteria.Sorting);
+            if (filteredScores.Count > 1)
+                filteredScores.SortByCriteria(criteria.Sorting);
 
-            scores.Value = LeaderboardScores.Success(detachedScores, scoresRequested: detachedScores.Count, totalScores: detachedScores.Count, null);
+            scores.Value = LeaderboardScores.Success(filteredScores, scoresRequested: filteredScores.Count, totalScores: filteredScores.Count, null);
         }
 
         protected override void Dispose(bool isDisposing)
         {
             base.Dispose(isDisposing);
 
-            localScoreSubscription?.Dispose();
+            resetLocalSubscription();
         }
     }
 

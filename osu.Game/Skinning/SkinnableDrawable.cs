@@ -35,16 +35,22 @@ namespace osu.Game.Skinning
 
         private readonly ConfineMode confineMode;
 
+        private readonly bool preloadOnLoad;
+
+        protected override bool ApplySkinOnLoad => preloadOnLoad;
+
         /// <summary>
         /// Create a new skinnable drawable.
         /// </summary>
         /// <param name="lookup">The namespace-complete resource name for this skinnable element.</param>
         /// <param name="defaultImplementation">A function to create the default skin implementation of this element.</param>
         /// <param name="confineMode">How (if at all) the <see cref="Drawable"/> should be resize to fit within our own bounds.</param>
-        public SkinnableDrawable(ISkinComponentLookup lookup, Func<ISkinComponentLookup, Drawable>? defaultImplementation = null, ConfineMode confineMode = ConfineMode.NoScaling)
+        /// <param name="preloadOnLoad">Whether to resolve and load the initial skin component during background dependency loading instead of deferring to the update thread.</param>
+        public SkinnableDrawable(ISkinComponentLookup lookup, Func<ISkinComponentLookup, Drawable>? defaultImplementation = null, ConfineMode confineMode = ConfineMode.NoScaling, bool preloadOnLoad = false)
             : this(lookup, confineMode)
         {
             createDefault = defaultImplementation;
+            this.preloadOnLoad = preloadOnLoad;
         }
 
         protected SkinnableDrawable(ISkinComponentLookup lookup, ConfineMode confineMode = ConfineMode.NoScaling)

@@ -44,7 +44,7 @@ namespace osu.Game.Beatmaps
         /// <summary>
         /// Cached hash of the background file associated with this beatmap, if any.
         /// </summary>
-        public string BackgroundFileHash
+        public virtual string BackgroundFileHash
         {
             get
             {
@@ -58,6 +58,15 @@ namespace osu.Game.Beatmaps
 
                 return backgroundFileHash;
             }
+        }
+
+        /// <summary>
+        /// Attempts to obtain <see cref="BackgroundFileHash"/> without performing any blocking database lookups.
+        /// </summary>
+        public virtual bool TryGetCachedBackgroundFileHash(out string hash)
+        {
+            hash = BackgroundFileHash;
+            return true;
         }
 
         public Storyboard Storyboard
@@ -189,11 +198,14 @@ namespace osu.Game.Beatmaps
             }
         }
 
-        public void BeginAsyncLoad()
+        public void BeginAsyncLoad() => BeginAsyncLoad(includeBackground: true);
+
+        internal void BeginAsyncLoad(bool includeBackground)
         {
             loadBeatmapAsync();
             loadTrackAsync();
-            loadBackgroundAsync();
+            if (includeBackground)
+                loadBackgroundAsync();
         }
 
         private Task<Texture> loadBackgroundAsync()
@@ -202,6 +214,9 @@ namespace osu.Game.Beatmaps
             {
                 if (backgroundLoadTask != null)
                     return backgroundLoadTask;
+
+                if (string.IsNullOrEmpty(Metadata?.BackgroundFile))
+                    return backgroundLoadTask = Task.FromResult<Texture>(null);
 
                 backgroundLoadCancellationSource = new CancellationTokenSource();
                 var token = backgroundLoadCancellationSource.Token;
