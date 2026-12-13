@@ -106,11 +106,27 @@ namespace osu.Game.Screens.Select
         private const float scores_scroll_left_padding = 80f;
 
         private const float scores_scroll_top_padding = 5f;
+        private const float score_stride = BeatmapLeaderboardScore.HEIGHT + SPACING_BETWEEN_SCORES;
+        private const int virtualisation_buffer_cards = 2;
+
+        internal int DisplayedScoreCount => displayedTopScores?.Count ?? 0;
+
+        private readonly Stack<BeatmapLeaderboardScore> scorePool = new Stack<BeatmapLeaderboardScore>();
+        private readonly List<(BeatmapLeaderboardScore Card, int Index)> activeVirtualScores = new List<(BeatmapLeaderboardScore, int)>();
+        private readonly List<(BeatmapLeaderboardScore Card, double RecycleAtTime)> expiringScores = new List<(BeatmapLeaderboardScore, double)>();
+        private BeatmapLeaderboardScore? personalBestScore;
+        private int materializedFirstIndex = -1;
+        private int materializedLastIndex = -1;
+        private bool pendingRangeIncomplete;
+        private bool canPresentActiveScores;
+        private Action<ScoreInfo>? activeReplayCallback;
+        private HashSet<int>? activeFriendUserIds;
+        private bool isLoadingPoolExpansion;
 
         protected override bool OnMouseDown(MouseDownEvent e)
         {
             // No scores, allow background preview
-            if (scoresContainer.Count == 0)
+            if (DisplayedScoreCount == 0 && activeVirtualScores.Count == 0 && expiringScores.Count == 0)
                 return base.OnMouseDown(e);
 
             // Block mousedown from the top left of the leaderboard list to the bottom right of the last score.
@@ -119,7 +135,10 @@ namespace osu.Game.Screens.Select
             // Trying to do this in screen space would fail because the last score on the list has its bottom right corner shifted left compared to the first one's top right corner,
             // so inputs to the right of that last score's bottom right corner's X coordinate (in screen space, so excluding shearing effects) would be allowed to fall through.
             var mousePosition = scoresScroll.ToLocalSpace(e.ScreenSpaceMousePosition);
-            var bottomRight = scoresScroll.ToLocalSpace(scoresContainer[^1].ScreenSpaceDrawQuad.BottomRight);
+            float listBottomY = DisplayedScoreCount > 0
+                ? scores_scroll_top_padding + DisplayedScoreCount * score_stride - SPACING_BETWEEN_SCORES
+                : 0f;
+            var bottomRight = scoresScroll.ToLocalSpace(scoresContainer.ToScreenSpace(new Vector2(scoresContainer.DrawWidth, listBottomY)));
 
             if (mousePosition.X <= bottomRight.X && mousePosition.Y <= bottomRight.Y)
                 return true;
@@ -149,7 +168,8 @@ namespace osu.Game.Screens.Select
                         Child = scoresContainer = new Container<BeatmapLeaderboardScore>
                         {
                             RelativeSizeAxes = Axes.X,
-                            AutoSizeAxes = Axes.Y,
+                            AutoSizeAxes = Axes.None,
+                            Height = 0,
                             Padding = new MarginPadding
                             {
                                 Top = scores_scroll_top_padding,
@@ -412,16 +432,30 @@ namespace osu.Game.Screens.Select
                     scoresScroll.Padding = new MarginPadding { Bottom = personal_best_height };
                 }
 
-                var newPbScore = new BeatmapLeaderboardScore(userScore)
+                if (personalBestScore == null)
                 {
-                    Highlight = BeatmapLeaderboardScore.HighlightType.Own,
-                    Rank = userScore.Position,
-                    SelectedMods = { BindTarget = mods },
-                    Action = () => onLeaderboardScoreClicked(userScore),
-                };
-                newPbScore.Alpha = 0;
-                personalBestScoreContainer.Child = newPbScore;
-                newPbScore.FadeInFromZero(250, Easing.OutQuint);
+                    var newPbScore = new BeatmapLeaderboardScore(userScore)
+                    {
+                        Highlight = BeatmapLeaderboardScore.HighlightType.Own,
+                        Rank = userScore.Position,
+                        SelectedMods = { BindTarget = mods },
+                        Action = () => onLeaderboardScoreClicked(userScore),
+                        Alpha = 0,
+                    };
+                    personalBestScore = newPbScore;
+                    personalBestScoreContainer.Child = newPbScore;
+                    newPbScore.FadeInFromZero(250, Easing.OutQuint);
+                }
+                else
+                {
+                    personalBestScore.SetScore(
+                        userScore,
+                        userScore.Position,
+                        BeatmapLeaderboardScore.HighlightType.Own,
+                        mods,
+                        action: () => onLeaderboardScoreClicked(userScore));
+                    personalBestScore.FadeInFromZero(250, Easing.OutQuint);
+                }
 
                 if (totalCount != null && userScore.Position != null)
                     personalBestText.Text = BeatmapLeaderboardWedgeStrings.PersonalBestWithPosition(userScore.Position.Value, totalCount.Value);
@@ -463,74 +497,142 @@ namespace osu.Game.Screens.Select
                 friendUserIds = cachedFriendUserIds;
             }
 
-            var componentsToLoad = new BeatmapLeaderboardScore[scoreList.Count];
+            canPresentActiveScores = songSelect?.CanPresentScore == true;
+            activeReplayCallback = canPresentActiveScores ? (showReplayAction ??= onShowReplay) : null;
+            activeFriendUserIds = friendUserIds;
 
-            bool canPresent = songSelect?.CanPresentScore == true;
-            var replayCallback = canPresent ? (showReplayAction ??= onShowReplay) : null;
+            (int firstIndex, int lastIndex) = getVisibleIndexRange(scoreList.Count, 0f);
+            int neededCount = Math.Max(0, lastIndex - firstIndex + 1);
+            int missingCount = Math.Max(0, neededCount - scorePool.Count);
 
-            for (int i = 0; i < scoreList.Count; i++)
+            if (missingCount == 0)
             {
-                var s = scoreList[i];
-                BeatmapLeaderboardScore.HighlightType? highlightType = null;
-
-                if (s.OnlineID == userScore?.OnlineID)
-                    highlightType = BeatmapLeaderboardScore.HighlightType.Own;
-                else if (friendUserIds != null && friendUserIds.Contains(s.UserID))
-                    highlightType = BeatmapLeaderboardScore.HighlightType.Friend;
-
-                componentsToLoad[i] = new BeatmapLeaderboardScore(s)
-                {
-                    Rank = i + 1,
-                    Highlight = highlightType,
-                    SelectedMods = { BindTarget = mods },
-                    Action = canPresent
-                        ? () => songSelect!.PresentScore(s)
-                        : null,
-                    ShowReplay = replayCallback
-                };
+                isLoadingPoolExpansion = false;
+                presentVirtualScores(scoreList, userScore, totalCount, animate: true);
+                return;
             }
 
-            LoadComponentsAsync(componentsToLoad, loadedScores =>
+            var toWarm = new BeatmapLeaderboardScore[missingCount];
+            for (int i = 0; i < missingCount; i++)
+                toWarm[i] = new BeatmapLeaderboardScore();
+
+            isLoadingPoolExpansion = true;
+            LoadComponentsAsync(toWarm, loadedScores =>
             {
-                clearScores(keepPersonalBest: userScore != null);
-                displayedTopScores = scoreList;
-                displayedUserScore = userScore;
-                displayedTotalCount = totalCount;
-                displayedScope = Scope.Value;
-                scoresContainer.FadeTo(1f);
+                isLoadingPoolExpansion = false;
 
-                scoresScroll.ScrollToStart(false);
+                foreach (var c in loadedScores)
+                    scorePool.Push(c);
 
-                int i = 0;
-
-                foreach (var d in loadedScores)
-                {
-                    d.Y = (BeatmapLeaderboardScore.HEIGHT + SPACING_BETWEEN_SCORES) * i;
-
-                    // This is a bit of a weird one. We're already in a sheared state and don't want top-level
-                    // shear applied, but still need the `BeatmapLeaderboardScore` to be in "sheared" mode (see ctor).
-                    d.Shear = Vector2.Zero;
-                    d.Alpha = 0;
-                    d.X = -30f;
-
-                    scoresContainer.Add(d);
-
-                    double delay = Math.Min(i * 30, 300);
-
-                    d.Delay(delay)
-                     .FadeIn(250, Easing.OutQuint)
-                     .MoveToX(0f, 350, Easing.OutQuint);
-
-                    if (d.Y < scoresScroll.DrawHeight)
-                    {
-                        var del = Scheduler.AddDelayed(playSwishSampleAction ??= playSwishSample, delay);
-
-                        scoreSfxDelegates.Add(del);
-                    }
-
-                    i++;
-                }
+                presentVirtualScores(scoreList, userScore, totalCount, animate: true);
             }, cancellation: cancellationTokenSource.Token);
+        }
+
+        private void presentVirtualScores(IReadOnlyList<ScoreInfo> scoreList, ScoreInfo? userScore, int? totalCount, bool animate)
+        {
+            clearScores(keepPersonalBest: userScore != null);
+            displayedTopScores = scoreList;
+            displayedUserScore = userScore;
+            displayedTotalCount = totalCount;
+            displayedScope = Scope.Value;
+            scoresContainer.FadeTo(1f);
+            scoresContainer.Height = getContainerHeightForCount(scoreList.Count);
+
+            scoresScroll.ScrollToStart(false);
+
+            (int firstIndex, int lastIndex) = getVisibleIndexRange(scoreList.Count, 0f);
+            materializedFirstIndex = firstIndex;
+            materializedLastIndex = lastIndex;
+
+            int visibleOrder = 0;
+            for (int idx = firstIndex; idx <= lastIndex; idx++)
+            {
+                if (scorePool.Count == 0)
+                    break;
+
+                var card = scorePool.Pop();
+                configureScoreCard(card, idx, scoreList[idx], animate, visibleOrder++);
+                scoresContainer.Add(card);
+                activeVirtualScores.Add((card, idx));
+            }
+        }
+
+        private float getContainerHeightForCount(int count)
+        {
+            if (count <= 0)
+                return 0;
+
+            return scores_scroll_top_padding
+                   + count * score_stride
+                   - SPACING_BETWEEN_SCORES
+                   + BeatmapLeaderboardScore.HEIGHT * 3;
+        }
+
+        private (int firstIndex, int lastIndex) getVisibleIndexRange(int count, float scrollCurrent)
+        {
+            if (count <= 0)
+                return (0, -1);
+
+            float viewportTop = Math.Max(0f, scrollCurrent - scores_scroll_top_padding);
+            float viewportHeight = scoresScroll.DrawHeight > 0 ? scoresScroll.DrawHeight : 600f;
+
+            int first = Math.Max(0, (int)Math.Floor(viewportTop / score_stride) - virtualisation_buffer_cards);
+            int last = Math.Min(count - 1, (int)Math.Ceiling((viewportTop + viewportHeight) / score_stride) + virtualisation_buffer_cards);
+            return (first, last);
+        }
+
+        private void configureScoreCard(BeatmapLeaderboardScore card, int scoreIndex, ScoreInfo score, bool animate, int staggerOrder)
+        {
+            BeatmapLeaderboardScore.HighlightType? highlightType = null;
+            if (score.OnlineID == displayedUserScore?.OnlineID && displayedUserScore != null)
+                highlightType = BeatmapLeaderboardScore.HighlightType.Own;
+            else if (activeFriendUserIds != null && activeFriendUserIds.Contains(score.UserID))
+                highlightType = BeatmapLeaderboardScore.HighlightType.Friend;
+
+            card.ResetForPool();
+            card.SetScore(
+                score,
+                scoreIndex + 1,
+                highlightType,
+                mods,
+                action: canPresentActiveScores ? () => songSelect!.PresentScore(score) : null,
+                showReplay: activeReplayCallback);
+
+            card.Y = score_stride * scoreIndex;
+            // This is a bit of a weird one. We're already in a sheared state and don't want top-level
+            // shear applied, but still need the `BeatmapLeaderboardScore` to be in "sheared" mode (see ctor).
+            card.Shear = Vector2.Zero;
+
+            if (animate)
+            {
+                card.Alpha = 0;
+                card.X = -30f;
+
+                double delay = Math.Min(staggerOrder * 30, 300);
+
+                card.Delay(delay)
+                    .FadeIn(250, Easing.OutQuint)
+                    .MoveToX(0f, 350, Easing.OutQuint);
+
+                if (card.Y < viewportHeightOrDefault())
+                {
+                    var del = Scheduler.AddDelayed(playSwishSampleAction ??= playSwishSample, delay);
+                    scoreSfxDelegates.Add(del);
+                }
+            }
+            else
+            {
+                card.Alpha = 1f;
+                card.X = 0f;
+            }
+        }
+
+        private float viewportHeightOrDefault() => scoresScroll.DrawHeight > 0 ? scoresScroll.DrawHeight : 600f;
+
+        private void releaseScore(BeatmapLeaderboardScore card)
+        {
+            card.ResetForPool();
+            scorePool.Push(card);
         }
 
         private bool isIdenticalToDisplayed(IReadOnlyList<ScoreInfo> incomingScores, ScoreInfo? incomingUserScore, int? incomingTotalCount)
@@ -544,18 +646,7 @@ namespace osu.Game.Screens.Select
             if (displayedTotalCount != incomingTotalCount || !scoresEqualForDisplay(displayedUserScore, incomingUserScore))
                 return false;
 
-            if (displayedTopScores.Count != incomingScores.Count || incomingScores.Count == 0)
-                return false;
-
-            // Ensure there is actually an active non-expiring score container matching our cached list.
-            int activeCount = 0;
-            for (int i = 0; i < scoresContainer.Count; i++)
-            {
-                if (scoresContainer[i].LifetimeEnd == double.MaxValue)
-                    activeCount++;
-            }
-
-            if (activeCount != incomingScores.Count)
+            if (displayedTopScores.Count != incomingScores.Count || incomingScores.Count == 0 || activeVirtualScores.Count == 0)
                 return false;
 
             for (int i = 0; i < incomingScores.Count; i++)
@@ -591,29 +682,39 @@ namespace osu.Game.Screens.Select
             displayedUserScore = null;
             displayedTotalCount = null;
             displayedScope = null;
+            materializedFirstIndex = -1;
+            materializedLastIndex = -1;
+            pendingRangeIncomplete = false;
+            isLoadingPoolExpansion = false;
 
             float delay = 0;
             float scrollCurrent = (float)scoresScroll.Current;
-            float scrollHeight = scoresScroll.DrawHeight;
+            float scrollHeight = viewportHeightOrDefault();
+            double now = Time.Current;
 
-            foreach (var d in scoresContainer)
+            for (int i = 0; i < activeVirtualScores.Count; i++)
             {
-                // Avoid applying animations a second time to drawables which are already fading out.
-                if (d.LifetimeEnd != double.MaxValue)
-                    continue;
-
+                var d = activeVirtualScores[i].Card;
                 d.Paused = true;
+
+                // Offscreen scores don't need slide-out animation; return them immediately to the pool.
+                if (d.Y + BeatmapLeaderboardScore.HEIGHT < scrollCurrent || d.Y > scrollCurrent + scrollHeight)
+                {
+                    scoresContainer.Remove(d, false);
+                    releaseScore(d);
+                    continue;
+                }
 
                 d.Delay(delay)
                  .MoveToX(-20f, 180, Easing.OutQuint)
-                 .FadeOut(180, Easing.OutQuint)
-                 .Expire();
+                 .FadeOut(180, Easing.OutQuint);
 
-                // If the user is scrolled down in the list, start delaying only from the current visible range to
-                // avoid the perceived transition from taking longer than expected.
-                if (d.Y + BeatmapLeaderboardScore.HEIGHT >= scrollCurrent && d.Y <= scrollCurrent + scrollHeight)
-                    delay += 15;
+                expiringScores.Add((d, now + delay + 180));
+                delay += 15;
             }
+
+            activeVirtualScores.Clear();
+            scoresContainer.Height = 0;
 
             if (!keepPersonalBest)
             {
@@ -708,9 +809,12 @@ namespace osu.Game.Screens.Select
         {
             base.UpdateAfterChildren();
 
+            reclaimExpiringScores();
+            updateVirtualWindow();
+
             bool isHidden = State.Value == Visibility.Hidden;
-            if (personalBestScoreContainer.Children.Count > 0)
-                personalBestScoreContainer.Children[0].Paused = isHidden;
+            if (personalBestScore != null)
+                personalBestScore.Paused = isHidden;
 
             const int height = BeatmapLeaderboardScore.HEIGHT;
 
@@ -818,12 +922,110 @@ namespace osu.Game.Screens.Select
             }
         }
 
+        private void reclaimExpiringScores()
+        {
+            if (expiringScores.Count == 0)
+                return;
+
+            double now = Time.Current;
+            for (int i = expiringScores.Count - 1; i >= 0; i--)
+            {
+                var (card, recycleAtTime) = expiringScores[i];
+                if (now < recycleAtTime)
+                    continue;
+
+                expiringScores.RemoveAt(i);
+                scoresContainer.Remove(card, false);
+                releaseScore(card);
+            }
+        }
+
+        private void updateVirtualWindow()
+        {
+            var topScores = displayedTopScores;
+            if (topScores == null || topScores.Count == 0 || isLoadingPoolExpansion)
+                return;
+
+            (int targetFirst, int targetLast) = getVisibleIndexRange(topScores.Count, (float)scoresScroll.Current);
+            if (!pendingRangeIncomplete && targetFirst == materializedFirstIndex && targetLast == materializedLastIndex)
+                return;
+
+            for (int i = activeVirtualScores.Count - 1; i >= 0; i--)
+            {
+                var (card, index) = activeVirtualScores[i];
+                if (index >= targetFirst && index <= targetLast)
+                    continue;
+
+                activeVirtualScores.RemoveAt(i);
+                scoresContainer.Remove(card, false);
+                releaseScore(card);
+            }
+
+            int missingCount = 0;
+            for (int idx = targetFirst; idx <= targetLast; idx++)
+            {
+                if (hasMaterializedIndex(idx))
+                    continue;
+
+                if (scorePool.Count == 0)
+                {
+                    missingCount++;
+                    continue;
+                }
+
+                var card = scorePool.Pop();
+                configureScoreCard(card, idx, topScores[idx], animate: false, staggerOrder: 0);
+                scoresContainer.Add(card);
+                activeVirtualScores.Add((card, idx));
+            }
+
+            if (missingCount > 0)
+            {
+                pendingRangeIncomplete = true;
+                var toWarm = new BeatmapLeaderboardScore[missingCount];
+                for (int i = 0; i < missingCount; i++)
+                    toWarm[i] = new BeatmapLeaderboardScore();
+
+                isLoadingPoolExpansion = true;
+                var token = cancellationTokenSource?.Token ?? CancellationToken.None;
+                LoadComponentsAsync(toWarm, loadedScores =>
+                {
+                    isLoadingPoolExpansion = false;
+                    foreach (var c in loadedScores)
+                        scorePool.Push(c);
+                }, cancellation: token);
+                return;
+            }
+
+            pendingRangeIncomplete = false;
+            materializedFirstIndex = targetFirst;
+            materializedLastIndex = targetLast;
+        }
+
+        private bool hasMaterializedIndex(int scoreIndex)
+        {
+            for (int i = 0; i < activeVirtualScores.Count; i++)
+            {
+                if (activeVirtualScores[i].Index == scoreIndex)
+                    return true;
+            }
+
+            return false;
+        }
+
         protected override void Dispose(bool isDisposing)
         {
             refetchOperation?.Cancel();
             cancellationTokenSource?.Cancel();
             cancellationTokenSource?.Dispose();
             cancellationTokenSource = null;
+
+            while (scorePool.Count > 0)
+                scorePool.Pop().Dispose();
+
+            activeVirtualScores.Clear();
+            expiringScores.Clear();
+
             base.Dispose(isDisposing);
         }
     }

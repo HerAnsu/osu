@@ -15,6 +15,7 @@ using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.UserInterface;
 using osu.Framework.Input.Events;
 using osu.Framework.Localisation;
+using osu.Game.Beatmaps;
 using osu.Game.Configuration;
 using osu.Game.Extensions;
 using osu.Game.Graphics;
@@ -24,9 +25,11 @@ using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Localisation;
 using osu.Game.Online.API;
+using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Online.Leaderboards;
 using osu.Game.Overlays;
 using osu.Game.Resources.Localisation.Web;
+using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
 using osu.Game.Rulesets.Scoring;
 using osu.Game.Rulesets.UI;
@@ -44,7 +47,7 @@ namespace osu.Game.Screens.Select
     {
         public const int HEIGHT = 50;
 
-        public readonly ScoreInfo Score;
+        public ScoreInfo Score { get; private set; }
 
         public Bindable<IReadOnlyList<Mod>> SelectedMods = new Bindable<IReadOnlyList<Mod>>();
 
@@ -57,9 +60,9 @@ namespace osu.Game.Screens.Select
         /// </summary>
         public Func<Mod, bool> IsValidMod { get; set; } = always_valid_mod;
 
-        public int? Rank { get; init; }
-        public HighlightType? Highlight { get; init; }
-        public Action<ScoreInfo>? ShowReplay { get; init; }
+        public int? Rank { get; set; }
+        public HighlightType? Highlight { get; set; }
+        public Action<ScoreInfo>? ShowReplay { get; set; }
 
         [Resolved]
         private OverlayColourProvider colourProvider { get; set; } = null!;
@@ -149,10 +152,37 @@ namespace osu.Game.Screens.Select
         private Container rankLabelOverlay = null!;
         private TrianglesV2 triangles = null!;
 
+        private ColourInfo totalScoreRankGradient;
+        private Box rightBoxGradientBox = null!;
+        private Box gradeBox = null!;
+        private Box totalScoreRankGradientBox = null!;
+        private OsuSpriteText rankLetterText = null!;
+        private OsuSpriteText totalScoreText = null!;
+        private Bindable<string>? totalScoreBindable;
+
+        private CoverBackground coverBackground = null!;
+        private UpdateableFlag countryFlag = null!;
+        private UpdateableTeamFlag teamFlag = null!;
+        private DateLabel dateLabel = null!;
+        private TruncatingSpriteText usernameText = null!;
+        private ScoreComponentLabel comboLabel = null!;
+        private ScoreComponentLabel accuracyLabel = null!;
+        private RankLabel standaloneRankLabel = null!;
+        private RankLabel overlayRankLabel = null!;
+
+        private readonly List<ModIcon> pooledModIcons = new List<ModIcon>();
+        private ScoreRank? lastAppliedGrade;
+        private bool modsLoaded;
+        private bool modsDirty = true;
+        private bool isPaused;
+
+        public BeatmapLeaderboardScore(bool sheared = true)
+            : this(new ScoreInfo { BeatmapInfo = new BeatmapInfo(), Ruleset = new RulesetInfo(), User = new APIUser() }, sheared)
+        {
+        }
+
         private readonly bool sheared;
         private readonly Vector2 invertedShear;
-        private bool modsLoaded;
-        private bool isPaused;
 
         public bool Paused
         {
@@ -201,14 +231,6 @@ namespace osu.Game.Screens.Select
             highlightNormalColour = getHighlightColour(Highlight, 0);
             highlightHoverColour = getHighlightColour(Highlight, 0.2f);
 
-            var rankColour = OsuColour.ForRank(Score.Rank);
-            var rankColourDarkened = rankColour.Darken(0.2f);
-            var rankColourSemiTransparent = rankColour.Opacity(0.5f);
-
-            var rightBoxGradient = ColourInfo.GradientHorizontal(backgroundTransparent, rankColour);
-            var trianglesGradient = ColourInfo.GradientHorizontal(backgroundTransparent, rankColourDarkened);
-            var totalScoreRankGradient = ColourInfo.GradientHorizontal(backgroundTransparent, rankColourSemiTransparent);
-
             Child = new Container
             {
                 Masking = true,
@@ -236,7 +258,7 @@ namespace osu.Game.Screens.Select
                                 Colour = highlightNormalColour,
                                 Child = new Box { RelativeSizeAxes = Axes.Both },
                             },
-                            new RankLabel(Rank, sheared, darkText: Highlight == HighlightType.Own)
+                            standaloneRankLabel = new RankLabel(Rank, sheared, darkText: Highlight == HighlightType.Own)
                             {
                                 RelativeSizeAxes = Axes.Both,
                             }
@@ -259,7 +281,7 @@ namespace osu.Game.Screens.Select
                                     RelativeSizeAxes = Axes.Both,
                                     Colour = foregroundColour
                                 },
-                                new CoverBackground
+                                coverBackground = new CoverBackground
                                 {
                                     RelativeSizeAxes = Axes.Both,
                                     Model = Score.User,
@@ -311,7 +333,7 @@ namespace osu.Game.Screens.Select
                                                                 RelativeSizeAxes = Axes.Both,
                                                                 Colour = Colour4.Black.Opacity(0.5f),
                                                             },
-                                                            new RankLabel(Rank, sheared, false)
+                                                            overlayRankLabel = new RankLabel(Rank, sheared, false)
                                                             {
                                                                 AutoSizeAxes = Axes.Both,
                                                                 Anchor = Anchor.Centre,
@@ -340,19 +362,19 @@ namespace osu.Game.Screens.Select
                                                         Masking = true,
                                                         Children = new Drawable[]
                                                         {
-                                                            new UpdateableFlag(Score.User.CountryCode)
+                                                            countryFlag = new UpdateableFlag(Score.User.CountryCode)
                                                             {
                                                                 Anchor = Anchor.CentreLeft,
                                                                 Origin = Anchor.CentreLeft,
                                                                 Size = new Vector2(20, 14),
                                                             },
-                                                            new UpdateableTeamFlag(Score.User.Team)
+                                                            teamFlag = new UpdateableTeamFlag(Score.User.Team)
                                                             {
                                                                 Anchor = Anchor.CentreLeft,
                                                                 Origin = Anchor.CentreLeft,
                                                                 Size = new Vector2(30, 15),
                                                             },
-                                                            new DateLabel(Score.Date)
+                                                            dateLabel = new DateLabel(Score.Date)
                                                             {
                                                                 Anchor = Anchor.CentreLeft,
                                                                 Origin = Anchor.CentreLeft,
@@ -361,7 +383,7 @@ namespace osu.Game.Screens.Select
                                                             }
                                                         }
                                                     },
-                                                    new TruncatingSpriteText
+                                                    usernameText = new TruncatingSpriteText
                                                     {
                                                         RelativeSizeAxes = Axes.X,
                                                         Shear = invertedShear,
@@ -387,9 +409,9 @@ namespace osu.Game.Screens.Select
                                                     Direction = FillDirection.Horizontal,
                                                     Children = new Drawable[]
                                                     {
-                                                        new ScoreComponentLabel(header_combo, $"{Score.MaxCombo}x",
+                                                        comboLabel = new ScoreComponentLabel(header_combo, $"{Score.MaxCombo}x",
                                                             Score.IsPerfect(), 60),
-                                                        new ScoreComponentLabel(header_accuracy, Score.DisplayAccuracy, Score.Accuracy == 1,
+                                                        accuracyLabel = new ScoreComponentLabel(header_accuracy, Score.DisplayAccuracy, Score.Accuracy == 1,
                                                             55),
                                                     },
                                                     Alpha = 0,
@@ -418,19 +440,17 @@ namespace osu.Game.Screens.Select
                                 {
                                     RelativeSizeAxes = Axes.Both,
                                     Padding = new MarginPadding { Right = grade_width },
-                                    Child = new Box
+                                    Child = rightBoxGradientBox = new Box
                                     {
                                         RelativeSizeAxes = Axes.Both,
-                                        Colour = rightBoxGradient,
                                     },
                                 },
-                                new Box
+                                gradeBox = new Box
                                 {
                                     RelativeSizeAxes = Axes.Y,
                                     Width = grade_width,
                                     Anchor = Anchor.TopRight,
                                     Origin = Anchor.TopRight,
-                                    Colour = rankColour,
                                 },
                                 triangles = new TrianglesV2
                                 {
@@ -440,7 +460,6 @@ namespace osu.Game.Screens.Select
                                     Origin = Anchor.TopRight,
                                     SpawnRatio = 2,
                                     Velocity = 0.7f,
-                                    Colour = trianglesGradient,
                                 },
                                 new Container
                                 {
@@ -449,14 +468,12 @@ namespace osu.Game.Screens.Select
                                     Origin = Anchor.CentreRight,
                                     RelativeSizeAxes = Axes.Y,
                                     Width = grade_width,
-                                    Child = new OsuSpriteText
+                                    Child = rankLetterText = new OsuSpriteText
                                     {
                                         Anchor = Anchor.Centre,
                                         Origin = Anchor.Centre,
                                         Spacing = new Vector2(-2),
-                                        Colour = DrawableRank.GetRankLetterColour(Score.Rank),
                                         Font = OsuFont.Numeric.With(size: 14),
-                                        Text = DrawableRank.GetRankLetter(Score.Rank),
                                         ShadowColour = Color4.Black.Opacity(0.3f),
                                         ShadowOffset = new Vector2(0, 0.08f),
                                         Shadow = true,
@@ -481,10 +498,9 @@ namespace osu.Game.Screens.Select
                                                 RelativeSizeAxes = Axes.Both,
                                                 Colour = totalScoreBackgroundGradient,
                                             },
-                                            new Box
+                                            totalScoreRankGradientBox = new Box
                                             {
                                                 RelativeSizeAxes = Axes.Both,
-                                                Colour = totalScoreRankGradient,
                                             },
                                             new FillFlowContainer
                                             {
@@ -496,12 +512,12 @@ namespace osu.Game.Screens.Select
                                                 Spacing = new Vector2(0f, -2f),
                                                 Children = new Drawable[]
                                                 {
-                                                    new OsuSpriteText
+                                                    totalScoreText = new OsuSpriteText
                                                     {
                                                         Anchor = Anchor.TopRight,
                                                         Origin = Anchor.TopRight,
                                                         UseFullGlyphHeight = false,
-                                                        Current = scoreManager.GetBindableTotalScoreString(Score),
+                                                        Current = totalScoreBindable = scoreManager.GetBindableTotalScoreString(Score),
                                                         Spacing = new Vector2(-1.5f),
                                                         Font = OsuFont.Style.Subtitle.With(weight: FontWeight.Light, fixedWidth: true),
                                                         Shear = invertedShear,
@@ -525,7 +541,122 @@ namespace osu.Game.Screens.Select
                     }
                 }
             };
+
+            applyGradeColours();
             innerAvatar.OnLoadComplete += fadeInAvatar;
+        }
+
+        public void SetScore(ScoreInfo score, int? rank, HighlightType? highlight, IBindable<IReadOnlyList<Mod>> modsTarget, Func<Mod, bool>? isValidMod = null, Action? action = null, Action<ScoreInfo>? showReplay = null)
+        {
+            clearCardTransforms();
+            SelectedMods.UnbindBindings();
+            SelectedMods.BindTarget = modsTarget;
+
+            IsValidMod = isValidMod ?? always_valid_mod;
+            Action = action;
+            ShowReplay = showReplay;
+
+            bool sameScoreRef = ReferenceEquals(Score, score);
+            Score = score;
+            Rank = rank;
+            Highlight = highlight;
+            modsDirty = true;
+
+            if (!IsLoaded)
+                return;
+
+            highlightNormalColour = getHighlightColour(Highlight, 0);
+            highlightHoverColour = getHighlightColour(Highlight, 0.2f);
+
+            highlightGradient.Alpha = Highlight != null ? 1 : 0;
+            highlightGradient.Colour = IsHovered ? highlightHoverColour : highlightNormalColour;
+            foreground.Colour = IsHovered ? foregroundHoverColour : foregroundColour;
+            background.Colour = IsHovered ? backgroundHoverColour : backgroundColour;
+            totalScoreBackground.Colour = IsHovered ? totalScoreHoverGradient : totalScoreBackgroundGradient;
+            rankLabelOverlay.Alpha = IsHovered && currentMode != DisplayMode.Full ? 1 : 0;
+
+            standaloneRankLabel.UpdateRank(Rank, Highlight == HighlightType.Own);
+            overlayRankLabel.UpdateRank(Rank, false);
+
+            applyGradeColours();
+
+            coverBackground.Model = Score.User;
+            innerAvatar.User = Score.User;
+            countryFlag.CountryCode = Score.User.CountryCode;
+            teamFlag.Team = Score.User.Team;
+            dateLabel.Date = Score.Date;
+            usernameText.Text = Score.User.Username;
+
+            comboLabel.UpdateValue($"{Score.MaxCombo}x", Score.IsPerfect());
+            accuracyLabel.UpdateValue(Score.DisplayAccuracy, Score.Accuracy == 1);
+
+            if (!sameScoreRef)
+            {
+                var previousBindable = totalScoreBindable;
+                totalScoreBindable = scoreManager.GetBindableTotalScoreString(Score);
+                totalScoreText.Current = totalScoreBindable;
+                previousBindable?.UnbindAll();
+            }
+
+            if (modsLoaded)
+                updateModDisplay();
+        }
+
+        public void ResetForPool()
+        {
+            clearCardTransforms();
+            SelectedMods.UnbindBindings();
+            Action = null;
+            ShowReplay = null;
+            IsValidMod = always_valid_mod;
+            Paused = false;
+            Alpha = 1;
+            X = 0;
+            Colour = Colour4.White;
+
+            if (IsLoaded)
+            {
+                foreground.Colour = foregroundColour;
+                background.Colour = backgroundColour;
+                totalScoreBackground.Colour = totalScoreBackgroundGradient;
+                rankLabelOverlay.Alpha = 0;
+            }
+        }
+
+        private void clearCardTransforms()
+        {
+            ClearTransforms();
+
+            if (!IsLoaded)
+                return;
+
+            highlightGradient.ClearTransforms();
+            foreground.ClearTransforms();
+            background.ClearTransforms();
+            totalScoreBackground.ClearTransforms();
+            rankLabelOverlay.ClearTransforms();
+        }
+
+        private void applyGradeColours()
+        {
+            if (lastAppliedGrade == Score.Rank)
+                return;
+
+            lastAppliedGrade = Score.Rank;
+
+            var backgroundTransparent = backgroundColour.Opacity(0);
+            var rankColour = OsuColour.ForRank(Score.Rank);
+            var rankColourDarkened = rankColour.Darken(0.2f);
+            var rankColourSemiTransparent = rankColour.Opacity(0.5f);
+
+            rightBoxGradientBox.Colour = ColourInfo.GradientHorizontal(backgroundTransparent, rankColour);
+            gradeBox.Colour = rankColour;
+            triangles.Colour = ColourInfo.GradientHorizontal(backgroundTransparent, rankColourDarkened);
+            totalScoreRankGradient = ColourInfo.GradientHorizontal(backgroundTransparent, rankColourSemiTransparent);
+            totalScoreRankGradientBox.Colour = totalScoreRankGradient;
+
+            rankLetterText.Colour = DrawableRank.GetRankLetterColour(Score.Rank);
+            rankLetterText.Text = DrawableRank.GetRankLetter(Score.Rank);
         }
 
         private static void fadeInAvatar(Drawable d) => d.FadeInFromZero(200);
@@ -584,42 +715,66 @@ namespace osu.Game.Screens.Select
 
         private void updateModDisplay()
         {
-            if (modsLoaded)
+            if (modsLoaded && !modsDirty)
                 return;
 
             modsLoaded = true;
+            modsDirty = false;
 
             var mods = Score.Mods;
-            if (mods.Length > 0)
+            if (mods.Length == 0)
             {
-                modsContainer.Padding = new MarginPadding { Top = 4f };
-                var icons = new Drawable[mods.Length];
-
-                if (mods.Length == 1)
-                {
-                    icons[0] = new ModIcon(mods[0])
-                    {
-                        Scale = new Vector2(0.3f),
-                        // trim mod icon height down to its true height for alignment purposes.
-                        Height = ModIcon.MOD_ICON_SIZE.Y * 3 / 4f,
-                    };
-                }
-                else
-                {
-                    int idx = 0;
-                    foreach (var mod in mods.AsOrdered())
-                    {
-                        icons[idx++] = new ModIcon(mod)
-                        {
-                            Scale = new Vector2(0.3f),
-                            // trim mod icon height down to its true height for alignment purposes.
-                            Height = ModIcon.MOD_ICON_SIZE.Y * 3 / 4f,
-                        };
-                    }
-                }
-
-                modsContainer.Children = icons;
+                modsContainer.Padding = new MarginPadding();
+                for (int i = 0; i < pooledModIcons.Count; i++)
+                    pooledModIcons[i].Alpha = 0;
+                return;
             }
+
+            modsContainer.Padding = new MarginPadding { Top = 4f };
+
+            int iconIndex = 0;
+
+            if (mods.Length == 1)
+            {
+                applyModIcon(mods[0], iconIndex++);
+            }
+            else
+            {
+                foreach (var mod in mods.AsOrdered())
+                    applyModIcon(mod, iconIndex++);
+            }
+
+            for (int i = iconIndex; i < pooledModIcons.Count; i++)
+                pooledModIcons[i].Alpha = 0;
+        }
+
+        private void applyModIcon(IMod mod, int index)
+        {
+            ModIcon icon;
+            if (index < pooledModIcons.Count)
+            {
+                icon = pooledModIcons[index];
+                icon.Mod = mod;
+                icon.Alpha = 1;
+            }
+            else
+            {
+                icon = new ModIcon(mod)
+                {
+                    Scale = new Vector2(0.3f),
+                    // trim mod icon height down to its true height for alignment purposes.
+                    Height = ModIcon.MOD_ICON_SIZE.Y * 3 / 4f,
+                };
+                pooledModIcons.Add(icon);
+                modsContainer.Add(icon);
+            }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            totalScoreBindable?.UnbindAll();
+            totalScoreBindable = null;
+            base.Dispose(isDisposing);
         }
 
         protected override bool OnHover(HoverEvent e)
@@ -836,24 +991,27 @@ namespace osu.Game.Screens.Select
         private partial class ScoreComponentLabel : Container
         {
             private readonly LocalisableString name;
-            private readonly LocalisableString value;
-            private readonly bool perfect;
+            private readonly LocalisableString initialValue;
+            private readonly bool initialPerfect;
             private readonly float minWidth;
 
+            private OsuColour colours = null!;
             private FillFlowContainer content = null!;
+            private OsuSpriteText valueText = null!;
             public override bool Contains(Vector2 screenSpacePos) => content.Contains(screenSpacePos);
 
             public ScoreComponentLabel(LocalisableString name, LocalisableString value, bool perfect, float minWidth)
             {
                 this.name = name;
-                this.value = value;
-                this.perfect = perfect;
+                initialValue = value;
+                initialPerfect = perfect;
                 this.minWidth = minWidth;
             }
 
             [BackgroundDependencyLoader]
             private void load(OsuColour colours, OverlayColourProvider colourProvider)
             {
+                this.colours = colours;
                 AutoSizeAxes = Axes.Both;
                 Child = content = new FillFlowContainer
                 {
@@ -867,31 +1025,42 @@ namespace osu.Game.Screens.Select
                             Text = name,
                             Font = OsuFont.Style.Caption2.With(weight: FontWeight.SemiBold),
                         },
-                        new OsuSpriteText
+                        valueText = new OsuSpriteText
                         {
                             // We don't want the value setting the horizontal size, since it leads to wonky accuracy container length,
                             // since the accuracy is sometimes longer than its name.
                             BypassAutoSizeAxes = Axes.X,
-                            Text = value,
+                            Text = initialValue,
                             Font = OsuFont.Style.Body,
-                            Colour = perfect ? colours.Lime1 : Color4.White,
+                            Colour = initialPerfect ? colours.Lime1 : Color4.White,
                         },
                         new Container { Width = minWidth },
                     }
                 };
             }
+
+            public void UpdateValue(LocalisableString value, bool perfect)
+            {
+                if (!IsLoaded)
+                    return;
+
+                valueText.Text = value;
+                valueText.Colour = perfect ? colours.Lime1 : Color4.White;
+            }
         }
 
         private partial class RankLabel : Container, IHasTooltip
         {
-            private readonly bool darkText;
+            private bool darkText;
+            private int? currentRank;
+            private OverlayColourProvider colourProvider = null!;
             private readonly OsuSpriteText text;
 
             public RankLabel(int? rank, bool sheared, bool darkText)
             {
                 this.darkText = darkText;
-                if (rank >= 1000)
-                    TooltipText = $"#{rank:N0}";
+                currentRank = rank;
+                TooltipText = rank >= 1000 ? $"#{rank:N0}" : string.Empty;
 
                 Child = text = new OsuSpriteText
                 {
@@ -907,10 +1076,29 @@ namespace osu.Game.Screens.Select
             [BackgroundDependencyLoader]
             private void load(OverlayColourProvider colourProvider)
             {
+                this.colourProvider = colourProvider;
                 text.Colour = darkText ? colourProvider.Background3 : colourProvider.Content1;
             }
 
-            public LocalisableString TooltipText { get; }
+            public void UpdateRank(int? rank, bool useDarkText)
+            {
+                if (currentRank != rank)
+                {
+                    currentRank = rank;
+                    text.Text = formatRankText(rank);
+                    TooltipText = rank >= 1000 ? $"#{rank:N0}" : string.Empty;
+                }
+
+                if (darkText != useDarkText)
+                {
+                    darkText = useDarkText;
+                    text.Shadow = !darkText;
+                    if (IsLoaded)
+                        text.Colour = darkText ? colourProvider.Background3 : colourProvider.Content1;
+                }
+            }
+
+            public LocalisableString TooltipText { get; private set; }
         }
 
         public enum HighlightType

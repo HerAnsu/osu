@@ -1,6 +1,8 @@
 ﻿// Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
+using System.Threading;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Cursor;
@@ -18,11 +20,30 @@ namespace osu.Game.Users.Drawables
     {
         public ITooltip<APIUser?> GetCustomTooltip() => showCardOnHover ? new UserCardTooltip() : new NoCardTooltip();
 
-        public APIUser? TooltipContent { get; }
+        public APIUser? TooltipContent { get; private set; }
 
-        private readonly APIUser? user;
+        private APIUser user = null!;
+
+        public APIUser? User
+        {
+            get => user;
+            set
+            {
+                var normalized = value ?? new GuestUser();
+                if (sameAvatarUser(user, normalized))
+                    return;
+
+                user = normalized;
+                TooltipContent = user;
+                Action = user.Id != APIUser.SYSTEM_USER_ID ? openProfile : null;
+
+                if (IsLoaded)
+                    loadAvatar();
+            }
+        }
 
         private readonly bool showCardOnHover;
+        private CancellationTokenSource? avatarLoadCancellation;
 
         [Resolved]
         private OsuGame? game { get; set; }
@@ -34,24 +55,55 @@ namespace osu.Game.Users.Drawables
         /// <param name="showCardOnHover">If set to true, the <see cref="UserGridPanel"/> will be shown for the tooltip</param>
         public ClickableAvatar(APIUser? user = null, bool showCardOnHover = false)
         {
-            if (user?.Id != APIUser.SYSTEM_USER_ID)
-                Action = openProfile;
-
             this.showCardOnHover = showCardOnHover;
-
-            TooltipContent = this.user = user ?? new GuestUser();
+            User = user;
         }
 
         [BackgroundDependencyLoader]
         private void load()
         {
-            LoadComponentAsync(new DrawableAvatar(user), Add);
+            loadAvatar();
+        }
+
+        private void loadAvatar()
+        {
+            avatarLoadCancellation?.Cancel();
+            avatarLoadCancellation?.Dispose();
+            avatarLoadCancellation = new CancellationTokenSource();
+
+            Clear();
+
+            LoadComponentAsync(new DrawableAvatar(user), avatar =>
+            {
+                Child = avatar;
+            }, cancellation: avatarLoadCancellation.Token);
+        }
+
+        private static bool sameAvatarUser(APIUser? a, APIUser b)
+        {
+            if (ReferenceEquals(a, b))
+                return true;
+
+            if (a == null)
+                return false;
+
+            return a.Id == b.Id
+                   && string.Equals(a.AvatarUrl, b.AvatarUrl, StringComparison.Ordinal)
+                   && string.Equals(a.Username, b.Username, StringComparison.Ordinal);
         }
 
         private void openProfile()
         {
-            if (user?.Id > 1 || !string.IsNullOrEmpty(user?.Username))
+            if (user.Id > 1 || !string.IsNullOrEmpty(user.Username))
                 game?.ShowUser(user);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            avatarLoadCancellation?.Cancel();
+            avatarLoadCancellation?.Dispose();
+            avatarLoadCancellation = null;
+            base.Dispose(isDisposing);
         }
 
         protected override bool OnClick(ClickEvent e)

@@ -1364,7 +1364,7 @@ namespace osu.Game
                     if (IsDisposed || cancellationToken.IsCancellationRequested)
                         return;
 
-                    await StartupResourcePrewarmer.PrewarmAsync(Audio?.Samples, Fonts, cancellationToken).ConfigureAwait(false);
+                    await StartupResourcePrewarmer.PrewarmAsync(Audio?.Samples, Fonts, cancellationToken, Textures).ConfigureAwait(false);
                 });
             });
         }

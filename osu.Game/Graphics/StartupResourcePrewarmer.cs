@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Audio.Sample;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Graphics.Textures;
 using osu.Framework.IO.Stores;
 using osu.Framework.Logging;
 
@@ -51,10 +52,19 @@ namespace osu.Game.Graphics
             @"UI/menu-open-select",
         };
 
+        private static readonly string[] ui_textures =
+        {
+            @"Icons/hare",
+            @"Icons/tortoise",
+            @"Icons/BeatmapDetails/mod-icon",
+            @"Icons/BeatmapDetails/mod-icon-extender",
+        };
+
         private static readonly string[] roboto_fonts =
         {
             @"Roboto-Regular",
             @"Roboto-Bold",
+            @"RobotoCondensed-Regular",
         };
 
         private static readonly string[] ascii_ui_fonts =
@@ -119,6 +129,7 @@ namespace osu.Game.Graphics
             FontAwesome.Solid.Book,
             FontAwesome.Solid.Trash,
             FontAwesome.Solid.Eraser,
+            FontAwesome.Solid.Unlink,
         };
 
         private const string roboto_chars = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,:;-_/+*%()[]!?@#";
@@ -130,7 +141,7 @@ namespace osu.Game.Graphics
         private const int glyph_batch_size = 8;
         private const int batch_delay_ms = 20;
 
-        public static Task PrewarmAsync(ISampleStore? samples, FontStore? fonts, CancellationToken cancellationToken)
+        public static Task PrewarmAsync(ISampleStore? samples, FontStore? fonts, CancellationToken cancellationToken, TextureStore? textures = null)
         {
             if (cancellationToken.IsCancellationRequested)
                 return Task.CompletedTask;
@@ -141,6 +152,9 @@ namespace osu.Game.Graphics
                 {
                     if (samples != null)
                         prewarmSamples(samples, cancellationToken);
+
+                    if (textures != null)
+                        prewarmTextures(textures, cancellationToken);
 
                     if (fonts != null)
                         await prewarmFontsAsync(fonts, cancellationToken).ConfigureAwait(false);
@@ -153,6 +167,23 @@ namespace osu.Game.Graphics
                     Logger.Error(ex, $"{nameof(StartupResourcePrewarmer)} failed");
                 }
             });
+        }
+
+        private static void prewarmTextures(TextureStore textures, CancellationToken cancellationToken)
+        {
+            for (int i = 0; i < ui_textures.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                try
+                {
+                    textures.Get(ui_textures[i]);
+                }
+                catch
+                {
+                    // Ignore missing optional texture assets (e.g. headless test stores).
+                }
+            }
         }
 
         private static void prewarmSamples(ISampleStore samples, CancellationToken cancellationToken)

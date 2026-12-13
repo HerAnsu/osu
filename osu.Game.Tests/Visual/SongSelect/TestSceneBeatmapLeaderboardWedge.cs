@@ -15,6 +15,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Platform;
 using osu.Framework.Testing;
 using osu.Game.Beatmaps;
+using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Cursor;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Online.API.Requests.Responses;
@@ -356,8 +357,63 @@ namespace osu.Game.Tests.Visual.SongSelect
             AddStep("Clear all scores", () => scoreManager.Delete());
         }
 
-        private void checkDisplayedCount(int expected) =>
-            AddUntilStep($"{expected} scores displayed", () => leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Count(), () => Is.EqualTo(expected));
+        private void checkDisplayedCount(int expected)
+        {
+            AddUntilStep($"{expected} scores displayed", () => leaderboard.DisplayedScoreCount, () => Is.EqualTo(expected));
+            if (expected > 0)
+                AddUntilStep("visible score drawables loaded", () => leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Any(s => s.IsLoaded));
+            else
+                AddUntilStep("no score drawables attached", () => !leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Any());
+        }
+
+        [Test]
+        public void TestVirtualisationAndPoolReuseOnScrollAndSwitch()
+        {
+            setScope(BeatmapLeaderboardScope.Global);
+
+            var fortyScores = new List<ScoreInfo>(40);
+            for (int i = 0; i < 40; i++)
+            {
+                int idx = i;
+                fortyScores.Add(new ScoreInfo
+                {
+                    OnlineID = 1000 + idx,
+                    Rank = ScoreRank.S,
+                    Accuracy = 0.99 - idx * 0.001,
+                    MaxCombo = 300 - idx,
+                    TotalScore = 1000000 - idx * 1000,
+                    Ruleset = new OsuRuleset().RulesetInfo,
+                    Mods = idx % 2 == 0 ? new Mod[] { new OsuModHidden() } : Array.Empty<Mod>(),
+                    User = new APIUser
+                    {
+                        Id = 5000 + idx,
+                        Username = $"Player{idx + 1}",
+                        CountryCode = CountryCode.US,
+                    },
+                    Date = DateTimeOffset.Now.AddMinutes(-idx),
+                });
+            }
+
+            HashSet<BeatmapLeaderboardScore> initialCards = null!;
+
+            AddStep("set 40 scores", () => leaderboard.SetScores(fortyScores));
+            AddUntilStep("logical count is 40", () => leaderboard.DisplayedScoreCount == 40);
+            AddUntilStep("only visible window materialised", () =>
+            {
+                int count = leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Count();
+                return count > 0 && count < 40;
+            });
+            AddStep("capture pooled instances", () => initialCards = leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().ToHashSet());
+
+            AddStep("scroll down to bottom", () => leaderboard.ChildrenOfType<OsuScrollContainer>().First(s => s.ChildrenOfType<BeatmapLeaderboardScore>().Any()).ScrollToEnd(false));
+            AddUntilStep("rank 40 materialised cleanly", () =>
+                leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Any(s => s.Rank == 40));
+            AddAssert("viewport count bounded after scroll", () => leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Count() < 40);
+
+            AddStep("switch to different beatmap scores", () => leaderboard.SetScores(GenerateSampleScores(new BeatmapInfo())));
+            AddUntilStep("wait for 10 scores after switch", () => leaderboard.DisplayedScoreCount == 10 && leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Count(s => s.Rank <= 10) == 10);
+            AddAssert("existing pooled cards reused", () => leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Any(initialCards.Contains));
+        }
 
         private void checkStoredCount(int expected) =>
             AddUntilStep($"Total scores stored is {expected}", () => Realm.Run(r => r.All<ScoreInfo>().Count(s => !s.DeletePending)), () => Is.EqualTo(expected));
