@@ -167,7 +167,15 @@ namespace osu.Game.Overlays.Mods
         {
             cancellationTokenSource?.Cancel();
 
-            var panels = availableMods.Select(mod => CreateModPanel(mod).With(panel => panel.Shear = Vector2.Zero)).ToArray();
+            var panels = new ModPanel[availableMods.Count];
+
+            for (int i = 0; i < availableMods.Count; i++)
+            {
+                var panel = CreateModPanel(availableMods[i]);
+                panel.Shear = Vector2.Zero;
+                panels[i] = panel;
+            }
+
             latestLoadedPanels = panels;
 
             latestLoadTask = LoadComponentsAsync(panels, loaded =>

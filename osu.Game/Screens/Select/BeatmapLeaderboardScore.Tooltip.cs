@@ -118,25 +118,24 @@ namespace osu.Game.Screens.Select
                         updateAbsoluteDate();
                         relativeDate.Date = value.Date;
 
-                        var judgementsStatistics = value.GetStatisticsForDisplay().Select(s =>
-                            new StatisticRow(s.DisplayName.ToUpper(), s.Count.ToLocalisableString("N0"), colours.ForHitResult(s.Result)));
-
                         var ruleset = value.Ruleset.GetCachedInstance() ?? value.Ruleset.CreateInstance();
                         var scoreMultiplierCalculator = ruleset.CreateScoreMultiplierCalculator(new ScoreMultiplierContext(score.BeatmapInfo!.Difficulty));
                         double multiplier = scoreMultiplierCalculator.CalculateFor(value.Mods);
 
-                        var generalStatistics = new[]
-                        {
-                            new StatisticRow(BeatmapsetsStrings.ShowScoreboardHeadersCombo, value.MaxCombo.ToLocalisableString(@"0\x")),
-                            new StatisticRow(BeatmapsetsStrings.ShowScoreboardHeadersAccuracy, value.Accuracy.FormatAccuracy()),
-                            new PerformanceStatisticRow(BeatmapsetsStrings.ShowScoreboardHeaderspp.ToUpper(), score),
-                            Empty().With(d => d.Height = 20),
-                            new StatisticRow(ModSelectOverlayStrings.ScoreMultiplier, ModUtils.FormatScoreMultiplier(multiplier)),
-                        };
+                        var displayStats = value.GetStatisticsForDisplay();
+                        var rows = new List<Drawable>(10);
 
-                        statistics.ChildrenEnumerable = judgementsStatistics
-                                                        .Append(Empty().With(d => d.Height = 20))
-                                                        .Concat(generalStatistics);
+                        foreach (var s in displayStats)
+                            rows.Add(new StatisticRow(s.DisplayName.ToUpper(), s.Count.ToLocalisableString("N0"), colours.ForHitResult(s.Result)));
+
+                        rows.Add(Empty().With(d => d.Height = 20));
+                        rows.Add(new StatisticRow(BeatmapsetsStrings.ShowScoreboardHeadersCombo, value.MaxCombo.ToLocalisableString(@"0\x")));
+                        rows.Add(new StatisticRow(BeatmapsetsStrings.ShowScoreboardHeadersAccuracy, value.Accuracy.FormatAccuracy()));
+                        rows.Add(new PerformanceStatisticRow(BeatmapsetsStrings.ShowScoreboardHeaderspp.ToUpper(), score));
+                        rows.Add(Empty().With(d => d.Height = 20));
+                        rows.Add(new StatisticRow(ModSelectOverlayStrings.ScoreMultiplier, ModUtils.FormatScoreMultiplier(multiplier)));
+
+                        statistics.ChildrenEnumerable = rows;
                     }
                 }
 
@@ -317,12 +316,19 @@ namespace osu.Game.Screens.Select
 
                 private static bool hasUnrankedMods(ScoreInfo scoreInfo)
                 {
-                    IEnumerable<Mod> modsToCheck = scoreInfo.Mods;
+                    var mods = scoreInfo.Mods;
+                    bool ignoreClassic = scoreInfo.IsLegacyScore;
 
-                    if (scoreInfo.IsLegacyScore)
-                        modsToCheck = modsToCheck.Where(m => m is not ModClassic);
+                    for (int i = 0; i < mods.Length; i++)
+                    {
+                        var mod = mods[i];
+                        if (ignoreClassic && mod is ModClassic)
+                            continue;
+                        if (!mod.Ranked)
+                            return true;
+                    }
 
-                    return modsToCheck.Any(m => !m.Ranked);
+                    return false;
                 }
             }
 
@@ -336,18 +342,24 @@ namespace osu.Game.Screens.Select
                     {
                         var mods = value.Mods;
 
-                        if (!mods.Any())
+                        if (mods.Length == 0)
                             Hide();
                         else
                         {
                             Show();
 
-                            modsFlow.ChildrenEnumerable = mods.AsOrdered().Select(m => new ModIcon(m)
+                            var icons = new List<ModIcon>(mods.Length);
+                            foreach (var m in mods.AsOrdered())
                             {
-                                Anchor = Anchor.Centre,
-                                Origin = Anchor.Centre,
-                                Scale = new Vector2(0.3f),
-                            });
+                                icons.Add(new ModIcon(m)
+                                {
+                                    Anchor = Anchor.Centre,
+                                    Origin = Anchor.Centre,
+                                    Scale = new Vector2(0.3f),
+                                });
+                            }
+
+                            modsFlow.ChildrenEnumerable = icons;
                         }
                     }
                 }

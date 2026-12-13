@@ -38,6 +38,8 @@ namespace osu.Game.Screens.Select
             private TagsOverflowButton? overflowButton;
             private readonly Bindable<int> tagsShownCount = new Bindable<int>();
 
+            private Action<string>? performTagSearchAction;
+
             public string[] Tags
             {
                 get => tags;
@@ -133,10 +135,11 @@ namespace osu.Game.Screens.Select
 
                 if (overflowButton == null)
                 {
+                    performTagSearchAction ??= performTagSearch;
                     overflowButton = new TagsOverflowButton(tags)
                     {
                         Alpha = 0f,
-                        PerformSearch = s => PerformSearch?.Invoke(s),
+                        PerformSearch = performTagSearchAction,
                         TagsShownCount = { BindTarget = tagsShownCount },
                     };
                     Add(overflowButton);
@@ -146,6 +149,8 @@ namespace osu.Game.Screens.Select
                 {
                     overflowButton.Tags = tags;
                 }
+
+                performTagSearchAction ??= performTagSearch;
 
                 for (int i = 0; i < tags.Length; i++)
                 {
@@ -159,7 +164,7 @@ namespace osu.Game.Screens.Select
                         button = new TagButton
                         {
                             IdleColour = colourProvider.Light2,
-                            OnTagClicked = t => PerformSearch?.Invoke(t),
+                            OnTagClicked = performTagSearchAction,
                         };
                         tagButtons.Add(button);
                         Add(button);
@@ -179,6 +184,8 @@ namespace osu.Game.Screens.Select
 
                 drawSizeLayout.Invalidate();
             }
+
+            private void performTagSearch(string tag) => PerformSearch?.Invoke(tag);
 
             private partial class TagButton : OsuHoverContainer
             {

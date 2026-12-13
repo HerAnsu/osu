@@ -38,6 +38,8 @@ namespace osu.Game.Screens.Select
                         return;
 
                     data = value;
+                    hasDate = false;
+                    date = null;
 
                     if (value?.linkAction != null)
                         setLink(value.Value.value, value.Value.linkAction);
@@ -48,10 +50,20 @@ namespace osu.Game.Screens.Select
                 }
             }
 
+            private bool hasDate;
+            private DateTimeOffset? date;
+
             public DateTimeOffset? Date
             {
                 set
                 {
+                    if (hasDate && date == value)
+                        return;
+
+                    data = null;
+                    hasDate = true;
+                    date = value;
+
                     if (value != null)
                         setDate(value.Value);
                     else
@@ -63,6 +75,10 @@ namespace osu.Game.Screens.Select
             {
                 set
                 {
+                    data = null;
+                    hasDate = false;
+                    date = null;
+
                     if (value != null)
                         setTags(value.Value.tags, value.Value.searchAction);
                     else
@@ -144,25 +160,33 @@ namespace osu.Game.Screens.Select
 
             private void setText(LocalisableString text)
             {
-                clear();
-
                 contentText.Text = text;
+                contentLinkText.Text = string.Empty;
+                contentDate.Hide();
+                contentTags.Tags = Array.Empty<string>();
+                contentLoading.Hide();
             }
 
             private void setLink(LocalisableString text, Action action)
             {
-                clear();
+                contentText.Text = string.Empty;
+                contentDate.Hide();
+                contentTags.Tags = Array.Empty<string>();
+                contentLoading.Hide();
 
                 contentLinkText.Text = text;
                 contentLink.Action = action;
             }
 
-            private void setDate(DateTimeOffset date)
+            private void setDate(DateTimeOffset value)
             {
-                clear();
+                contentText.Text = string.Empty;
+                contentLinkText.Text = string.Empty;
+                contentTags.Tags = Array.Empty<string>();
+                contentLoading.Hide();
 
                 contentDate.Show();
-                contentDate.Date = date;
+                contentDate.Date = value;
             }
 
             private void clearExceptTags()

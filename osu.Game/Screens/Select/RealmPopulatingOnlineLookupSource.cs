@@ -70,7 +70,17 @@ namespace osu.Game.Screens.Select
 
         private static void updateRealmBeatmapSet(Realm r, APIBeatmapSet onlineBeatmapSet)
         {
-            var onlineBeatmaps = onlineBeatmapSet.Beatmaps.ToDictionary(b => b.OnlineID);
+            var apiBeatmaps = onlineBeatmapSet.Beatmaps;
+            Dictionary<int, APIBeatmap>? onlineBeatmapLookup = null;
+
+            if (apiBeatmaps.Length > 8)
+            {
+                onlineBeatmapLookup = new Dictionary<int, APIBeatmap>(apiBeatmaps.Length);
+                for (int i = 0; i < apiBeatmaps.Length; i++)
+                    onlineBeatmapLookup[apiBeatmaps[i].OnlineID] = apiBeatmaps[i];
+            }
+
+            HashSet<string>? reusableUserTags = null;
 
             var dbBeatmapSets = r.All<BeatmapSetInfo>().Where(b => b.OnlineID == onlineBeatmapSet.OnlineID);
 
@@ -96,30 +106,52 @@ namespace osu.Game.Screens.Select
 
                 foreach (var dbBeatmap in dbBeatmapSet.Beatmaps)
                 {
-                    if (onlineBeatmaps.TryGetValue(dbBeatmap.OnlineID, out var onlineBeatmap))
+                    var onlineBeatmap = findOnlineBeatmap(apiBeatmaps, onlineBeatmapLookup, dbBeatmap.OnlineID);
+                    if (onlineBeatmap == null)
+                        continue;
+
+                    // compare `BeatmapUpdaterMetadataLookup`
+                    if (dbBeatmap.OnlineMD5Hash != onlineBeatmap.MD5Hash)
+                        dbBeatmap.OnlineMD5Hash = onlineBeatmap.MD5Hash;
+
+                    if (dbBeatmap.LastOnlineUpdate != onlineBeatmap.LastUpdated)
+                        dbBeatmap.LastOnlineUpdate = onlineBeatmap.LastUpdated;
+
+                    if (dbBeatmap.MatchesOnlineVersion && dbBeatmap.Status != onlineBeatmap.Status)
+                        dbBeatmap.Status = onlineBeatmap.Status;
+
+                    var topTags = onlineBeatmap.GetTopUserTags(confirmedOnly: true);
+                    if (topTags.Length == 0 && dbBeatmap.Metadata.UserTags.Count == 0)
+                        continue;
+
+                    reusableUserTags ??= new HashSet<string>(topTags.Length);
+                    reusableUserTags.Clear();
+                    reusableUserTags.EnsureCapacity(topTags.Length);
+
+                    for (int i = 0; i < topTags.Length; i++)
+                        reusableUserTags.Add(topTags[i].Tag.Name);
+
+                    if (!reusableUserTags.SetEquals(dbBeatmap.Metadata.UserTags))
                     {
-                        // compare `BeatmapUpdaterMetadataLookup`
-                        if (dbBeatmap.OnlineMD5Hash != onlineBeatmap.MD5Hash)
-                            dbBeatmap.OnlineMD5Hash = onlineBeatmap.MD5Hash;
-
-                        if (dbBeatmap.LastOnlineUpdate != onlineBeatmap.LastUpdated)
-                            dbBeatmap.LastOnlineUpdate = onlineBeatmap.LastUpdated;
-
-                        if (dbBeatmap.MatchesOnlineVersion && dbBeatmap.Status != onlineBeatmap.Status)
-                            dbBeatmap.Status = onlineBeatmap.Status;
-
-                        HashSet<string> userTags = onlineBeatmap.GetTopUserTags(confirmedOnly: true)
-                                                                .Select(t => t.Tag.Name)
-                                                                .ToHashSet();
-
-                        if (!userTags.SetEquals(dbBeatmap.Metadata.UserTags))
-                        {
-                            dbBeatmap.Metadata.UserTags.Clear();
-                            dbBeatmap.Metadata.UserTags.AddRange(userTags);
-                        }
+                        dbBeatmap.Metadata.UserTags.Clear();
+                        dbBeatmap.Metadata.UserTags.AddRange(reusableUserTags);
                     }
                 }
             }
+        }
+
+        private static APIBeatmap? findOnlineBeatmap(APIBeatmap[] apiBeatmaps, Dictionary<int, APIBeatmap>? lookup, int onlineId)
+        {
+            if (lookup != null)
+                return lookup.GetValueOrDefault(onlineId);
+
+            for (int i = 0; i < apiBeatmaps.Length; i++)
+            {
+                if (apiBeatmaps[i].OnlineID == onlineId)
+                    return apiBeatmaps[i];
+            }
+
+            return null;
         }
     }
 }

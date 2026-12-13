@@ -31,6 +31,7 @@ using osu.Game.Graphics.UserInterface;
 using osu.Game.Online.API;
 using osu.Game.Rulesets;
 using osu.Game.Scoring;
+using osu.Game.Screens.Select.Filter;
 using Realms;
 
 namespace osu.Game.Screens.Select
@@ -135,16 +136,29 @@ namespace osu.Game.Screens.Select
         [BackgroundDependencyLoader]
         private void load(BeatmapStore beatmapStore, AudioManager audio, OsuConfigManager config, CancellationToken? cancellationToken)
         {
-            setupPools();
+            setupPools(config.Get<SortMode>(OsuSetting.SongSelectSortingMode), config.Get<GroupMode>(OsuSetting.SongSelectGroupMode));
             detachedBeatmaps = beatmapStore.GetBeatmapSets(cancellationToken);
             loadSamples(audio);
 
             config.BindWith(OsuSetting.RandomSelectAlgorithm, randomAlgorithm);
         }
 
+        private IDisposable? collectionsSubscription;
+        private readonly System.Threading.Lock collectionsCacheLock = new System.Threading.Lock();
+        private List<BeatmapCollection>? cachedCollections;
+        private bool collectionsCacheDirty = true;
+
         protected override void LoadComplete()
         {
             base.LoadComplete();
+            collectionsSubscription = realm?.RegisterForNotifications(r => r.All<BeatmapCollection>(), (_, changeSet) =>
+            {
+                if (changeSet == null)
+                    return;
+
+                lock (collectionsCacheLock)
+                    collectionsCacheDirty = true;
+            });
             detachedBeatmaps.BindCollectionChanged(beatmapSetsChanged, true);
         }
 
@@ -1086,7 +1100,18 @@ namespace osu.Game.Screens.Select
         /// because they use the sorting operation inside subscription queries for efficient drawable management,
         /// so this usage kind of has to follow suit.
         /// </remarks>
-        protected virtual List<BeatmapCollection> GetAllCollections() => realm.Run(r => r.All<BeatmapCollection>().OrderBy(c => c.Name).AsEnumerable().Detach());
+        protected virtual List<BeatmapCollection> GetAllCollections()
+        {
+            lock (collectionsCacheLock)
+            {
+                if (!collectionsCacheDirty && cachedCollections != null)
+                    return cachedCollections;
+
+                cachedCollections = realm.Run(r => r.All<BeatmapCollection>().OrderBy(c => c.Name).AsEnumerable().Detach());
+                collectionsCacheDirty = false;
+                return cachedCollections;
+            }
+        }
 
         private static readonly string ruleset_short_name_filter = $@"{nameof(ScoreInfo.Ruleset)}.{nameof(RulesetInfo.ShortName)} == $0";
 
@@ -1199,16 +1224,29 @@ namespace osu.Game.Screens.Select
 
         #region Drawable pooling
 
-        private readonly DrawablePool<PanelBeatmap> beatmapPanelPool = new DrawablePool<PanelBeatmap>(40, 100);
-        private readonly DrawablePool<PanelBeatmapStandalone> standalonePanelPool = new DrawablePool<PanelBeatmapStandalone>(16, 100);
-        private readonly DrawablePool<PanelBeatmapSet> setPanelPool = new DrawablePool<PanelBeatmapSet>(56, 100);
-        private readonly DrawablePool<PanelGroup> groupPanelPool = new DrawablePool<PanelGroup>(24, 100);
-        private readonly DrawablePool<PanelGroupStarDifficulty> starsGroupPanelPool = new DrawablePool<PanelGroupStarDifficulty>(11);
-        private readonly DrawablePool<PanelGroupRankDisplay> ranksGroupPanelPool = new DrawablePool<PanelGroupRankDisplay>(9);
-        private readonly DrawablePool<PanelGroupRankedStatus> statusGroupPanelPool = new DrawablePool<PanelGroupRankedStatus>(8);
+        private DrawablePool<PanelBeatmap> beatmapPanelPool = null!;
+        private DrawablePool<PanelBeatmapStandalone> standalonePanelPool = null!;
+        private DrawablePool<PanelBeatmapSet> setPanelPool = null!;
+        private DrawablePool<PanelGroup> groupPanelPool = null!;
+        private DrawablePool<PanelGroupStarDifficulty> starsGroupPanelPool = null!;
+        private DrawablePool<PanelGroupRankDisplay> ranksGroupPanelPool = null!;
+        private DrawablePool<PanelGroupRankedStatus> statusGroupPanelPool = null!;
 
-        private void setupPools()
+        private void setupPools(SortMode sortMode, GroupMode groupMode)
         {
+            bool groupedSets = BeatmapCarouselFilterGrouping.ShouldGroupBeatmapsTogether(sortMode, groupMode);
+
+            // Pre-warm only pools relevant to the active sort/group mode; inactive pools start minimal and expand on demand.
+            beatmapPanelPool = new DrawablePool<PanelBeatmap>(groupedSets ? 24 : 1, 100);
+            standalonePanelPool = new DrawablePool<PanelBeatmapStandalone>(groupedSets ? 1 : 32, 100);
+            setPanelPool = new DrawablePool<PanelBeatmapSet>(groupedSets ? 48 : 1, 100);
+
+            statusGroupPanelPool = new DrawablePool<PanelGroupRankedStatus>(groupMode == GroupMode.RankedStatus ? 8 : 1, 16);
+            ranksGroupPanelPool = new DrawablePool<PanelGroupRankDisplay>(groupMode == GroupMode.RankAchieved ? 9 : 1, 16);
+            starsGroupPanelPool = new DrawablePool<PanelGroupStarDifficulty>(groupMode == GroupMode.Difficulty ? 11 : 1, 24);
+            groupPanelPool = new DrawablePool<PanelGroup>(
+                groupMode is GroupMode.None or GroupMode.RankedStatus or GroupMode.RankAchieved or GroupMode.Difficulty ? 1 : 24, 100);
+
             AddInternal(statusGroupPanelPool);
             AddInternal(ranksGroupPanelPool);
             AddInternal(starsGroupPanelPool);
@@ -1297,6 +1335,13 @@ namespace osu.Game.Screens.Select
         private void updateVisibleBeatmaps(GroupedBeatmapSet groupedBeatmapSet, PanelBeatmapSet setPanel)
         {
             setPanel.VisibleBeatmaps.Value = grouping.GetVisibleBeatmaps(groupedBeatmapSet) ?? empty_beatmap_set;
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            collectionsSubscription?.Dispose();
+            collectionsSubscription = null;
+            base.Dispose(isDisposing);
         }
 
         #endregion

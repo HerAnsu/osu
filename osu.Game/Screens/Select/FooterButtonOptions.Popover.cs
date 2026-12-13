@@ -3,7 +3,6 @@
 
 using System;
 using System.Diagnostics;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -71,7 +70,7 @@ namespace osu.Game.Screens.Select
                 foreach (OsuMenuItem item in SongSelect.GetForwardActions(beatmap))
                 {
                     // We can't display menus with child items here, so just ignore them.
-                    if (item.Items.Any())
+                    if (item.Items.Count > 0)
                         continue;
 
                     if (item is OsuMenuItemSpacer)
@@ -151,8 +150,17 @@ namespace osu.Game.Screens.Select
                 if (!e.Repeat && e.Key >= Key.Number1 && e.Key <= Key.Number9)
                 {
                     int requested = e.Key - Key.Number1;
+                    OptionButton? found = null;
+                    int index = 0;
 
-                    OptionButton? found = buttonFlow.Children.OfType<OptionButton>().ElementAtOrDefault(requested);
+                    for (int i = 0; i < buttonFlow.Children.Count; i++)
+                    {
+                        if (buttonFlow.Children[i] is OptionButton option && index++ == requested)
+                        {
+                            found = option;
+                            break;
+                        }
+                    }
 
                     if (found != null)
                     {

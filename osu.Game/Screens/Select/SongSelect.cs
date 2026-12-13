@@ -350,7 +350,7 @@ namespace osu.Game.Screens.Select
 
         private void requestRecommendedSelection(IEnumerable<GroupedBeatmap> groupedBeatmaps, bool instant = false)
         {
-            var list = groupedBeatmaps as IReadOnlyList<GroupedBeatmap> ?? groupedBeatmaps.ToList();
+            var list = groupedBeatmaps as IReadOnlyList<GroupedBeatmap> ?? new List<GroupedBeatmap>(groupedBeatmaps);
             if (list.Count == 0)
                 return;
 
@@ -1498,10 +1498,9 @@ namespace osu.Game.Screens.Select
 
         protected IEnumerable<OsuMenuItem> CreateCollectionMenuActions(BeatmapInfo beatmap)
         {
-            var collectionItems = realm.Realm.All<BeatmapCollection>()
-                                       .OrderBy(c => c.Name)
-                                       .AsEnumerable()
-                                       .Select(c => new CollectionToggleMenuItem(c.ToLive(realm), beatmap)).Cast<OsuMenuItem>().ToList();
+            var collectionItems = new List<OsuMenuItem>();
+            foreach (var collection in realm.Realm.All<BeatmapCollection>().OrderBy(c => c.Name))
+                collectionItems.Add(new CollectionToggleMenuItem(collection.ToLive(realm), beatmap));
 
             collectionItems.Add(new OsuMenuItem(LocalisableString.Interpolate($@"{CommonStrings.Manage}..."), MenuItemType.Standard, () => manageCollectionsDialog?.Show()));
 

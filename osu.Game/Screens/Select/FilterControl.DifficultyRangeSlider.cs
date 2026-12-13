@@ -2,7 +2,6 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Extensions.LocalisationExtensions;
@@ -31,9 +30,19 @@ namespace osu.Game.Screens.Select
 
             private readonly LayoutValue drawSizeLayout = new LayoutValue(Invalidation.DrawSize);
 
-            private static readonly (float, Color4)[] spectrum = OsuColour.STAR_DIFFICULTY_SPECTRUM
-                                                                          .Skip(1)
-                                                                          .Prepend((0.0f, OsuColour.STAR_DIFFICULTY_SPECTRUM.ElementAt(1).Item2)).ToArray();
+            private static readonly (float, Color4)[] spectrum = createSpectrum();
+
+            private static (float, Color4)[] createSpectrum()
+            {
+                var source = OsuColour.STAR_DIFFICULTY_SPECTRUM;
+                var result = new (float, Color4)[source.Length];
+                result[0] = (0.0f, source[1].Item2);
+
+                for (int i = 1; i < source.Length; i++)
+                    result[i] = source[i];
+
+                return result;
+            }
 
             public DifficultyRangeSlider()
                 : base(BeatmapsetsStrings.ShowStatsStars)
@@ -42,6 +51,28 @@ namespace osu.Game.Screens.Select
                 DefaultStringUpperBound = "∞";
 
                 AddLayout(drawSizeLayout);
+            }
+
+            private static Box[] createSpectrumBoxes()
+            {
+                var boxes = new Box[spectrum.Length - 1];
+
+                for (int i = 0; i < boxes.Length; i++)
+                {
+                    var first = spectrum[i];
+                    var second = spectrum[i + 1];
+
+                    boxes[i] = new Box
+                    {
+                        RelativePositionAxes = Axes.X,
+                        X = first.Item1 / 10f,
+                        RelativeSizeAxes = Axes.Both,
+                        Width = (second.Item1 - first.Item1) / 10f,
+                        Colour = ColourInfo.GradientHorizontal(first.Item2, second.Item2),
+                    };
+                }
+
+                return boxes;
             }
 
             [BackgroundDependencyLoader]
@@ -56,15 +87,7 @@ namespace osu.Game.Screens.Select
                         Shear = OsuGame.SHEAR,
                         CornerRadius = 5f,
                         Masking = true,
-                        ChildrenEnumerable = spectrum.Zip(spectrum.Skip(1))
-                                                     .Select(p => new Box
-                                                     {
-                                                         RelativePositionAxes = Axes.X,
-                                                         X = p.First.Item1 / 10f,
-                                                         RelativeSizeAxes = Axes.Both,
-                                                         Width = (p.Second.Item1 - p.First.Item1) / 10f,
-                                                         Colour = ColourInfo.GradientHorizontal(p.First.Item2, p.Second.Item2),
-                                                     }),
+                        ChildrenEnumerable = createSpectrumBoxes(),
                     },
                     borderContainer = new Container
                     {

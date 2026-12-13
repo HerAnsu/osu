@@ -406,17 +406,29 @@ namespace osu.Game.Overlays.Mods
         private void createLocalMods()
         {
             var newLocalAvailableMods = new Dictionary<ModType, IReadOnlyList<ModState>>();
+            HashSet<Type>? selectedModTypes = null;
+
+            if (SelectedMods.Value.Count > 0)
+            {
+                selectedModTypes = new HashSet<Type>(SelectedMods.Value.Count);
+                foreach (var selected in SelectedMods.Value)
+                    selectedModTypes.Add(selected.GetType());
+            }
 
             foreach (var (modType, mods) in globalAvailableMods.Value)
             {
-                var modStates = mods.SelectMany(ModUtils.FlattenMod)
-                                    .Select(mod => new ModState(mod.DeepClone()))
-                                    .ToArray();
+                var modStates = new List<ModState>(mods.Count);
 
-                foreach (var modState in modStates)
+                foreach (var mod in mods)
                 {
-                    modState.Active.Value = SelectedMods.Value.Any(selected => selected.GetType() == modState.Mod.GetType());
-                    modState.Active.BindValueChanged(_ => updateFromInternalSelection());
+                    foreach (var flattened in ModUtils.FlattenMod(mod))
+                    {
+                        var modState = new ModState(flattened.DeepClone());
+                        if (selectedModTypes != null)
+                            modState.Active.Value = selectedModTypes.Contains(modState.Mod.GetType());
+                        modState.Active.BindValueChanged(_ => updateFromInternalSelection());
+                        modStates.Add(modState);
+                    }
                 }
 
                 newLocalAvailableMods[modType] = modStates;

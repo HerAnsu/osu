@@ -132,7 +132,7 @@ namespace osu.Game.Screens.Select
                     RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
                 }
 
-                loadContentIfRequired();
+                tryApplyCachedTexture();
             }
         }
 
@@ -228,7 +228,7 @@ namespace osu.Game.Screens.Select
                 },
             };
 
-            loadContentIfRequired();
+            tryApplyCachedTexture();
         }
 
         private bool isSpriteOnScreen() =>

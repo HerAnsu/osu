@@ -120,10 +120,25 @@ namespace osu.Game.Screens.Select
                     return;
                 }
 
-                var mods = Mods.Value.Append(autoInstance).ToArray();
+                var mods = new Mod[currentMods.Count + 1];
+                for (int i = 0; i < currentMods.Count; i++)
+                    mods[i] = currentMods[i];
+                mods[currentMods.Count] = autoInstance;
 
                 if (!ModUtils.CheckCompatibleSet(mods, out var invalid))
-                    mods = mods.Except(invalid).Append(autoInstance).ToArray();
+                {
+                    var invalidSet = new HashSet<Mod>(invalid);
+                    var compatibleMods = new List<Mod>(currentMods.Count + 1);
+
+                    for (int i = 0; i < mods.Length - 1; i++)
+                    {
+                        if (!invalidSet.Contains(mods[i]))
+                            compatibleMods.Add(mods[i]);
+                    }
+
+                    compatibleMods.Add(autoInstance);
+                    mods = compatibleMods.ToArray();
+                }
 
                 Mods.Value = mods;
             }

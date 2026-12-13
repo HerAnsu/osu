@@ -230,12 +230,15 @@ namespace osu.Game.Screens.Select
             base.FreeAfterUse();
 
             iconContainer.FinishTransforms();
+            triangles.Paused = false;
             glow.FinishTransforms();
         }
 
         protected override void Update()
         {
             base.Update();
+
+            triangles.Paused = carousel?.IsScrollingFast == true;
 
             // Move the count pill in the opposite direction to keep it pinned to the screen regardless of the X position of TopLevelContent.
             float targetX = -TopLevelContent.X;

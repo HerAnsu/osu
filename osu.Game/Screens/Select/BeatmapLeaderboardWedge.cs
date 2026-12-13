@@ -312,7 +312,11 @@ namespace osu.Game.Screens.Select
 
             // For now, we forcefully refresh when beatmap/scope/ruleset may have updated externally (e.g. gameplay exit),
             // while sorting and mod filtering reuse any active local subscription cleanly in memory.
-            leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, FilterBySelectedMods.Value ? (mods.Value.Count == 0 ? Array.Empty<Mod>() : (mods.Value as Mod[] ?? mods.Value.ToArray())) : null, fetchSorting),
+            Mod[]? filterMods = null;
+            if (FilterBySelectedMods.Value)
+                filterMods = toModArray(mods.Value);
+
+            leaderboardManager.FetchWithCriteria(new LeaderboardCriteria(fetchBeatmapInfo, fetchRuleset, fetchScope, filterMods, fetchSorting),
                 forceRefresh: forceRefresh);
 
             if (!initialFetchComplete)
@@ -324,6 +328,20 @@ namespace osu.Game.Screens.Select
                 fetchedScores.BindValueChanged(_ => Schedule(updateScores), true);
                 initialFetchComplete = true;
             }
+        }
+
+        private static Mod[] toModArray(IReadOnlyList<Mod> mods)
+        {
+            if (mods.Count == 0)
+                return Array.Empty<Mod>();
+
+            if (mods is Mod[] array)
+                return array;
+
+            var result = new Mod[mods.Count];
+            for (int i = 0; i < mods.Count; i++)
+                result[i] = mods[i];
+            return result;
         }
 
         private void playSwishSample()
@@ -358,7 +376,7 @@ namespace osu.Game.Screens.Select
 
         protected void SetScores(IEnumerable<ScoreInfo> scores, ScoreInfo? userScore = null, int? totalCount = null)
         {
-            var scoreList = scores as IReadOnlyList<ScoreInfo> ?? scores.ToList();
+            var scoreList = scores as IReadOnlyList<ScoreInfo> ?? new List<ScoreInfo>(scores);
 
             if (isIdenticalToDisplayed(scoreList, userScore, totalCount))
             {

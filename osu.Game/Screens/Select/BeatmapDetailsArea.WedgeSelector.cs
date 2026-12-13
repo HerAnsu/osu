@@ -25,6 +25,8 @@ namespace osu.Game.Screens.Select
         public partial class WedgeSelector<T> : TabControl<T>
             where T : struct, Enum
         {
+            private static readonly T[] all_values = Enum.GetValues<T>();
+
             private Circle strip = null!;
 
             private Bindable<Language> currentLanguage = null!;
@@ -51,7 +53,7 @@ namespace osu.Game.Screens.Select
                     Colour = colourProvider.Highlight1,
                 });
 
-                foreach (var type in Enum.GetValues<T>())
+                foreach (var type in all_values)
                     AddItem(type);
 
                 currentLanguage = game.CurrentLanguage.GetBoundCopy();

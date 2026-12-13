@@ -2,7 +2,6 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System.Collections.Generic;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Graphics;
@@ -83,14 +82,14 @@ namespace osu.Game.Screens.Select
             if (lastActiveRateAdjustMod is ModDaycore || lastActiveRateAdjustMod is ModNightcore)
             {
                 targetMod = targetSpeed < 1
-                    ? availableMods.OfType<ModDaycore>().SingleOrDefault()
-                    : availableMods.OfType<ModNightcore>().SingleOrDefault();
+                    ? findMod<ModDaycore>(availableMods)
+                    : findMod<ModNightcore>(availableMods);
             }
             else
             {
                 targetMod = targetSpeed < 1
-                    ? availableMods.OfType<ModHalfTime>().SingleOrDefault()
-                    : availableMods.OfType<ModDoubleTime>().SingleOrDefault();
+                    ? findMod<ModHalfTime>(availableMods)
+                    : findMod<ModDoubleTime>(availableMods);
             }
 
             if (targetMod == null)
@@ -135,6 +134,25 @@ namespace osu.Game.Screens.Select
             selectedMods.Value = intendedMods;
             onScreenDisplay?.Display(new SpeedChangeToast(targetMod.SpeedChange.Value));
             return true;
+        }
+
+        private static TMod? findMod<TMod>(IEnumerable<Mod> availableMods)
+            where TMod : Mod
+        {
+            TMod? found = null;
+
+            foreach (var mod in availableMods)
+            {
+                if (mod is TMod match)
+                {
+                    if (found != null)
+                        return null;
+
+                    found = match;
+                }
+            }
+
+            return found;
         }
     }
 }

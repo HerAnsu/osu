@@ -391,11 +391,22 @@ namespace osu.Game.Graphics.Carousel
                 case NotifyCollectionChangedAction.Add:
                     if (args.NewItems != null)
                     {
+                        baselineItems.EnsureCapacity(baselineItems.Count + args.NewItems.Count);
+                        bool appendAtEnd = args.NewStartingIndex == baselineItems.Count;
+
                         for (int i = 0; i < args.NewItems.Count; i++)
                         {
                             var model = args.NewItems[i];
-                            if (model != null)
-                                baselineItems.Insert(args.NewStartingIndex + i, new CarouselItem(model));
+
+                            if (model == null)
+                                continue;
+
+                            var item = new CarouselItem(model);
+
+                            if (appendAtEnd)
+                                baselineItems.Add(item);
+                            else
+                                baselineItems.Insert(args.NewStartingIndex + i, item);
                         }
                     }
                     break;
@@ -486,7 +497,7 @@ namespace osu.Game.Graphics.Carousel
             var previousCancellationSource = Interlocked.Exchange(ref cancellationSource, cts);
             await previousCancellationSource.CancelAsync().ConfigureAwait(true);
 
-            if (DebounceDelay > 0)
+            if (DebounceDelay > 0 && (carouselItems != null || Items.Count == 0))
             {
                 log($"Filter operation queued, waiting for {DebounceDelay} ms debounce");
                 await Task.Delay(DebounceDelay, cancellationToken).ConfigureAwait(true);

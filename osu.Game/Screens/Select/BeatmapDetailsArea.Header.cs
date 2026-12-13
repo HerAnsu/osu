@@ -23,6 +23,7 @@ namespace osu.Game.Screens.Select
     {
         public partial class Header : CompositeDrawable
         {
+            private static readonly LeaderboardSortMode[] all_sort_modes = Enum.GetValues<LeaderboardSortMode>();
             private WedgeSelector<Selection> tabControl = null!;
             private FillFlowContainer leaderboardControls = null!;
 
@@ -89,7 +90,7 @@ namespace osu.Game.Screens.Select
                                         Origin = Anchor.TopRight,
                                         RelativeSizeAxes = Axes.X,
                                         Width = 0.4f,
-                                        Items = Enum.GetValues<LeaderboardSortMode>(),
+                                        Items = all_sort_modes,
                                     },
                                     scopeDropdown = new ScopeDropdown
                                     {
@@ -224,10 +225,12 @@ namespace osu.Game.Screens.Select
 
             private partial class ScopeDropdown : ShearedDropdown<BeatmapLeaderboardScope>
             {
+                private static readonly BeatmapLeaderboardScope[] all_scopes = Enum.GetValues<BeatmapLeaderboardScope>();
+
                 public ScopeDropdown()
                     : base(BeatmapLeaderboardWedgeStrings.Scope)
                 {
-                    Items = Enum.GetValues<BeatmapLeaderboardScope>();
+                    Items = all_scopes;
                 }
 
                 protected override LocalisableString GenerateItemText(BeatmapLeaderboardScope item) => item.GetLocalisableDescription();

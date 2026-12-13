@@ -285,11 +285,9 @@ namespace osu.Game.Screens.Select
                     items.Add(new OsuMenuItemSpacer());
                 }
 
-                var collectionItems = realm.Realm.All<BeatmapCollection>()
-                                           .OrderBy(c => c.Name)
-                                           .AsEnumerable()
-                                           .Select(createCollectionMenuItem)
-                                           .ToList();
+                var collectionItems = new List<MenuItem>();
+                foreach (var collection in realm.Realm.All<BeatmapCollection>().OrderBy(c => c.Name))
+                    collectionItems.Add(createCollectionMenuItem(collection));
 
                 if (manageCollectionsDialog != null)
                     collectionItems.Add(new OsuMenuItem(LocalisableString.Interpolate($@"{CommonStrings.Manage}..."), MenuItemType.Standard, manageCollectionsDialog.Show));

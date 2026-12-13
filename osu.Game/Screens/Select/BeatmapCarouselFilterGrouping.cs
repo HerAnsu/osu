@@ -253,15 +253,18 @@ namespace osu.Game.Screens.Select
                 }
         }
 
-        public static bool ShouldGroupBeatmapsTogether(FilterCriteria criteria)
+        public static bool ShouldGroupBeatmapsTogether(FilterCriteria criteria) =>
+            ShouldGroupBeatmapsTogether(criteria.Sort, criteria.Group);
+
+        public static bool ShouldGroupBeatmapsTogether(SortMode sort, GroupMode group)
         {
             // In certain cases, we intentionally split out difficulties
             // where it's more relevant or convenient to view them as individual items.
-            if (criteria.Sort == SortMode.Difficulty || criteria.Group == GroupMode.Difficulty)
+            if (sort == SortMode.Difficulty || group == GroupMode.Difficulty)
                 return false;
-            if (criteria.Sort == SortMode.LastPlayed && criteria.Group == GroupMode.LastPlayed)
+            if (sort == SortMode.LastPlayed && group == GroupMode.LastPlayed)
                 return false;
-            if (criteria.Group == GroupMode.RankAchieved)
+            if (group == GroupMode.RankAchieved)
                 return false;
 
             // In the majority case we group sets together for display.

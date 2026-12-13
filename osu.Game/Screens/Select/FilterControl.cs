@@ -461,6 +461,33 @@ namespace osu.Game.Screens.Select
 
         private static readonly SortMode[] all_sort_modes = Enum.GetValues<SortMode>();
         private static readonly GroupMode[] all_group_modes = Enum.GetValues<GroupMode>();
+        private static readonly GroupModeDropdownItem?[] cached_group_items_by_index = createCachedGroupItems(out group_items_without_variants);
+        private static readonly GroupModeDropdownItem[] group_items_without_variants;
+
+        private static GroupModeDropdownItem?[] createCachedGroupItems(out GroupModeDropdownItem[] withoutVariants)
+        {
+            var indexed = new GroupModeDropdownItem?[all_group_modes.Length];
+            int variantCount = 0;
+
+            for (int i = 0; i < all_group_modes.Length; i++)
+            {
+                if (all_group_modes[i] == GroupMode.Variant)
+                    variantCount++;
+                else
+                    indexed[i] = new GroupModeDropdownItem(all_group_modes[i], all_group_modes[i].GetLocalisableDescription());
+            }
+
+            withoutVariants = new GroupModeDropdownItem[all_group_modes.Length - variantCount];
+            int writeIndex = 0;
+
+            for (int i = 0; i < indexed.Length; i++)
+            {
+                if (indexed[i] is { } item)
+                    withoutVariants[writeIndex++] = item;
+            }
+
+            return indexed;
+        }
 
         private partial class GroupModeDropdown : ShearedDropdown<GroupModeDropdownItem>
         {
@@ -509,23 +536,19 @@ namespace osu.Game.Screens.Select
                 }
 
                 bool hasVariants = variantCount > 1;
-                var items = new GroupModeDropdownItem[hasVariants ? all_group_modes.Length : all_group_modes.Length - 1];
-                int writeIndex = 0;
+
+                if (!hasVariants)
+                {
+                    Items = group_items_without_variants;
+                    return;
+                }
+
+                var items = new GroupModeDropdownItem[all_group_modes.Length];
 
                 for (int i = 0; i < all_group_modes.Length; i++)
                 {
-                    var item = all_group_modes[i];
-                    if (item == GroupMode.Variant)
-                    {
-                        if (!hasVariants)
-                            continue;
-
-                        items[writeIndex++] = new GroupModeDropdownItem(GroupMode.Variant, rulesetInstance.VariantDescription);
-                    }
-                    else
-                    {
-                        items[writeIndex++] = new GroupModeDropdownItem(item, item.GetLocalisableDescription());
-                    }
+                    items[i] = cached_group_items_by_index[i]
+                               ?? new GroupModeDropdownItem(GroupMode.Variant, rulesetInstance.VariantDescription);
                 }
 
                 Items = items;
