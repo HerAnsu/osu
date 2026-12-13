@@ -1,15 +1,19 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using osu.Framework.Audio.Track;
 using osu.Framework.Graphics.Rendering.Dummy;
 using osu.Framework.Graphics.Textures;
 using osu.Framework.IO.Stores;
+using osu.Game.Beatmaps;
 using osu.Game.Graphics.Textures;
+using osu.Game.Skinning;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -238,6 +242,48 @@ namespace osu.Game.Tests.NonVisual.Textures
             Assert.That(RetainingLargeTextureStore.IsRefCountedTexture(whitePixel), Is.False);
             RetainingLargeTextureStore.DisposeIfRefCounted(whitePixel);
             Assert.That(whitePixel.Available, Is.True);
+        }
+
+        [Test]
+        public async Task TestWorkingBeatmapGetBackgroundAsyncDoesNotReturnSharedDisposedHandle()
+        {
+            var renderer = new DummyRenderer();
+            var mockSource = new MockTextureUploadStore();
+            using var store = new RetainingLargeTextureStore(renderer, mockSource, capacity: 0);
+
+            var working = new RefCountWorkingBeatmap(store, "bg_shared");
+            working.BeginAsyncLoad();
+
+            // Consumer 1 gets an async handle, then cancels/disposes it.
+            var firstHandle = await working.GetBackgroundAsync().ConfigureAwait(false);
+            Assert.That(firstHandle, Is.Not.Null);
+            RetainingLargeTextureStore.DisposeIfRefCounted(firstHandle);
+
+            // Consumer 2 (or a second async fetch on the same WorkingBeatmap) must still get a valid live texture handle.
+            var secondHandle = await working.GetBackgroundAsync().ConfigureAwait(false);
+            Assert.That(secondHandle, Is.Not.Null);
+            Assert.That(secondHandle.Available, Is.True);
+            Assert.That(() => secondHandle.Width, Throws.Nothing);
+            RetainingLargeTextureStore.DisposeIfRefCounted(secondHandle);
+        }
+
+        private class RefCountWorkingBeatmap : WorkingBeatmap
+        {
+            private readonly RetainingLargeTextureStore store;
+            private readonly string key;
+
+            public RefCountWorkingBeatmap(RetainingLargeTextureStore store, string key)
+                : base(new BeatmapInfo { Metadata = new BeatmapMetadata { BackgroundFile = key } }, null)
+            {
+                this.store = store;
+                this.key = key;
+            }
+
+            protected override IBeatmap GetBeatmap() => new Beatmap();
+            public override Texture GetBackground() => store.Get(key)!;
+            protected override Track GetBeatmapTrack() => new TrackVirtual(1000);
+            protected internal override ISkin GetSkin() => null!;
+            public override Stream GetStream(string storagePath) => null!;
         }
 
         private class MockTextureUploadStore : IResourceStore<TextureUpload>

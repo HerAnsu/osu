@@ -17,6 +17,7 @@ using osu.Framework.Audio.Track;
 using osu.Framework.Extensions;
 using osu.Framework.Graphics.Textures;
 using osu.Framework.Logging;
+using osu.Game.Graphics.Textures;
 using osu.Game.Overlays;
 using osu.Game.Rulesets;
 using osu.Game.Rulesets.Mods;
@@ -140,7 +141,7 @@ namespace osu.Game.Beatmaps
                 try
                 {
                     var result = await loadTask.WaitAsync(cancellationToken).ConfigureAwait(false);
-                    if (result != null)
+                    if (result != null && !RetainingLargeTextureStore.IsRefCountedTexture(result) && result.Available)
                         return result;
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

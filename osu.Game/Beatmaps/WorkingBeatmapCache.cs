@@ -984,6 +984,10 @@ namespace osu.Game.Beatmaps
 
             public override async Task<Texture> GetBackgroundAsync(CancellationToken cancellationToken = default)
             {
+                var cached = TryGetCachedBackground();
+                if (cached != null)
+                    return cached;
+
                 Task<Texture> loadTask = BackgroundLoadTask;
 
                 if (loadTask != null && (!Task.CurrentId.HasValue || loadTask.Id != Task.CurrentId.Value) && !loadTask.IsFaulted && !loadTask.IsCanceled)
@@ -991,7 +995,10 @@ namespace osu.Game.Beatmaps
                     try
                     {
                         var result = await loadTask.WaitAsync(cancellationToken).ConfigureAwait(false);
-                        if (result != null)
+                        // Ref-counted textures from LargeTextureStore are per-caller handles: never share loadTask's single
+                        // handle across callers (or return an already-disposed handle after cancellation or LRU eviction).
+                        // Acquire an independent retained reference from the store once loadTask finishes.
+                        if (result != null && !RetainingLargeTextureStore.IsRefCountedTexture(result) && result.Available)
                             return result;
                     }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

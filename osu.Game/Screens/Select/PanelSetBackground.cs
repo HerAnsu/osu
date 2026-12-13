@@ -250,7 +250,7 @@ namespace osu.Game.Screens.Select
 
         private void applyTexture(Texture texture, bool isCacheHit)
         {
-            if (sprite == null)
+            if (sprite == null || !texture.Available)
             {
                 RetainingLargeTextureStore.DisposeIfRefCounted(texture);
                 return;

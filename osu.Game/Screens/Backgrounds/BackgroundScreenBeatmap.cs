@@ -146,10 +146,15 @@ namespace osu.Game.Screens.Backgrounds
                         var cachedTexture = targetBeatmap.TryGetCachedBackground();
                         if (cachedTexture != null)
                         {
-                            loadingBeatmap = null;
-                            currentBeatmap = targetBeatmap;
-                            dimmable.CrossFade(cachedTexture);
-                            return;
+                            if (cachedTexture.Available)
+                            {
+                                loadingBeatmap = null;
+                                currentBeatmap = targetBeatmap;
+                                dimmable.CrossFade(cachedTexture);
+                                return;
+                            }
+
+                            RetainingLargeTextureStore.DisposeIfRefCounted(cachedTexture);
                         }
                     }
 
@@ -182,8 +187,14 @@ namespace osu.Game.Screens.Backgrounds
 
                             if (token.IsCancellationRequested)
                             {
-                                texture?.Dispose();
+                                RetainingLargeTextureStore.DisposeIfRefCounted(texture);
                                 return;
+                            }
+
+                            if (texture is { Available: false })
+                            {
+                                RetainingLargeTextureStore.DisposeIfRefCounted(texture);
+                                texture = null;
                             }
 
                             texture ??= textures?.Get(@"Backgrounds/bg1");
@@ -192,14 +203,21 @@ namespace osu.Game.Screens.Backgrounds
                             {
                                 if (token.IsCancellationRequested)
                                 {
-                                    texture?.Dispose();
+                                    RetainingLargeTextureStore.DisposeIfRefCounted(texture);
                                     return;
+                                }
+
+                                if (texture is { Available: false })
+                                {
+                                    RetainingLargeTextureStore.DisposeIfRefCounted(texture);
+                                    texture = textures?.Get(@"Backgrounds/bg1");
                                 }
 
                                 loadingBeatmap = null;
                                 currentBeatmap = targetBeatmap;
 
-                                dimmable.CrossFade(texture);
+                                if (texture != null)
+                                    dimmable.CrossFade(texture);
                             });
                         }, token);
                     }
@@ -293,6 +311,12 @@ namespace osu.Game.Screens.Backgrounds
 
             internal void CrossFade(Texture texture, double duration = 500)
             {
+                if (texture == null || !texture.Available)
+                {
+                    RetainingLargeTextureStore.DisposeIfRefCounted(texture);
+                    return;
+                }
+
                 var next = ReferenceEquals(currentBackground, backgroundA) ? backgroundB : backgroundA;
                 var previous = currentBackground;
 
