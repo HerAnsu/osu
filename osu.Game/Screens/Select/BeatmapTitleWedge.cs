@@ -292,7 +292,6 @@ namespace osu.Game.Screens.Select
             updateOnlineDisplay();
         }
 
-        private ScheduledDelegate? lengthBpmScheduledDelegate;
         private CancellationTokenSource? lengthBpmCancellationSource;
 
         private void applyLengthAndBpmStatistics(IBeatmap beatmap, BeatmapInfo beatmapInfo)
@@ -316,47 +315,41 @@ namespace osu.Game.Screens.Select
 
         private void updateLengthAndBpmStatistics()
         {
-            lengthBpmScheduledDelegate?.Cancel();
             lengthBpmCancellationSource?.Cancel();
             lengthBpmCancellationSource?.Dispose();
             lengthBpmCancellationSource = null;
 
-            if (working.Value.BeatmapLoaded)
+            var targetWorking = working.Value;
+
+            if (targetWorking.BeatmapLoaded)
             {
-                var loadedBeatmap = working.Value.Beatmap;
+                var loadedBeatmap = targetWorking.Beatmap;
                 if (loadedBeatmap != null)
                 {
-                    applyLengthAndBpmStatistics(loadedBeatmap, working.Value.BeatmapInfo);
+                    applyLengthAndBpmStatistics(loadedBeatmap, targetWorking.BeatmapInfo);
                     return;
                 }
             }
 
             lengthBpmCancellationSource = new CancellationTokenSource();
             var token = lengthBpmCancellationSource.Token;
+            var beatmapInfo = targetWorking.BeatmapInfo;
 
-            lengthBpmScheduledDelegate = Scheduler.AddDelayed(() =>
+            targetWorking.GetBeatmapAsync().ContinueWith(t =>
             {
-                Task.Run(() =>
+                if (token.IsCancellationRequested)
+                    return;
+
+                var beatmap = t.GetResultSafely();
+
+                Schedule(() =>
                 {
-                    if (token.IsCancellationRequested)
+                    if (token.IsCancellationRequested || !ReferenceEquals(working.Value, targetWorking))
                         return;
 
-                    var beatmapInfo = working.Value.BeatmapInfo;
-                    // This can take time as it is a synchronous task.
-                    var beatmap = working.Value.Beatmap;
-
-                    if (beatmap == null || token.IsCancellationRequested)
-                        return;
-
-                    Schedule(() =>
-                    {
-                        if (token.IsCancellationRequested)
-                            return;
-
-                        applyLengthAndBpmStatistics(beatmap, beatmapInfo);
-                    });
-                }, token);
-            }, 25);
+                    applyLengthAndBpmStatistics(beatmap, beatmapInfo);
+                });
+            }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         }
 
         private ScheduledDelegate? onlineDisplayScheduledDelegate;
@@ -442,7 +435,7 @@ namespace osu.Game.Screens.Select
 
         protected override void Dispose(bool isDisposing)
         {
-            lengthBpmScheduledDelegate?.Cancel();
+            lengthBpmCancellationSource?.Cancel();
             lengthBpmCancellationSource?.Dispose();
             lengthBpmCancellationSource = null;
             onlineDisplayScheduledDelegate?.Cancel();

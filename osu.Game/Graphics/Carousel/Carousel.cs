@@ -1500,13 +1500,19 @@ namespace osu.Game.Graphics.Carousel
                 // To make transitions of items appearing in the flow look good, do a pass and make sure newly added items spawn from
                 // just beneath the *current interpolated position* of the previous panel.
                 orderedPanelsBuffer.Clear();
-                var scrollQuad = Scroll.ScreenSpaceDrawQuad;
+                double scrollTop = Scroll.Current - Scroll.ScrollContentOffset;
+                double scrollBottom = scrollTop + Scroll.DrawHeight;
 
                 for (int i = 0; i < panels.Count; i++)
                 {
-                    var panel = panels[i];
-                    if (panel is ICarouselPanel cp && cp.Item != null && scrollQuad.Intersects(panel.ScreenSpaceDrawQuad))
-                        orderedPanelsBuffer.Add(cp);
+                    if (panels[i] is ICarouselPanel cp && cp.Item != null)
+                    {
+                        double panelTop = cp.DrawYPosition;
+                        double panelBottom = panelTop + cp.Item.DrawHeight;
+
+                        if (panelBottom >= scrollTop && panelTop <= scrollBottom)
+                            orderedPanelsBuffer.Add(cp);
+                    }
                 }
 
                 if (orderedPanelsBuffer.Count > 0)

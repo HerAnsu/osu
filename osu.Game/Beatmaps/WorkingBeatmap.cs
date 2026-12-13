@@ -198,6 +198,28 @@ namespace osu.Game.Beatmaps
             }
         }
 
+        internal Task<IBeatmap> GetBeatmapAsync() => loadBeatmapAsync();
+
+        internal Task<IEnumerable<BeatmapStatistic>> GetStatisticsAsync(IRulesetInfo ruleset, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(ruleset);
+
+            if (TryGetCachedStatistics(ruleset, out var cached))
+                return Task.FromResult<IEnumerable<BeatmapStatistic>>(cached);
+
+            if (BeatmapLoaded)
+                return Task.Run(() => GetStatistics(ruleset), cancellationToken);
+
+            return loadStatisticsAfterBeatmapAsync(ruleset, cancellationToken);
+        }
+
+        private async Task<IEnumerable<BeatmapStatistic>> loadStatisticsAfterBeatmapAsync(IRulesetInfo ruleset, CancellationToken cancellationToken)
+        {
+            await loadBeatmapAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return GetStatistics(ruleset);
+        }
+
         public void BeginAsyncLoad() => BeginAsyncLoad(includeBackground: true);
 
         internal void BeginAsyncLoad(bool includeBackground)

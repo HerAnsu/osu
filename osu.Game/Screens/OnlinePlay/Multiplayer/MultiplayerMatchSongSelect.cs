@@ -290,6 +290,7 @@ namespace osu.Game.Screens.OnlinePlay.Multiplayer
         protected override ModSelectOverlay CreateModSelectOverlay() => modSelect = new UserModSelectOverlay(OverlayColourScheme.Plum)
         {
             IsValidMod = isValidRequiredMod,
+            DeferColumnPanelLoading = true,
         };
 
         public override IReadOnlyList<ScreenFooterButton> CreateFooterButtons()

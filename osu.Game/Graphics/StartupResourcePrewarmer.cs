@@ -5,6 +5,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Audio.Sample;
+using osu.Framework.Graphics.Sprites;
 using osu.Framework.IO.Stores;
 using osu.Framework.Logging;
 
@@ -69,11 +70,25 @@ namespace osu.Game.Graphics
             @"Inter-Bold",
         };
 
-        private static readonly string[] cyrillic_inter_fonts =
+        private static readonly string[] cyrillic_ui_fonts =
         {
             @"Inter-Regular",
             @"Inter-SemiBold",
             @"Inter-Bold",
+            @"Torus-Regular",
+            @"Torus-SemiBold",
+            @"Torus-Bold",
+            @"Torus-Alternate-Bold",
+        };
+
+        private static readonly string[] symbol_fonts =
+        {
+            @"Torus-Regular",
+            @"Torus-SemiBold",
+            @"Torus-Bold",
+            @"Torus-Alternate-Bold",
+            @"Inter-Regular",
+            @"Noto-Basic",
         };
 
         private static readonly string[] venera_fonts =
@@ -81,12 +96,39 @@ namespace osu.Game.Graphics
             @"Venera-Bold",
         };
 
+        private static readonly IconUsage[] song_select_icons =
+        {
+            FontAwesome.Solid.ChevronRight,
+            FontAwesome.Solid.ChevronDown,
+            FontAwesome.Solid.Eye,
+            FontAwesome.Solid.SyncAlt,
+            FontAwesome.Solid.Star,
+            FontAwesome.Solid.Heart,
+            FontAwesome.Regular.Heart,
+            FontAwesome.Solid.Times,
+            FontAwesome.Solid.ExchangeAlt,
+            FontAwesome.Solid.Random,
+            FontAwesome.Solid.Cog,
+            FontAwesome.Solid.Circle,
+            FontAwesome.Regular.QuestionCircle,
+            FontAwesome.Solid.SortUp,
+            FontAwesome.Solid.SortDown,
+            FontAwesome.Solid.PencilAlt,
+            FontAwesome.Solid.Check,
+            FontAwesome.Solid.Search,
+            FontAwesome.Solid.Book,
+            FontAwesome.Solid.Trash,
+            FontAwesome.Solid.Eraser,
+        };
+
         private const string roboto_chars = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.,:;-_/+*%()[]!?@#";
         private const string venera_chars = "0123456789.,%+-: ";
         private const string extra_cyrillic_chars = "Ёё№…–—";
+        private const string common_symbol_chars = "★∞×♪•–—…№→←«»";
+        private const string japanese_symbol_chars = "ー〜「」『』・！？";
 
-        private const int glyph_batch_size = 6;
-        private const int batch_delay_ms = 24;
+        private const int glyph_batch_size = 8;
+        private const int batch_delay_ms = 20;
 
         public static Task PrewarmAsync(ISampleStore? samples, FontStore? fonts, CancellationToken cancellationToken)
         {
@@ -140,15 +182,42 @@ namespace osu.Game.Graphics
             for (int i = 0; i < ascii_ui_fonts.Length; i++)
                 fetchedInBatch = await prewarmFontRangeAsync(fonts, ascii_ui_fonts[i], ' ', '~', fetchedInBatch, cancellationToken).ConfigureAwait(false);
 
-            for (int i = 0; i < cyrillic_inter_fonts.Length; i++)
+            for (int i = 0; i < cyrillic_ui_fonts.Length; i++)
             {
-                string fontName = cyrillic_inter_fonts[i];
+                string fontName = cyrillic_ui_fonts[i];
                 fetchedInBatch = await prewarmFontRangeAsync(fonts, fontName, '\u0410', '\u044F', fetchedInBatch, cancellationToken).ConfigureAwait(false);
                 fetchedInBatch = await prewarmFontCharsAsync(fonts, fontName, extra_cyrillic_chars, fetchedInBatch, cancellationToken).ConfigureAwait(false);
             }
 
             for (int i = 0; i < venera_fonts.Length; i++)
                 fetchedInBatch = await prewarmFontCharsAsync(fonts, venera_fonts[i], venera_chars, fetchedInBatch, cancellationToken).ConfigureAwait(false);
+
+            for (int i = 0; i < symbol_fonts.Length; i++)
+                fetchedInBatch = await prewarmFontCharsAsync(fonts, symbol_fonts[i], common_symbol_chars, fetchedInBatch, cancellationToken).ConfigureAwait(false);
+
+            fetchedInBatch = await prewarmIconsAsync(fonts, song_select_icons, fetchedInBatch, cancellationToken).ConfigureAwait(false);
+
+            // Warm common Japanese kana & punctuation last so CJK scrolling starts with cached atlases without slowing startup UI.
+            fetchedInBatch = await prewarmFontRangeAsync(fonts, @"Noto-CJK-Basic", '\u3041', '\u3096', fetchedInBatch, cancellationToken).ConfigureAwait(false);
+            fetchedInBatch = await prewarmFontRangeAsync(fonts, @"Noto-CJK-Basic", '\u30A1', '\u30F6', fetchedInBatch, cancellationToken).ConfigureAwait(false);
+            await prewarmFontCharsAsync(fonts, @"Noto-CJK-Basic", japanese_symbol_chars, fetchedInBatch, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task<int> prewarmIconsAsync(FontStore fonts, IconUsage[] icons, int fetchedInBatch, CancellationToken cancellationToken)
+        {
+            for (int i = 0; i < icons.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                tryGetGlyph(fonts, icons[i].FontName, icons[i].Icon);
+
+                if (++fetchedInBatch >= glyph_batch_size)
+                {
+                    fetchedInBatch = 0;
+                    await Task.Delay(batch_delay_ms, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            return fetchedInBatch;
         }
 
         private static async Task<int> prewarmFontRangeAsync(FontStore fonts, string fontName, char start, char end, int fetchedInBatch, CancellationToken cancellationToken)

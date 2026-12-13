@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
+using osu.Framework.Extensions;
 using osu.Framework.Extensions.Color4Extensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
@@ -293,8 +294,6 @@ namespace osu.Game.Screens.Select
                 }
             }
 
-            private ScheduledDelegate? countStatisticsScheduledDelegate;
-
             private void applyCountStatistics(IEnumerable<BeatmapStatistic> rawStats, CancellationToken cancellationToken)
             {
                 if (cancellationToken.IsCancellationRequested)
@@ -322,39 +321,38 @@ namespace osu.Game.Screens.Select
 
             private void updateCountStatistics()
             {
-                countStatisticsScheduledDelegate?.Cancel();
+                var targetWorking = beatmap.Value;
+                var targetRuleset = ruleset.Value;
 
-                if (beatmap.IsDefault)
+                if (beatmap.IsDefault || targetRuleset == null)
                 {
                     countStatisticsDisplay.FadeOut(300, Easing.OutQuint);
                     return;
                 }
 
-                if (ruleset.Value != null && beatmap.Value.TryGetCachedStatistics(ruleset.Value, out var cachedStats))
+                if (targetWorking.TryGetCachedStatistics(targetRuleset, out var cachedStats))
                 {
                     applyCountStatistics(cachedStats, CancellationToken.None);
                     return;
                 }
 
                 var cancellationToken = getCancellationToken();
-                int delay = beatmap.Value.BeatmapLoaded ? 0 : 25;
 
-                countStatisticsScheduledDelegate = Scheduler.AddDelayed(() =>
+                targetWorking.GetStatisticsAsync(targetRuleset, cancellationToken).ContinueWith(t =>
                 {
-                    Task.Run(() =>
+                    if (cancellationToken.IsCancellationRequested)
+                        return;
+
+                    var rawStats = t.GetResultSafely();
+
+                    Schedule(() =>
                     {
-                        if (cancellationToken.IsCancellationRequested)
+                        if (cancellationToken.IsCancellationRequested || !ReferenceEquals(beatmap.Value, targetWorking))
                             return;
 
-                        // Retrieve statistics through the cached method to avoid full playable beatmap conversion overhead.
-                        var rawStats = beatmap.Value.GetStatistics(ruleset.Value);
-
-                        if (cancellationToken.IsCancellationRequested)
-                            return;
-
-                        Schedule(() => applyCountStatistics(rawStats, cancellationToken));
-                    }, cancellationToken);
-                }, delay);
+                        applyCountStatistics(rawStats, cancellationToken);
+                    });
+                }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
             }
 
             private void updateDifficultyStatistics() => Scheduler.AddOnce(performUpdateDifficultyStatistics);
@@ -409,7 +407,6 @@ namespace osu.Game.Screens.Select
 
             protected override void Dispose(bool isDisposing)
             {
-                countStatisticsScheduledDelegate?.Cancel();
                 cancellationSource?.Cancel();
                 cancellationSource?.Dispose();
                 cancellationSource = null;

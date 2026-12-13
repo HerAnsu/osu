@@ -286,8 +286,18 @@ namespace osu.Game.Screens.Select
                 }
 
                 var collectionItems = new List<MenuItem>();
-                foreach (var collection in realm.Realm.All<BeatmapCollection>().OrderBy(c => c.Name))
-                    collectionItems.Add(createCollectionMenuItem(collection));
+                if (carousel != null)
+                {
+                    var cachedCollections = carousel.GetCachedCollections();
+                    collectionItems.EnsureCapacity(cachedCollections.Count + 1);
+                    for (int i = 0; i < cachedCollections.Count; i++)
+                        collectionItems.Add(createCollectionMenuItem(cachedCollections[i]));
+                }
+                else
+                {
+                    foreach (var collection in realm.Realm.All<BeatmapCollection>().OrderBy(c => c.Name))
+                        collectionItems.Add(createCollectionMenuItem(collection));
+                }
 
                 if (manageCollectionsDialog != null)
                     collectionItems.Add(new OsuMenuItem(LocalisableString.Interpolate($@"{CommonStrings.Manage}..."), MenuItemType.Standard, manageCollectionsDialog.Show));

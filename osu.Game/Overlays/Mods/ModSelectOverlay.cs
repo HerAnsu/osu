@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading.Tasks;
 using osu.Framework.Allocation;
 using osu.Framework.Audio;
 using osu.Framework.Audio.Sample;
@@ -17,6 +18,7 @@ using osu.Framework.Input.Bindings;
 using osu.Framework.Input.Events;
 using osu.Framework.Layout;
 using osu.Framework.Localisation;
+using osu.Framework.Threading;
 using osu.Framework.Utils;
 using osu.Game.Audio;
 using osu.Game.Beatmaps;
@@ -99,6 +101,30 @@ namespace osu.Game.Overlays.Mods
         /// Whether the column with available mod presets should be shown.
         /// </summary>
         public bool ShowPresets { get; init; }
+
+        /// <summary>
+        /// Whether mod column panels should defer loading until after initial display or overlay opening,
+        /// avoiding heavy UI and glyph bursts when entering screens like Song Select.
+        /// </summary>
+        public bool DeferColumnPanelLoading { get; init; }
+
+        protected override bool RequiresChildrenUpdate => base.RequiresChildrenUpdate || columnWarmupDelegate != null;
+
+        public override bool IsPresent => base.IsPresent || columnWarmupDelegate != null || hasActiveColumnPanelLoad();
+
+        private bool hasActiveColumnPanelLoad()
+        {
+            if (columnFlow == null)
+                return false;
+
+            for (int i = 0; i < columnFlow.Count; i++)
+            {
+                if (columnFlow[i].Column is ModColumn column && column.IsPanelLoadStarted && !column.ItemsLoaded)
+                    return true;
+            }
+
+            return false;
+        }
 
         protected virtual ModColumn CreateModColumn(ModType modType) => new ModColumn(modType, false);
 
@@ -258,6 +284,75 @@ namespace osu.Game.Overlays.Mods
                 columnScroll.ScrollToEnd(false);
                 columnScroll.ScrollTo(0);
             });
+
+            if (DeferColumnPanelLoading)
+                scheduleDeferredColumnWarmup();
+        }
+
+        private ScheduledDelegate? columnWarmupDelegate;
+        private Action? warmupNextDeferredColumnAction;
+
+        private void scheduleDeferredColumnWarmup()
+        {
+            columnWarmupDelegate?.Cancel();
+            columnWarmupDelegate = Scheduler.AddDelayed(warmupNextDeferredColumnAction ??= warmupNextDeferredColumn, 350);
+        }
+
+        private void warmupNextDeferredColumn()
+        {
+            columnWarmupDelegate = null;
+
+            if (State.Value == Visibility.Visible)
+            {
+                ensureAllColumnsLoaded();
+                return;
+            }
+
+            ModColumn? activeColumn = null;
+            ModColumn? nextPendingColumn = null;
+
+            for (int i = 0; i < columnFlow.Count; i++)
+            {
+                if (columnFlow[i].Column is not ModColumn column)
+                    continue;
+
+                if (column.IsPanelLoadStarted && !column.ItemsLoaded)
+                {
+                    activeColumn = column;
+                    break;
+                }
+
+                if (!column.IsPanelLoadStarted)
+                {
+                    nextPendingColumn = column;
+                    break;
+                }
+            }
+
+            if (activeColumn != null)
+            {
+                // Wait for the active column's async panel load to finish before starting the next column.
+                columnWarmupDelegate = Scheduler.AddDelayed(warmupNextDeferredColumnAction ??= warmupNextDeferredColumn, 30);
+                return;
+            }
+
+            if (nextPendingColumn == null)
+                return;
+
+            nextPendingColumn.EnsurePanelsLoaded();
+            columnWarmupDelegate = Scheduler.AddDelayed(warmupNextDeferredColumnAction ??= warmupNextDeferredColumn, 50);
+        }
+
+        private void ensureAllColumnsLoaded()
+        {
+            columnWarmupDelegate?.Cancel();
+            columnWarmupDelegate = null;
+
+            for (int i = 0; i < columnFlow.Count; i++)
+            {
+                if (columnFlow[i].Column is ModColumn column)
+                    column.EnsurePanelsLoaded();
+            }
         }
 
         private void preselectMod()
@@ -398,6 +493,7 @@ namespace osu.Game.Overlays.Mods
             {
                 // spacing applied here rather than via `columnFlow.Spacing` to avoid uneven gaps when some of the columns are hidden.
                 column.Margin = new MarginPadding { Right = 10 };
+                column.DeferPanelLoad = DeferColumnPanelLoading;
             });
 
             return new ColumnDimContainer(column);
@@ -584,6 +680,8 @@ namespace osu.Game.Overlays.Mods
         protected override void PopIn()
         {
             const double fade_in_duration = 400;
+
+            ensureAllColumnsLoaded();
 
             base.PopIn();
 
@@ -981,7 +1079,7 @@ namespace osu.Game.Overlays.Mods
                     bool result = base.RequiresChildrenUpdate;
 
                     if (Column is ModColumn modColumn)
-                        result |= !modColumn.ItemsLoaded || modColumn.SelectionAnimationRunning;
+                        result |= (modColumn.IsPanelLoadStarted && !modColumn.ItemsLoaded) || modColumn.SelectionAnimationRunning;
 
                     return result;
                 }
@@ -1022,6 +1120,13 @@ namespace osu.Game.Overlays.Mods
                 base.OnHoverLost(e);
                 updateState();
             }
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            columnWarmupDelegate?.Cancel();
+            columnWarmupDelegate = null;
+            base.Dispose(isDisposing);
         }
     }
 }

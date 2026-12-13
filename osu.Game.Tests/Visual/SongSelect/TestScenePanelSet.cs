@@ -2,17 +2,23 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
+using osu.Framework.Graphics.Shapes;
 using osu.Framework.Testing;
 using osu.Framework.Utils;
 using osu.Game.Beatmaps;
+using osu.Game.Configuration;
 using osu.Game.Graphics.Carousel;
 using osu.Game.Graphics.Cursor;
+using osu.Game.Graphics.Sprites;
 using osu.Game.Overlays;
+using osu.Game.Rulesets.Mania;
+using osu.Game.Rulesets.Osu;
 using osu.Game.Screens.Select;
 using osu.Game.Tests.Resources;
 using osu.Game.Tests.Visual.UserInterface;
@@ -94,6 +100,66 @@ namespace osu.Game.Tests.Visual.SongSelect
             });
 
             AddAssert("update button hidden", () => this.ChildrenOfType<PanelBeatmapSet>().First().ChildrenOfType<PanelUpdateBeatmapButton>().Single().Alpha == 0f);
+        }
+
+        [Test]
+        public void TestSpreadDisplayReusePreservesDrawables()
+        {
+            PanelBeatmapSet panel = null!;
+            PanelBeatmapSet.SpreadDisplay spread = null!;
+            List<Circle> initialCircles = null!;
+
+            AddStep("display single set", () =>
+            {
+                beatmapSet = TestResources.CreateTestBeatmapSetInfo(3);
+                CreateThemedContent(OverlayColourScheme.Aquamarine);
+                panel = this.ChildrenOfType<PanelBeatmapSet>().First();
+                spread = panel.ChildrenOfType<PanelBeatmapSet.SpreadDisplay>().Single();
+            });
+
+            AddUntilStep("wait for initial circles", () => spread.ChildrenOfType<Circle>().Count(c => c.Alpha > 0) == 3);
+            AddStep("capture circle references", () => initialCircles = spread.ChildrenOfType<Circle>().Where(c => c.Alpha > 0).ToList());
+
+            AddStep("assign mixed ruleset set with mania", () =>
+            {
+                Dependencies.Get<OsuConfigManager>().SetValue(OsuSetting.ShowConvertedBeatmaps, true);
+                Ruleset.Value = new ManiaRuleset().RulesetInfo;
+
+                var mixedSet = TestResources.CreateTestBeatmapSetInfo(4);
+                mixedSet.Beatmaps[2].Ruleset = new ManiaRuleset().RulesetInfo;
+                mixedSet.Beatmaps[3].Ruleset = new ManiaRuleset().RulesetInfo;
+                panel.Item = new CarouselItem(new GroupedBeatmapSet(null, mixedSet));
+            });
+
+            AddUntilStep("wait for mixed spread", () => spread.ChildrenOfType<Circle>().Count(c => c.Alpha > 0) == 4);
+            AddAssert("initial circles reused without disposal", () => initialCircles.All(c => spread.ChildrenOfType<Circle>().Contains(c)));
+
+            AddStep("assign single osu set again", () =>
+            {
+                Ruleset.Value = new OsuRuleset().RulesetInfo;
+                panel.Item = new CarouselItem(new GroupedBeatmapSet(null, TestResources.CreateTestBeatmapSetInfo(2)));
+            });
+
+            AddUntilStep("wait for shrunk spread", () => spread.ChildrenOfType<Circle>().Count(c => c.Alpha > 0) == 2);
+            AddAssert("initial circles still alive", () => initialCircles.All(c => spread.ChildrenOfType<Circle>().Contains(c)));
+
+            AddStep("assign collapsed overflow set", () =>
+            {
+                var overflowSet = TestResources.CreateTestBeatmapSetInfo(15);
+                panel.VisibleBeatmaps.Value = new HashSet<BeatmapInfo>(overflowSet.Beatmaps);
+                panel.Item = new CarouselItem(new GroupedBeatmapSet(null, overflowSet));
+            });
+
+            AddUntilStep("wait for visible overflow count text", () =>
+                spread.ChildrenOfType<OsuSpriteText>().Any(t => t.Alpha == 1 && t.Text.ToString() == "15"));
+            AddStep("hide all beatmaps in overflow set", () =>
+            {
+                panel.VisibleBeatmaps.Value = new HashSet<BeatmapInfo>();
+            });
+
+            AddUntilStep("wait for hidden overflow count text", () =>
+                spread.ChildrenOfType<OsuSpriteText>().Any(t => Math.Abs(t.Alpha - 0.7f) < 0.01f && t.Text.ToString() == "+15"));
+            AddAssert("previous circles still pooled in flow", () => initialCircles.All(c => spread.ChildrenOfType<Circle>().Contains(c)));
         }
 
         protected override Drawable CreateContent()

@@ -63,6 +63,7 @@ namespace osu.Game.Screens.Select
             private FillFlowContainer preceding = null!;
             public Circle Current { get; private set; } = null!;
             private FillFlowContainer succeeding = null!;
+            private Action? updateBeatmapAction;
 
             private OsuSpriteText countText = null!;
             private SpriteIcon icon = null!;
@@ -154,10 +155,10 @@ namespace osu.Game.Screens.Select
             {
                 base.LoadComplete();
 
-                Beatmap.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmap));
-                StarDifficulty.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmap));
-                showConvertedBeatmaps.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmap));
-                scopedBeatmapSet.BindValueChanged(_ => Scheduler.AddOnce(updateBeatmap));
+                Beatmap.BindValueChanged(_ => scheduleUpdateBeatmap());
+                StarDifficulty.BindValueChanged(_ => scheduleUpdateBeatmap());
+                showConvertedBeatmaps.BindValueChanged(_ => scheduleUpdateBeatmap());
+                scopedBeatmapSet.BindValueChanged(_ => scheduleUpdateBeatmap());
                 updateBeatmap();
                 Selected.BindValueChanged(_ => updateEnabled());
                 scopedBeatmapSet.BindDisabledChanged(_ => updateEnabled(), true);
@@ -165,11 +166,14 @@ namespace osu.Game.Screens.Select
                 FinishTransforms(true);
             }
 
+            private void scheduleUpdateBeatmap() => Scheduler.AddOnce(updateBeatmapAction ??= updateBeatmap);
+
             private void updateBeatmap()
             {
                 if (Beatmap.Value == null || scopedBeatmapSet.Value != null)
                 {
-                    this.FadeOut(transition_duration, Easing.OutQuint);
+                    if (Alpha != 0 || LatestTransformEndTime > Time.Current)
+                        this.FadeOut(transition_duration, Easing.OutQuint);
                     return;
                 }
 
@@ -196,23 +200,17 @@ namespace osu.Game.Screens.Select
                         otherStarDifficulties.Sort();
                 }
 
-                this.FadeTo(otherStarDifficulties.Count > 0 ? 1 : 0, transition_duration, Easing.OutQuint);
+                float targetPanelAlpha = otherStarDifficulties.Count > 0 ? 1 : 0;
+                if (Alpha != targetPanelAlpha || LatestTransformEndTime > Time.Current)
+                    this.FadeTo(targetPanelAlpha, transition_duration, Easing.OutQuint);
 
                 if (otherStarDifficulties.Count == 0)
                 {
-                    for (int i = 0; i < preceding.Count; i++)
-                    {
-                        preceding[i].ClearTransforms();
-                        preceding[i].Alpha = 0;
-                    }
+                    hideRemainingCircles(preceding, 0);
+                    hideRemainingCircles(succeeding, 0);
 
-                    for (int i = 0; i < succeeding.Count; i++)
-                    {
-                        succeeding[i].ClearTransforms();
-                        succeeding[i].Alpha = 0;
-                    }
-
-                    countText.Alpha = 0;
+                    if (countText.Alpha != 0)
+                        countText.Alpha = 0;
                     return;
                 }
 
@@ -250,9 +248,11 @@ namespace osu.Game.Screens.Select
                     if (targetIndex < target.Count)
                     {
                         circle = (Circle)target[targetIndex];
-                        circle.ClearTransforms();
+                        if (circle.LatestTransformEndTime > Time.Current)
+                            circle.ClearTransforms();
                         circle.Colour = colours.ForStarDifficulty(otherStarDifficulty);
-                        circle.Alpha = 1;
+                        if (circle.Alpha != 1)
+                            circle.Alpha = 1;
                     }
                     else
                     {
@@ -266,25 +266,26 @@ namespace osu.Game.Screens.Select
                         target.Add(circle);
                     }
 
-                    target.SetLayoutPosition(circle, (float)otherStarDifficulty);
+                    float layoutPos = (float)otherStarDifficulty;
+                    if (target.GetLayoutPosition(circle) != layoutPos)
+                        target.SetLayoutPosition(circle, layoutPos);
                     targetIndex++;
                 }
 
-                for (int i = precedingIndex; i < preceding.Count; i++)
-                {
-                    preceding[i].ClearTransforms();
-                    preceding[i].Alpha = 0;
-                }
-
-                for (int i = succeedingIndex; i < succeeding.Count; i++)
-                {
-                    succeeding[i].ClearTransforms();
-                    succeeding[i].Alpha = 0;
-                }
+                hideRemainingCircles(preceding, precedingIndex);
+                hideRemainingCircles(succeeding, succeedingIndex);
 
                 int countNotShown = otherStarDifficulties.Count - (precedingIndex + succeedingIndex);
-                countText.Alpha = countNotShown > 0 ? 1 : 0;
-                countText.Text = FormatPlusCount(countNotShown);
+                if (countNotShown > 0)
+                {
+                    if (countText.Alpha != 1)
+                        countText.Alpha = 1;
+                    countText.Text = FormatPlusCount(countNotShown);
+                }
+                else if (countText.Alpha != 0)
+                {
+                    countText.Alpha = 0;
+                }
 
                 if (startIndex > 0)
                 {
@@ -349,14 +350,38 @@ namespace osu.Game.Screens.Select
                 Enabled.Value = Selected.Value && !scopedBeatmapSet.Disabled;
             }
 
+            private void hideRemainingCircles(FillFlowContainer container, int startIndex)
+            {
+                double currentTime = Time.Current;
+
+                for (int i = startIndex; i < container.Count; i++)
+                {
+                    var child = container[i];
+                    bool hasTransforms = child.LatestTransformEndTime > currentTime;
+                    if (child.Alpha != 0 || hasTransforms)
+                    {
+                        if (hasTransforms)
+                            child.ClearTransforms();
+                        child.Alpha = 0;
+                    }
+                }
+            }
+
             private void updateAppearance()
             {
                 bool isInteractable = Enabled.Value && IsHovered;
 
                 HoverColour = isInteractable ? Colour4.White.Opacity(0.1f) : Colour4.Transparent;
-                preceding.FadeTo(isInteractable ? 1 : 0.5f, transition_duration, Easing.OutQuint);
-                succeeding.FadeTo(isInteractable ? 1 : 0.5f, transition_duration, Easing.OutQuint);
-                icon.FadeTo(isInteractable ? 1 : 0, transition_duration, Easing.OutQuint);
+
+                float dotsTargetAlpha = isInteractable ? 1 : 0.5f;
+                if (preceding.Alpha != dotsTargetAlpha || preceding.LatestTransformEndTime > Time.Current)
+                    preceding.FadeTo(dotsTargetAlpha, transition_duration, Easing.OutQuint);
+                if (succeeding.Alpha != dotsTargetAlpha || succeeding.LatestTransformEndTime > Time.Current)
+                    succeeding.FadeTo(dotsTargetAlpha, transition_duration, Easing.OutQuint);
+
+                float iconTargetAlpha = isInteractable ? 1 : 0;
+                if (icon.Alpha != iconTargetAlpha || icon.LatestTransformEndTime > Time.Current)
+                    icon.FadeTo(iconTargetAlpha, transition_duration, Easing.OutQuint);
             }
         }
     }

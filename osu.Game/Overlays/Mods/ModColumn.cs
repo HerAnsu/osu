@@ -67,9 +67,26 @@ namespace osu.Game.Overlays.Mods
 
                 updateState();
 
-                if (IsLoaded)
+                if (IsLoaded && (!DeferPanelLoad || panelLoadTriggered))
                     asyncLoadPanels();
             }
+        }
+
+        internal bool DeferPanelLoad { get; set; }
+
+        private bool panelLoadTriggered;
+
+        internal bool IsPanelLoadStarted => panelLoadTriggered;
+
+        internal void EnsurePanelsLoaded()
+        {
+            if (panelLoadTriggered && latestLoadTask != null)
+                return;
+
+            panelLoadTriggered = true;
+
+            if (IsLoaded)
+                asyncLoadPanels();
         }
 
         protected virtual ModPanel CreateModPanel(ModState mod) => new ModPanel(mod);
@@ -152,7 +169,12 @@ namespace osu.Game.Overlays.Mods
 
             toggleAllCheckbox?.Current.BindValueChanged(_ => updateToggleAllText(), true);
             hotkeyStyle.BindValueChanged(val => hotkeyHandler = createHotkeyHandler(val.NewValue), true);
-            asyncLoadPanels();
+
+            if (!DeferPanelLoad || panelLoadTriggered)
+            {
+                panelLoadTriggered = true;
+                asyncLoadPanels();
+            }
         }
 
         private void updateToggleAllText()
@@ -165,6 +187,7 @@ namespace osu.Game.Overlays.Mods
 
         private void asyncLoadPanels()
         {
+            panelLoadTriggered = true;
             cancellationTokenSource?.Cancel();
 
             var panels = new ModPanel[availableMods.Count];

@@ -302,9 +302,9 @@ namespace osu.Game
 
             Resources.AddStore(new DllResourceStore(OsuResources.ResourceAssembly));
 
-            Host.Renderer.MaxTexturesUploadedPerFrame = Math.Max(Host.Renderer.MaxTexturesUploadedPerFrame, 24);
+            Host.Renderer.MaxTexturesUploadedPerFrame = Math.Max(Host.Renderer.MaxTexturesUploadedPerFrame, 64);
             if (Host.Renderer.MaxTextureSize >= 4096)
-                Host.Renderer.MaxPixelsUploadedPerFrame = Math.Max(Host.Renderer.MaxPixelsUploadedPerFrame, 3 * 1024 * 1024);
+                Host.Renderer.MaxPixelsUploadedPerFrame = Math.Max(Host.Renderer.MaxPixelsUploadedPerFrame, 4 * 1024 * 1024);
 
             uiTextures = new SizedAtlasTextureStore(
                 Host.Renderer,
@@ -514,10 +514,14 @@ namespace osu.Game
         {
             Storage fontCacheStorage = Host?.CacheStorage?.GetStorageForDirectory(@"fonts");
 
-            // Keep Torus/Inter/Venera UI fonts in a dedicated 2048x2048 atlas store and Noto/CJK fallback fonts
-            // in a separate 2048x2048 atlas store so CJK beatmap browsing never evicts UI glyphs or bloats one upload queue.
-            var primaryFonts = new SizedAtlasFontStore(Host.Renderer, scaleAdjust: 100, cacheStorage: fontCacheStorage, atlasSize: 2048);
-            var notoFonts = new SizedAtlasFontStore(Host.Renderer, scaleAdjust: 100, cacheStorage: fontCacheStorage, atlasSize: 2048);
+            // Keep Torus/Inter/Venera UI fonts in a large primary atlas store, Noto/CJK fallback fonts
+            // in a separate dedicated atlas store, and Roboto/FontAwesome in a 2048x2048 store ahead of
+            // framework base.Fonts (1024x1024) so neither Song Select icons nor CJK glyphs cause 1024x1024 overflows.
+            int primaryAtlasSize = Host.Renderer.MaxTextureSize >= 4096 ? 4096 : 2048;
+            int notoAtlasSize = Host.Renderer.MaxTextureSize >= 8192 ? 4096 : 2048;
+            var primaryFonts = new SizedAtlasFontStore(Host.Renderer, scaleAdjust: 100, cacheStorage: fontCacheStorage, atlasSize: primaryAtlasSize);
+            var notoFonts = new SizedAtlasFontStore(Host.Renderer, scaleAdjust: 100, cacheStorage: fontCacheStorage, atlasSize: notoAtlasSize);
+            var frameworkFonts = new SizedAtlasFontStore(Host.Renderer, scaleAdjust: 100, cacheStorage: fontCacheStorage, atlasSize: 2048);
 
             AddFont(Resources, @"Fonts/Torus/Torus-Regular", primaryFonts);
             AddFont(Resources, @"Fonts/Torus/Torus-Light", primaryFonts);
@@ -549,7 +553,19 @@ namespace osu.Game
             AddFont(Resources, @"Fonts/Noto/Noto-Hangul", notoFonts);
             AddFont(Resources, @"Fonts/Noto/Noto-Thai", notoFonts);
 
+            AddFont(Resources, @"Fonts/Roboto/Roboto-Regular", frameworkFonts);
+            AddFont(Resources, @"Fonts/Roboto/Roboto-RegularItalic", frameworkFonts);
+            AddFont(Resources, @"Fonts/Roboto/Roboto-Bold", frameworkFonts);
+            AddFont(Resources, @"Fonts/Roboto/Roboto-BoldItalic", frameworkFonts);
+            AddFont(Resources, @"Fonts/RobotoCondensed/RobotoCondensed-Regular", frameworkFonts);
+            AddFont(Resources, @"Fonts/RobotoCondensed/RobotoCondensed-Bold", frameworkFonts);
+
+            AddFont(Resources, @"Fonts/FontAwesome5/FontAwesome-Solid", frameworkFonts);
+            AddFont(Resources, @"Fonts/FontAwesome5/FontAwesome-Regular", frameworkFonts);
+            AddFont(Resources, @"Fonts/FontAwesome5/FontAwesome-Brands", frameworkFonts);
+
             primaryFonts.AddStore(notoFonts);
+            primaryFonts.AddStore(frameworkFonts);
             if (base.Fonts != null)
                 primaryFonts.AddStore(base.Fonts);
             primaryFonts.AddStore(new OsuIcon.OsuIconStore(Textures));

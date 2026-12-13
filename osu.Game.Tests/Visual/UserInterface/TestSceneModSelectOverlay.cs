@@ -1077,6 +1077,31 @@ namespace osu.Game.Tests.Visual.UserInterface
                 () => Is.EqualTo(0.24).Within(Precision.FLOAT_EPSILON));
         }
 
+        [Test]
+        public void TestDeferredColumnPanelLoadingIdleWarmup()
+        {
+            AddStep("create hidden deferred screen", () => LoadScreen(screen = new TestModSelectOverlayScreen(Visibility.Hidden, deferColumnPanelLoading: true)
+            {
+                SelectedMods = { BindTarget = SelectedMods }
+            }));
+            AddUntilStep("wait until screen is loaded", () => screen.IsLoaded, () => Is.True);
+            AddAssert("panels initially deferred", () => modSelectOverlay.ChildrenOfType<ModColumn>().All(c => !c.IsPanelLoadStarted));
+            waitForColumnLoad();
+        }
+
+        [Test]
+        public void TestDeferredColumnPanelLoadingLoadsOnShow()
+        {
+            AddStep("create hidden deferred screen", () => LoadScreen(screen = new TestModSelectOverlayScreen(Visibility.Hidden, deferColumnPanelLoading: true)
+            {
+                SelectedMods = { BindTarget = SelectedMods }
+            }));
+            AddUntilStep("wait until screen is loaded", () => screen.IsLoaded, () => Is.True);
+            AddAssert("panels initially deferred", () => modSelectOverlay.ChildrenOfType<ModColumn>().All(c => !c.IsPanelLoadStarted));
+            AddStep("show overlay immediately", () => modSelectOverlay.Show());
+            waitForColumnLoad();
+        }
+
         private void waitForColumnLoad() => AddUntilStep("all column content loaded", () =>
             modSelectOverlay.ChildrenOfType<ModColumn>().Any()
             && modSelectOverlay.ChildrenOfType<ModColumn>().All(column => column.IsLoaded && column.ItemsLoaded)
@@ -1112,6 +1137,9 @@ namespace osu.Game.Tests.Visual.UserInterface
 
         private partial class TestModSelectOverlayScreen : OsuScreen
         {
+            private readonly Visibility initialState;
+            private readonly bool deferColumnPanelLoading;
+
             public readonly Bindable<IReadOnlyList<Mod>> SelectedMods = new Bindable<IReadOnlyList<Mod>>();
 
             public ModSelectOverlay Overlay = null!;
@@ -1124,8 +1152,10 @@ namespace osu.Game.Tests.Visual.UserInterface
             [Resolved]
             protected IOverlayManager? OverlayManager { get; private set; }
 
-            public TestModSelectOverlayScreen()
+            public TestModSelectOverlayScreen(Visibility initialState = Visibility.Visible, bool deferColumnPanelLoading = false)
             {
+                this.initialState = initialState;
+                this.deferColumnPanelLoading = deferColumnPanelLoading;
                 FooterContent.Value = ScreenFooterContent.Argon();
             }
 
@@ -1135,7 +1165,8 @@ namespace osu.Game.Tests.Visual.UserInterface
                 LoadComponent(Overlay = new UserModSelectOverlay
                 {
                     RelativeSizeAxes = Axes.Both,
-                    State = { Value = Visibility.Visible },
+                    State = { Value = initialState },
+                    DeferColumnPanelLoading = deferColumnPanelLoading,
                     Beatmap = { Value = Beatmap.Value },
                     SelectedMods = { BindTarget = SelectedMods },
                     Ruleset = { BindTarget = Ruleset },

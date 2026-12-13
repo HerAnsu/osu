@@ -176,6 +176,17 @@ namespace osu.Game.Screens.Select
         private Bindable<bool> showConvertedBeatmaps = null!;
 
         private IDisposable? modSelectOverlayRegistration;
+        private IDisposable? beatmapInfoRealmSubscription;
+        private IDisposable? beatmapSetRealmSubscription;
+        private int realmBeatmapVersion;
+        private int verifiedRealmVersion = -1;
+        private Guid verifiedBeatmapId;
+        private string? verifiedBeatmapHash;
+        private string? verifiedBeatmapDifficultyName;
+        private BeatmapOnlineStatus verifiedBeatmapStatus;
+        private int verifiedBeatmapOnlineId;
+        private int verifiedRulesetOnlineId;
+        private bool verifiedShowConverted;
 
         protected SongSelect()
         {
@@ -346,6 +357,7 @@ namespace osu.Game.Screens.Select
         protected virtual ModSelectOverlay CreateModSelectOverlay() => new UserModSelectOverlay
         {
             ShowPresets = true,
+            DeferColumnPanelLoading = true,
         };
 
         private void requestRecommendedSelection(IEnumerable<GroupedBeatmap> groupedBeatmaps, bool instant = false)
@@ -431,6 +443,9 @@ namespace osu.Game.Screens.Select
             base.LoadComplete();
 
             modSelectOverlayRegistration = overlayManager?.RegisterBlockingOverlay(modSelectOverlay);
+
+            beatmapInfoRealmSubscription = realm.RegisterForNotifications(r => r.All<BeatmapInfo>(), (_, _) => Interlocked.Increment(ref realmBeatmapVersion));
+            beatmapSetRealmSubscription = realm.RegisterForNotifications(r => r.All<BeatmapSetInfo>(), (_, _) => Interlocked.Increment(ref realmBeatmapVersion));
 
             inputManager = GetContainingInputManager()!;
 
@@ -800,24 +815,61 @@ namespace osu.Game.Screens.Select
             return validSelection;
         }
 
-        private bool isUnchangedValidInRealm(BeatmapInfo detachedBeatmap) => realm.Run(r =>
+        private bool isUnchangedValidInRealm(BeatmapInfo detachedBeatmap)
         {
-            var managed = r.Find<BeatmapInfo>(detachedBeatmap.ID);
-            if (managed == null || managed.Hidden)
-                return false;
+            int currentRealmVersion = Volatile.Read(ref realmBeatmapVersion);
+            int rulesetOnlineId = Ruleset.Value.OnlineID;
+            bool showConverted = showConvertedBeatmaps.Value;
 
-            var managedSet = managed.BeatmapSet;
-            if (managedSet == null || managedSet.Protected || managedSet.DeletePending)
-                return false;
+            if (verifiedRealmVersion == currentRealmVersion
+                && verifiedBeatmapId == detachedBeatmap.ID
+                && verifiedRulesetOnlineId == rulesetOnlineId
+                && verifiedShowConverted == showConverted
+                && string.Equals(verifiedBeatmapHash, detachedBeatmap.Hash, StringComparison.Ordinal)
+                && string.Equals(verifiedBeatmapDifficultyName, detachedBeatmap.DifficultyName, StringComparison.Ordinal)
+                && verifiedBeatmapStatus == detachedBeatmap.Status
+                && verifiedBeatmapOnlineId == detachedBeatmap.OnlineID)
+            {
+                return true;
+            }
 
-            if (!managed.AllowGameplayWithRuleset(Ruleset.Value, showConvertedBeatmaps.Value))
-                return false;
+            bool valid = realm.Run(r =>
+            {
+                var managed = r.Find<BeatmapInfo>(detachedBeatmap.ID);
+                if (managed == null || managed.Hidden)
+                    return false;
 
-            return string.Equals(managed.Hash, detachedBeatmap.Hash, StringComparison.Ordinal)
-                   && string.Equals(managed.DifficultyName, detachedBeatmap.DifficultyName, StringComparison.Ordinal)
-                   && managed.Status == detachedBeatmap.Status
-                   && managed.OnlineID == detachedBeatmap.OnlineID;
-        });
+                var managedSet = managed.BeatmapSet;
+                if (managedSet == null || managedSet.Protected || managedSet.DeletePending)
+                    return false;
+
+                if (!managed.AllowGameplayWithRuleset(Ruleset.Value, showConverted))
+                    return false;
+
+                return string.Equals(managed.Hash, detachedBeatmap.Hash, StringComparison.Ordinal)
+                       && string.Equals(managed.DifficultyName, detachedBeatmap.DifficultyName, StringComparison.Ordinal)
+                       && managed.Status == detachedBeatmap.Status
+                       && managed.OnlineID == detachedBeatmap.OnlineID;
+            });
+
+            if (valid)
+            {
+                verifiedRealmVersion = currentRealmVersion;
+                verifiedBeatmapId = detachedBeatmap.ID;
+                verifiedBeatmapHash = detachedBeatmap.Hash;
+                verifiedBeatmapDifficultyName = detachedBeatmap.DifficultyName;
+                verifiedBeatmapStatus = detachedBeatmap.Status;
+                verifiedBeatmapOnlineId = detachedBeatmap.OnlineID;
+                verifiedRulesetOnlineId = rulesetOnlineId;
+                verifiedShowConverted = showConverted;
+            }
+            else
+            {
+                verifiedBeatmapId = Guid.Empty;
+            }
+
+            return valid;
+        }
 
         private bool checkBeatmapValidForSelection(BeatmapInfo beatmap)
         {
@@ -888,6 +940,8 @@ namespace osu.Game.Screens.Select
 
         private void onArrivingAtScreen()
         {
+            verifiedBeatmapId = Guid.Empty;
+
             modSelectOverlay.Beatmap.BindTo(Beatmap);
             modSelectOverlay.Ruleset.BindTo(Ruleset);
             // required due to https://github.com/ppy/osu-framework/issues/3218
@@ -1498,9 +1552,10 @@ namespace osu.Game.Screens.Select
 
         protected IEnumerable<OsuMenuItem> CreateCollectionMenuActions(BeatmapInfo beatmap)
         {
-            var collectionItems = new List<OsuMenuItem>();
-            foreach (var collection in realm.Realm.All<BeatmapCollection>().OrderBy(c => c.Name))
-                collectionItems.Add(new CollectionToggleMenuItem(collection.ToLive(realm), beatmap));
+            var cachedCollections = carousel.GetCachedCollections();
+            var collectionItems = new List<OsuMenuItem>(cachedCollections.Count + 1);
+            for (int i = 0; i < cachedCollections.Count; i++)
+                collectionItems.Add(new CollectionToggleMenuItem(cachedCollections[i], realm, beatmap));
 
             collectionItems.Add(new OsuMenuItem(LocalisableString.Interpolate($@"{CommonStrings.Manage}..."), MenuItemType.Standard, () => manageCollectionsDialog?.Show()));
 
@@ -1550,6 +1605,10 @@ namespace osu.Game.Screens.Select
             onlineLookupCancellation?.Dispose();
             onlineLookupCancellation = null;
             modSelectOverlayRegistration?.Dispose();
+            beatmapInfoRealmSubscription?.Dispose();
+            beatmapInfoRealmSubscription = null;
+            beatmapSetRealmSubscription?.Dispose();
+            beatmapSetRealmSubscription = null;
         }
     }
 }

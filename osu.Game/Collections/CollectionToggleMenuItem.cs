@@ -11,7 +11,17 @@ namespace osu.Game.Collections
     public class CollectionToggleMenuItem : ToggleMenuItem
     {
         public CollectionToggleMenuItem(Live<BeatmapCollection> collection, IBeatmapInfo beatmap)
-            : base(collection.PerformRead(c => c.Name), MenuItemType.Standard, state => Task.Run(() =>
+            : this(collection, collection.PerformRead(c => c.Name), collection.PerformRead(c => c.BeatmapMD5Hashes.Contains(beatmap.MD5Hash)), beatmap)
+        {
+        }
+
+        public CollectionToggleMenuItem(BeatmapCollection detachedCollection, RealmAccess realm, IBeatmapInfo beatmap)
+            : this(detachedCollection.ToLive(realm), detachedCollection.Name, detachedCollection.BeatmapMD5Hashes.Contains(beatmap.MD5Hash), beatmap)
+        {
+        }
+
+        private CollectionToggleMenuItem(Live<BeatmapCollection> collection, string name, bool isInCollection, IBeatmapInfo beatmap)
+            : base(name, MenuItemType.Standard, state => Task.Run(() =>
             {
                 collection.PerformWrite(c =>
                 {
@@ -22,7 +32,7 @@ namespace osu.Game.Collections
                 });
             }))
         {
-            State.Value = collection.PerformRead(c => c.BeatmapMD5Hashes.Contains(beatmap.MD5Hash));
+            State.Value = isInCollection;
         }
     }
 }

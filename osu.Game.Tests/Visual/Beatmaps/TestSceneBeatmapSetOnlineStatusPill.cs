@@ -96,5 +96,47 @@ namespace osu.Game.Tests.Visual.Beatmaps
                 }
             });
         }
+
+        [Test]
+        public void TestInstantStatusRecyclingHasNoTransforms()
+        {
+            BeatmapSetOnlineStatusPill pill = null!;
+
+            AddStep("create non-animated pill", () =>
+            {
+                Child = pill = new BeatmapSetOnlineStatusPill
+                {
+                    Animated = false,
+                    Anchor = Anchor.Centre,
+                    Origin = Anchor.Centre,
+                    Status = BeatmapOnlineStatus.None,
+                };
+            });
+
+            AddUntilStep("wait for load", () => pill.IsLoaded);
+            AddAssert("hidden on none", () => pill.Alpha == 0);
+
+            AddStep("switch to ranked", () => pill.Status = BeatmapOnlineStatus.Ranked);
+            AddAssert("visible without transforms", () =>
+                pill.Alpha == 1
+                && !pill.Transforms.Any()
+                && !pill.ChildrenOfType<osu.Framework.Graphics.Shapes.Box>().Single().Transforms.Any()
+                && !pill.ChildrenOfType<osu.Game.Graphics.Sprites.OsuSpriteText>().Single().Transforms.Any());
+            AddAssert("uppercase ranked text", () =>
+            {
+                string displayed = pill.ChildrenOfType<osu.Game.Graphics.Sprites.OsuSpriteText>().Single().Text.ToString();
+                return displayed.Equals("RANKED", StringComparison.OrdinalIgnoreCase)
+                       && string.Equals(displayed, displayed.ToUpperInvariant(), StringComparison.Ordinal);
+            });
+
+            AddStep("switch to graveyard", () => pill.Status = BeatmapOnlineStatus.Graveyard);
+            AddAssert("still no transforms on recycle", () =>
+                pill.Alpha == 1
+                && !pill.Transforms.Any()
+                && !pill.ChildrenOfType<osu.Game.Graphics.Sprites.OsuSpriteText>().Single().Transforms.Any());
+
+            AddStep("switch back to none", () => pill.Status = BeatmapOnlineStatus.None);
+            AddAssert("hidden immediately without transforms", () => pill.Alpha == 0 && !pill.Transforms.Any());
+        }
     }
 }

@@ -312,77 +312,123 @@ namespace osu.Game.Screens.Select
                     // Matching is done based on online IDs, then difficulty names as these are the most stable thing between updates (which are usually triggered
                     // by users editing the beatmap or by difficulty/metadata recomputation).
                     //
-                    // In the case of difficulty reprocessing, this will trigger multiple times per beatmap as it's always triggering a set update.
-                    // We may want to look to improve this in the future either here or at the source (only trigger an update after all difficulties
-                    // have been processed) if it becomes an issue for animation or performance reasons.
-                    for (int oIdx = 0; oIdx < oldSetBeatmaps.Count; oIdx++)
+                    // Single pass over `Items` collects all matching indices at once rather than calling `Items.IndexOf` (`O(N)`) per difficulty.
+                    if (oldSetBeatmaps.Count > 0)
                     {
-                        var beatmap = oldSetBeatmaps[oIdx];
-                        int previousIndex = Items.IndexOf(beatmap);
-                        Debug.Assert(previousIndex >= 0);
+                        replaceOldIdToOrder.Clear();
+                        replaceOriginalIndexByOrder.Clear();
+                        replaceOperationsBuffer.Clear();
+                        replaceRemovalIndices.Clear();
 
-                        // we're intentionally being lenient with there being two difficulties with equal online ID or difficulty name.
-                        // this can be the case when the user modifies the beatmap using the editor's "external edit" feature.
-                        BeatmapInfo? matchingNewBeatmap = null;
-
-                        for (int nIdx = 0; nIdx < newSetBeatmaps.Count; nIdx++)
+                        replaceOldIdToOrder.EnsureCapacity(oldSetBeatmaps.Count);
+                        for (int oIdx = 0; oIdx < oldSetBeatmaps.Count; oIdx++)
                         {
-                            var b = newSetBeatmaps[nIdx];
-                            if (b.OnlineID > 0 && b.OnlineID == beatmap.OnlineID)
+                            replaceOldIdToOrder.TryAdd(oldSetBeatmaps[oIdx].ID, oIdx);
+                            replaceOriginalIndexByOrder.Add(-1);
+                        }
+
+                        int remainingToFind = replaceOldIdToOrder.Count;
+                        for (int i = 0; i < Items.Count && remainingToFind > 0; i++)
+                        {
+                            if (replaceOldIdToOrder.TryGetValue(Items[i].ID, out int order) && replaceOriginalIndexByOrder[order] < 0)
                             {
-                                matchingNewBeatmap = b;
-                                break;
+                                replaceOriginalIndexByOrder[order] = i;
+                                remainingToFind--;
                             }
                         }
 
-                        if (matchingNewBeatmap == null)
+                        for (int oIdx = 0; oIdx < oldSetBeatmaps.Count; oIdx++)
                         {
+                            var beatmap = oldSetBeatmaps[oIdx];
+                            int previousIndex = replaceOriginalIndexByOrder[oIdx];
+                            if (previousIndex < 0)
+                                previousIndex = Items.IndexOf(beatmap);
+                            Debug.Assert(previousIndex >= 0);
+
+                            // we're intentionally being lenient with there being two difficulties with equal online ID or difficulty name.
+                            // this can be the case when the user modifies the beatmap using the editor's "external edit" feature.
+                            BeatmapInfo? matchingNewBeatmap = null;
+
                             for (int nIdx = 0; nIdx < newSetBeatmaps.Count; nIdx++)
                             {
                                 var b = newSetBeatmaps[nIdx];
-                                if (b.DifficultyName == beatmap.DifficultyName && b.Ruleset.Equals(beatmap.Ruleset))
+                                if (b.OnlineID > 0 && b.OnlineID == beatmap.OnlineID)
                                 {
                                     matchingNewBeatmap = b;
                                     break;
                                 }
                             }
-                        }
 
-                        if (matchingNewBeatmap != null)
-                        {
-                            // TODO: should this exist in song select instead of here?
-                            // we need to ensure the global beatmap is also updated alongside changes.
-                            if (CurrentBeatmap != null && beatmap.Equals(CurrentBeatmap))
+                            if (matchingNewBeatmap == null)
                             {
-                                var id = matchingNewBeatmap.ID;
-
-                                // The matching beatmap may have been deleted or invalidated in some way since this event was fired.
-                                // Let's make sure we have the most up-to-date realm state of the current beatmap.
-                                var refreshedNewBeatmap = realm.Run(r => r.FindWithRefresh<BeatmapInfo>(id)?.Detach());
-
-                                if (refreshedNewBeatmap != null)
+                                for (int nIdx = 0; nIdx < newSetBeatmaps.Count; nIdx++)
                                 {
-                                    matchingNewBeatmap = refreshedNewBeatmap;
-
-                                    // we don't know in which group the matching new beatmap is, but that's fine - we can keep the previous one for now.
-                                    // we are about to modify `Items`, which - if required - will trigger a re-filter,
-                                    // which will pick a correct group - if one is present - via `HandleFilterCompleted()`.
-                                    requestSelection(GroupedBeatmap.Create(CurrentGroupedBeatmap?.Group, matchingNewBeatmap), instant: false);
+                                    var b = newSetBeatmaps[nIdx];
+                                    if (b.DifficultyName == beatmap.DifficultyName && b.Ruleset.Equals(beatmap.Ruleset))
+                                    {
+                                        matchingNewBeatmap = b;
+                                        break;
+                                    }
                                 }
                             }
 
-                            Items.ReplaceRange(previousIndex, 1, [matchingNewBeatmap]);
-                            newSetBeatmaps.Remove(matchingNewBeatmap);
+                            if (matchingNewBeatmap != null)
+                            {
+                                // TODO: should this exist in song select instead of here?
+                                // we need to ensure the global beatmap is also updated alongside changes.
+                                if (CurrentBeatmap != null && beatmap.Equals(CurrentBeatmap))
+                                {
+                                    var id = matchingNewBeatmap.ID;
+
+                                    // The matching beatmap may have been deleted or invalidated in some way since this event was fired.
+                                    // Let's make sure we have the most up-to-date realm state of the current beatmap.
+                                    var refreshedNewBeatmap = realm.Run(r => r.FindWithRefresh<BeatmapInfo>(id)?.Detach());
+
+                                    if (refreshedNewBeatmap != null)
+                                    {
+                                        matchingNewBeatmap = refreshedNewBeatmap;
+
+                                        // we don't know in which group the matching new beatmap is, but that's fine - we can keep the previous one for now.
+                                        // we are about to modify `Items`, which - if required - will trigger a re-filter,
+                                        // which will pick a correct group - if one is present - via `HandleFilterCompleted()`.
+                                        requestSelection(GroupedBeatmap.Create(CurrentGroupedBeatmap?.Group, matchingNewBeatmap), instant: false);
+                                    }
+                                }
+
+                                replaceOperationsBuffer.Add((previousIndex, matchingNewBeatmap));
+                                newSetBeatmaps.Remove(matchingNewBeatmap);
+                            }
+                            else
+                            {
+                                replaceRemovalIndices.Add(previousIndex);
+                            }
                         }
-                        else
+
+                        for (int i = 0; i < replaceOperationsBuffer.Count; i++)
                         {
-                            Items.RemoveAt(previousIndex);
+                            var (itemsIndex, replacement) = replaceOperationsBuffer[i];
+                            Items[itemsIndex] = replacement;
                         }
+
+                        if (replaceRemovalIndices.Count > 0)
+                        {
+                            // Remove from highest index to lowest so earlier indices stay valid.
+                            if (replaceRemovalIndices.Count > 1)
+                                replaceRemovalIndices.Sort(static (a, b) => b.CompareTo(a));
+
+                            for (int i = 0; i < replaceRemovalIndices.Count; i++)
+                                Items.RemoveAt(replaceRemovalIndices[i]);
+                        }
+
+                        replaceOldIdToOrder.Clear();
+                        replaceOriginalIndexByOrder.Clear();
+                        replaceOperationsBuffer.Clear();
+                        replaceRemovalIndices.Clear();
                     }
 
                     // Add any items which weren't found in the previous pass (difficulty names didn't match).
-                    for (int nIdx = 0; nIdx < newSetBeatmaps.Count; nIdx++)
-                        Items.Add(newSetBeatmaps[nIdx]);
+                    if (newSetBeatmaps.Count > 0)
+                        Items.AddRange(newSetBeatmaps);
 
                     break;
 
@@ -391,6 +437,11 @@ namespace osu.Game.Screens.Select
                     break;
             }
         });
+
+        private readonly Dictionary<Guid, int> replaceOldIdToOrder = new Dictionary<Guid, int>();
+        private readonly List<int> replaceOriginalIndexByOrder = new List<int>();
+        private readonly List<(int itemsIndex, BeatmapInfo replacement)> replaceOperationsBuffer = new List<(int, BeatmapInfo)>();
+        private readonly List<int> replaceRemovalIndices = new List<int>();
 
         #endregion
 
@@ -1100,6 +1151,8 @@ namespace osu.Game.Screens.Select
         /// because they use the sorting operation inside subscription queries for efficient drawable management,
         /// so this usage kind of has to follow suit.
         /// </remarks>
+        internal IReadOnlyList<BeatmapCollection> GetCachedCollections() => GetAllCollections();
+
         protected virtual List<BeatmapCollection> GetAllCollections()
         {
             lock (collectionsCacheLock)
