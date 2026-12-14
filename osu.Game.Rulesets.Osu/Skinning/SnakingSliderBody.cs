@@ -77,12 +77,18 @@ namespace osu.Game.Rulesets.Osu.Skinning
 
             Slider slider = drawableSlider.HitObject;
 
+            double start = 0;
+            double end = SnakingIn.Value ? Math.Clamp((Time.Current - (slider.StartTime - slider.TimePreempt)) / (slider.TimePreempt / 3), 0, 1) : 1;
+
+            if (!SnakingOut.Value && end == 1)
+            {
+                setRange(0, 1);
+                return;
+            }
+
             int spanCount = slider.SpanCount();
             int span = slider.SpanAt(completionProgress);
             double spanProgress = slider.ProgressAt(completionProgress);
-
-            double start = 0;
-            double end = SnakingIn.Value ? Math.Clamp((Time.Current - (slider.StartTime - slider.TimePreempt)) / (slider.TimePreempt / 3), 0, 1) : 1;
 
             if (span >= spanCount - 1)
             {
