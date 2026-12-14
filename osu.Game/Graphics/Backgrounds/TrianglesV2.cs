@@ -293,9 +293,9 @@ namespace osu.Game.Graphics.Backgrounds
                 aimCount = Source.AimCount;
                 triangleSize = new Vector2(1f, equilateral_triangle_ratio) * triangle_size * Source.ScaleAdjust;
 
-                Vector2 origin = Vector2Extensions.Transform(Vector2.Zero, DrawInfo.Matrix);
-                Vector2 bottomLeft = Vector2Extensions.Transform(new Vector2(0f, triangleSize.Y), DrawInfo.Matrix);
-                texelSize = 1.5f / Vector2.Distance(origin, bottomLeft);
+                float dyX = DrawInfo.Matrix.Row1.X * triangleSize.Y;
+                float dyY = DrawInfo.Matrix.Row1.Y * triangleSize.Y;
+                texelSize = 1.5f / MathF.Sqrt(dyX * dyX + dyY * dyY);
 
                 parts.Clear();
                 parts.AddRange(CollectionsMarshal.AsSpan(Source.parts));
@@ -331,9 +331,9 @@ namespace osu.Game.Graphics.Backgrounds
                 bool clampY = (clampAxes & Axes.Y) != 0;
 
                 var matrix = DrawInfo.Matrix;
-                Vector2 origin = Vector2Extensions.Transform(Vector2.Zero, matrix);
-                Vector2 xBasis = Vector2Extensions.Transform(new Vector2(size.X, 0f), matrix) - origin;
-                Vector2 yBasis = Vector2Extensions.Transform(new Vector2(0f, size.Y), matrix) - origin;
+                Vector2 origin = new Vector2(matrix.Row2.X, matrix.Row2.Y);
+                Vector2 xBasis = new Vector2(matrix.Row0.X * size.X, matrix.Row0.Y * size.X);
+                Vector2 yBasis = new Vector2(matrix.Row1.X * size.Y, matrix.Row1.Y * size.Y);
 
                 var colour = DrawColourInfo.Colour;
                 bool singleColour = colour.HasSingleColour;

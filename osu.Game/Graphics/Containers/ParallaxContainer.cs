@@ -28,7 +28,7 @@ namespace osu.Game.Graphics.Containers
         private Bindable<float> parallaxScale;
 
         private const float parallax_duration = 100;
-        private static readonly double log_base_factor = Math.Log(0.999f);
+        private static readonly float log_base_factor = MathF.Log(0.999f);
 
         private bool geometryDirty = true;
         private float lastAmount = float.NaN;
@@ -113,15 +113,15 @@ namespace osu.Game.Graphics.Containers
                         float x = relativeAmount.X;
                         if (x != 0)
                         {
-                            double dampX = 1 - Math.Exp(Math.Abs(x) * log_base_factor);
-                            relativeAmount.X = (float)(x > 0 ? dampX : -dampX);
+                            float dampX = 1f - MathF.Exp(MathF.Abs(x) * log_base_factor);
+                            relativeAmount.X = x > 0 ? dampX : -dampX;
                         }
 
                         float y = relativeAmount.Y;
                         if (y != 0)
                         {
-                            double dampY = 1 - Math.Exp(Math.Abs(y) * log_base_factor);
-                            relativeAmount.Y = (float)(y > 0 ? dampY : -dampY);
+                            float dampY = 1f - MathF.Exp(MathF.Abs(y) * log_base_factor);
+                            relativeAmount.Y = y > 0 ? dampY : -dampY;
                         }
 
                         targetOffset = relativeAmount * sizeDiv2 * amount;

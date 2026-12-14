@@ -376,12 +376,13 @@ namespace osu.Game.Graphics.Backgrounds
                 shader.BindUniformBlock(@"m_BorderData", borderDataBuffer);
 
                 var matrix = DrawInfo.Matrix;
-                Vector2 origin = Vector2Extensions.Transform(Vector2.Zero, matrix);
-                Vector2 xBasis = Vector2Extensions.Transform(new Vector2(size.X, 0f), matrix) - origin;
-                Vector2 yBasis = Vector2Extensions.Transform(new Vector2(0f, size.Y), matrix) - origin;
+                Vector2 origin = new Vector2(matrix.Row2.X, matrix.Row2.Y);
+                Vector2 xBasis = new Vector2(matrix.Row0.X * size.X, matrix.Row0.Y * size.X);
+                Vector2 yBasis = new Vector2(matrix.Row1.X * size.Y, matrix.Row1.Y * size.Y);
 
                 var baseColour = DrawColourInfo.Colour;
                 float baseRelX = triangleSize.X / size.X;
+                float halfBaseRelX = baseRelX * 0.5f;
                 float baseRelY = triangleSize.Y / size.Y;
                 float invBaseRelX = size.X / triangleSize.X;
                 float invBaseRelY = size.Y / triangleSize.Y;
@@ -397,7 +398,7 @@ namespace osu.Game.Graphics.Backgrounds
                     float relW = baseRelX * scale;
                     float relH = baseRelY * scale;
 
-                    float tlX = particle.Position.X - relW * 0.5f;
+                    float tlX = particle.Position.X - halfBaseRelX * scale;
                     float tlY = particle.Position.Y;
 
                     float cx = tlX;

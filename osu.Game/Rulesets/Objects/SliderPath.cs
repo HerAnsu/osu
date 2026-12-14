@@ -774,24 +774,40 @@ namespace osu.Game.Rulesets.Objects
             double thetaStart = circularArcProperties.ThetaStart;
             double dir = circularArcProperties.Direction;
             double thetaRange = circularArcProperties.ThetaRange;
-            float radius = circularArcProperties.Radius;
-            Vector2 centre = circularArcProperties.Centre;
+            double radius = circularArcProperties.Radius;
+            float centreX = circularArcProperties.Centre.X;
+            float centreY = circularArcProperties.Centre.Y;
 
-            Vector2 firstVertex = centre + new Vector2((float)Math.Cos(thetaStart), (float)Math.Sin(thetaStart)) * radius;
+            (double curSin, double curCos) = Math.SinCos(thetaStart);
+            Vector2 firstVertex = new Vector2(centreX + (float)(curCos * radius), centreY + (float)(curSin * radius));
             bool skipFirst = target.Count > 0 && target[^1] == firstVertex;
             int startIndex = skipFirst ? 1 : 0;
             int countToAdd = subPoints - startIndex;
 
             target.EnsureCapacity(target.Count + countToAdd);
 
-            double invSubPointsMinus1 = 1.0 / (subPoints - 1);
+            double step = dir * thetaRange / (subPoints - 1);
+            (double stepSin, double stepCos) = Math.SinCos(step);
 
-            for (int i = startIndex; i < subPoints; i++)
+            if (!skipFirst)
+                target.Add(firstVertex);
+
+            int lastIndex = subPoints - 1;
+
+            for (int i = 1; i < lastIndex; i++)
             {
-                double fract = i * invSubPointsMinus1;
-                double theta = thetaStart + dir * fract * thetaRange;
-                Vector2 o = new Vector2((float)Math.Cos(theta), (float)Math.Sin(theta)) * radius;
-                target.Add(centre + o);
+                double nextCos = curCos * stepCos - curSin * stepSin;
+                double nextSin = curSin * stepCos + curCos * stepSin;
+                curCos = nextCos;
+                curSin = nextSin;
+
+                target.Add(new Vector2(centreX + (float)(curCos * radius), centreY + (float)(curSin * radius)));
+            }
+
+            if (lastIndex >= startIndex)
+            {
+                (double endSin, double endCos) = Math.SinCos(thetaStart + dir * thetaRange);
+                target.Add(new Vector2(centreX + (float)(endCos * radius), centreY + (float)(endSin * radius)));
             }
 
             return true;
@@ -894,10 +910,12 @@ namespace osu.Game.Rulesets.Objects
             cumulativeLength.EnsureCapacity(calculatedPath.Count);
             cumulativeLength.Add(0);
 
-            for (int i = 0; i < calculatedPath.Count - 1; i++)
+            ReadOnlySpan<Vector2> pathSpan = CollectionsMarshal.AsSpan(calculatedPath);
+
+            for (int i = 0; i < pathSpan.Length - 1; i++)
             {
-                float dx = calculatedPath[i + 1].X - calculatedPath[i].X;
-                float dy = calculatedPath[i + 1].Y - calculatedPath[i].Y;
+                float dx = pathSpan[i + 1].X - pathSpan[i].X;
+                float dy = pathSpan[i + 1].Y - pathSpan[i].Y;
                 calculatedLength += MathF.Sqrt(dx * dx + dy * dy);
                 cumulativeLength.Add(calculatedLength);
             }
@@ -947,7 +965,8 @@ namespace osu.Game.Rulesets.Objects
 
                 // The direction of the segment to shorten or lengthen
                 Vector2 diff = calculatedPath[pathEndIndex] - calculatedPath[pathEndIndex - 1];
-                Vector2 dir = diff.LengthSquared > Precision.FLOAT_EPSILON ? diff.Normalized() : Vector2.UnitX;
+                float lenSq = diff.LengthSquared;
+                Vector2 dir = lenSq > Precision.FLOAT_EPSILON ? diff * (1f / MathF.Sqrt(lenSq)) : Vector2.UnitX;
 
                 calculatedPath[pathEndIndex] = calculatedPath[pathEndIndex - 1] + dir * (float)(expectedDistance - cumulativeLength[^1]);
                 cumulativeLength.Add(expectedDistance);

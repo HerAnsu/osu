@@ -201,7 +201,7 @@ namespace osu.Game.Rulesets.Objects
             if (!pr.IsValid)
                 return controlPoints.ToArray();
 
-            CircleBezierPreset preset = circle_presets.Last();
+            CircleBezierPreset preset = circle_presets[^1];
 
             foreach (CircleBezierPreset cbp in circle_presets)
             {
@@ -212,8 +212,8 @@ namespace osu.Game.Rulesets.Objects
             }
 
             double arcLength = preset.ArcLength;
-            var arc = new Vector2d[preset.ControlPoints.Length];
-            preset.ControlPoints.CopyTo(arc, 0);
+            Span<Vector2d> arc = stackalloc Vector2d[preset.ControlPoints.Length];
+            preset.ControlPoints.AsSpan().CopyTo(arc);
 
             // Converge on arcLength of thetaRange
             int n = arc.Length - 1;
@@ -221,15 +221,17 @@ namespace osu.Game.Rulesets.Objects
 
             while (Math.Abs(tf - 1) > 1E-7)
             {
+                double oneMinusTf = 1 - tf;
+
                 for (int j = 0; j < n; j++)
                 {
                     for (int i = n; i > j; i--)
                     {
-                        arc[i] = arc[i] * tf + arc[i - 1] * (1 - tf);
+                        arc[i] = arc[i] * tf + arc[i - 1] * oneMinusTf;
                     }
                 }
 
-                arcLength = Math.Atan2(arc.Last()[1], arc.Last()[0]);
+                arcLength = Math.Atan2(arc[n].Y, arc[n].X);
 
                 if (arcLength < 0)
                 {
@@ -242,8 +244,11 @@ namespace osu.Game.Rulesets.Objects
             // Adjust rotation, radius, and position
             var result = new Vector2[arc.Length];
             (double sinTheta, double cosTheta) = Math.SinCos(pr.ThetaStart);
-            double dirY = pr.Direction;
             double radius = pr.Radius;
+            double cosR = cosTheta * radius;
+            double sinR = sinTheta * radius;
+            double sinDirR = sinR * pr.Direction;
+            double cosDirR = cosR * pr.Direction;
             float centreX = pr.Centre.X;
             float centreY = pr.Centre.Y;
 
@@ -252,8 +257,8 @@ namespace osu.Game.Rulesets.Objects
                 double x = arc[i].X;
                 double y = arc[i].Y;
                 result[i] = new Vector2(
-                    (float)((cosTheta * x - sinTheta * dirY * y) * radius + centreX),
-                    (float)((sinTheta * x + cosTheta * dirY * y) * radius + centreY));
+                    (float)(cosR * x - sinDirR * y + centreX),
+                    (float)(sinR * x + cosDirR * y + centreY));
             }
 
             return result;

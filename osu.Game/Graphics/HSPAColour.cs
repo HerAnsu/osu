@@ -2,6 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
+using System.Runtime.CompilerServices;
 using osuTK.Graphics;
 
 namespace osu.Game.Graphics
@@ -41,6 +42,7 @@ namespace osu.Game.Graphics
             A = a;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public HSPAColour(Color4 colour)
         {
             H = 0;
@@ -92,6 +94,7 @@ namespace osu.Game.Graphics
             }
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Color4 ToColor4()
         {
             float minOverMax = 1f - S;
@@ -101,96 +104,102 @@ namespace osu.Game.Graphics
 
             if (minOverMax > 0f)
             {
+                float invMinOverMax = 1f / minOverMax;
+                float invMinOverMaxSq = invMinOverMax * invMinOverMax;
+                float invMinOverMaxMinus1 = invMinOverMax - 1f;
+
                 if (h < 1f / 6f)
                 {
-                    h = 6f * (h - 0f / 6f);
-                    float part = 1f + h * (1f / minOverMax - 1f);
-                    result.B = P / MathF.Sqrt(p_r / minOverMax / minOverMax + p_g * part * part + p_b);
-                    result.R = result.B / minOverMax;
+                    h = 6f * h;
+                    float part = 1f + h * invMinOverMaxMinus1;
+                    result.B = P / MathF.Sqrt(p_r * invMinOverMaxSq + p_g * part * part + p_b);
+                    result.R = result.B * invMinOverMax;
                     result.G = result.B + h * (result.R - result.B);
                 }
                 else if (h < 2f / 6f)
                 {
                     h = 6f * (-h + 2f / 6f);
-                    float part = 1f + h * (1f / minOverMax - 1f);
-                    result.B = P / MathF.Sqrt(p_g / minOverMax / minOverMax + p_r * part * part + p_b);
-                    result.G = result.B / minOverMax;
+                    float part = 1f + h * invMinOverMaxMinus1;
+                    result.B = P / MathF.Sqrt(p_g * invMinOverMaxSq + p_r * part * part + p_b);
+                    result.G = result.B * invMinOverMax;
                     result.R = result.B + h * (result.G - result.B);
                 }
                 else if (h < 3f / 6f)
                 {
                     h = 6f * (h - 2f / 6f);
-                    float part = 1f + h * (1f / minOverMax - 1f);
-                    result.R = P / MathF.Sqrt(p_g / minOverMax / minOverMax + p_b * part * part + p_r);
-                    result.G = result.R / minOverMax;
+                    float part = 1f + h * invMinOverMaxMinus1;
+                    result.R = P / MathF.Sqrt(p_g * invMinOverMaxSq + p_b * part * part + p_r);
+                    result.G = result.R * invMinOverMax;
                     result.B = result.R + h * (result.G - result.R);
                 }
                 else if (h < 4f / 6f)
                 {
                     h = 6f * (-h + 4f / 6f);
-                    float part = 1f + h * (1f / minOverMax - 1f);
-                    result.R = P / MathF.Sqrt(p_b / minOverMax / minOverMax + p_g * part * part + p_r);
-                    result.B = result.R / minOverMax;
+                    float part = 1f + h * invMinOverMaxMinus1;
+                    result.R = P / MathF.Sqrt(p_b * invMinOverMaxSq + p_g * part * part + p_r);
+                    result.B = result.R * invMinOverMax;
                     result.G = result.R + h * (result.B - result.R);
                 }
                 else if (h < 5f / 6f)
                 {
                     h = 6f * (h - 4f / 6f);
-                    float part = 1f + h * (1f / minOverMax - 1f);
-                    result.G = P / MathF.Sqrt(p_b / minOverMax / minOverMax + p_r * part * part + p_g);
-                    result.B = result.G / minOverMax;
+                    float part = 1f + h * invMinOverMaxMinus1;
+                    result.G = P / MathF.Sqrt(p_b * invMinOverMaxSq + p_r * part * part + p_g);
+                    result.B = result.G * invMinOverMax;
                     result.R = result.G + h * (result.B - result.G);
                 }
                 else
                 {
-                    h = 6f * (-h + 6f / 6f);
-                    float part = 1f + h * (1f / minOverMax - 1f);
-                    result.G = P / MathF.Sqrt(p_r / minOverMax / minOverMax + p_b * part * part + p_g);
-                    result.R = result.G / minOverMax;
+                    h = 6f * (-h + 1f);
+                    float part = 1f + h * invMinOverMaxMinus1;
+                    result.G = P / MathF.Sqrt(p_r * invMinOverMaxSq + p_b * part * part + p_g);
+                    result.R = result.G * invMinOverMax;
                     result.B = result.G + h * (result.R - result.G);
                 }
             }
             else
             {
+                float absP = MathF.Abs(P);
+
                 if (h < 1f / 6f)
                 {
-                    h = 6f * (h - 0f / 6f);
-                    result.R = MathF.Sqrt(P * P / (p_r + p_g * h * h));
+                    h = 6f * h;
+                    result.R = absP / MathF.Sqrt(p_r + p_g * h * h);
                     result.G = result.R * h;
                     result.B = 0f;
                 }
                 else if (h < 2f / 6f)
                 {
                     h = 6f * (-h + 2f / 6f);
-                    result.G = MathF.Sqrt(P * P / (p_g + p_r * h * h));
+                    result.G = absP / MathF.Sqrt(p_g + p_r * h * h);
                     result.R = result.G * h;
                     result.B = 0f;
                 }
                 else if (h < 3f / 6f)
                 {
                     h = 6f * (h - 2f / 6f);
-                    result.G = MathF.Sqrt(P * P / (p_g + p_b * h * h));
+                    result.G = absP / MathF.Sqrt(p_g + p_b * h * h);
                     result.B = result.G * h;
                     result.R = 0f;
                 }
                 else if (h < 4f / 6f)
                 {
                     h = 6f * (-h + 4f / 6f);
-                    result.B = MathF.Sqrt(P * P / (p_b + p_g * h * h));
+                    result.B = absP / MathF.Sqrt(p_b + p_g * h * h);
                     result.G = result.B * h;
                     result.R = 0f;
                 }
                 else if (h < 5f / 6f)
                 {
                     h = 6f * (h - 4f / 6f);
-                    result.B = MathF.Sqrt(P * P / (p_b + p_r * h * h));
+                    result.B = absP / MathF.Sqrt(p_b + p_r * h * h);
                     result.R = result.B * h;
                     result.G = 0f;
                 }
                 else
                 {
-                    h = 6f * (-h + 6f / 6f);
-                    result.R = MathF.Sqrt(P * P / (p_r + p_b * h * h));
+                    h = 6f * (-h + 1f);
+                    result.R = absP / MathF.Sqrt(p_r + p_b * h * h);
                     result.B = result.R * h;
                     result.G = 0f;
                 }
