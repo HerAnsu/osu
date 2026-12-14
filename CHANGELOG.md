@@ -1821,3 +1821,16 @@ ulesetInfo.CreateIcon(), leveraging cached ruleset instances on recycled standal
   * **Verification**:
     * Filtered `osu.Framework.Tests` (`Renderer|Shader|Veldrid|Deferred|Vertex|Batch|FrameBuffer|Buffered|TextureRect|Path|Masking|CompositeDrawable|Sprite`): **190 passed**, 0 failed (3 skipped: `TestFlattening`, `TestConstructor`, `TestVideos`).
     * Rebuilt `osu.Desktop` in `Release` with local `osu-framework` (**0 errors, 0 warnings**).
+
+
+* **[`TextureAtlas.BackingAtlasTexture.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Graphics/Textures/TextureAtlas.BackingAtlasTexture.cs)**, **[`TextureAtlas.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Graphics/Textures/TextureAtlas.cs)**, **[`TextureStore.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Graphics/Textures/TextureStore.cs)**, **[`TextureUpload.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Graphics/Textures/TextureUpload.cs)**, **[`ResourceStore.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/IO/Stores/ResourceStore.cs)**, **[`GlyphStore.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/IO/Stores/GlyphStore.cs)** & **[`RawCachingGlyphStore.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/IO/Stores/RawCachingGlyphStore.cs)** (`osu-framework` `perf/low-latency-input-render`): Texture Atlas Buffer Leak Fix, Lock-Free `ResourceStore`, Zero-Copy STB Decoding & Glyph Store Optimizations:
+  * **Atlas Padding Leak Fix & Allocation Removal**:
+    * Fixed `TextureAtlas.BackingAtlasTexture` allocating and leaking undisposed `MemoryAllocatorTextureUpload` (`SharedArrayPoolBuffer<Rgba32>`) buffers to GC finalizers on transparent edges (99% of font glyphs and sprites): 1-pixel edge transparency is now checked before allocating any upload buffer, temporary `RectangleI[]`/`int[]` arrays were removed, vertical padding copies row 0 via `Span.CopyTo`, and horizontal/corner padding uses SIMD `Span.Fill`.
+    * Replaced `TextureAtlas.subTextureBounds` list + row-wrap scan with a single O(1) `currentRowMaxY` counter.
+  * **Lock-Free `ResourceStore`, Fast-Path `TextureStore`, Zero-Copy STB & `GlyphStore`**:
+    * Replaced per-lookup `lock (stores) stores.ToArray()` and `yield`-based `GetFilenames` in `ResourceStore<T>` with a volatile `storesSnapshot` array and direct indexed loops for default `ResourceStore<T>` lookups.
+    * Added lock-free `TryGetCached` fast path before `lock (retrievalCompletionSources)` in `TextureStore.get()` with `string.Concat(name, ":wrap-0-0")` for default wrap modes and indexed `nestedStores` loops.
+    * Added zero-copy `MemoryStream.TryGetBuffer` fast path in `TextureUpload.loadUsingStbi()` and switched non-memory streams to `ArrayPool<byte>.Shared.Rent(remaining)` (correctly honoring non-zero `stream.Position`).
+    * Cached loaded `BitmapFont` (`fontLoaded` + `cachedFont`) and precomputed `fontNamePrefix` in `GlyphStore` (replacing LINQ `name.Last()` with `name[^1]`), and removed per-pixel bounds branches in `RawCachingGlyphStore.createTextureUpload()` via `Span.Fill`.
+  * **Verification**:
+    * Filtered `osu.Framework.Tests` (`Texture|Atlas|Font|Glyph|Store`): **94/94 passed**, 0 failed, 0 skipped; rebuilt `osu.Desktop` in `Release` with **0 errors, 0 warnings**.
