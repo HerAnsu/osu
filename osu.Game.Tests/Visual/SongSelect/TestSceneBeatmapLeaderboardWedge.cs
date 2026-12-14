@@ -17,6 +17,7 @@ using osu.Framework.Testing;
 using osu.Game.Beatmaps;
 using osu.Game.Graphics.Containers;
 using osu.Game.Graphics.Cursor;
+using osu.Game.Graphics.Sprites;
 using osu.Game.Graphics.UserInterface;
 using osu.Game.Online.API.Requests.Responses;
 using osu.Game.Online.Leaderboards;
@@ -403,15 +404,35 @@ namespace osu.Game.Tests.Visual.SongSelect
                 int count = leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Count();
                 return count > 0 && count < 40;
             });
+            AddUntilStep("first score visuals reflect actual score instead of dummy", () =>
+            {
+                var first = leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().FirstOrDefault(s => s.Rank == 1);
+                return first != null
+                       && first.ChildrenOfType<OsuSpriteText>().Any(t => t.Text.ToString() == @"Player1")
+                       && first.ChildrenOfType<OsuSpriteText>().Any(t => t.Text.ToString() == @"300x")
+                       && first.ChildrenOfType<OsuSpriteText>().Any(t => t.Text.ToString() == @"#1");
+            });
             AddStep("capture pooled instances", () => initialCards = leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().ToHashSet());
 
             AddStep("scroll down to bottom", () => leaderboard.ChildrenOfType<OsuScrollContainer>().First(s => s.ChildrenOfType<BeatmapLeaderboardScore>().Any()).ScrollToEnd(false));
             AddUntilStep("rank 40 materialised cleanly", () =>
-                leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Any(s => s.Rank == 40));
+            {
+                var last = leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().FirstOrDefault(s => s.Rank == 40);
+                return last != null
+                       && last.ChildrenOfType<OsuSpriteText>().Any(t => t.Text.ToString() == @"Player40")
+                       && last.ChildrenOfType<OsuSpriteText>().Any(t => t.Text.ToString() == @"#40");
+            });
             AddAssert("viewport count bounded after scroll", () => leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Count() < 40);
 
             AddStep("switch to different beatmap scores", () => leaderboard.SetScores(GenerateSampleScores(new BeatmapInfo())));
             AddUntilStep("wait for 10 scores after switch", () => leaderboard.DisplayedScoreCount == 10 && leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Count(s => s.Rank <= 10) == 10);
+            AddUntilStep("switched card visuals updated cleanly", () =>
+            {
+                var switchedFirst = leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().FirstOrDefault(s => s.Rank == 1);
+                return switchedFirst != null
+                       && switchedFirst.ChildrenOfType<OsuSpriteText>().Any(t => t.Text.ToString() == @"waaiiru")
+                       && switchedFirst.ChildrenOfType<OsuSpriteText>().Any(t => t.Text.ToString() == @"244x");
+            });
             AddAssert("existing pooled cards reused", () => leaderboard.ChildrenOfType<BeatmapLeaderboardScore>().Any(initialCards.Contains));
         }
 

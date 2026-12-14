@@ -562,7 +562,7 @@ namespace osu.Game.Screens.Select
             Highlight = highlight;
             modsDirty = true;
 
-            if (!IsLoaded)
+            if (LoadState < LoadState.Ready)
                 return;
 
             highlightNormalColour = getHighlightColour(Highlight, 0);
@@ -614,7 +614,7 @@ namespace osu.Game.Screens.Select
             X = 0;
             Colour = Colour4.White;
 
-            if (IsLoaded)
+            if (LoadState >= LoadState.Ready)
             {
                 foreground.Colour = foregroundColour;
                 background.Colour = backgroundColour;
@@ -627,7 +627,7 @@ namespace osu.Game.Screens.Select
         {
             ClearTransforms();
 
-            if (!IsLoaded)
+            if (LoadState < LoadState.Ready)
                 return;
 
             highlightGradient.ClearTransforms();
@@ -991,8 +991,8 @@ namespace osu.Game.Screens.Select
         private partial class ScoreComponentLabel : Container
         {
             private readonly LocalisableString name;
-            private readonly LocalisableString initialValue;
-            private readonly bool initialPerfect;
+            private LocalisableString initialValue;
+            private bool initialPerfect;
             private readonly float minWidth;
 
             private OsuColour colours = null!;
@@ -1041,8 +1041,12 @@ namespace osu.Game.Screens.Select
 
             public void UpdateValue(LocalisableString value, bool perfect)
             {
-                if (!IsLoaded)
+                if (LoadState < LoadState.Ready)
+                {
+                    initialValue = value;
+                    initialPerfect = perfect;
                     return;
+                }
 
                 valueText.Text = value;
                 valueText.Colour = perfect ? colours.Lime1 : Color4.White;
@@ -1093,7 +1097,7 @@ namespace osu.Game.Screens.Select
                 {
                     darkText = useDarkText;
                     text.Shadow = !darkText;
-                    if (IsLoaded)
+                    if (LoadState >= LoadState.Ready)
                         text.Colour = darkText ? colourProvider.Background3 : colourProvider.Content1;
                 }
             }

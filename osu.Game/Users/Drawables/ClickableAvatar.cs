@@ -37,7 +37,7 @@ namespace osu.Game.Users.Drawables
                 TooltipContent = user;
                 Action = user.Id != APIUser.SYSTEM_USER_ID ? openProfile : null;
 
-                if (IsLoaded)
+                if (LoadState >= osu.Framework.Graphics.LoadState.Ready)
                     loadAvatar();
             }
         }
