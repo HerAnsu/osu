@@ -129,18 +129,21 @@ namespace osu.Game.Graphics
 
                 Vector2 deltaX = new Vector2(halfWidth * matrix.Row0.X, halfWidth * matrix.Row0.Y);
                 Vector2 deltaY = new Vector2(halfHeight * matrix.Row1.X, halfHeight * matrix.Row1.Y);
+                Vector2 xBasis = new Vector2(srcX * matrix.Row0.X, srcX * matrix.Row0.Y);
+                Vector2 yBasis = new Vector2(srcY * matrix.Row1.X, srcY * matrix.Row1.Y);
+                Vector2 screenOrigin = new Vector2(matrix.Row2.X, matrix.Row2.Y) + (xBasis + yBasis) * 0.5f;
 
                 ReadOnlySpan<ParticlePart> partsSpan = parts.AsSpan();
 
                 for (int i = 0; i < partsSpan.Length; i++)
                 {
                     ref readonly var p = ref partsSpan[i];
-                    float alpha = p.AlphaAtTime(time);
-                    if (alpha <= 0)
+                    float progress = (float)(time * p.InvDuration);
+                    if (progress >= 1f)
                         continue;
 
-                    Vector2 pos = p.PositionAtTime(time);
-                    Vector2 screenCenter = Vector2Extensions.Transform(new Vector2(pos.X * srcX, pos.Y * srcY), matrix);
+                    float alpha = 1f - progress;
+                    Vector2 screenCenter = screenOrigin + (xBasis * p.ScaledDirection.X + yBasis * p.ScaledDirection.Y) * progress;
 
                     var quad = new Quad(
                         screenCenter - deltaX - deltaY,
@@ -160,28 +163,17 @@ namespace osu.Game.Graphics
 
         private readonly struct ParticlePart
         {
-            private readonly double duration;
-            private readonly Vector2 directionVector;
-            private readonly float distance;
+            public readonly double InvDuration;
+            public readonly Vector2 ScaledDirection;
 
             public ParticlePart(double availableDuration)
             {
-                distance = RNG.NextSingle(0.5f);
-                duration = RNG.NextDouble(availableDuration / 3, availableDuration);
+                float distance = RNG.NextSingle(0.5f);
+                InvDuration = 1.0 / RNG.NextDouble(availableDuration / 3, availableDuration);
                 float direction = RNG.NextSingle(0, MathF.PI * 2);
                 (float sin, float cos) = MathF.SinCos(direction);
-                directionVector = new Vector2(sin, cos);
+                ScaledDirection = new Vector2(sin * distance, cos * distance);
             }
-
-            public float AlphaAtTime(double time) => 1 - progressAtTime(time);
-
-            public Vector2 PositionAtTime(double time)
-            {
-                float travelledDistance = distance * progressAtTime(time);
-                return new Vector2(0.5f) + directionVector * travelledDistance;
-            }
-
-            private float progressAtTime(double time) => (float)Math.Clamp(time / duration, 0, 1);
         }
     }
 }
