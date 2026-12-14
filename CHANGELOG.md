@@ -1810,3 +1810,14 @@ ulesetInfo.CreateIcon(), leveraging cached ruleset instances on recycled standal
   * **Verification**:
     * Filtered `osu.Framework.Tests` (`Renderer|Shader|Veldrid|Deferred|Vertex|Batch|FrameBuffer|Buffered|TextureRect|Path`): **79 passed**, 0 failed (1 skipped: `TestConstructor`).
     * Rebuilt `osu.Desktop` in `Release` with **0 errors, 0 warnings**.
+
+
+* **[`Renderer.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Graphics/Rendering/Renderer.cs)**, **[`RendererExtensions.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Graphics/Rendering/RendererExtensions.cs)**, **[`DrawNode.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Graphics/DrawNode.cs)** & **[`CompositeDrawable.DrawNode.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Graphics/Containers/CompositeDrawable.DrawNode.cs)** (`osu-framework` `perf/low-latency-input-render`): Shared Renderer State, Masking & DrawNode Vertex Submission Optimizations:
+  * **Shared Renderer & Masking Hot Paths**:
+    * Switched `Renderer.setMaskingInfo` and `setProjectionMatrix` to `in` parameters (`in MaskingInfo`, `in Matrix4`), compared `currentMaskingInfo == maskingInfo` directly against the backing field instead of copying 200 bytes via the `CurrentMaskingInfo` property, switched scissor coordinate rounding to `MathF.Floor`/`MathF.Ceiling` with hoisted `hasTranslation`, and inlined `FlushCurrentBatch` without `Nullable<int>` comparison.
+    * Replaced `MaskingInfo?` in `CompositeDrawableDrawNode` with `MaskingInfo` + `bool hasMaskingInfo` (eliminating 200-byte `.Value` copies across `Draw()`, `DrawOpaqueInterior()`, and `drawEdgeEffect()`), deduplicated `DrawRectangle.Normalize()` in `ApplyState()`, switched masking/edge-effect quads to `Quad.FromRectangle(rect, in drawInfo.Matrix)`, migrated `Children` loops to `CollectionsMarshal.AsSpan(Children)`, and added single-colour + early-out fast paths in `drawEdgeEffect()`.
+  * **Direct Vertex Submission & DrawNode Dispatch**:
+    * Bypassed `DefaultQuadBatch.AddAction` delegate invocation in `RendererExtensions.DrawQuad` and `DrawTriangle` when `vertexAction == null` (calling `batch.Add(vertex)` directly), added `drawColour.HasSingleColour` fast paths (1× `.SRGB` instead of 4×), skipped zero-inflation in `prepareTextureRects`, and marked `DrawNode.DrawOther` / `DrawOtherOpaqueInterior` with `[MethodImpl(MethodImplOptions.AggressiveInlining)]`.
+  * **Verification**:
+    * Filtered `osu.Framework.Tests` (`Renderer|Shader|Veldrid|Deferred|Vertex|Batch|FrameBuffer|Buffered|TextureRect|Path|Masking|CompositeDrawable|Sprite`): **190 passed**, 0 failed (3 skipped: `TestFlattening`, `TestConstructor`, `TestVideos`).
+    * Rebuilt `osu.Desktop` in `Release` with local `osu-framework` (**0 errors, 0 warnings**).
