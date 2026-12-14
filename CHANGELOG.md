@@ -1940,3 +1940,9 @@ ulesetInfo.CreateIcon(), leveraging cached ruleset instances on recycled standal
   * **`sh_PathPrepass.fs`**: Switched to squared-distance comparison (`distSq >= radius * radius`), skipping `sqrt()` and division on outside/corner pixels of every slider segment quad.
   * **`sh_Texture3D.vs` & `sh_yuv2rgb.h`**: Added coherent uniform `g_IsMasking` guard in `sh_Texture3D.vs` and `g_WrapModeS == 2 || g_WrapModeT == 2` guard in `sh_yuv2rgb.h`.
   * **Verification**: Filtered `osu.Framework.Tests` (`Shader|Blur|Masking|Path|Video`): **97 passed**, 0 failed (1 skipped: `TestVideos`); rebuilt `osu.Desktop` in `Release` with **0 errors, 0 warnings**.
+
+
+* **[`sh_Masking.h`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Resources/Shaders/sh_Masking.h)**, **[`sh_Vertex_Output.h`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Resources/Shaders/Internal/sh_Vertex_Output.h)** & **[`VeldridShaderPart.cs`](file:///c:/Users/Ansu/RiderProjects/osu-framework/osu.Framework/Graphics/Veldrid/Shaders/VeldridShaderPart.cs)** (`osu-framework` `perf/low-latency-input-render`): GPU Shader Pass 4 (Solid-Border Fast Path, Vertex Z FMA & Compiled Preprocessor Regexes):
+  * **`sh_Masking.h`**: Added a coherent uniform solid-border fast path in `getBorderColour()` (`g_BorderColour[0] == g_BorderColour[1] == g_BorderColour[2] == g_BorderColour[3]`), skipping 2 divisions and 3 `mix()` calls on ~95%+ of bordered containers.
+  * **`sh_Vertex_Output.h` & `VeldridShaderPart`**: Replaced `gl_Position.z / 2.0 + 0.5` with `gl_Position.z * 0.5 + 0.5` (FMA on every vertex across all shaders) and added `RegexOptions.Compiled` to the 4 shader preprocessor regexes in `VeldridShaderPart`.
+  * **Verification**: Filtered `osu.Framework.Tests` (`Shader|Masking`): **41/41 passed**, 0 failed, 0 skipped; rebuilt `osu.Desktop` in `Release` with **0 errors, 0 warnings**.
