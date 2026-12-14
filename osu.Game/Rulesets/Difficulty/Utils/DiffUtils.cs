@@ -69,6 +69,16 @@ namespace osu.Game.Rulesets.Difficulty.Utils
             if (values.IsEmpty)
                 return 0;
 
+            if (p == 1)
+            {
+                double sum1 = 0;
+
+                foreach (double x in values)
+                    sum1 += x;
+
+                return sum1;
+            }
+
             if (p == 2)
             {
                 double sumSquares = 0;
@@ -96,7 +106,11 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         /// <param name="multiplier">Multiplier to adjust the curve's height</param>
         /// <returns>The output of the bell curve function of <paramref name="x"/></returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static double BellCurve(double x, double mean, double width, double multiplier = 1.0) => multiplier * Math.Exp(Math.E * -(Pow(x - mean, 2) / Pow(width, 2)));
+        public static double BellCurve(double x, double mean, double width, double multiplier = 1.0)
+        {
+            double dx = x - mean;
+            return multiplier * Math.Exp(-Math.E * (dx * dx) / (width * width));
+        }
 
         /// <summary>
         /// Calculates a Smoothstep bell curve that returns 1 for x = mean, and smoothly reducing it's value to 0 over width
@@ -217,16 +231,28 @@ namespace osu.Game.Rulesets.Difficulty.Utils
                 return 0;
 
             const double a = 0.147;
+            const double two_over_pi_a = 2.0 / (Math.PI * a);
+            const double inv_a = 1.0 / a;
+            const double inv_correction_scale = 1.0 / 0.293;
+
             double sgn = Math.Sign(x);
             x = Math.Abs(x);
 
             double ln = Math.Log(1 - x * x);
-            double t1 = 2 / (Math.PI * a) + ln / 2;
-            double t2 = ln / a;
+            double t1 = two_over_pi_a + ln * 0.5;
+            double t2 = ln * inv_a;
             double baseApprox = Math.Sqrt(t1 * t1 - t2) - t1;
 
             // Correction reduces max error from -0.005 to -0.00045.
-            double c = x >= 0.85 ? Pow((x - 0.85) / 0.293, 8) : 0;
+            double c = 0;
+            if (x >= 0.85)
+            {
+                double d = (x - 0.85) * inv_correction_scale;
+                double d2 = d * d;
+                double d4 = d2 * d2;
+                c = d4 * d4;
+            }
+
             double erfInv = sgn * (Math.Sqrt(baseApprox) + c);
 
             return erfInv;
@@ -238,16 +264,51 @@ namespace osu.Game.Rulesets.Difficulty.Utils
         public static double Pow(double x, double exponent) => Math.Pow(x, exponent);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static double Pow(double x, int exponent) => exponent switch
+        public static double Pow(double x, int exponent)
         {
-            0 => 1,
-            1 => x,
-            2 => x * x,
-            3 => x * x * x,
-            4 => x * x * x * x,
-            5 => x * x * x * x * x, // This is the largest value used in diffcalc right now.
-            _ => Math.Pow(x, exponent)
-        };
+            switch (exponent)
+            {
+                case 0:
+                    return 1;
+
+                case 1:
+                    return x;
+
+                case 2:
+                    return x * x;
+
+                case 3:
+                    return x * x * x;
+
+                case 4:
+                {
+                    double x2 = x * x;
+                    return x2 * x2;
+                }
+
+                case 5:
+                {
+                    double x2 = x * x;
+                    return x2 * x2 * x;
+                }
+
+                case 6:
+                {
+                    double x3 = x * x * x;
+                    return x3 * x3;
+                }
+
+                case 8:
+                {
+                    double x2 = x * x;
+                    double x4 = x2 * x2;
+                    return x4 * x4;
+                }
+
+                default:
+                    return Math.Pow(x, exponent);
+            }
+        }
 
         /// <summary>
         /// Inverse complementary error function (https://en.wikipedia.org/wiki/Error_function)

@@ -62,13 +62,13 @@ namespace osu.Game.Screens.Menu
 
         private static readonly float bar_width_factor = MathF.Sqrt(2 * (1 - MathF.Cos(float.DegreesToRadians(360f / bars_per_visualiser)))) / 2f;
 
-        private static readonly (Vector2 UnitBarPosition, Vector2 DirectionCosSin)[] precomputed_bar_geometry;
+        private static readonly Vector2[] precomputed_bar_directions;
 
         static LogoVisualisation()
         {
             const int rounds = (int)visualiser_rounds;
             const int total = rounds * bars_per_visualiser;
-            precomputed_bar_geometry = new (Vector2, Vector2)[total];
+            precomputed_bar_directions = new Vector2[total];
 
             for (int i = 0; i < bars_per_visualiser; i++)
             {
@@ -77,10 +77,7 @@ namespace osu.Game.Screens.Menu
                     float rotation = float.DegreesToRadians(i / (float)bars_per_visualiser * 360f + j * 360f / visualiser_rounds);
                     (float rotationSin, float rotationCos) = MathF.SinCos(rotation);
 
-                    var unitBarPos = new Vector2(rotationCos * 0.5f + 0.5f, rotationSin * 0.5f + 0.5f);
-                    var dirCosSin = new Vector2(rotationCos, rotationSin);
-
-                    precomputed_bar_geometry[i * rounds + j] = (unitBarPos, dirCosSin);
+                    precomputed_bar_directions[i * rounds + j] = new Vector2(rotationCos, rotationSin);
                 }
             }
         }
@@ -281,24 +278,28 @@ namespace osu.Game.Screens.Menu
 
                 shader.Bind();
 
-                Vector2 inflation = DrawInfo.MatrixInverse.ExtractScale().Xy;
+                var invMatrix = DrawInfo.MatrixInverse;
+                float inflationX = MathF.Sqrt(invMatrix.Row0.X * invMatrix.Row0.X + invMatrix.Row0.Y * invMatrix.Row0.Y);
+                float inflationY = MathF.Sqrt(invMatrix.Row1.X * invMatrix.Row1.X + invMatrix.Row1.Y * invMatrix.Row1.Y);
 
                 ColourInfo colourInfo = DrawColourInfo.Colour;
                 colourInfo.ApplyChild(transparent_white);
 
                 float barWidth = size * bar_width_factor;
                 float halfBarWidth = barWidth * 0.5f;
-                float inflationOverBarWidth = inflation.Y / barWidth;
+                float inflationOverBarWidth = inflationY / barWidth;
 
                 var matrix = DrawInfo.Matrix;
-                Vector2 origin = Vector2Extensions.Transform(Vector2.Zero, matrix);
-                Vector2 xAxis = Vector2Extensions.Transform(Vector2.UnitX, matrix) - origin;
-                Vector2 yAxis = Vector2Extensions.Transform(Vector2.UnitY, matrix) - origin;
-                Vector2 sizeXAxis = xAxis * size;
-                Vector2 sizeYAxis = yAxis * size;
+                Vector2 origin = new Vector2(matrix.Row2.X, matrix.Row2.Y);
+                Vector2 xAxis = new Vector2(matrix.Row0.X, matrix.Row0.Y);
+                Vector2 yAxis = new Vector2(matrix.Row1.X, matrix.Row1.Y);
+                float halfSize = size * 0.5f;
+                Vector2 center = origin + (xAxis + yAxis) * halfSize;
+                Vector2 halfWidthXAxis = xAxis * halfBarWidth;
+                Vector2 halfWidthYAxis = yAxis * halfBarWidth;
 
                 var addAction = vertexBatch.AddAction;
-                var geometry = precomputed_bar_geometry;
+                var directions = precomputed_bar_directions;
 
                 for (int i = 0; i < bars_per_visualiser; i++)
                 {
@@ -308,21 +309,18 @@ namespace osu.Game.Screens.Menu
 
                     float barHeight = bar_length * amp;
                     // barSize by itself will make it smooth more in the X axis than in the Y axis, this reverts that.
-                    var inflationPercentage = new Vector2(inflation.X / barHeight, inflationOverBarWidth);
+                    var inflationPercentage = new Vector2(inflationX / barHeight, inflationOverBarWidth);
 
                     int baseGeomIndex = i * rounds;
 
                     for (int j = 0; j < rounds; j++)
                     {
-                        ref readonly var geom = ref geometry[baseGeomIndex + j];
-
-                        Vector2 tPos = origin + sizeXAxis * geom.UnitBarPosition.X + sizeYAxis * geom.UnitBarPosition.Y;
-                        Vector2 dir = geom.DirectionCosSin;
+                        Vector2 dir = directions[baseGeomIndex + j];
                         Vector2 tDir = xAxis * dir.X + yAxis * dir.Y;
-                        Vector2 tPerp = xAxis * (-dir.Y) + yAxis * dir.X;
+                        Vector2 tPos = center + tDir * halfSize;
 
                         // The distance between the position and the sides of the bar.
-                        Vector2 tBottomOffset = tPerp * halfBarWidth;
+                        Vector2 tBottomOffset = halfWidthXAxis * (-dir.Y) + halfWidthYAxis * dir.X;
                         // The distance between the bottom side of the bar and the top side.
                         Vector2 tAmplitudeOffset = tDir * barHeight;
 
