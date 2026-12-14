@@ -170,15 +170,20 @@ namespace osu.Game.Graphics
 
             protected override void Blit(IRenderer renderer)
             {
-                float texWidth = Texture.DisplayWidth;
-                float texHeight = Texture.DisplayHeight;
-                bool relX = relativePositionAxes.HasFlag(Axes.X);
-                bool relY = relativePositionAxes.HasFlag(Axes.Y);
+                float halfTexW = Texture.DisplayWidth * 0.5f;
+                float halfTexH = Texture.DisplayHeight * 0.5f;
+                bool relX = (relativePositionAxes & Axes.X) != 0;
+                bool relY = (relativePositionAxes & Axes.Y) != 0;
                 float srcX = sourceSize.X;
                 float srcY = sourceSize.Y;
+                float invMaxDuration = 1f / maxDuration;
+                float gravityInvMax = gravity * invMaxDuration;
                 var baseColour = DrawColourInfo.Colour;
                 var inflation = new Vector2(InflationAmount.X / DrawRectangle.Width, InflationAmount.Y / DrawRectangle.Height);
                 var matrix = DrawInfo.Matrix;
+                float m11 = matrix.Row0.X, m12 = matrix.Row0.Y;
+                float m21 = matrix.Row1.X, m22 = matrix.Row1.Y;
+                float m31 = matrix.Row2.X, m32 = matrix.Row2.Y;
 
                 for (int i = 0; i < particles.Length; i++)
                 {
@@ -192,18 +197,21 @@ namespace osu.Game.Graphics
                     // these can appear when seeking in replays.
                     if (timeSinceStart < 0) continue;
 
-                    float alpha = p.AlphaAtTime(timeSinceStart);
+                    float progress = Math.Clamp(timeSinceStart / p.Duration, 0f, 1f);
+                    float alpha = 1f - progress;
                     if (alpha <= 0) continue;
 
-                    var pos = p.PositionAtTime(timeSinceStart, gravity, maxDuration);
-                    if (relX) pos.X *= srcX;
-                    if (relY) pos.Y *= srcY;
+                    float timeRatio = timeSinceStart * invMaxDuration;
+                    float posX = p.StartPosition.X + p.Velocity.X * timeRatio;
+                    float posY = p.StartPosition.Y + (p.Velocity.Y + gravityInvMax * p.Duration * progress) * timeRatio;
+                    if (relX) posX *= srcX;
+                    if (relY) posY *= srcY;
 
-                    float scale = p.ScaleAtTime(timeSinceStart);
-                    float hw = texWidth * scale * 0.5f;
-                    float hh = texHeight * scale * 0.5f;
+                    float scale = 1f + (p.EndScale - 1f) * progress;
+                    float hw = halfTexW * scale;
+                    float hh = halfTexH * scale;
 
-                    float angle = p.AngleAtTime(timeSinceStart);
+                    float angle = p.StartAngle + (p.EndAngle - p.StartAngle) * progress;
                     (float sin, float cos) = MathF.SinCos(angle);
 
                     float dxCos = hw * cos;
@@ -211,9 +219,9 @@ namespace osu.Game.Graphics
                     float dyCos = hh * cos;
                     float dySin = hh * sin;
 
-                    Vector2 rx = new Vector2(dxCos * matrix.Row0.X - dxSin * matrix.Row1.X, dxCos * matrix.Row0.Y - dxSin * matrix.Row1.Y);
-                    Vector2 ry = new Vector2(dySin * matrix.Row0.X + dyCos * matrix.Row1.X, dySin * matrix.Row0.Y + dyCos * matrix.Row1.Y);
-                    Vector2 screenCenter = Vector2Extensions.Transform(pos, matrix);
+                    Vector2 rx = new Vector2(dxCos * m11 - dxSin * m21, dxCos * m12 - dxSin * m22);
+                    Vector2 ry = new Vector2(dySin * m11 + dyCos * m21, dySin * m12 + dyCos * m22);
+                    Vector2 screenCenter = new Vector2(posX * m11 + posY * m21 + m31, posX * m12 + posY * m22 + m32);
 
                     var quad = new Quad(
                         screenCenter - rx - ry,

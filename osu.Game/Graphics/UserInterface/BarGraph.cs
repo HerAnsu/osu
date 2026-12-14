@@ -189,6 +189,10 @@ namespace osu.Game.Graphics.UserInterface
                 var matrix = DrawInfo.Matrix;
                 var colour = DrawColourInfo.Colour;
 
+                Vector2 origin = new Vector2(matrix.Row2.X, matrix.Row2.Y);
+                Vector2 xAxis = new Vector2(matrix.Row0.X, matrix.Row0.Y);
+                Vector2 yAxis = new Vector2(matrix.Row1.X, matrix.Row1.Y);
+
                 switch (direction)
                 {
                     case BarDirection.BottomToTop:
@@ -196,6 +200,8 @@ namespace osu.Game.Graphics.UserInterface
                         float actualWidth = drawSize.X * barBreadth;
                         if (actualWidth != 0)
                         {
+                            Vector2 bottomOrigin = origin + yAxis * drawSize.Y;
+
                             if (continuous && lengthsSpan.Length >= 2)
                             {
                                 float stepX = drawSize.X / (lengthsSpan.Length - 1);
@@ -224,6 +230,9 @@ namespace osu.Game.Graphics.UserInterface
                                     float y0 = drawSize.Y - h0;
                                     float y1 = drawSize.Y - h1;
 
+                                    Vector2 x0Vec = xAxis * x0;
+                                    Vector2 x1Vec = xAxis * x1;
+
                                     Vector2 tTL;
                                     Vector2 tBL;
 
@@ -234,12 +243,12 @@ namespace osu.Game.Graphics.UserInterface
                                     }
                                     else
                                     {
-                                        tTL = Vector2Extensions.Transform(new Vector2(x0, y0), matrix);
-                                        tBL = Vector2Extensions.Transform(new Vector2(x0, drawSize.Y), matrix);
+                                        tTL = origin + x0Vec + yAxis * y0;
+                                        tBL = bottomOrigin + x0Vec;
                                     }
 
-                                    Vector2 tTR = Vector2Extensions.Transform(new Vector2(x1, y1), matrix);
-                                    Vector2 tBR = Vector2Extensions.Transform(new Vector2(x1, drawSize.Y), matrix);
+                                    Vector2 tTR = origin + x1Vec + yAxis * y1;
+                                    Vector2 tBR = bottomOrigin + x1Vec;
 
                                     renderer.DrawQuad(
                                         texture,
@@ -248,8 +257,8 @@ namespace osu.Game.Graphics.UserInterface
 
                                     if (capColour.HasValue)
                                     {
-                                        Vector2 tCapBL = Vector2Extensions.Transform(new Vector2(x0, Math.Min(drawSize.Y, y0 + 1.5f)), matrix);
-                                        Vector2 tCapBR = Vector2Extensions.Transform(new Vector2(x1, Math.Min(drawSize.Y, y1 + 1.5f)), matrix);
+                                        Vector2 tCapBL = origin + x0Vec + yAxis * Math.Min(drawSize.Y, y0 + 1.5f);
+                                        Vector2 tCapBR = origin + x1Vec + yAxis * Math.Min(drawSize.Y, y1 + 1.5f);
 
                                         renderer.DrawQuad(
                                             texture,
@@ -266,34 +275,31 @@ namespace osu.Game.Graphics.UserInterface
                             else
                             {
                                 float renderWidth = Math.Max(actualWidth, 1.0f);
+                                Vector2 dx = xAxis * renderWidth;
+                                Vector2 capDy = yAxis * 2.0f;
+
                                 for (int i = 0; i < lengthsSpan.Length; i++)
                                 {
                                     float length = lengthsSpan[i];
                                     if (length == 0) continue;
 
                                     float barHeight = Math.Max(drawSize.Y * length, 1.5f);
-                                    Vector2 topLeft = new Vector2(i * actualWidth, drawSize.Y - barHeight);
+                                    Vector2 xVec = xAxis * (i * actualWidth);
+                                    Vector2 tTL = origin + xVec + yAxis * (drawSize.Y - barHeight);
+                                    Vector2 tTR = tTL + dx;
+                                    Vector2 tBL = bottomOrigin + xVec;
+                                    Vector2 tBR = tBL + dx;
 
                                     renderer.DrawQuad(
                                         texture,
-                                        new Quad(
-                                            Vector2Extensions.Transform(topLeft, matrix),
-                                            Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y), matrix),
-                                            Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
-                                            Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y + barHeight), matrix)
-                                        ),
+                                        new Quad(tTL, tTR, tBL, tBR),
                                         colour);
 
                                     if (capColour.HasValue && barHeight > 2.0f)
                                     {
                                         renderer.DrawQuad(
                                             texture,
-                                            new Quad(
-                                                Vector2Extensions.Transform(topLeft, matrix),
-                                                Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y), matrix),
-                                                Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + 2.0f), matrix),
-                                                Vector2Extensions.Transform(new Vector2(topLeft.X + renderWidth, topLeft.Y + 2.0f), matrix)
-                                            ),
+                                            new Quad(tTL, tTR, tTL + capDy, tTR + capDy),
                                             capColour.Value);
                                     }
                                 }
@@ -308,22 +314,20 @@ namespace osu.Game.Graphics.UserInterface
                         if (barWidth != 0)
                         {
                             barWidth = Math.Max(barWidth, 1.5f);
+                            Vector2 dx = xAxis * barWidth;
+
                             for (int i = 0; i < lengthsSpan.Length; i++)
                             {
                                 float length = lengthsSpan[i];
                                 if (length == 0) continue;
 
                                 float barHeight = Math.Max(drawSize.Y * length, 1.5f);
-                                Vector2 topLeft = new Vector2(i * barWidth, 0);
+                                Vector2 tTL = origin + xAxis * (i * barWidth);
+                                Vector2 dy = yAxis * barHeight;
 
                                 renderer.DrawQuad(
                                     texture,
-                                    new Quad(
-                                        Vector2Extensions.Transform(topLeft, matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y), matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y + barHeight), matrix)
-                                    ),
+                                    new Quad(tTL, tTL + dx, tTL + dy, tTL + dx + dy),
                                     colour);
                             }
                         }
@@ -336,22 +340,20 @@ namespace osu.Game.Graphics.UserInterface
                         if (barHeight != 0)
                         {
                             barHeight = Math.Max(barHeight, 1.5f);
+                            Vector2 dy = yAxis * barHeight;
+
                             for (int i = 0; i < lengthsSpan.Length; i++)
                             {
                                 float length = lengthsSpan[i];
                                 if (length == 0) continue;
 
                                 float barWidth = Math.Max(drawSize.X * length, 1.5f);
-                                Vector2 topLeft = new Vector2(0, i * barHeight);
+                                Vector2 tTL = origin + yAxis * (i * barHeight);
+                                Vector2 dx = xAxis * barWidth;
 
                                 renderer.DrawQuad(
                                     texture,
-                                    new Quad(
-                                        Vector2Extensions.Transform(topLeft, matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y), matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y + barHeight), matrix)
-                                    ),
+                                    new Quad(tTL, tTL + dx, tTL + dy, tTL + dx + dy),
                                     colour);
                             }
                         }
@@ -364,22 +366,22 @@ namespace osu.Game.Graphics.UserInterface
                         if (barHeight != 0)
                         {
                             barHeight = Math.Max(barHeight, 1.5f);
+                            Vector2 dy = yAxis * barHeight;
+                            Vector2 rightOrigin = origin + xAxis * drawSize.X;
+
                             for (int i = 0; i < lengthsSpan.Length; i++)
                             {
                                 float length = lengthsSpan[i];
                                 if (length == 0) continue;
 
                                 float barWidth = Math.Max(drawSize.X * length, 1.5f);
-                                Vector2 topLeft = new Vector2(drawSize.X - barWidth, i * barHeight);
+                                Vector2 yVec = yAxis * (i * barHeight);
+                                Vector2 tTR = rightOrigin + yVec;
+                                Vector2 tTL = tTR - xAxis * barWidth;
 
                                 renderer.DrawQuad(
                                     texture,
-                                    new Quad(
-                                        Vector2Extensions.Transform(topLeft, matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y), matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X, topLeft.Y + barHeight), matrix),
-                                        Vector2Extensions.Transform(new Vector2(topLeft.X + barWidth, topLeft.Y + barHeight), matrix)
-                                    ),
+                                    new Quad(tTL, tTR, tTL + dy, tTR + dy),
                                     colour);
                             }
                         }
@@ -443,14 +445,20 @@ namespace osu.Game.Graphics.UserInterface
 
             public void Animate(double animationStartTime, double currentTime)
             {
+                float progress = (float)Interpolation.ValueAt(currentTime, 0.0, 1.0, animationStartTime, animationStartTime + resize_duration, easing);
+                var initSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(initialLengths);
+                var finalSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(finalLengths);
+                var instSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(InstantaneousLengths);
+
                 for (int i = 0; i < Count; i++)
-                    InstantaneousLengths[i] = Interpolation.ValueAt(currentTime, initialLengths[i], finalLengths[i], animationStartTime, animationStartTime + resize_duration, easing);
+                    instSpan[i] = initSpan[i] + (finalSpan[i] - initSpan[i]) * progress;
             }
 
             public void FinishAnimation()
             {
-                for (int i = 0; i < Count; i++)
-                    InstantaneousLengths[i] = finalLengths[i];
+                var finalSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(finalLengths);
+                var instSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(InstantaneousLengths);
+                finalSpan.Slice(0, Count).CopyTo(instSpan);
             }
         }
     }

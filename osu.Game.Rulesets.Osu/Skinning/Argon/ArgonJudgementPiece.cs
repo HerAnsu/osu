@@ -151,17 +151,12 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
                     const float start_position_ratio = 0.3f;
 
                     float direction = RNG.NextSingle(0, 360);
-                    float distance = RNG.NextSingle(travel / 2, travel);
+                    float distance = RNG.NextSingle(travel * 0.5f, travel);
+                    (float sin, float cos) = MathF.SinCos(direction);
+                    Vector2 target = new Vector2(cos * distance, sin * distance);
 
-                    c.MoveTo(new Vector2(
-                        MathF.Cos(direction) * distance * start_position_ratio,
-                        MathF.Sin(direction) * distance * start_position_ratio
-                    ));
-
-                    c.MoveTo(new Vector2(
-                        MathF.Cos(direction) * distance,
-                        MathF.Sin(direction) * distance
-                    ), 600, Easing.OutQuint);
+                    c.MoveTo(target * start_position_ratio);
+                    c.MoveTo(target, 600, Easing.OutQuint);
                 }
 
                 this.FadeOutFromOne(1000, Easing.OutQuint);

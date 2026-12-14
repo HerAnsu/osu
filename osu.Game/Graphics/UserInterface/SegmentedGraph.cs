@@ -147,25 +147,26 @@ namespace osu.Game.Graphics.UserInterface
                 return;
             }
 
+            float invTiersLength = 1f / tiers.Length;
+
             for (int i = 0; i < tiers.Length; i++)
             {
+                float progress = i * invTiersLength;
+
                 for (int tier = 0; tier < tierCount; tier++)
                 {
-                    if (tier < 0)
-                        continue;
-
                     // One tier covers itself and all tiers above it.
                     // By layering multiple transparent boxes, higher tiers will be brighter.
                     // If using opaque colors, higher tiers will be on front, covering lower tiers.
                     if (tiers[i] >= tier)
                     {
                         if (!segments.IsTierStarted(tier))
-                            segments.StartSegment(tier, i * 1f / tiers.Length);
+                            segments.StartSegment(tier, progress);
                     }
                     else
                     {
                         if (segments.IsTierStarted(tier))
-                            segments.EndSegment(tier, i * 1f / tiers.Length);
+                            segments.EndSegment(tier, progress);
                     }
                 }
             }
@@ -259,8 +260,13 @@ namespace osu.Game.Graphics.UserInterface
 
                 var matrix = DrawInfo.Matrix;
                 var baseColour = DrawColourInfo.Colour;
+                bool singleColour = baseColour.HasSingleColour;
 
-                float prevEndX = float.NaN;
+                Vector2 origin = new Vector2(matrix.Row2.X, matrix.Row2.Y);
+                Vector2 xBasis = new Vector2(matrix.Row0.X * drawSize.X, matrix.Row0.Y * drawSize.X);
+                Vector2 yBasis = new Vector2(matrix.Row1.X * drawSize.Y, matrix.Row1.Y * drawSize.Y);
+
+                float prevEnd = float.NaN;
                 Vector2 tPrevTR = Vector2.Zero;
                 Vector2 tPrevBR = Vector2.Zero;
 
@@ -268,42 +274,41 @@ namespace osu.Game.Graphics.UserInterface
                 {
                     ref readonly var segment = ref segmentsSpan[i];
 
-                    float startX = segment.Start * drawSize.X;
-                    float endX = segment.End * drawSize.X;
-
                     Vector2 tTL;
                     Vector2 tBL;
 
-                    if (startX == prevEndX)
+                    if (segment.Start == prevEnd)
                     {
                         tTL = tPrevTR;
                         tBL = tPrevBR;
                     }
                     else
                     {
-                        tTL = Vector2Extensions.Transform(new Vector2(startX, 0), matrix);
-                        tBL = Vector2Extensions.Transform(new Vector2(startX, drawSize.Y), matrix);
+                        tTL = origin + xBasis * segment.Start;
+                        tBL = tTL + yBasis;
                     }
 
-                    Vector2 tTR = Vector2Extensions.Transform(new Vector2(endX, 0), matrix);
-                    Vector2 tBR = Vector2Extensions.Transform(new Vector2(endX, drawSize.Y), matrix);
+                    Vector2 tTR = origin + xBasis * segment.End;
+                    Vector2 tBR = tTR + yBasis;
 
                     tPrevTR = tTR;
                     tPrevBR = tBR;
-                    prevEndX = endX;
+                    prevEnd = segment.End;
 
                     renderer.DrawQuad(
                         texture,
                         new Quad(tTL, tTR, tBL, tBR),
-                        getSegmentColour(in segment, in baseColour));
+                        getSegmentColour(in segment, in baseColour, singleColour));
                 }
 
                 shader.Unbind();
             }
 
-            private ColourInfo getSegmentColour(ref readonly SegmentInfo segment, in ColourInfo baseColour)
+            private ColourInfo getSegmentColour(ref readonly SegmentInfo segment, in ColourInfo baseColour, bool singleColour)
             {
-                var segmentColour = baseColour.Interpolate(new Quad(segment.Start, 0f, segment.End - segment.Start, 1f));
+                var segmentColour = singleColour
+                    ? baseColour
+                    : baseColour.Interpolate(new Quad(segment.Start, 0f, segment.End - segment.Start, 1f));
 
                 var tierColour = (uint)segment.Tier < (uint)tierColours.Count ? tierColours[segment.Tier] : new Colour4(0, 0, 0, 0);
                 segmentColour.ApplyChild(tierColour);

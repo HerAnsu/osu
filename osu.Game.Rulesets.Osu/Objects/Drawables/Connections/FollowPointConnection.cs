@@ -62,46 +62,56 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
 
             Vector2 distanceVector = endPosition - startPosition;
             int distance = (int)distanceVector.Length;
-            float rotation = float.RadiansToDegrees(MathF.Atan2(distanceVector.Y, distanceVector.X));
+            int endDistance = distance - SPACING;
 
             double finalTransformEndTime = startTime;
-            float targetScale = end.Scale;
-            Vector2 initialScale = new Vector2(1.5f * targetScale);
 
-            for (int d = (int)(SPACING * 1.5); d < distance - SPACING; d += SPACING)
+            if ((int)(SPACING * 1.5) < endDistance)
             {
-                float fraction = (float)d / distance;
-                Vector2 pointStartPosition = startPosition + (fraction - 0.1f) * distanceVector;
-                Vector2 pointEndPosition = startPosition + fraction * distanceVector;
+                float rotation = float.RadiansToDegrees(MathF.Atan2(distanceVector.Y, distanceVector.X));
+                float invDistance = 1f / distance;
+                double duration = end.StartTime - startTime;
+                double preempt = PREEMPT * Math.Min(1, start.TimePreempt / OsuHitObject.PREEMPT_MIN);
 
-                GetFadeTimes(start, end, fraction, out double fadeInTime, out double fadeOutTime);
+                float targetScale = end.Scale;
+                Vector2 initialScale = new Vector2(1.5f * targetScale);
 
-                FollowPoint fp;
-
-                AddInternal(fp = Pool.Get());
-
-                fp.ClearTransforms();
-                fp.Position = pointStartPosition;
-                fp.Rotation = rotation;
-                fp.Alpha = 0;
-                fp.Scale = initialScale;
-
-                fp.AnimationStartTime.Value = fadeInTime;
-
-                using (fp.BeginAbsoluteSequence(fadeInTime))
+                for (int d = (int)(SPACING * 1.5); d < endDistance; d += SPACING)
                 {
-                    // stable uses `HitObjectManager.TimeFadeIn` for this
-                    // (https://github.com/peppy/osu-stable-reference/blob/baa8705f782c0de2b10a7387d78014c61c8b17fb/osu!/GameplayElements/HitObjectManager.cs#L1918-L1924),
-                    // which is a constant equal to 400.
-                    // `OsuHitObject.TimeFadeIn` is not used here because `OsuModHidden` changes it.
-                    const float duration = 400;
+                    float fraction = d * invDistance;
+                    Vector2 pointStartPosition = startPosition + (fraction - 0.1f) * distanceVector;
+                    Vector2 pointEndPosition = startPosition + fraction * distanceVector;
 
-                    fp.FadeIn(duration);
-                    fp.ScaleTo(targetScale, duration, Easing.Out);
-                    fp.MoveTo(pointEndPosition, duration, Easing.Out);
-                    fp.Delay(fadeOutTime - fadeInTime).FadeOut(duration).Expire();
+                    double fadeOutTime = startTime + fraction * duration;
+                    double fadeInTime = fadeOutTime - preempt;
 
-                    finalTransformEndTime = fp.LifetimeEnd;
+                    FollowPoint fp;
+
+                    AddInternal(fp = Pool.Get());
+
+                    fp.ClearTransforms();
+                    fp.Position = pointStartPosition;
+                    fp.Rotation = rotation;
+                    fp.Alpha = 0;
+                    fp.Scale = initialScale;
+
+                    fp.AnimationStartTime.Value = fadeInTime;
+
+                    using (fp.BeginAbsoluteSequence(fadeInTime))
+                    {
+                        // stable uses `HitObjectManager.TimeFadeIn` for this
+                        // (https://github.com/peppy/osu-stable-reference/blob/baa8705f782c0de2b10a7387d78014c61c8b17fb/osu!/GameplayElements/HitObjectManager.cs#L1918-L1924),
+                        // which is a constant equal to 400.
+                        // `OsuHitObject.TimeFadeIn` is not used here because `OsuModHidden` changes it.
+                        const float fade_duration = 400;
+
+                        fp.FadeIn(fade_duration);
+                        fp.ScaleTo(targetScale, fade_duration, Easing.Out);
+                        fp.MoveTo(pointEndPosition, fade_duration, Easing.Out);
+                        fp.Delay(fadeOutTime - fadeInTime).FadeOut(fade_duration).Expire();
+
+                        finalTransformEndTime = fp.LifetimeEnd;
+                    }
                 }
             }
 
