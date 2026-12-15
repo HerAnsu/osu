@@ -38,6 +38,8 @@ namespace osu.Game.Rulesets.Osu.Skinning.Default
             pathVersion = drawableSlider.PathVersion.GetBoundCopy();
             pathVersion.BindValueChanged(_ => Scheduler.AddOnce(Refresh));
 
+            BorderColour = GetBorderColour(skin);
+
             AccentColourBindable = drawableObject.AccentColour.GetBoundCopy();
             AccentColourBindable.BindValueChanged(accent => AccentColour = GetBodyAccentColour(skin, accent.NewValue), true);
 
@@ -45,8 +47,6 @@ namespace osu.Game.Rulesets.Osu.Skinning.Default
             config?.BindWith(OsuRulesetSetting.SnakingOutSliders, configSnakingOut);
 
             SnakingOut.BindTo(configSnakingOut);
-
-            BorderColour = GetBorderColour(skin);
         }
 
         protected virtual Color4 GetBorderColour(ISkinSource skin) => Color4.White;

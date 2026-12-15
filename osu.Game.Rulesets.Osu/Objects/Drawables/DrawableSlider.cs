@@ -17,6 +17,7 @@ using osu.Game.Graphics.Containers;
 using osu.Game.Rulesets.Judgements;
 using osu.Game.Rulesets.Objects;
 using osu.Game.Rulesets.Objects.Drawables;
+using osu.Game.Rulesets.Objects.Types;
 using osu.Game.Rulesets.Osu.Judgements;
 using osu.Game.Rulesets.Osu.Skinning.Default;
 using osu.Game.Rulesets.Scoring;
@@ -87,6 +88,9 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         private Vector2 cachedRepeatStartPos;
         private Vector2 cachedRepeatEndPos;
         private bool anyRepeatRotating = true;
+        private double cachedCurveProgress = double.NaN;
+        private int cachedCurvePathVersion = int.MinValue;
+        private Vector2 cachedCurvePosition;
 
         public DrawableSlider()
             : this(null)
@@ -166,6 +170,8 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             lastRepeatSnakedStart = double.NaN;
             lastRepeatSnakedEnd = double.NaN;
             anyRepeatRotating = true;
+            cachedCurveProgress = double.NaN;
+            cachedCurvePathVersion = int.MinValue;
 
             // Ensure that the version will change after the upcoming BindTo().
             pathVersion.Value = int.MaxValue;
@@ -272,6 +278,17 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         }
 
         public readonly Bindable<bool> Tracking = new Bindable<bool>();
+
+        internal Vector2 GetCurvePositionAt(double progress)
+        {
+            int currentVersion = pathVersion.Value;
+            if (progress == cachedCurveProgress && currentVersion == cachedCurvePathVersion)
+                return cachedCurvePosition;
+
+            cachedCurveProgress = progress;
+            cachedCurvePathVersion = currentVersion;
+            return cachedCurvePosition = HitObject.CurvePositionAt(progress);
+        }
 
         protected override void Update()
         {
@@ -473,11 +490,11 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             UpdateState(ArmedState.Idle);
             HeadCircle.SuppressHitAnimations();
 
-            foreach (var repeat in repeatContainer)
-                repeat.SuppressHitAnimations();
+            for (int i = 0; i < repeatContainer.Count; i++)
+                repeatContainer[i].SuppressHitAnimations();
 
-            foreach (var tick in tickContainer)
-                tick.SuppressHitAnimations();
+            for (int i = 0; i < tickContainer.Count; i++)
+                tickContainer[i].SuppressHitAnimations();
 
             TailCircle.SuppressHitAnimations();
 
@@ -500,11 +517,11 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             UpdateState(ArmedState.Hit, force: true);
             HeadCircle.RestoreHitAnimations();
 
-            foreach (var repeat in repeatContainer)
-                repeat.RestoreHitAnimations();
+            for (int i = 0; i < repeatContainer.Count; i++)
+                repeatContainer[i].RestoreHitAnimations();
 
-            foreach (var tick in tickContainer)
-                tick.RestoreHitAnimations();
+            for (int i = 0; i < tickContainer.Count; i++)
+                tickContainer[i].RestoreHitAnimations();
 
             TailCircle.RestoreHitAnimations();
         }

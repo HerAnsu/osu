@@ -17,12 +17,8 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
 
         protected override float BasePathRadius => path_radius;
 
-        protected override void LoadComplete()
+        public ArgonSliderBody()
         {
-            base.LoadComplete();
-
-            AccentColourBindable.BindValueChanged(accent => BorderColour = accent.NewValue, true);
-
             // This border size thing is kind of weird, hey.
             const float intended_thickness = ArgonMainCirclePiece.GRADIENT_THICKNESS / path_radius;
 
@@ -33,6 +29,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
 
         protected override Color4 GetBodyAccentColour(ISkinSource skin, Color4 hitObjectAccentColour)
         {
+            BorderColour = hitObjectAccentColour;
             return base.GetBodyAccentColour(skin, hitObjectAccentColour).Opacity(BodyAlpha);
         }
 

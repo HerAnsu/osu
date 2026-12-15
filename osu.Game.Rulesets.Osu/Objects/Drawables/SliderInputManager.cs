@@ -2,9 +2,7 @@
 // See the LICENCE file in the repository root for full licence text.
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics;
 using osu.Framework.Input;
@@ -45,9 +43,10 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         private double? timeToAcceptAnyKeyAfter;
 
         /// <summary>
-        /// The actions that were pressed in the previous frame.
+        /// Whether the left/right gameplay actions were pressed in the previous frame.
         /// </summary>
-        private readonly List<OsuAction> lastPressedActions = new List<OsuAction>();
+        private bool lastLeftPressed;
+        private bool lastRightPressed;
 
         private Vector2? screenSpaceMousePosition;
         private readonly DrawableSlider slider;
@@ -208,7 +207,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             float radius = getFollowRadius(expanded);
 
             double followProgress = Math.Clamp((Time.Current - slider.HitObject.StartTime) / slider.HitObject.Duration, 0, 1);
-            Vector2 followCirclePosition = slider.HitObject.CurvePositionAt(followProgress);
+            Vector2 followCirclePosition = slider.GetCurvePositionAt(followProgress);
             Vector2 mousePositionInSlider = slider.ToLocalSpace(pos) - slider.OriginPosition;
 
             return (mousePositionInSlider - followCirclePosition).LengthSquared <= radius * radius;
@@ -261,26 +260,34 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             // if the head circle was hit with a specific key, tracking should only occur while that key is pressed.
             if (headCircleHitAction != null && timeToAcceptAnyKeyAfter == null)
             {
-                var otherKey = headCircleHitAction == OsuAction.RightButton ? OsuAction.LeftButton : OsuAction.RightButton;
+                bool otherKeyPressed = headCircleHitAction == OsuAction.RightButton ? lastLeftPressed : lastRightPressed;
 
                 // we can start accepting any key once all other keys have been released in the previous frame.
-                if (!lastPressedActions.Contains(otherKey))
+                if (!otherKeyPressed)
                     timeToAcceptAnyKeyAfter = Time.Current;
             }
 
             if (slider.OsuActionInputManager == null)
                 return;
 
-            lastPressedActions.Clear();
+            bool leftPressed = false;
+            bool rightPressed = false;
             bool validTrackingAction = false;
+            bool restrictToInitialKey = headCircleHitAction.HasValue && (!timeToAcceptAnyKeyAfter.HasValue || Time.Current <= timeToAcceptAnyKeyAfter.Value);
 
             foreach (OsuAction action in slider.OsuActionInputManager.PressedActions)
             {
-                if (isValidTrackingAction(action))
-                    validTrackingAction = true;
+                if (action == OsuAction.LeftButton)
+                    leftPressed = true;
+                else if (action == OsuAction.RightButton)
+                    rightPressed = true;
 
-                lastPressedActions.Add(action);
+                if (restrictToInitialKey ? action == headCircleHitAction : (action == OsuAction.LeftButton || action == OsuAction.RightButton))
+                    validTrackingAction = true;
             }
+
+            lastLeftPressed = leftPressed;
+            lastRightPressed = rightPressed;
 
             Tracking =
                 // valid action
@@ -297,25 +304,12 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         private OsuAction? getInitialHitAction() => slider.HeadCircle?.HitAction;
 
-        /// <summary>
-        /// Check whether a given user input is a valid tracking action.
-        /// </summary>
-        private bool isValidTrackingAction(OsuAction action)
-        {
-            OsuAction? hitAction = getInitialHitAction();
-
-            // if the head circle was hit, we may not yet be allowed to accept any key, so we must use the initial hit action.
-            if (hitAction.HasValue && (!timeToAcceptAnyKeyAfter.HasValue || Time.Current <= timeToAcceptAnyKeyAfter.Value))
-                return action == hitAction;
-
-            return action == OsuAction.LeftButton || action == OsuAction.RightButton;
-        }
-
         private void resetState(DrawableHitObject obj)
         {
             Tracking = false;
             timeToAcceptAnyKeyAfter = null;
-            lastPressedActions.Clear();
+            lastLeftPressed = false;
+            lastRightPressed = false;
             screenSpaceMousePosition = null;
         }
 

@@ -37,7 +37,8 @@ namespace osu.Game.Rulesets.Osu.Skinning
 
                 base.PathRadius = value;
 
-                Refresh();
+                if (drawableSlider != null)
+                    Refresh();
             }
         }
 
@@ -61,13 +62,20 @@ namespace osu.Game.Rulesets.Osu.Skinning
         private Vector2 snakedPathEndOffset;
 
         private DrawableSlider drawableSlider = null!;
+        private bool hasRefreshed;
 
         [BackgroundDependencyLoader]
         private void load(DrawableHitObject drawableObject)
         {
             drawableSlider = (DrawableSlider)drawableObject;
+        }
 
-            Refresh();
+        protected override void LoadComplete()
+        {
+            base.LoadComplete();
+
+            if (!hasRefreshed)
+                Refresh();
         }
 
         public void UpdateProgress(double completionProgress)
@@ -110,6 +118,8 @@ namespace osu.Game.Rulesets.Osu.Skinning
         {
             if (drawableSlider.HitObject == null)
                 return;
+
+            hasRefreshed = true;
 
             var calculatedPath = drawableSlider.HitObject.Path.CalculatedPath;
             int count = calculatedPath.Count;

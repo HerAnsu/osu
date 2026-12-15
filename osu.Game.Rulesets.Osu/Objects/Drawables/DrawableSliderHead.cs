@@ -3,8 +3,9 @@
 
 #nullable disable
 
+using System;
 using System.Diagnostics;
-using osu.Framework.Bindables;
+using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Osu.UI;
 using osu.Game.Rulesets.Scoring;
 
@@ -16,24 +17,19 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         public DrawableSlider DrawableSlider => (DrawableSlider)ParentHitObject;
 
-        private readonly IBindable<int> pathVersion = new Bindable<int>();
+        private readonly Func<DrawableHitObject, double, HitResult, ClickAction> checkHittableDelegate;
 
         protected override OsuSkinComponents CirclePieceComponent => OsuSkinComponents.SliderHeadHitCircle;
 
         public DrawableSliderHead()
         {
+            checkHittableDelegate = checkHittable;
         }
 
         public DrawableSliderHead(SliderHeadCircle h)
             : base(h)
         {
-        }
-
-        protected override void OnFree()
-        {
-            base.OnFree();
-
-            pathVersion.UnbindFrom(DrawableSlider.PathVersion);
+            checkHittableDelegate = checkHittable;
         }
 
         protected override void UpdatePosition()
@@ -45,10 +41,10 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         {
             base.OnApply();
 
-            pathVersion.BindTo(DrawableSlider.PathVersion);
-
-            CheckHittable = (d, t, r) => DrawableSlider.CheckHittable?.Invoke(d, t, r) ?? ClickAction.Hit;
+            CheckHittable = checkHittableDelegate;
         }
+
+        private ClickAction checkHittable(DrawableHitObject d, double t, HitResult r) => DrawableSlider.CheckHittable?.Invoke(d, t, r) ?? ClickAction.Hit;
 
         protected override void CheckForResult(bool userTriggered, double timeOffset)
         {

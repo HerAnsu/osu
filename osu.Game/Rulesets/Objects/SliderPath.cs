@@ -558,6 +558,17 @@ namespace osu.Game.Rulesets.Objects
             if (progress >= 1)
                 return calculatedPath[^1];
 
+            if (calculatedPath.Length == 2)
+            {
+                if (Precision.AlmostEquals(0, data.PathDistance))
+                    return calculatedPath[0];
+
+                float wf = (float)progress;
+                Vector2 p0 = calculatedPath[0];
+                Vector2 p1 = calculatedPath[1];
+                return new Vector2(p0.X + (p1.X - p0.X) * wf, p0.Y + (p1.Y - p0.Y) * wf);
+            }
+
             double d = progress * data.PathDistance;
             return interpolateVertices(calculatedPath, data.CumulativeLength, indexOfDistance(data.CumulativeLength, d), d);
         }

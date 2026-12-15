@@ -64,8 +64,9 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         public void UpdateProgress(double completionProgress)
         {
             Slider slider = drawableSlider.HitObject;
-            var currentPos = slider.CurvePositionAt(completionProgress);
-            Position = currentPos;
+            var currentPos = drawableSlider.GetCurvePositionAt(completionProgress);
+            if (Position != currentPos)
+                Position = currentPos;
 
             // 0.1 / slider.Path.Distance is the additional progress needed to ensure the diff length is 0.1
             double checkDistance = 0.1 / slider.Path.Distance;
