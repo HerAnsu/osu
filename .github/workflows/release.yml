@@ -1,0 +1,131 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v2026.1215.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  FRAMEWORK_REPO: HerAnsu/osu-framework
+  FRAMEWORK_REF: master
+
+jobs:
+  build:
+    name: Build (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            archive_ext: zip
+          - os: ubuntu-latest
+            rid: linux-x64
+            archive_ext: tar.gz
+
+    steps:
+      - name: Checkout osu
+        uses: actions/checkout@v4
+        with:
+          path: osu
+
+      - name: Checkout custom osu-framework
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.FRAMEWORK_REPO }}
+          ref: ${{ env.FRAMEWORK_REF }}
+          path: osu-framework
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Link custom osu-framework
+        working-directory: osu
+        shell: bash
+        run: |
+          dotnet remove osu.Game/osu.Game.csproj package ppy.osu.Framework
+          dotnet add osu.Game/osu.Game.csproj reference ../osu-framework/osu.Framework/osu.Framework.csproj
+
+      - name: Publish osu.Desktop (${{ matrix.rid }})
+        working-directory: osu
+        shell: bash
+        run: |
+          dotnet publish osu.Desktop/osu.Desktop.csproj \
+            -c Release \
+            -r ${{ matrix.rid }} \
+            --self-contained true \
+            -p:DebugType=none \
+            -p:DebugSymbols=false \
+            -o ../dist/${{ matrix.rid }}
+
+      - name: Package Windows archive
+        if: matrix.archive_ext == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Compress-Archive -Path dist/${{ matrix.rid }}/* -DestinationPath artifacts/osu-lazer-${{ matrix.rid }}.zip -CompressionLevel Optimal
+
+      - name: Package Linux archive
+        if: matrix.archive_ext == 'tar.gz'
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          tar -czf artifacts/osu-lazer-${{ matrix.rid }}.tar.gz -C dist/${{ matrix.rid }} .
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: osu-lazer-${{ matrix.rid }}
+          path: artifacts/osu-lazer-${{ matrix.rid }}.${{ matrix.archive_ext }}
+          retention-days: 7
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Resolve tag name
+        id: tag
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "name=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: ${{ steps.tag.outputs.name }}
+          generate_release_notes: true
+          body: |
+            Built with custom [`HerAnsu/osu-framework`](https://github.com/HerAnsu/osu-framework) (`master`).
+
+            ### Downloads
+            - **Windows (x64)**: `osu-lazer-win-x64.zip` — extract and run `osu!.exe`
+            - **Linux (x64)**: `osu-lazer-linux-x64.tar.gz` — extract and run `./osu!`
+          files: |
+            release-files/osu-lazer-win-x64.zip
+            release-files/osu-lazer-linux-x64.tar.gz
