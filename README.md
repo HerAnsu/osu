@@ -10,18 +10,13 @@ The main goal here is cutting down performance bottlenecks in rendering and beat
 
 ## What's different from upstream
 
-- **Lower input & audio latency** (via [HerAnsu/osu-framework](https://github.com/HerAnsu/osu-framework)): tighter input polling/dispatch and lower audio buffer overhead.
-- **Renderer & shaders**: faster hot-path math in draw nodes and paths, less overhead in Veldrid batching/FBOs, and lighter fragment/vertex shaders (fewer `exp`, `pow`, and `length` calls).
-- **Beatmap loading, diffcalc & gameplay**: faster `.osu` decoding (exact IEEE-754 decimal parsing and lazy `SliderPath` evaluation), deduplicated `Aim`/`AimWithoutSliders` work, and lower GC pressure in `ScoreProcessor`, `DrainingHealthProcessor`, and skin sample lookups.
-- **Added features**: live difficulty strain waveform on the editor summary timeline, plus quality-of-life tweaks in the editor and mapping tools.
-- **Upstream bug fixes**:
-  - Track disposal / missing audio crashes when opening or resuming maps ([#29299](https://github.com/ppy/osu/issues/29299)).
-  - Editor popover transforms sticking to old selections ([#36069](https://github.com/ppy/osu/issues/36069)) and crashes when scaling selections off-screen or along playfield edges ([#39051](https://github.com/ppy/osu/issues/39051), [#38061](https://github.com/ppy/osu/issues/38061)).
-  - Sample banks getting corrupted to `(multiple)` when editing additions ([#38145](https://github.com/ppy/osu/issues/38145)).
-  - Deafening slider tick/repeat sample barrage when scrubbing backwards ([#38852](https://github.com/ppy/osu/issues/38852)), lingering slider ticks ([#38467](https://github.com/ppy/osu/issues/38467)), and false unsnap warnings on repeat sliders ([#36165](https://github.com/ppy/osu/issues/36165)).
-  - Timeline freezes and duplicate visual points on maps with dense timing sections ([#38903](https://github.com/ppy/osu/issues/38903)).
+- **Lower latency**: reduced input and audio latency through [HerAnsu/osu-framework](https://github.com/HerAnsu/osu-framework).
+- **Renderer & shaders**: lighter rendering pipeline and simplified shaders for better frame pacing.
+- **Faster loading & gameplay**: quicker beatmap loading, difficulty calculation, and skin/audio lookups with less memory overhead.
+- **Editor improvements**: added a live strain graph on the timeline and various quality-of-life tweaks.
+- **Bug fixes**: patched a bunch of upstream crashes and editor/gameplay bugs (audio track crashes, broken slider scaling, hitsound glitches, timeline freezes, etc.).
 
-Full commit-by-commit notes are in [CHANGELOG.md](CHANGELOG.md).
+Full details are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Downloads
 
