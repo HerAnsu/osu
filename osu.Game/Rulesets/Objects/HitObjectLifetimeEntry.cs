@@ -20,10 +20,18 @@ namespace osu.Game.Rulesets.Objects
         /// </summary>
         public readonly HitObject HitObject;
 
+        private List<HitObjectLifetimeEntry>? nestedEntries;
+
         /// <summary>
         /// The list of <see cref="HitObjectLifetimeEntry"/> for the <see cref="HitObject"/>'s nested objects (if any).
         /// </summary>
-        public List<HitObjectLifetimeEntry> NestedEntries { get; internal set; } = new List<HitObjectLifetimeEntry>();
+        public List<HitObjectLifetimeEntry> NestedEntries
+        {
+            get => nestedEntries ??= new List<HitObjectLifetimeEntry>();
+            internal set => nestedEntries = value;
+        }
+
+        internal bool HasNestedEntries => nestedEntries != null && nestedEntries.Count > 0;
 
         /// <summary>
         /// The result that <see cref="HitObject"/> was judged with.
@@ -47,10 +55,13 @@ namespace osu.Game.Rulesets.Objects
                 if (!Judged)
                     return false;
 
-                foreach (var entry in NestedEntries)
+                if (nestedEntries != null)
                 {
-                    if (!entry.AllJudged)
-                        return false;
+                    for (int i = 0; i < nestedEntries.Count; i++)
+                    {
+                        if (!nestedEntries[i].AllJudged)
+                            return false;
+                    }
                 }
 
                 return true;

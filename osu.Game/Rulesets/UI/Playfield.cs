@@ -350,6 +350,18 @@ namespace osu.Game.Rulesets.UI
         private readonly Dictionary<Type, IDrawablePool> pools = new Dictionary<Type, IDrawablePool>();
 
         /// <summary>
+        /// Pre-sizes internal entry collections for an expected number of hit objects to avoid repeated resizing during beatmap load.
+        /// </summary>
+        protected internal virtual void EnsureCapacity(int capacity)
+        {
+            if (capacity <= 0)
+                return;
+
+            entryManager.EnsureCapacity(capacity);
+            HitObjectContainer.EnsureCapacity(capacity);
+        }
+
+        /// <summary>
         /// Adds a <see cref="HitObjectLifetimeEntry"/> for a pooled <see cref="HitObject"/> to this <see cref="Playfield"/>.
         /// </summary>
         /// <param name="hitObject"></param>

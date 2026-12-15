@@ -81,6 +81,11 @@ namespace osu.Game.Rulesets.Objects.Pooling
             lifetimeManager.AddEntry(entry);
         }
 
+        protected internal void EnsureCapacity(int capacity)
+        {
+            allEntries.EnsureCapacity(capacity);
+        }
+
         /// <summary>
         /// Remove a <typeparamref name="TEntry"/> from this container.
         /// </summary>

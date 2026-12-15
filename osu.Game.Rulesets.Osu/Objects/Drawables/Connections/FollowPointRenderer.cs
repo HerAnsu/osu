@@ -37,6 +37,16 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
             };
         }
 
+        public new void EnsureCapacity(int capacity)
+        {
+            if (capacity <= 0)
+                return;
+
+            base.EnsureCapacity(capacity);
+            lifetimeEntries.EnsureCapacity(capacity);
+            startTimeMap.EnsureCapacity(capacity);
+        }
+
         public void AddFollowPoints(OsuHitObject hitObject)
         {
             addEntry(hitObject);

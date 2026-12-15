@@ -191,6 +191,12 @@ namespace osu.Game.Rulesets.Osu.UI
             borderContainer.Padding = new MarginPadding(OsuHitObject.OBJECT_RADIUS * -LegacyRulesetExtensions.CalculateScaleFromCircleSize(beatmap.Difficulty.CircleSize, true));
         }
 
+        protected override void EnsureCapacity(int capacity)
+        {
+            base.EnsureCapacity(capacity);
+            FollowPoints.EnsureCapacity(capacity);
+        }
+
         protected override HitObjectLifetimeEntry CreateLifetimeEntry(HitObject hitObject) => new OsuHitObjectLifetimeEntry(hitObject);
 
         protected override void OnHitObjectAdded(HitObject hitObject)

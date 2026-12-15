@@ -42,6 +42,17 @@ namespace osu.Game.Rulesets.Objects.Pooling
         /// In that case, no corresponding <see cref="HitObjectLifetimeEntry"/> is stored in this <see cref="HitObjectEntryManager"/>.
         /// </remarks>
         private readonly Dictionary<HitObjectLifetimeEntry, HitObject> parentMap = new Dictionary<HitObjectLifetimeEntry, HitObject>();
+        private readonly Action<HitObject> onDefaultsAppliedDelegate;
+
+        public HitObjectEntryManager()
+        {
+            onDefaultsAppliedDelegate = onDefaultsApplied;
+        }
+
+        public void EnsureCapacity(int capacity)
+        {
+            entryMap.EnsureCapacity(capacity);
+        }
 
         public void Add(HitObjectLifetimeEntry entry, HitObject? parent)
         {
@@ -58,7 +69,7 @@ namespace osu.Game.Rulesets.Objects.Pooling
                     parentEntry.NestedEntries.Add(entry);
             }
 
-            hitObject.DefaultsApplied += onDefaultsApplied;
+            hitObject.DefaultsApplied += onDefaultsAppliedDelegate;
             OnEntryAdded?.Invoke(entry, parent);
         }
 
@@ -77,10 +88,14 @@ namespace osu.Game.Rulesets.Objects.Pooling
                 parentEntry.NestedEntries.Remove(entry);
 
             // Remove all the entries' children.
-            foreach (var childEntry in entry.NestedEntries)
-                Remove(childEntry);
+            if (entry.HasNestedEntries)
+            {
+                var nestedEntries = entry.NestedEntries;
+                for (int i = 0; i < nestedEntries.Count; i++)
+                    Remove(nestedEntries[i]);
+            }
 
-            hitObject.DefaultsApplied -= onDefaultsApplied;
+            hitObject.DefaultsApplied -= onDefaultsAppliedDelegate;
             OnEntryRemoved?.Invoke(entry, parent);
             return true;
         }
@@ -98,13 +113,16 @@ namespace osu.Game.Rulesets.Objects.Pooling
             if (!entryMap.TryGetValue(hitObject, out var entry))
                 return;
 
+            if (!entry.HasNestedEntries)
+                return;
+
             // Replace the entire list rather than clearing to prevent circular traversal later.
             var previousEntries = entry.NestedEntries;
             entry.NestedEntries = new List<HitObjectLifetimeEntry>();
 
             // Remove all the entries' children. At this point the parents' (this entries') children list has been reconstructed, so this does not cause upwards traversal.
-            foreach (var nested in previousEntries)
-                Remove(nested);
+            for (int i = 0; i < previousEntries.Count; i++)
+                Remove(previousEntries[i]);
         }
     }
 }

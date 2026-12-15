@@ -39,6 +39,8 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
         }
 
         private bool wasBound;
+        private Action<HitObject>? onDefaultsAppliedDelegate;
+        private Action<ValueChangedEvent<Vector2>>? onPositionChangedDelegate;
 
         private void bindEvents()
         {
@@ -47,12 +49,15 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
             if (End == null)
                 return;
 
-            // Note: Positions are bound for instantaneous feedback from positional changes from the editor, before ApplyDefaults() is called on hitobjects.
-            Start.DefaultsApplied += onDefaultsApplied;
-            Start.PositionBindable.ValueChanged += onPositionChanged;
+            onDefaultsAppliedDelegate ??= onDefaultsApplied;
+            onPositionChangedDelegate ??= onPositionChanged;
 
-            End.DefaultsApplied += onDefaultsApplied;
-            End.PositionBindable.ValueChanged += onPositionChanged;
+            // Note: Positions are bound for instantaneous feedback from positional changes from the editor, before ApplyDefaults() is called on hitobjects.
+            Start.DefaultsApplied += onDefaultsAppliedDelegate;
+            Start.PositionBindable.ValueChanged += onPositionChangedDelegate;
+
+            End.DefaultsApplied += onDefaultsAppliedDelegate;
+            End.PositionBindable.ValueChanged += onPositionChangedDelegate;
 
             wasBound = true;
         }
@@ -64,11 +69,11 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
 
             Debug.Assert(End != null);
 
-            Start.DefaultsApplied -= onDefaultsApplied;
-            Start.PositionBindable.ValueChanged -= onPositionChanged;
+            Start.DefaultsApplied -= onDefaultsAppliedDelegate;
+            Start.PositionBindable.ValueChanged -= onPositionChangedDelegate;
 
-            End.DefaultsApplied -= onDefaultsApplied;
-            End.PositionBindable.ValueChanged -= onPositionChanged;
+            End.DefaultsApplied -= onDefaultsAppliedDelegate;
+            End.PositionBindable.ValueChanged -= onPositionChangedDelegate;
 
             wasBound = false;
         }

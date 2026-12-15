@@ -376,11 +376,14 @@ namespace osu.Game.Rulesets.Objects.Drawables
 
             nestedHitObjects.Clear();
             // clean up synthetic entries manually added in `Apply()`.
-            var nestedEntries = Entry.NestedEntries;
-            for (int i = nestedEntries.Count - 1; i >= 0; i--)
+            if (Entry.HasNestedEntries)
             {
-                if (nestedEntries[i] is SyntheticHitObjectEntry)
-                    nestedEntries.RemoveAt(i);
+                var nestedEntries = Entry.NestedEntries;
+                for (int i = nestedEntries.Count - 1; i >= 0; i--)
+                {
+                    if (nestedEntries[i] is SyntheticHitObjectEntry)
+                        nestedEntries.RemoveAt(i);
+                }
             }
             ClearNestedHitObjects();
 

@@ -17,6 +17,7 @@ namespace osu.Game.Skinning
     {
         private ScheduledDelegate? pendingSkinChange;
         private bool pendingInitialSkinNotification;
+        private Action? onChangeDelegate;
 
         /// <summary>
         /// Whether initial skin resolution should happen during <see cref="BackgroundDependencyLoaderAttribute"/> loading
@@ -38,7 +39,7 @@ namespace osu.Game.Skinning
         private void load(ISkinSource source)
         {
             CurrentSkin = source;
-            CurrentSkin.SourceChanged += onChange;
+            CurrentSkin.SourceChanged += onChangeDelegate ??= onChange;
 
             if (ApplySkinOnLoad)
             {
@@ -110,8 +111,8 @@ namespace osu.Game.Skinning
         {
             base.Dispose(isDisposing);
 
-            if (CurrentSkin.IsNotNull())
-                CurrentSkin.SourceChanged -= onChange;
+            if (CurrentSkin.IsNotNull() && onChangeDelegate != null)
+                CurrentSkin.SourceChanged -= onChangeDelegate;
 
             OnSkinChanged = null;
         }

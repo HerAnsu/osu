@@ -212,6 +212,8 @@ namespace osu.Game.Rulesets.UI
         private void loadObjects(CancellationToken cancellationToken)
         {
             var hitObjects = Beatmap.HitObjects;
+            Playfield.EnsureCapacity(hitObjects.Count);
+
             for (int i = 0; i < hitObjects.Count; i++)
             {
                 if (cancellationToken.CanBeCanceled)
