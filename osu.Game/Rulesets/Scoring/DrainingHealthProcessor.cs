@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using osu.Game.Beatmaps;
 using osu.Game.Rulesets.Judgements;
 using osu.Game.Rulesets.Objects;
@@ -105,7 +106,10 @@ namespace osu.Game.Rulesets.Scoring
             Beatmap = beatmap;
 
             if (beatmap.HitObjects.Count > 0)
+            {
                 gameplayEndTime = beatmap.HitObjects[^1].GetEndTime();
+                healthIncreases.EnsureCapacity(beatmap.HitObjects.Count * 2);
+            }
 
             noDrainPeriodTracker = createNoDrainPeriodTracker(beatmap);
 
@@ -131,20 +135,30 @@ namespace osu.Game.Rulesets.Scoring
                 return new PeriodTracker(Array.Empty<Period>());
 
             var periods = new List<Period>(breakCount);
+            int scanStart = 0;
+            double carryLastEndTime = double.MinValue;
 
             for (int b = 0; b < breakCount; b++)
             {
                 var breakPeriod = breaks[b];
-                double lastEndTime = double.MinValue;
+                double lastEndTime = carryLastEndTime;
                 double firstStartTime = double.MaxValue;
 
-                for (int i = 0; i < hitObjectCount; i++)
+                for (int i = scanStart; i < hitObjectCount; i++)
                 {
                     var hitObject = hitObjects[i];
                     double endTime = hitObject.GetEndTime();
 
                     if (endTime <= breakPeriod.StartTime)
+                    {
                         lastEndTime = endTime;
+
+                        if (i == scanStart)
+                        {
+                            carryLastEndTime = endTime;
+                            scanStart++;
+                        }
+                    }
 
                     if (hitObject.StartTime >= breakPeriod.EndTime)
                     {
@@ -191,14 +205,39 @@ namespace osu.Game.Rulesets.Scoring
 
         protected virtual double ComputeDrainRate()
         {
-            if (healthIncreases.Count <= 1)
+            int increaseCount = healthIncreases.Count;
+            if (increaseCount <= 1)
                 return 0;
+
+            var breaks = Beatmap.Breaks;
+            int breakCount = breaks.Count;
+            Span<HealthIncrease> span = CollectionsMarshal.AsSpan(healthIncreases);
+
+            // Precompute per-judgement drain deltaTime once (invariant across all binary-search iterations).
+            // Storing deltaTime in-place is safe because Reset() clears healthIncreases immediately after ComputeDrainRate().
+            int currentBreak = 0;
+            double prevTime = DrainStartTime;
+
+            for (int i = 0; i < increaseCount; i++)
+            {
+                double currentTime = span[i].Time;
+                double lastTime = prevTime;
+                prevTime = currentTime;
+
+                while (currentBreak < breakCount && breaks[currentBreak].EndTime <= currentTime)
+                {
+                    // If two hitobjects are separated by a break period, there is no drain for the full duration between the hitobjects.
+                    // This differs from legacy (version < 8) beatmaps which continue draining until the break section is entered,
+                    // but this shouldn't have a noticeable impact in practice.
+                    lastTime = currentTime;
+                    currentBreak++;
+                }
+
+                span[i].Time = currentTime - lastTime;
+            }
 
             int adjustment = 1;
             double result = 1;
-            var breaks = Beatmap.Breaks;
-            int breakCount = breaks.Count;
-            int increaseCount = healthIncreases.Count;
 
             // Although we expect the following loop to converge within 30 iterations (health within 1/2^31 accuracy of the target),
             // we'll still keep a safety measure to avoid infinite loops by detecting overflows.
@@ -206,26 +245,19 @@ namespace osu.Game.Rulesets.Scoring
             {
                 double currentHealth = 1;
                 double lowestHealth = 1;
-                int currentBreak = 0;
 
                 for (int i = 0; i < increaseCount; i++)
                 {
-                    double currentTime = healthIncreases[i].Time;
-                    double lastTime = i > 0 ? healthIncreases[i - 1].Time : DrainStartTime;
-
-                    while (currentBreak < breakCount && breaks[currentBreak].EndTime <= currentTime)
-                    {
-                        // If two hitobjects are separated by a break period, there is no drain for the full duration between the hitobjects.
-                        // This differs from legacy (version < 8) beatmaps which continue draining until the break section is entered,
-                        // but this shouldn't have a noticeable impact in practice.
-                        lastTime = currentTime;
-                        currentBreak++;
-                    }
+                    ref readonly var increase = ref span[i];
 
                     // Apply health adjustments
-                    currentHealth -= (currentTime - lastTime) * result;
-                    lowestHealth = Math.Min(lowestHealth, currentHealth);
-                    currentHealth = Math.Min(1, currentHealth + healthIncreases[i].Amount);
+                    currentHealth -= increase.Time * result;
+                    if (currentHealth < lowestHealth)
+                        lowestHealth = currentHealth;
+
+                    currentHealth += increase.Amount;
+                    if (currentHealth > 1)
+                        currentHealth = 1;
 
                     // Common scenario for when the drain rate is definitely too harsh
                     if (lowestHealth < 0)

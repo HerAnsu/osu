@@ -2007,3 +2007,14 @@ ulesetInfo.CreateIcon(), leveraging cached ruleset instances on recycled standal
     * Removed duplicate capacity/tick precomputation in `SliderEventGenerator.Generate()` and reused already-computed `maxD`, `spanStartTime`, and `finalSpanStartTime`.
     * Deferred `resolveTickSample()` (`HitSampleInfo.WithSliderTick()`) in `Slider.CreateNestedHitObjects()` and `Slider.UpdateNestedSamples()` until a `SliderTick` is actually generated, avoiding wasted sample scans/allocations on tickless sliders.
   * **Verification**: Filtered `osu.Game.Tests` (`LegacySkin|SkinProviding|SliderEvent|HitSample`): **69/69 passed**; filtered `osu.Game.Rulesets.Osu.Tests` (`Slider|Conversion|LegacySkin`): **355/355 passed** (30 pre-existing skipped), 0 failed; `osu.Game` & `osu.Game.Rulesets.Osu` `Release` builds: **0 errors, 0 warnings**.
+
+
+
+* **[`DrainingHealthProcessor.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Rulesets/Scoring/DrainingHealthProcessor.cs)**, **[`ScoreProcessor.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Rulesets/Scoring/ScoreProcessor.cs)** & **[`JudgementProcessor.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Rulesets/Scoring/JudgementProcessor.cs)**: Gameplay Beatmap Application & Judgement Processing Optimizations:
+  * **`DrainingHealthProcessor`**:
+    * Replaced the O(B × N) nested loop in `createNoDrainPeriodTracker()` with a monotonic single-pass O(N) scan (`scanStart` + `carryLastEndTime`), pre-sized `healthIncreases` to `beatmap.HitObjects.Count * 2` in `ApplyBeatmap()`, and precomputed exact break-adjusted `deltaTime` once in-place into `Span<HealthIncrease>` before the 30-iteration binary search in `ComputeDrainRate()` (eliminating 30× redundant break checks, `SortedList` indexing, and time subtractions).
+  * **`ScoreProcessor`**:
+    * Replaced double-lookup `ScoreResultCounts[type] = ScoreResultCounts.GetValueOrDefault(type) ± 1` with single-lookup `CollectionsMarshal.GetValueRefOrAddDefault()` in `ApplyResultInternal()` and `RevertResultInternal()`.
+    * Used plain `simulatedCombo` / `simulatedHighestCombo` fields during `SimulateAutoplay()` (`IsSimulating == true`), eliminating thousands of `BindableInt` value changes and notifications during `ApplyBeatmap()`.
+  * **`JudgementProcessor`**: Added a `CollectionsMarshal.AsSpan()` fast path for `List<HitObject>` in `addRecursively()`.
+  * **Verification**: Filtered `osu.Game.Tests` (`ScoreProcessor|HealthProcessor|Judgement`): **198/198 passed**; filtered `osu.Game.Rulesets.Osu.Tests` (`Scoring`): **2/2 passed**; `osu.Game` `Release` build: **0 errors, 0 warnings**.

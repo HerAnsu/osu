@@ -202,6 +202,36 @@ namespace osu.Game.Rulesets.Scoring
 
         private static void addRecursively(List<HitObject> list, IReadOnlyList<HitObject> hitObjects)
         {
+            if (hitObjects is List<HitObject> rawList)
+            {
+                var span = CollectionsMarshal.AsSpan(rawList);
+
+                for (int i = 0; i < span.Length; i++)
+                {
+                    var hitObject = span[i];
+                    var nested = hitObject.NestedHitObjects;
+                    int nestedCount = nested.Count;
+
+                    if (nestedCount > 0)
+                    {
+                        for (int j = 0; j < nestedCount; j++)
+                        {
+                            var nestedObj = nested[j];
+                            var subNested = nestedObj.NestedHitObjects;
+
+                            if (subNested.Count > 0)
+                                addRecursively(list, subNested);
+
+                            list.Add(nestedObj);
+                        }
+                    }
+
+                    list.Add(hitObject);
+                }
+
+                return;
+            }
+
             int count = hitObjects.Count;
 
             for (int i = 0; i < count; i++)

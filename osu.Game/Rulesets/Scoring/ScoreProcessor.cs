@@ -202,6 +202,8 @@ namespace osu.Game.Rulesets.Scoring
 
         private readonly List<HitEvent> hitEvents = new List<HitEvent>();
         private HitObject? lastHitObject;
+        private int simulatedCombo;
+        private int simulatedHighestCombo;
 
         public bool ApplyNewJudgementsWhenFailed { get; set; }
 
@@ -269,13 +271,52 @@ namespace osu.Game.Rulesets.Scoring
 
         protected sealed override void ApplyResultInternal(JudgementResult result)
         {
+            if (IsSimulating)
+            {
+                result.ComboAtJudgement = simulatedCombo;
+                result.HighestComboAtJudgement = simulatedHighestCombo;
+
+                if (result.FailedAtJudgement && !ApplyNewJudgementsWhenFailed)
+                    return;
+
+                System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(ScoreResultCounts, result.Type, out _)++;
+
+                if (result.Type.IncreasesCombo())
+                    simulatedCombo++;
+                else if (result.Type.BreaksCombo())
+                    simulatedCombo = 0;
+
+                if (simulatedCombo > simulatedHighestCombo)
+                    simulatedHighestCombo = simulatedCombo;
+
+                result.ComboAfterJudgement = simulatedCombo;
+                result.HighestComboAfterJudgement = simulatedHighestCombo;
+
+                if (result.Judgement.MaxResult.AffectsAccuracy())
+                {
+                    currentMaximumBaseScore += GetBaseScoreForResult(result.Judgement.MaxResult);
+                    currentAccuracyJudgementCount++;
+                }
+
+                if (result.Type.AffectsAccuracy())
+                    currentBaseScore += GetBaseScoreForResult(result.Type);
+
+                if (result.Type.IsBonus())
+                    currentBonusPortion += GetBonusScoreChange(result);
+                else if (result.Type.IsScorable())
+                    currentComboPortion += GetComboScoreChange(result);
+
+                ApplyScoreChange(result);
+                return;
+            }
+
             result.ComboAtJudgement = Combo.Value;
             result.HighestComboAtJudgement = HighestCombo.Value;
 
             if (result.FailedAtJudgement && !ApplyNewJudgementsWhenFailed)
                 return;
 
-            ScoreResultCounts[result.Type] = ScoreResultCounts.GetValueOrDefault(result.Type) + 1;
+            System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(ScoreResultCounts, result.Type, out _)++;
 
             if (result.Type.IncreasesCombo())
                 Combo.Value++;
@@ -303,16 +344,13 @@ namespace osu.Game.Rulesets.Scoring
 
             ApplyScoreChange(result);
 
-            if (!IsSimulating)
+            if (TrackHitEvents)
             {
-                if (TrackHitEvents)
-                {
-                    hitEvents.Add(CreateHitEvent(result));
-                    lastHitObject = result.HitObject;
-                }
-
-                updateScore();
+                hitEvents.Add(CreateHitEvent(result));
+                lastHitObject = result.HitObject;
             }
+
+            updateScore();
         }
 
         /// <summary>
@@ -337,7 +375,7 @@ namespace osu.Game.Rulesets.Scoring
             if (result.FailedAtJudgement && !ApplyNewJudgementsWhenFailed)
                 return;
 
-            ScoreResultCounts[result.Type] = ScoreResultCounts.GetValueOrDefault(result.Type) - 1;
+            System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(ScoreResultCounts, result.Type, out _)--;
 
             if (result.Judgement.MaxResult.AffectsAccuracy())
             {
@@ -497,7 +535,7 @@ namespace osu.Game.Rulesets.Scoring
                 MaximumResultCounts.AddRange(ScoreResultCounts);
 
                 MaximumTotalScore = TotalScore.Value;
-                MaximumCombo = HighestCombo.Value;
+                MaximumCombo = Math.Max(HighestCombo.Value, simulatedHighestCombo);
             }
 
             ScoreResultCounts.Clear();
@@ -507,6 +545,8 @@ namespace osu.Game.Rulesets.Scoring
             currentAccuracyJudgementCount = 0;
             currentComboPortion = 0;
             currentBonusPortion = 0;
+            simulatedCombo = 0;
+            simulatedHighestCombo = 0;
 
             TotalScore.Value = 0;
             Accuracy.Value = 1;
