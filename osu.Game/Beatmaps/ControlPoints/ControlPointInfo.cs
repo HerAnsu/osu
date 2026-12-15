@@ -290,6 +290,16 @@ namespace osu.Game.Beatmaps.ControlPoints
             return true;
         }
 
+        internal bool TryAddToGroup(double time, ControlPoint controlPoint, ref ControlPointGroup cachedGroup)
+        {
+            if (CheckAlreadyExisting(time, controlPoint))
+                return false;
+
+            cachedGroup ??= GroupAt(time, true);
+            cachedGroup.Add(controlPoint);
+            return true;
+        }
+
         public ControlPointGroup GroupAt(double time, bool addIfNotExisting = false)
         {
             int i = findGroupIndex(time);
@@ -302,7 +312,12 @@ namespace osu.Game.Beatmaps.ControlPoints
                 var newGroup = new ControlPointGroup(time);
                 attachGroupHandlers(newGroup);
 
-                groups.Insert(~i, newGroup);
+                int insertIndex = ~i;
+                if (insertIndex == groups.Count)
+                    groups.Add(newGroup);
+                else
+                    groups.Insert(insertIndex, newGroup);
+
                 return newGroup;
             }
 
@@ -876,7 +891,7 @@ namespace osu.Game.Beatmaps.ControlPoints
             {
                 case TimingControlPoint:
                     // Timing points are a special case and need to be added regardless of fallback availability.
-                    existing = BinarySearch(TimingPoints, time);
+                    existing = BinarySearch(timingPoints, time);
                     break;
 
                 case EffectControlPoint:

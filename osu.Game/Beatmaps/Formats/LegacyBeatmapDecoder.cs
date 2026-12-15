@@ -181,11 +181,12 @@ namespace osu.Game.Beatmaps.Formats
 
             var legacyControlPoints = this.beatmap.ControlPointInfo as LegacyControlPointInfo;
             var tracker = new LegacyControlPointTracker(legacyControlPoints, this.beatmap.ControlPointInfo);
+            double baseScoringDistance = 100 * this.beatmap.Difficulty.SliderMultiplier;
 
             for (int i = 0; i < hitObjectsSpan.Length; i++)
             {
                 var hitObject = hitObjectsSpan[i];
-                applyDefaults(hitObject, ref tracker);
+                applyDefaults(hitObject, baseScoringDistance, ref tracker);
                 applySamples(hitObject, ref tracker);
             }
 
@@ -249,7 +250,7 @@ namespace osu.Game.Beatmaps.Formats
             }
         }
 
-        private void applyDefaults(HitObject hitObject, ref LegacyControlPointTracker tracker)
+        private void applyDefaults(HitObject hitObject, double baseScoringDistance, ref LegacyControlPointTracker tracker)
         {
             if (hitObject is ConvertSlider slider)
             {
@@ -261,8 +262,7 @@ namespace osu.Game.Beatmaps.Formats
                 slider.HitWindows ??= HitWindows.Empty;
 
                 TimingControlPoint timingPoint = tracker.TimingPointAt(slider.StartTime);
-                double scoringDistance = 100 * beatmap.Difficulty.SliderMultiplier * slider.SliderVelocityMultiplier;
-                slider.Velocity = scoringDistance / timingPoint.BeatLength;
+                slider.Velocity = baseScoringDistance * slider.SliderVelocityMultiplier / timingPoint.BeatLength;
                 return;
             }
 
@@ -292,6 +292,47 @@ namespace osu.Game.Beatmaps.Formats
 
         private void applySamples(HitObject hitObject, ref LegacyControlPointTracker tracker)
         {
+            if (hitObject is ConvertHitCircle)
+            {
+                SampleControlPoint sampleControlPoint = tracker.SamplePointAt(hitObject.StartTime + CONTROL_POINT_LENIENCY);
+                hitObject.ApplySamplePoint(sampleControlPoint);
+                return;
+            }
+
+            if (hitObject is ConvertSlider slider)
+            {
+                double startTime = slider.StartTime;
+                SampleControlPoint sampleControlPoint = tracker.SamplePointAt(startTime + CONTROL_POINT_LENIENCY + 1);
+                slider.ApplySamplePoint(sampleControlPoint);
+
+                var nodeSamples = slider.NodeSamples;
+                int nodeCount = nodeSamples.Count;
+                if (nodeCount == 0)
+                    return;
+
+                // When only one sample point applies for all times >= startTime, every node gets the same sample point
+                // without needing to evaluate slider.Duration (which would force eager SliderPath spline approximation).
+                if (tracker.IsSamplePointConstantFrom(startTime + CONTROL_POINT_LENIENCY, out SampleControlPoint constantPoint))
+                {
+                    for (int i = 0; i < nodeCount; i++)
+                        applySamplePoint(nodeSamples[i], constantPoint);
+                    return;
+                }
+
+                int spanCount = slider.SpanCount();
+                double spanDuration = spanCount > 0 ? slider.Duration / spanCount : 0;
+
+                for (int i = 0; i < nodeCount; i++)
+                {
+                    double time = startTime + i * spanDuration + CONTROL_POINT_LENIENCY;
+                    var nodeSamplePoint = tracker.SamplePointAt(time);
+
+                    applySamplePoint(nodeSamples[i], nodeSamplePoint);
+                }
+
+                return;
+            }
+
             if (hitObject is IHasRepeats hasRepeats)
             {
                 SampleControlPoint sampleControlPoint = tracker.SamplePointAt(hitObject.StartTime + CONTROL_POINT_LENIENCY + 1);
@@ -453,6 +494,33 @@ namespace osu.Game.Beatmaps.Formats
                     diffIndex--;
 
                 return diffPoints[diffIndex];
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool IsSamplePointConstantFrom(double time, out SampleControlPoint constantPoint)
+            {
+                if (sampleCount == 0 || samplePoints == null)
+                {
+                    constantPoint = SampleControlPoint.DEFAULT;
+                    return true;
+                }
+
+                if (sampleCount == 1)
+                {
+                    constantPoint = samplePoints[0];
+                    return true;
+                }
+
+                var lastPoint = samplePoints[sampleCount - 1];
+                if (time >= lastPoint.Time)
+                {
+                    sampleIndex = sampleCount - 1;
+                    constantPoint = lastPoint;
+                    return true;
+                }
+
+                constantPoint = null!;
+                return false;
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1114,15 +1182,18 @@ namespace osu.Game.Beatmaps.Formats
 
         private void flushPendingPoints()
         {
+            ControlPointGroup? group = null;
+            var controlPointInfo = beatmap.ControlPointInfo;
+
             if (pendingTimingPoint != null)
             {
-                beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingTimingPoint);
+                controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingTimingPoint, ref group);
                 pendingTimingPoint = null;
             }
 
             if (pendingDifficultyPoint != null)
             {
-                if (!beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingDifficultyPoint))
+                if (!controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingDifficultyPoint, ref group))
                     spareDifficultyPoint = pendingDifficultyPoint;
 
                 pendingDifficultyPoint = null;
@@ -1131,7 +1202,7 @@ namespace osu.Game.Beatmaps.Formats
 
             if (pendingEffectPoint != null)
             {
-                if (!beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingEffectPoint))
+                if (!controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingEffectPoint, ref group))
                     spareEffectPoint = pendingEffectPoint;
 
                 pendingEffectPoint = null;
@@ -1140,7 +1211,7 @@ namespace osu.Game.Beatmaps.Formats
 
             if (pendingSamplePoint != null)
             {
-                if (!beatmap.ControlPointInfo.Add(pendingControlPointsTime, pendingSamplePoint))
+                if (!controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingSamplePoint, ref group))
                 {
                     pendingSamplePoint.ResetAppliedCache();
                     spareSamplePoint = pendingSamplePoint;

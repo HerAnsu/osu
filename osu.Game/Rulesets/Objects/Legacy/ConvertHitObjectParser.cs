@@ -139,8 +139,22 @@ namespace osu.Game.Rulesets.Objects.Legacy
 
                 if (!hasCustomNodeBanks && !hasCustomNodeSounds)
                 {
-                    for (int i = 0; i < nodes; i++)
-                        nodeSamples.Add(convertSoundType(soundType, in bankInfo));
+                    bool hasAdditions = (soundType & (LegacyHitSoundType.Finish | LegacyHitSoundType.Whistle | LegacyHitSoundType.Clap)) != 0;
+
+                    if (!hasAdditions)
+                    {
+                        var normalSample = createNormalSample(soundType, in bankInfo);
+                        for (int i = 0; i < nodes; i++)
+                            nodeSamples.Add(new SingleSampleList(normalSample));
+                    }
+                    else
+                    {
+                        var template = convertSoundType(soundType, in bankInfo);
+                        nodeSamples.Add(template);
+
+                        for (int i = 1; i < nodes; i++)
+                            nodeSamples.Add(new List<HitSampleInfo>(template));
+                    }
                 }
                 else
                 {
