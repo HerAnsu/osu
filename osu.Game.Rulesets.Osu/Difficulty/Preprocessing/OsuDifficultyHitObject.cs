@@ -47,6 +47,22 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         internal double CachedAgilityDifficulty = double.NaN;
 
         /// <summary>
+        /// Lazily cached vector angle repetition factor, shared between Aim and AimWithoutSliders.
+        /// </summary>
+        internal double CachedVectorAngleRepetition = double.NaN;
+
+        /// <summary>
+        /// Lazily cached snap high-BPM bonus, shared between Aim and AimWithoutSliders.
+        /// </summary>
+        internal double CachedSnapHighBpmBonus = double.NaN;
+
+        /// <summary>
+        /// Lazily cached slider-independent snap/flow aim difficulties, shared between Aim and AimWithoutSliders on circle-to-circle transitions.
+        /// </summary>
+        internal double CachedSliderIndependentSnapDifficulty = double.NaN;
+        internal double CachedSliderIndependentFlowDifficulty = double.NaN;
+
+        /// <summary>
         /// Amount of time elapsed between lastDifficultyObject's <see cref="DifficultyHitObject.EndTime"/> and <see cref="DifficultyHitObject.StartTime"/> capped to a minimum of <see cref="MIN_DELTA_TIME"/>ms.
         /// </summary>
         public double LastObjectEndDeltaTime { get; private set; }

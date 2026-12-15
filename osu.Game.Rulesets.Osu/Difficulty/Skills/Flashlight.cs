@@ -75,10 +75,12 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             }
         }
 
+        private static readonly double strain_decay_log = Math.Log(0.15) / 1000.0;
+
         private double currentStrain;
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private double strainDecay(double ms) => DiffUtils.Pow(0.15, ms / 1000);
+        private static double strainDecay(double ms) => Math.Exp(ms * strain_decay_log);
 
         protected override double CalculateInitialStrain(double time, DifficultyHitObject current) => currentStrain * strainDecay(time - current.Previous().StartTime);
 
@@ -114,7 +116,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             if (hasAutopilot)
                 difficulty *= 0.4;
 
-            difficulty *= 0.985 + DiffUtils.Pow(Math.Max(0, ((OsuDifficultyHitObject)current).OverallDifficulty), 2) / 4000;
+            double od = Math.Max(0, ((OsuDifficultyHitObject)current).OverallDifficulty);
+            difficulty *= 0.985 + od * od * (1.0 / 4000.0);
 
             return difficulty;
         }

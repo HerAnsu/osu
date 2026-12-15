@@ -58,7 +58,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             double snapDifficulty = currVelocity; // Start difficulty with regular velocity.
 
             // Penalize angle repetition.
-            snapDifficulty *= vectorAngleRepetition(osuCurrObj, osuLastObj);
+            double angleRep = osuCurrObj.CachedVectorAngleRepetition;
+            if (double.IsNaN(angleRep))
+                osuCurrObj.CachedVectorAngleRepetition = angleRep = vectorAngleRepetition(osuCurrObj, osuLastObj);
+            snapDifficulty *= angleRep;
 
             if (osuCurrObj.Angle != null && osuLastObj.Angle != null)
             {
@@ -162,13 +165,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             if (osuCurrObj.BaseObject is Slider && withSliderTravelDistance)
             {
                 double sliderBonus = osuCurrObj.TravelDistance / osuCurrObj.TravelTime;
-                snapDifficulty += (sliderBonus < 1 ? sliderBonus : DiffUtils.Pow(sliderBonus, 0.75)) * slider_multiplier;
+                double scaledSliderBonus = sliderBonus < 1 ? sliderBonus : Math.Sqrt(sliderBonus) * Math.Sqrt(Math.Sqrt(sliderBonus));
+                snapDifficulty += scaledSliderBonus * slider_multiplier;
             }
 
             // Apply high circle size bonus
             snapDifficulty *= osuCurrObj.SmallCircleBonus;
 
-            snapDifficulty *= highBpmBonus(osuCurrObj.AdjustedDeltaTime);
+            double bpmBonus = osuCurrObj.CachedSnapHighBpmBonus;
+            if (double.IsNaN(bpmBonus))
+                osuCurrObj.CachedSnapHighBpmBonus = bpmBonus = highBpmBonus(osuCurrObj.AdjustedDeltaTime);
+            snapDifficulty *= bpmBonus;
 
             return snapDifficulty;
         }
@@ -179,9 +186,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
         private static readonly double rad_45 = double.DegreesToRadians(45);
         private static readonly double rad_40 = double.DegreesToRadians(40);
         private static readonly double rad_140 = double.DegreesToRadians(140);
+        private static readonly double log_003 = Math.Log(0.03);
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private static double highBpmBonus(double ms) => 1 / (1 - DiffUtils.Pow(0.03, DiffUtils.Pow(ms / 1000, 0.65)));
+        private static double highBpmBonus(double ms) => 1.0 / (1.0 - Math.Exp(DiffUtils.Pow(ms * 0.001, 0.65) * log_003));
 
         private static double vectorAngleRepetition(OsuDifficultyHitObject current, OsuDifficultyHitObject previous)
         {

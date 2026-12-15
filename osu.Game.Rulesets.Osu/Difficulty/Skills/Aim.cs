@@ -100,12 +100,38 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             const double skill_multiplier_agility = 2.35;
             const double skill_multiplier_flow = 242.0;
 
-            double snapDifficulty = SnapAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_snap;
+            bool sliderIndependent = current.Index > 1
+                                     && current.BaseObject is not Slider
+                                     && current.Previous() is OsuDifficultyHitObject prevObj
+                                     && prevObj.BaseObject is not Slider
+                                     && current.LazyJumpDistance == current.JumpDistance
+                                     && prevObj.LazyJumpDistance == prevObj.JumpDistance;
+
+            double snapRaw;
+            double flowRaw;
+
+            if (sliderIndependent)
+            {
+                snapRaw = current.CachedSliderIndependentSnapDifficulty;
+                if (double.IsNaN(snapRaw))
+                    current.CachedSliderIndependentSnapDifficulty = snapRaw = SnapAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders);
+
+                flowRaw = current.CachedSliderIndependentFlowDifficulty;
+                if (double.IsNaN(flowRaw))
+                    current.CachedSliderIndependentFlowDifficulty = flowRaw = FlowAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders);
+            }
+            else
+            {
+                snapRaw = SnapAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders);
+                flowRaw = FlowAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders);
+            }
+
+            double snapDifficulty = snapRaw * skill_multiplier_snap;
             double agilityRaw = current.CachedAgilityDifficulty;
             if (double.IsNaN(agilityRaw))
                 current.CachedAgilityDifficulty = agilityRaw = AgilityEvaluator.EvaluateDifficultyOf(current, decay);
             double agilityDifficulty = agilityRaw * skill_multiplier_agility;
-            double flowDifficulty = FlowAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_flow;
+            double flowDifficulty = flowRaw * skill_multiplier_flow;
 
             double totalDifficulty = calculateTotalValue(snapDifficulty, agilityDifficulty, flowDifficulty);
 
