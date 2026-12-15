@@ -148,8 +148,9 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
             AccentColour.BindValueChanged(colour =>
             {
-                foreach (var drawableHitObject in NestedHitObjects)
-                    drawableHitObject.AccentColour.Value = colour.NewValue;
+                var nested = NestedHitObjects;
+                for (int i = 0; i < nested.Count; i++)
+                    nested[i].AccentColour.Value = colour.NewValue;
             }, true);
         }
 
@@ -403,7 +404,18 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                 // But the slider needs to still be judged with a reasonable hit/miss result for visual purposes (hit/miss transforms, etc).
                 ApplyResult(static (r, hitObject) =>
                 {
-                    r.Type = hitObject.NestedHitObjects.Any(h => h.Result.IsHit) ? r.Judgement.MaxResult : r.Judgement.MinResult;
+                    var nested = hitObject.NestedHitObjects;
+                    bool anyHit = false;
+                    for (int i = 0; i < nested.Count; i++)
+                    {
+                        if (nested[i].Result.IsHit)
+                        {
+                            anyHit = true;
+                            break;
+                        }
+                    }
+
+                    r.Type = anyHit ? r.Judgement.MaxResult : r.Judgement.MinResult;
                 });
             }
         }

@@ -25,13 +25,15 @@ namespace osu.Game.Rulesets.Osu.Skinning.Default
 
         private readonly Bindable<bool> configSnakingOut = new Bindable<bool>();
 
+        protected virtual float BasePathRadius => OsuHitObject.OBJECT_RADIUS;
+
         [BackgroundDependencyLoader]
         private void load(ISkinSource skin, DrawableHitObject drawableObject)
         {
             var drawableSlider = (DrawableSlider)drawableObject;
 
             ScaleBindable = drawableSlider.ScaleBindable.GetBoundCopy();
-            ScaleBindable.BindValueChanged(scale => PathRadius = OsuHitObject.OBJECT_RADIUS * scale.NewValue, true);
+            ScaleBindable.BindValueChanged(scale => PathRadius = BasePathRadius * scale.NewValue, true);
 
             pathVersion = drawableSlider.PathVersion.GetBoundCopy();
             pathVersion.BindValueChanged(_ => Scheduler.AddOnce(Refresh));

@@ -18,9 +18,20 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
         protected override Color4 GetBorderColour(ISkinSource skin)
             => skin.GetConfig<OsuSkinColour, Color4>(OsuSkinColour.SliderBorder)?.Value ?? Color4.White;
 
+        private bool trackOverrideResolved;
+        private Color4? cachedTrackOverride;
+
         protected override Color4 GetBodyAccentColour(ISkinSource skin, Color4 hitObjectAccentColour)
+        {
+            if (!trackOverrideResolved)
+            {
+                cachedTrackOverride = skin.GetConfig<OsuSkinColour, Color4>(OsuSkinColour.SliderTrackOverride)?.Value;
+                trackOverrideResolved = true;
+            }
+
             // legacy skins use a constant value for slider track alpha, regardless of the source colour.
-            => (skin.GetConfig<OsuSkinColour, Color4>(OsuSkinColour.SliderTrackOverride)?.Value ?? hitObjectAccentColour).Opacity(0.7f);
+            return (cachedTrackOverride ?? hitObjectAccentColour).Opacity(0.7f);
+        }
 
         private partial class LegacyDrawableSliderPath : DrawableSliderPath
         {

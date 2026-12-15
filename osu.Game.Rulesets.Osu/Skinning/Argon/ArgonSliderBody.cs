@@ -13,14 +13,15 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
         // Eventually this would be a user setting.
         public float BodyAlpha { get; init; } = 1;
 
+        private const float path_radius = ArgonMainCirclePiece.OUTER_GRADIENT_SIZE / 2;
+
+        protected override float BasePathRadius => path_radius;
+
         protected override void LoadComplete()
         {
-            const float path_radius = ArgonMainCirclePiece.OUTER_GRADIENT_SIZE / 2;
-
             base.LoadComplete();
 
             AccentColourBindable.BindValueChanged(accent => BorderColour = accent.NewValue, true);
-            ScaleBindable.BindValueChanged(scale => PathRadius = path_radius * scale.NewValue, true);
 
             // This border size thing is kind of weird, hey.
             const float intended_thickness = ArgonMainCirclePiece.GRADIENT_THICKNESS / path_radius;

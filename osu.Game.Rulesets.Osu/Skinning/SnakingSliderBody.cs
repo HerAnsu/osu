@@ -111,22 +111,64 @@ namespace osu.Game.Rulesets.Osu.Skinning
             if (drawableSlider.HitObject == null)
                 return;
 
-            // Generate the entire curve
             var calculatedPath = drawableSlider.HitObject.Path.CalculatedPath;
-            CurrentCurve.Clear();
-            CurrentCurve.EnsureCapacity(calculatedPath.Count);
-            CurrentCurve.AddRange(calculatedPath);
-            SetVertices(CurrentCurve);
+            int count = calculatedPath.Count;
 
-            // Force the body to be the final path size to avoid excessive autosize computations
-            Path.AutoSizeAxes = Axes.Both;
-            Size = Path.Size;
+            if (count > 0)
+            {
+                float radius = PathRadius;
+                Vector2 first = calculatedPath[0];
+                float minX = first.X;
+                float minY = first.Y;
+                float maxX = minX;
+                float maxY = minY;
 
-            updatePathSize();
+                if (calculatedPath is Vector2[] array)
+                {
+                    for (int i = 1; i < array.Length; i++)
+                    {
+                        Vector2 v = array[i];
+                        if (v.X < minX) minX = v.X;
+                        if (v.X > maxX) maxX = v.X;
+                        if (v.Y < minY) minY = v.Y;
+                        if (v.Y > maxY) maxY = v.Y;
+                    }
+                }
+                else
+                {
+                    for (int i = 1; i < count; i++)
+                    {
+                        Vector2 v = calculatedPath[i];
+                        if (v.X < minX) minX = v.X;
+                        if (v.X > maxX) maxX = v.X;
+                        if (v.Y < minY) minY = v.Y;
+                        if (v.Y > maxY) maxY = v.Y;
+                    }
+                }
 
-            snakedPosition = Path.PositionInBoundingBox(Vector2.Zero);
-            snakedPathOffset = Path.PositionInBoundingBox(Path.Vertices[0]);
-            snakedPathEndOffset = Path.PositionInBoundingBox(Path.Vertices[^1]);
+                // Matches Path.vertexBounds exactly without mutating Path.Vertices or toggling Path.AutoSizeAxes twice.
+                minX = Math.Min(0, minX - radius);
+                minY = Math.Min(0, minY - radius);
+                maxX = Math.Max(0, maxX + radius);
+                maxY = Math.Max(0, maxY + radius);
+
+                Vector2 topLeft = new Vector2(minX, minY);
+                Size = new Vector2(maxX - minX, maxY - minY);
+                updatePathSize();
+
+                snakedPosition = -topLeft;
+                snakedPathOffset = first - topLeft;
+                snakedPathEndOffset = calculatedPath[count - 1] - topLeft;
+            }
+            else
+            {
+                Size = Vector2.Zero;
+                updatePathSize();
+
+                snakedPosition = Vector2.Zero;
+                snakedPathOffset = Vector2.Zero;
+                snakedPathEndOffset = Vector2.Zero;
+            }
 
             double lastSnakedStart = SnakedStart ?? 0;
             double lastSnakedEnd = SnakedEnd ?? 0;
@@ -167,6 +209,18 @@ namespace osu.Game.Rulesets.Osu.Skinning
 
             SnakedStart = p0;
             SnakedEnd = p1;
+
+            if (p0 == 0 && p1 == 1)
+            {
+                var calculatedPath = drawableSlider.HitObject.Path.CalculatedPath;
+                CurrentCurve.Clear();
+                CurrentCurve.EnsureCapacity(calculatedPath.Count);
+                CurrentCurve.AddRange(calculatedPath);
+
+                SetVertices(CurrentCurve);
+                Path.Position = Vector2.Zero;
+                return;
+            }
 
             drawableSlider.HitObject.Path.GetPathToProgress(CurrentCurve, p0, p1);
 
