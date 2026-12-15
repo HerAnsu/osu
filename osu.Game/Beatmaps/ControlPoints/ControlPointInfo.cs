@@ -290,22 +290,34 @@ namespace osu.Game.Beatmaps.ControlPoints
             return true;
         }
 
-        internal bool TryAddToGroup(double time, ControlPoint controlPoint, ref ControlPointGroup cachedGroup)
+        internal bool TryAddToGroup(double time, ControlPoint controlPoint, ref ControlPointGroup cachedGroup, ref bool isNewGroup)
         {
             if (CheckAlreadyExisting(time, controlPoint))
                 return false;
 
-            cachedGroup ??= GroupAt(time, true);
-            cachedGroup.Add(controlPoint);
+            if (cachedGroup == null)
+                cachedGroup = groupAt(time, true, out isNewGroup);
+
+            if (isNewGroup)
+                cachedGroup.AddFast(controlPoint);
+            else
+                cachedGroup.Add(controlPoint);
+
             return true;
         }
 
         public ControlPointGroup GroupAt(double time, bool addIfNotExisting = false)
+            => groupAt(time, addIfNotExisting, out _);
+
+        private ControlPointGroup groupAt(double time, bool addIfNotExisting, out bool isNewGroup)
         {
             int i = findGroupIndex(time);
 
             if (i >= 0)
+            {
+                isNewGroup = false;
                 return groups[i];
+            }
 
             if (addIfNotExisting)
             {
@@ -318,9 +330,11 @@ namespace osu.Game.Beatmaps.ControlPoints
                 else
                     groups.Insert(insertIndex, newGroup);
 
+                isNewGroup = true;
                 return newGroup;
             }
 
+            isNewGroup = false;
             return null;
         }
 

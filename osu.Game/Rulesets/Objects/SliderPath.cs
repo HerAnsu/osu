@@ -34,6 +34,11 @@ namespace osu.Game.Rulesets.Objects
         private Bindable<double?>? expectedDistanceBindable;
 
         /// <summary>
+        /// Direct read of the expected distance without lazily allocating <see cref="ExpectedDistance"/>.
+        /// </summary>
+        internal double? ExpectedDistanceValue => expectedDistanceValue;
+
+        /// <summary>
         /// The user-set distance of the path. If non-null, <see cref="Distance"/> will match this value,
         /// and the path will be shortened/lengthened to match this length.
         /// </summary>

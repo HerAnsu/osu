@@ -310,16 +310,38 @@ namespace osu.Game.Beatmaps.Formats
                 if (nodeCount == 0)
                     return;
 
-                // When only one sample point applies for all times >= startTime, every node gets the same sample point
-                // without needing to evaluate slider.Duration (which would force eager SliderPath spline approximation).
-                if (tracker.IsSamplePointConstantFrom(startTime + CONTROL_POINT_LENIENCY, out SampleControlPoint constantPoint))
+                int spanCount = slider.RepeatCount + 1;
+
+                // When the entire [startTime, maxNodeTime] range falls inside a single sample control point,
+                // every node gets the same sample point without evaluating slider.Duration (which would force
+                // eager SliderPath spline approximation during decode).
+                // Mathematically, SliderPath.Distance <= ExpectedDistance whenever ExpectedDistance is finite >= 0,
+                // so maxSpanDuration is an exact IEEE-754 upper bound on slider.Duration / spanCount.
+                double rangeStart = startTime + CONTROL_POINT_LENIENCY;
+
+                if (slider.Path.ExpectedDistanceValue is double expectedDistance
+                    && expectedDistance >= 0
+                    && double.IsFinite(expectedDistance)
+                    && slider.Velocity > 0
+                    && double.IsFinite(slider.Velocity))
+                {
+                    double maxSpanDuration = spanCount > 0 ? (spanCount * expectedDistance / slider.Velocity) / spanCount : 0;
+                    double maxNodeTime = startTime + (nodeCount - 1) * maxSpanDuration + CONTROL_POINT_LENIENCY;
+
+                    if (tracker.IsSamplePointConstantInRange(rangeStart, maxNodeTime, out SampleControlPoint constantPoint))
+                    {
+                        for (int i = 0; i < nodeCount; i++)
+                            applySamplePoint(nodeSamples[i], constantPoint);
+                        return;
+                    }
+                }
+                else if (tracker.IsSamplePointConstantFrom(rangeStart, out SampleControlPoint constantPoint))
                 {
                     for (int i = 0; i < nodeCount; i++)
                         applySamplePoint(nodeSamples[i], constantPoint);
                     return;
                 }
 
-                int spanCount = slider.SpanCount();
                 double spanDuration = spanCount > 0 ? slider.Duration / spanCount : 0;
 
                 for (int i = 0; i < nodeCount; i++)
@@ -382,18 +404,32 @@ namespace osu.Game.Beatmaps.Formats
             private readonly SortedList<SampleControlPoint>? samplePoints;
             private readonly int sampleCount;
             private int sampleIndex;
+            private SampleControlPoint sampleCurrent;
+            private double sampleCurrentTime;
+            private double sampleNextTime;
 
             private readonly SortedList<DifficultyControlPoint>? diffPoints;
             private readonly int diffCount;
             private int diffIndex;
+            private DifficultyControlPoint diffCurrent;
+            private readonly double diffFirstTime;
+            private double diffCurrentTime;
+            private double diffNextTime;
 
             private readonly SortedList<TimingControlPoint>? timingPoints;
             private readonly int timingCount;
             private int timingIndex;
+            private TimingControlPoint timingCurrent;
+            private double timingCurrentTime;
+            private double timingNextTime;
 
             private readonly SortedList<EffectControlPoint>? effectPoints;
             private readonly int effectCount;
             private int effectIndex;
+            private EffectControlPoint effectCurrent;
+            private readonly double effectFirstTime;
+            private double effectCurrentTime;
+            private double effectNextTime;
 
             public LegacyControlPointTracker(LegacyControlPointInfo? legacyInfo, ControlPointInfo? controlPointInfo)
             {
@@ -428,93 +464,181 @@ namespace osu.Game.Beatmaps.Formats
                 }
 
                 sampleIndex = 0;
+                if (sampleCount == 0 || samplePoints == null)
+                {
+                    sampleCurrent = SampleControlPoint.DEFAULT;
+                    sampleCurrentTime = double.NegativeInfinity;
+                    sampleNextTime = double.PositiveInfinity;
+                }
+                else
+                {
+                    sampleCurrent = samplePoints[0];
+                    sampleCurrentTime = double.NegativeInfinity;
+                    sampleNextTime = sampleCount > 1 ? samplePoints[1].Time : double.PositiveInfinity;
+                }
+
                 diffIndex = 0;
+                if (diffCount == 0 || diffPoints == null)
+                {
+                    diffCurrent = DifficultyControlPoint.DEFAULT;
+                    diffFirstTime = double.PositiveInfinity;
+                    diffCurrentTime = double.NegativeInfinity;
+                    diffNextTime = double.PositiveInfinity;
+                }
+                else
+                {
+                    diffCurrent = diffPoints[0];
+                    diffFirstTime = diffCurrent.Time;
+                    diffCurrentTime = diffFirstTime;
+                    diffNextTime = diffCount > 1 ? diffPoints[1].Time : double.PositiveInfinity;
+                }
+
                 timingIndex = 0;
+                if (timingCount == 0 || timingPoints == null)
+                {
+                    timingCurrent = TimingControlPoint.DEFAULT;
+                    timingCurrentTime = double.NegativeInfinity;
+                    timingNextTime = double.PositiveInfinity;
+                }
+                else
+                {
+                    timingCurrent = timingPoints[0];
+                    timingCurrentTime = double.NegativeInfinity;
+                    timingNextTime = timingCount > 1 ? timingPoints[1].Time : double.PositiveInfinity;
+                }
+
                 effectIndex = 0;
+                if (effectCount == 0 || effectPoints == null)
+                {
+                    effectCurrent = EffectControlPoint.DEFAULT;
+                    effectFirstTime = double.PositiveInfinity;
+                    effectCurrentTime = double.NegativeInfinity;
+                    effectNextTime = double.PositiveInfinity;
+                }
+                else
+                {
+                    effectCurrent = effectPoints[0];
+                    effectFirstTime = effectCurrent.Time;
+                    effectCurrentTime = effectFirstTime;
+                    effectNextTime = effectCount > 1 ? effectPoints[1].Time : double.PositiveInfinity;
+                }
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public TimingControlPoint TimingPointAt(double time)
             {
-                if (timingCount == 0 || timingPoints == null)
-                    return TimingControlPoint.DEFAULT;
+                if (timingCount <= 1 || (time >= timingCurrentTime && time < timingNextTime))
+                    return timingCurrent;
 
-                if (timingCount == 1)
-                    return timingPoints[0];
-
-                if (time < timingPoints[0].Time)
-                    return timingPoints[0];
-
-                while (timingIndex + 1 < timingCount && time >= timingPoints[timingIndex + 1].Time)
+                while (timingIndex + 1 < timingCount && time >= timingPoints![timingIndex + 1].Time)
                     timingIndex++;
 
-                while (timingIndex > 0 && time < timingPoints[timingIndex].Time)
+                while (timingIndex > 0 && time < timingPoints![timingIndex].Time)
                     timingIndex--;
 
-                return timingPoints[timingIndex];
+                timingCurrent = timingPoints![timingIndex];
+                timingCurrentTime = timingIndex == 0 ? double.NegativeInfinity : timingCurrent.Time;
+                timingNextTime = timingIndex + 1 < timingCount ? timingPoints[timingIndex + 1].Time : double.PositiveInfinity;
+                return timingCurrent;
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public EffectControlPoint EffectPointAt(double time)
             {
-                if (effectCount == 0 || effectPoints == null)
+                if (effectCount == 0)
                     return EffectControlPoint.DEFAULT;
 
-                if (time < effectPoints[0].Time)
+                if (time >= effectCurrentTime && time < effectNextTime)
+                    return effectCurrent;
+
+                if (time < effectFirstTime)
                     return EffectControlPoint.DEFAULT;
 
                 if (effectCount == 1)
-                    return effectPoints[0];
+                    return effectCurrent;
 
-                while (effectIndex + 1 < effectCount && time >= effectPoints[effectIndex + 1].Time)
+                while (effectIndex + 1 < effectCount && time >= effectPoints![effectIndex + 1].Time)
                     effectIndex++;
 
-                while (effectIndex > 0 && time < effectPoints[effectIndex].Time)
+                while (effectIndex > 0 && time < effectPoints![effectIndex].Time)
                     effectIndex--;
 
-                return effectPoints[effectIndex];
+                effectCurrent = effectPoints![effectIndex];
+                effectCurrentTime = effectCurrent.Time;
+                effectNextTime = effectIndex + 1 < effectCount ? effectPoints[effectIndex + 1].Time : double.PositiveInfinity;
+                return effectCurrent;
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public DifficultyControlPoint DifficultyPointAt(double time)
             {
-                if (diffCount == 0 || diffPoints == null)
+                if (diffCount == 0)
                     return DifficultyControlPoint.DEFAULT;
 
-                if (time < diffPoints[0].Time)
+                if (time >= diffCurrentTime && time < diffNextTime)
+                    return diffCurrent;
+
+                if (time < diffFirstTime)
                     return DifficultyControlPoint.DEFAULT;
 
                 if (diffCount == 1)
-                    return diffPoints[0];
+                    return diffCurrent;
 
-                while (diffIndex + 1 < diffCount && time >= diffPoints[diffIndex + 1].Time)
+                while (diffIndex + 1 < diffCount && time >= diffPoints![diffIndex + 1].Time)
                     diffIndex++;
 
-                while (diffIndex > 0 && time < diffPoints[diffIndex].Time)
+                while (diffIndex > 0 && time < diffPoints![diffIndex].Time)
                     diffIndex--;
 
-                return diffPoints[diffIndex];
+                diffCurrent = diffPoints![diffIndex];
+                diffCurrentTime = diffCurrent.Time;
+                diffNextTime = diffIndex + 1 < diffCount ? diffPoints[diffIndex + 1].Time : double.PositiveInfinity;
+                return diffCurrent;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public bool IsSamplePointConstantInRange(double rangeStart, double rangeEnd, out SampleControlPoint constantPoint)
+            {
+                if (sampleCount <= 1)
+                {
+                    constantPoint = sampleCurrent;
+                    return true;
+                }
+
+                if (rangeStart >= sampleCurrentTime && rangeEnd < sampleNextTime)
+                {
+                    constantPoint = sampleCurrent;
+                    return true;
+                }
+
+                SamplePointAt(rangeStart);
+
+                if (rangeStart >= sampleCurrentTime && rangeEnd < sampleNextTime)
+                {
+                    constantPoint = sampleCurrent;
+                    return true;
+                }
+
+                constantPoint = null!;
+                return false;
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public bool IsSamplePointConstantFrom(double time, out SampleControlPoint constantPoint)
             {
-                if (sampleCount == 0 || samplePoints == null)
+                if (sampleCount <= 1)
                 {
-                    constantPoint = SampleControlPoint.DEFAULT;
+                    constantPoint = sampleCurrent;
                     return true;
                 }
 
-                if (sampleCount == 1)
-                {
-                    constantPoint = samplePoints[0];
-                    return true;
-                }
-
-                var lastPoint = samplePoints[sampleCount - 1];
+                var lastPoint = samplePoints![sampleCount - 1];
                 if (time >= lastPoint.Time)
                 {
                     sampleIndex = sampleCount - 1;
+                    sampleCurrent = lastPoint;
+                    sampleCurrentTime = lastPoint.Time;
+                    sampleNextTime = double.PositiveInfinity;
                     constantPoint = lastPoint;
                     return true;
                 }
@@ -526,22 +650,19 @@ namespace osu.Game.Beatmaps.Formats
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public SampleControlPoint SamplePointAt(double time)
             {
-                if (sampleCount == 0 || samplePoints == null)
-                    return SampleControlPoint.DEFAULT;
+                if (sampleCount <= 1 || (time >= sampleCurrentTime && time < sampleNextTime))
+                    return sampleCurrent;
 
-                if (sampleCount == 1)
-                    return samplePoints[0];
-
-                if (time < samplePoints[0].Time)
-                    return samplePoints[0];
-
-                while (sampleIndex + 1 < sampleCount && time >= samplePoints[sampleIndex + 1].Time)
+                while (sampleIndex + 1 < sampleCount && time >= samplePoints![sampleIndex + 1].Time)
                     sampleIndex++;
 
-                while (sampleIndex > 0 && time < samplePoints[sampleIndex].Time)
+                while (sampleIndex > 0 && time < samplePoints![sampleIndex].Time)
                     sampleIndex--;
 
-                return samplePoints[sampleIndex];
+                sampleCurrent = samplePoints![sampleIndex];
+                sampleCurrentTime = sampleIndex == 0 ? double.NegativeInfinity : sampleCurrent.Time;
+                sampleNextTime = sampleIndex + 1 < sampleCount ? samplePoints[sampleIndex + 1].Time : double.PositiveInfinity;
+                return sampleCurrent;
             }
         }
 
@@ -1183,17 +1304,18 @@ namespace osu.Game.Beatmaps.Formats
         private void flushPendingPoints()
         {
             ControlPointGroup? group = null;
+            bool isNewGroup = false;
             var controlPointInfo = beatmap.ControlPointInfo;
 
             if (pendingTimingPoint != null)
             {
-                controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingTimingPoint, ref group);
+                controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingTimingPoint, ref group, ref isNewGroup);
                 pendingTimingPoint = null;
             }
 
             if (pendingDifficultyPoint != null)
             {
-                if (!controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingDifficultyPoint, ref group))
+                if (!controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingDifficultyPoint, ref group, ref isNewGroup))
                     spareDifficultyPoint = pendingDifficultyPoint;
 
                 pendingDifficultyPoint = null;
@@ -1202,7 +1324,7 @@ namespace osu.Game.Beatmaps.Formats
 
             if (pendingEffectPoint != null)
             {
-                if (!controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingEffectPoint, ref group))
+                if (!controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingEffectPoint, ref group, ref isNewGroup))
                     spareEffectPoint = pendingEffectPoint;
 
                 pendingEffectPoint = null;
@@ -1211,7 +1333,7 @@ namespace osu.Game.Beatmaps.Formats
 
             if (pendingSamplePoint != null)
             {
-                if (!controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingSamplePoint, ref group))
+                if (!controlPointInfo.TryAddToGroup(pendingControlPointsTime, pendingSamplePoint, ref group, ref isNewGroup))
                 {
                     pendingSamplePoint.ResetAppliedCache();
                     spareSamplePoint = pendingSamplePoint;
