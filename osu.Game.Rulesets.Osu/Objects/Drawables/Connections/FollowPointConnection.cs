@@ -22,11 +22,20 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
 
         public DrawablePool<FollowPoint>? Pool { private get; set; }
 
+        private readonly Action scheduleRefreshDelegate;
+        private readonly Action refreshDelegate;
+
+        public FollowPointConnection()
+        {
+            scheduleRefreshDelegate = scheduleRefresh;
+            refreshDelegate = refresh;
+        }
+
         protected override void OnApply(FollowPointLifetimeEntry entry)
         {
             base.OnApply(entry);
 
-            entry.Invalidated += scheduleRefresh;
+            entry.Invalidated += scheduleRefreshDelegate;
 
             // Our clock may not be correct at this point if `LoadComplete` has not run yet.
             // Without a schedule, animations referencing FollowPoint's clock (see `IAnimationTimeReference`) would be incorrect on first pool usage.
@@ -37,16 +46,20 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
         {
             base.OnFree(entry);
 
-            entry.Invalidated -= scheduleRefresh;
+            entry.Invalidated -= scheduleRefreshDelegate;
             // Return points to the pool.
-            ClearInternal(false);
+            if (InternalChildren.Count > 0)
+                ClearInternal(false);
         }
 
-        private void scheduleRefresh() => Scheduler.AddOnce(() =>
+        private void scheduleRefresh() => Scheduler.AddOnce(refreshDelegate);
+
+        private void refresh()
         {
             Debug.Assert(Pool != null);
 
-            ClearInternal(false);
+            if (InternalChildren.Count > 0)
+                ClearInternal(false);
 
             var entry = Entry;
 
@@ -116,7 +129,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
             }
 
             entry.LifetimeEnd = finalTransformEndTime;
-        });
+        }
 
         /// <summary>
         /// Computes the fade time of follow point positioned between two hitobjects.

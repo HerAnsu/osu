@@ -162,8 +162,8 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables.Connections
         {
             base.Dispose(isDisposing);
 
-            foreach (var entry in lifetimeEntries)
-                entry.UnbindEvents();
+            for (int i = 0; i < lifetimeEntries.Count; i++)
+                lifetimeEntries[i].UnbindEvents();
             lifetimeEntries.Clear();
         }
     }

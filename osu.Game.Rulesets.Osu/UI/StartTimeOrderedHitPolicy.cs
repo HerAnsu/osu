@@ -129,8 +129,21 @@ namespace osu.Game.Rulesets.Osu.UI
 
         private static void updateLastBlockingObject(DrawableHitObject obj, double targetTime, ref DrawableHitObject? blockingObject)
         {
-            if (hitObjectCanBlockFutureHits(obj))
-                blockingObject = obj;
+            switch (obj)
+            {
+                case DrawableHitCircle:
+                    blockingObject = obj;
+                    return;
+
+                case DrawableSlider slider:
+                    var head = slider.HeadCircle;
+                    if (head != null && head.HitObject.StartTime < targetTime)
+                        blockingObject = head;
+                    return;
+
+                case DrawableSpinner:
+                    return;
+            }
 
             var nestedObjects = obj.NestedHitObjects;
 
@@ -148,8 +161,22 @@ namespace osu.Game.Rulesets.Osu.UI
 
         private static void missIfBlockingAndUnjudged(DrawableHitObject obj, double targetTime)
         {
-            if (!obj.Judged && hitObjectCanBlockFutureHits(obj))
-                ((DrawableOsuHitObject)obj).MissForcefully();
+            switch (obj)
+            {
+                case DrawableHitCircle hitCircle:
+                    if (!hitCircle.Judged)
+                        hitCircle.MissForcefully();
+                    return;
+
+                case DrawableSlider slider:
+                    var head = slider.HeadCircle;
+                    if (head != null && !head.Judged && head.HitObject.StartTime < targetTime)
+                        head.MissForcefully();
+                    return;
+
+                case DrawableSpinner:
+                    return;
+            }
 
             var nestedObjects = obj.NestedHitObjects;
 
