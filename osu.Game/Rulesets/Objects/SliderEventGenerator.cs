@@ -25,15 +25,7 @@ namespace osu.Game.Rulesets.Objects
         public static IEnumerable<SliderEventDescriptor> Generate(double startTime, double spanDuration, double velocity, double tickDistance, double totalDistance, int spanCount,
                                                                   CancellationToken cancellationToken = default)
         {
-            const double max_length = 100000;
-            double length = Math.Min(max_length, totalDistance);
-            double clampedTickDistance = Math.Clamp(tickDistance, 0, length);
-            double minDistanceFromEnd = velocity * 10;
-            double maxD = length - minDistanceFromEnd;
-            int ticksPerSpan = (clampedTickDistance > 0 && maxD > 0) ? Math.Max(0, (int)Math.Ceiling(maxD / clampedTickDistance) - 1) : 0;
-            int estimatedEvents = 3 + Math.Max(0, spanCount - 1) + spanCount * ticksPerSpan;
-
-            var list = new List<SliderEventDescriptor>(estimatedEvents);
+            var list = new List<SliderEventDescriptor>();
             Generate(list, startTime, spanDuration, velocity, tickDistance, totalDistance, spanCount, cancellationToken);
             return list;
         }
@@ -65,13 +57,15 @@ namespace osu.Game.Rulesets.Objects
                 PathProgress = 0,
             });
 
+            bool canCancel = cancellationToken.CanBeCanceled;
+
             for (int span = 0; span < spanCount; span++)
             {
-                if (cancellationToken.CanBeCanceled)
+                if (canCancel)
                     cancellationToken.ThrowIfCancellationRequested();
 
                 double spanStartTime = startTime + span * spanDuration;
-                bool reversed = span % 2 == 1;
+                bool reversed = (span & 1) == 1;
 
                 if (tickDistance != 0)
                 {
@@ -79,10 +73,10 @@ namespace osu.Game.Rulesets.Objects
                     {
                         for (double d = tickDistance; d <= length; d += tickDistance)
                         {
-                            if (cancellationToken.CanBeCanceled)
+                            if (canCancel)
                                 cancellationToken.ThrowIfCancellationRequested();
 
-                            if (d >= length - minDistanceFromEnd)
+                            if (d >= maxD)
                                 break;
 
                             double pathProgress = d / length;
@@ -104,10 +98,10 @@ namespace osu.Game.Rulesets.Objects
 
                         for (double d = tickDistance; d <= length; d += tickDistance)
                         {
-                            if (cancellationToken.CanBeCanceled)
+                            if (canCancel)
                                 cancellationToken.ThrowIfCancellationRequested();
 
-                            if (d >= length - minDistanceFromEnd)
+                            if (d >= maxD)
                                 break;
 
                             double pathProgress = d / length;
@@ -134,9 +128,9 @@ namespace osu.Game.Rulesets.Objects
                     {
                         Type = SliderEventType.Repeat,
                         SpanIndex = span,
-                        SpanStartTime = startTime + span * spanDuration,
+                        SpanStartTime = spanStartTime,
                         Time = spanStartTime + spanDuration,
-                        PathProgress = (span + 1) % 2,
+                        PathProgress = (span + 1) & 1,
                     });
                 }
             }
@@ -165,7 +159,7 @@ namespace osu.Game.Rulesets.Objects
             double legacyLastTickTime = Math.Max(startTime + totalDuration / 2, (finalSpanStartTime + spanDuration) + TAIL_LENIENCY);
             double legacyLastTickProgress = (legacyLastTickTime - finalSpanStartTime) / spanDuration;
 
-            if (spanCount % 2 == 0) legacyLastTickProgress = 1 - legacyLastTickProgress;
+            if ((spanCount & 1) == 0) legacyLastTickProgress = 1 - legacyLastTickProgress;
 
             target.Add(new SliderEventDescriptor
             {
@@ -180,9 +174,9 @@ namespace osu.Game.Rulesets.Objects
             {
                 Type = SliderEventType.Tail,
                 SpanIndex = finalSpanIndex,
-                SpanStartTime = startTime + (spanCount - 1) * spanDuration,
+                SpanStartTime = finalSpanStartTime,
                 Time = startTime + totalDuration,
-                PathProgress = spanCount % 2,
+                PathProgress = spanCount & 1,
             });
         }
     }

@@ -22,12 +22,19 @@ namespace osu.Game.Skinning
 
         public override ISample? GetSample(ISampleInfo sampleInfo)
         {
+            bool isHitsound = sampleInfo.IsHitsound;
+
             foreach (string lookup in sampleInfo.LookupNames)
             {
-                var sample = GetSampleFromSkinFiles(lookup, sampleInfo.IsHitsound)
-                             ?? GetSampleFromResourceFiles(lookup.Replace(@"Gameplay/", @"Gameplay/ArgonPro/"), sampleInfo.IsHitsound)
-                             ?? GetSampleFromResourceFiles(lookup.Replace(@"Gameplay/", @"Gameplay/Argon/"), sampleInfo.IsHitsound)
-                             ?? GetSampleFromResourceFiles(lookup, sampleInfo.IsHitsound);
+                var sample = GetSampleFromSkinFiles(lookup, isHitsound);
+
+                if (sample == null && lookup.Contains(@"Gameplay/", System.StringComparison.Ordinal))
+                {
+                    sample = GetSampleFromResourceFiles(lookup.Replace(@"Gameplay/", @"Gameplay/ArgonPro/"), isHitsound)
+                             ?? GetSampleFromResourceFiles(lookup.Replace(@"Gameplay/", @"Gameplay/Argon/"), isHitsound);
+                }
+
+                sample ??= GetSampleFromResourceFiles(lookup, isHitsound);
 
                 if (sample != null)
                     return sample;

@@ -243,19 +243,8 @@ namespace osu.Game.Rulesets.Osu.Objects
 
             this.PopulateNodeSamples();
 
-            HitSampleInfo hitSample = null;
-            int sampleCount = SampleCount;
-            for (int i = 0; i < sampleCount; i++)
-            {
-                var s = GetSample(i);
-                if (s.Name == HitSampleInfo.HIT_NORMAL)
-                {
-                    hitSample = s;
-                    break;
-                }
-            }
-            hitSample ??= sampleCount > 0 ? GetSample(0) : null;
-            HitSampleInfo tickSample = hitSample?.WithSliderTick();
+            HitSampleInfo tickSample = null;
+            bool tickSampleResolved = false;
 
             var pos = Position;
             int stack = StackHeight;
@@ -274,6 +263,12 @@ namespace osu.Game.Rulesets.Osu.Objects
                 switch (e.Type)
                 {
                     case SliderEventType.Tick:
+                        if (!tickSampleResolved)
+                        {
+                            tickSample = resolveTickSample();
+                            tickSampleResolved = true;
+                        }
+
                         var tick = new SliderTick
                         {
                             SpanIndex = e.SpanIndex,
@@ -381,25 +376,20 @@ namespace osu.Game.Rulesets.Osu.Objects
             }
 
             // TODO: remove this when guaranteed sort is present for samples (https://github.com/ppy/osu/issues/1933)
-            HitSampleInfo hitSample = null;
-            int sampleCount = SampleCount;
-            for (int i = 0; i < sampleCount; i++)
-            {
-                var s = GetSample(i);
-                if (s.Name == HitSampleInfo.HIT_NORMAL)
-                {
-                    hitSample = s;
-                    break;
-                }
-            }
-            hitSample ??= sampleCount > 0 ? GetSample(0) : null;
-            HitSampleInfo tickSample = hitSample?.WithSliderTick();
+            HitSampleInfo tickSample = null;
+            bool tickSampleResolved = false;
 
             for (int i = 0; i < count; i++)
             {
                 switch (nested[i])
                 {
                     case SliderTick tick:
+                        if (!tickSampleResolved)
+                        {
+                            tickSample = resolveTickSample();
+                            tickSampleResolved = true;
+                        }
+
                         SetSingleSample(tick, tickSample);
                         break;
 
@@ -416,6 +406,24 @@ namespace osu.Game.Rulesets.Osu.Objects
             //
             // For now, the samples are played by the slider itself at the correct end time.
             TailSamples = this.GetNodeSamples(repeatCount + 1);
+        }
+
+        private HitSampleInfo resolveTickSample()
+        {
+            HitSampleInfo hitSample = null;
+            int sampleCount = SampleCount;
+            for (int i = 0; i < sampleCount; i++)
+            {
+                var s = GetSample(i);
+                if (s.Name == HitSampleInfo.HIT_NORMAL)
+                {
+                    hitSample = s;
+                    break;
+                }
+            }
+
+            hitSample ??= sampleCount > 0 ? GetSample(0) : null;
+            return hitSample?.WithSliderTick();
         }
 
         public override Judgement CreateJudgement() => ClassicSliderBehaviour

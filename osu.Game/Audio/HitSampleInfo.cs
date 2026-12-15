@@ -82,21 +82,32 @@ namespace osu.Game.Audio
             UseBeatmapSamples = useBeatmapSamples;
         }
 
+        [JsonIgnore]
+        private string[]? cachedLookupNames;
+
         /// <summary>
         /// Retrieve all possible filenames that can be used as a source, returned in order of preference (highest first).
         /// </summary>
         [JsonIgnore]
-        public virtual IEnumerable<string> LookupNames
+        public virtual IEnumerable<string> LookupNames => cachedLookupNames ??= createLookupNames();
+
+        private string[] createLookupNames()
         {
-            get
+            if (!string.IsNullOrEmpty(Suffix))
             {
-                if (!string.IsNullOrEmpty(Suffix))
-                    yield return $"Gameplay/{Bank}-{Name}{Suffix}";
-
-                yield return $"Gameplay/{Bank}-{Name}";
-
-                yield return $"Gameplay/{Name}";
+                return
+                [
+                    $"Gameplay/{Bank}-{Name}{Suffix}",
+                    $"Gameplay/{Bank}-{Name}",
+                    $"Gameplay/{Name}"
+                ];
             }
+
+            return
+            [
+                $"Gameplay/{Bank}-{Name}",
+                $"Gameplay/{Name}"
+            ];
         }
 
         /// <summary>

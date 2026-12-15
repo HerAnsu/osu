@@ -28,8 +28,7 @@ namespace osu.Game.Skinning
             if (!(sampleInfo is ConvertHitObjectParser.LegacyHitSampleInfo legacySample))
                 return Skin.GetSample(sampleInfo);
 
-            var playLayeredHitSounds = GetConfig<LegacySetting, bool>(LegacySetting.LayeredHitSounds);
-            if (legacySample.IsLayered && playLayeredHitSounds?.Value == false)
+            if (legacySample.IsLayered && GetConfig<LegacySetting, bool>(LegacySetting.LayeredHitSounds)?.Value == false)
                 return new SampleVirtual();
 
             return base.GetSample(sampleInfo);

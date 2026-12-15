@@ -704,9 +704,10 @@ namespace osu.Game.Skinning
                 // some component names (especially user-controlled ones, like `HitX` in mania)
                 // may contain `@2x` scale specifications.
                 // stable happens to check for that and strip them, so do the same to match stable behaviour.
-                componentName = componentName.Replace(@"@2x", string.Empty);
+                if (componentName.Contains(@"@2x", StringComparison.Ordinal))
+                    componentName = componentName.Replace(@"@2x", string.Empty);
 
-                string twoTimesFilename = $"{Path.ChangeExtension(componentName, null)}@2x{Path.GetExtension(componentName)}";
+                string twoTimesFilename = buildHighResFilename(componentName);
 
                 texture = Textures?.Get(twoTimesFilename, wrapModeS, wrapModeT);
 
@@ -721,63 +722,81 @@ namespace osu.Game.Skinning
             return texture;
         }
 
-        public override ISample? GetSample(ISampleInfo sampleInfo)
+        private static string buildHighResFilename(string componentName)
         {
-            IEnumerable<string> lookupNames;
-
-            if (sampleInfo is HitSampleInfo hitSample)
-                lookupNames = getLegacyLookupNames(hitSample);
-            else
+            int lastDot = componentName.LastIndexOf('.');
+            if (lastDot > 0)
             {
-                lookupNames = sampleInfo.LookupNames.SelectMany(getFallbackSampleNames);
+                int lastSep = componentName.LastIndexOfAny(['/', '\\']);
+                if (lastDot > lastSep)
+                {
+                    ReadOnlySpan<char> span = componentName.AsSpan();
+                    return string.Concat(span[..lastDot], "@2x", span[lastDot..]);
+                }
             }
 
-            foreach (string lookup in lookupNames)
-            {
-                var sample = GetSampleFromSkinFiles(lookup, sampleInfo.IsHitsound);
+            return string.Concat(componentName, "@2x");
+        }
 
-                if (sample != null)
+        public override ISample? GetSample(ISampleInfo sampleInfo)
+        {
+            bool isHitsound = sampleInfo.IsHitsound;
+
+            if (sampleInfo is HitSampleInfo hitSample)
+            {
+                string? suffix = hitSample.Suffix;
+                bool hasSuffix = !string.IsNullOrEmpty(suffix);
+                bool useCustom = UseCustomSampleBanks;
+
+                foreach (string rawName in hitSample.LookupNames)
                 {
+                    // for compatibility with stable:
+                    // - if the skin can use custom sample banks, it MUST use the custom sample bank suffix. it is not allowed to fall back to a non-custom sound.
+                    // - if the skin cannot use custom sample banks, it MUST NOT use the custom sample bank suffix.
+                    // using .EndsWith() is intentional as it ensures parity in all edge cases
+                    // (see LegacyTaikoSampleInfo for an example of one - prioritising the taiko prefix should still apply).
+                    if (!hasSuffix || rawName.EndsWith(suffix!, StringComparison.Ordinal) == useCustom)
+                    {
+                        var sample = GetSampleFromSkinFiles(rawName, isHitsound);
+                        if (sample != null)
+                            return sample;
+                    }
+
+                    int lastSlash = rawName.LastIndexOf('/');
+                    if (lastSlash >= 0)
+                    {
+                        string fallback = rawName[(lastSlash + 1)..];
+                        if (!hasSuffix || fallback.EndsWith(suffix!, StringComparison.Ordinal) == useCustom)
+                        {
+                            var sample = GetSampleFromSkinFiles(fallback, isHitsound);
+                            if (sample != null)
+                                return sample;
+                        }
+                    }
+                }
+
+                // also for compatibility, try falling back to non-bank samples (so-called "universal" samples) as the last resort.
+                // going forward specifying banks shall always be required, even for elements that wouldn't require it on stable,
+                // which is why this is done locally here.
+                return GetSampleFromSkinFiles(hitSample.Name, isHitsound);
+            }
+
+            foreach (string rawName in sampleInfo.LookupNames)
+            {
+                var sample = GetSampleFromSkinFiles(rawName, isHitsound);
+                if (sample != null)
                     return sample;
+
+                int lastSlash = rawName.LastIndexOf('/');
+                if (lastSlash >= 0)
+                {
+                    sample = GetSampleFromSkinFiles(rawName[(lastSlash + 1)..], isHitsound);
+                    if (sample != null)
+                        return sample;
                 }
             }
 
             return null;
-        }
-
-        private IEnumerable<string> getLegacyLookupNames(HitSampleInfo hitSample)
-        {
-            var lookupNames = hitSample.LookupNames.SelectMany(getFallbackSampleNames);
-
-            if (!string.IsNullOrEmpty(hitSample.Suffix))
-            {
-                // for compatibility with stable:
-                // - if the skin can use custom sample banks, it MUST use the custom sample bank suffix. it is not allowed to fall back to a non-custom sound.
-                // - if the skin cannot use custom sample banks, it MUST NOT use the custom sample bank suffix.
-                // using .EndsWith() is intentional as it ensures parity in all edge cases
-                // (see LegacyTaikoSampleInfo for an example of one - prioritising the taiko prefix should still apply).
-                if (UseCustomSampleBanks)
-                    lookupNames = lookupNames.Where(name => name.EndsWith(hitSample.Suffix, StringComparison.Ordinal));
-                else
-                    lookupNames = lookupNames.Where(name => !name.EndsWith(hitSample.Suffix, StringComparison.Ordinal));
-            }
-
-            foreach (string l in lookupNames)
-                yield return l;
-
-            // also for compatibility, try falling back to non-bank samples (so-called "universal" samples) as the last resort.
-            // going forward specifying banks shall always be required, even for elements that wouldn't require it on stable,
-            // which is why this is done locally here.
-            yield return hitSample.Name;
-        }
-
-        private IEnumerable<string> getFallbackSampleNames(string name)
-        {
-            // May be something like "Gameplay/normal-hitnormal" from lazer.
-            yield return name;
-
-            // Fall back to using the last piece for components coming from lazer (e.g. "Gameplay/normal-hitnormal" -> "normal-hitnormal").
-            yield return name.Split('/').Last();
         }
     }
 }
