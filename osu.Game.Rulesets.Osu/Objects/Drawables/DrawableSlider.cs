@@ -199,6 +199,9 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
 
         private static ISampleInfo[] toSampleInfoArray(IList<HitSampleInfo> samples)
         {
+            if (samples is ISampleInfo[] existingArray)
+                return existingArray;
+
             int count = samples.Count;
             if (count == 0)
                 return Array.Empty<ISampleInfo>();

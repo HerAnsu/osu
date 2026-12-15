@@ -9,6 +9,7 @@ using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Graphics.Textures;
 using osu.Framework.Utils;
 using osu.Game.Rulesets.Objects.Drawables;
 using osu.Game.Rulesets.Osu.Objects;
@@ -25,7 +26,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
         private Drawable proxy = null!;
 
-        private Bindable<Color4> accentColour = null!;
+        private Bindable<Color4>? accentColour;
 
         private bool textureIsDefaultSkin;
 
@@ -42,13 +43,14 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
             AutoSizeAxes = Axes.Both;
 
-            var skin = skinSource.FindProvider(s => s.GetTexture(lookup_name) != null);
+            Texture? texture = null;
+            var skin = skinSource.FindProvider(s => (texture = s.GetTexture(lookup_name)) != null);
 
             InternalChild = arrow = new Sprite
             {
                 Anchor = Anchor.Centre,
                 Origin = Anchor.Centre,
-                Texture = skin?.GetTexture(lookup_name)?.WithMaximumSize(maxSize: OsuHitObject.OBJECT_DIMENSIONS * 2),
+                Texture = texture?.WithMaximumSize(maxSize: OsuHitObject.OBJECT_DIMENSIONS * 2),
             };
 
             textureIsDefaultSkin = skin is ISkinTransformer transformer && transformer.Skin is DefaultLegacySkin;
@@ -65,11 +67,14 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             drawableRepeat.HitObjectApplied += onHitObjectApplied;
             onHitObjectApplied(drawableRepeat);
 
-            accentColour = drawableRepeat.AccentColour.GetBoundCopy();
-            accentColour.BindValueChanged(c =>
+            if (textureIsDefaultSkin)
             {
-                arrow.Colour = textureIsDefaultSkin && c.NewValue.R + c.NewValue.G + c.NewValue.B > 600 / 255f ? Color4.Black : Color4.White;
-            }, true);
+                accentColour = drawableRepeat.AccentColour.GetBoundCopy();
+                accentColour.BindValueChanged(c =>
+                {
+                    arrow.Colour = c.NewValue.R + c.NewValue.G + c.NewValue.B > 600 / 255f ? Color4.Black : Color4.White;
+                }, true);
+            }
         }
 
         private void onHitObjectApplied(DrawableHitObject drawableObject)

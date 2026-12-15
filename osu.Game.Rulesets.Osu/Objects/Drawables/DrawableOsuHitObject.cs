@@ -42,9 +42,12 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
         /// </summary>
         public Func<DrawableHitObject, double, HitResult, ClickAction> CheckHittable;
 
+        private readonly Action<DrawableHitObject, ArmedState> applyDimToDrawableHitObjectDelegate;
+
         protected DrawableOsuHitObject(OsuHitObject hitObject)
             : base(hitObject)
         {
+            applyDimToDrawableHitObjectDelegate = applyDimToDrawableHitObject;
         }
 
         [BackgroundDependencyLoader]
@@ -102,8 +105,8 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             {
                 // this method can be called multiple times, and we don't want to subscribe to the event more than once,
                 // so this is what it is going to have to be...
-                drawableObjectPiece.ApplyCustomUpdateState -= applyDimToDrawableHitObject;
-                drawableObjectPiece.ApplyCustomUpdateState += applyDimToDrawableHitObject;
+                drawableObjectPiece.ApplyCustomUpdateState -= applyDimToDrawableHitObjectDelegate;
+                drawableObjectPiece.ApplyCustomUpdateState += applyDimToDrawableHitObjectDelegate;
             }
 
             // but at the end apply the transforms now regardless of whether this is a DHO or not.
@@ -127,7 +130,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                 for (int i = 0; i < array.Length; i++)
                 {
                     if (array[i] is DrawableHitObject dho)
-                        dho.ApplyCustomUpdateState -= applyDimToDrawableHitObject;
+                        dho.ApplyCustomUpdateState -= applyDimToDrawableHitObjectDelegate;
                 }
             }
             else
@@ -135,7 +138,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                 foreach (var piece in pieces)
                 {
                     if (piece is DrawableHitObject dho)
-                        dho.ApplyCustomUpdateState -= applyDimToDrawableHitObject;
+                        dho.ApplyCustomUpdateState -= applyDimToDrawableHitObjectDelegate;
                 }
             }
         }
@@ -207,10 +210,19 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
             if (repeatIndex > 0)
                 fadeTime = Math.Min(slider.HitObject.SpanDuration, fadeTime);
 
-            target
-                .FadeOut()
-                .Delay(delayFadeIn ? (slider.HitObject.TimePreempt) / 3 : 0)
-                .FadeIn(fadeTime);
+            if (delayFadeIn)
+            {
+                target
+                    .FadeOut()
+                    .Delay(slider.HitObject.TimePreempt / 3)
+                    .FadeIn(fadeTime);
+            }
+            else
+            {
+                target
+                    .FadeOut()
+                    .FadeIn(fadeTime);
+            }
         }
     }
 }

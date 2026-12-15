@@ -6,7 +6,6 @@ using osu.Framework.Extensions.Color4Extensions;
 using osu.Game.Rulesets.Osu.Objects;
 using osu.Game.Rulesets.Osu.Skinning.Default;
 using osu.Game.Skinning;
-using osu.Game.Utils;
 using osuTK.Graphics;
 
 namespace osu.Game.Rulesets.Osu.Skinning.Legacy
@@ -35,18 +34,26 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
         private partial class LegacyDrawableSliderPath : DrawableSliderPath
         {
-            private static readonly Color4 shadow = new Color4(0, 0, 0, 0.25f);
+            private const float shadow_alpha = 0.25f;
             private const float shadow_portion = 1 - (OsuLegacySkinTransformer.LEGACY_CIRCLE_RADIUS / OsuHitObject.OBJECT_RADIUS);
+            private const float inv_shadow_portion = 1f / shadow_portion;
             private const float border_portion = 0.1875f;
+            private const float inv_body_portion = 1f / (1f - border_portion);
 
             private Color4 lastAccentColour;
             private Color4 cachedOuterColour;
-            private Color4 cachedInnerColour;
+            private float cachedDeltaR;
+            private float cachedDeltaG;
+            private float cachedDeltaB;
+            private float cachedDeltaA;
 
             protected override Color4 ColourAt(float position)
             {
                 if (position <= shadow_portion)
-                    return LegacyUtils.InterpolateNonLinear(position, Color4.Black.Opacity(0f), shadow, 0, shadow_portion);
+                {
+                    float shadowT = Math.Clamp(position * inv_shadow_portion, 0f, 1f);
+                    return new Color4(0f, 0f, 0f, shadowT * shadow_alpha);
+                }
 
                 if (position <= border_portion)
                     return BorderColour;
@@ -55,10 +62,19 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
                 {
                     lastAccentColour = AccentColour;
                     cachedOuterColour = AccentColour.Darken(0.1f);
-                    cachedInnerColour = lighten(AccentColour, 0.5f);
+                    Color4 inner = lighten(AccentColour, 0.5f);
+                    cachedDeltaR = inner.R - cachedOuterColour.R;
+                    cachedDeltaG = inner.G - cachedOuterColour.G;
+                    cachedDeltaB = inner.B - cachedOuterColour.B;
+                    cachedDeltaA = inner.A - cachedOuterColour.A;
                 }
 
-                return LegacyUtils.InterpolateNonLinear(position, cachedOuterColour, cachedInnerColour, border_portion, 1);
+                float t = Math.Clamp((position - border_portion) * inv_body_portion, 0f, 1f);
+                return new Color4(
+                    cachedOuterColour.R + t * cachedDeltaR,
+                    cachedOuterColour.G + t * cachedDeltaG,
+                    cachedOuterColour.B + t * cachedDeltaB,
+                    cachedOuterColour.A + t * cachedDeltaA);
             }
 
             /// <summary>

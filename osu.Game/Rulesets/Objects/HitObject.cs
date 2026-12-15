@@ -719,17 +719,14 @@ namespace osu.Game.Rulesets.Objects
             }
 
             if (normalSample == null && whistleSample == null)
-                return [];
+                return Array.Empty<HitSampleInfo>();
 
-            var slidingSamples = new List<HitSampleInfo>(2);
+            if (normalSample != null && whistleSample != null)
+                return new[] { normalSample.With("sliderslide"), whistleSample.With("sliderwhistle") };
 
-            if (normalSample != null)
-                slidingSamples.Add(normalSample.With("sliderslide"));
-
-            if (whistleSample != null)
-                slidingSamples.Add(whistleSample.With("sliderwhistle"));
-
-            return slidingSamples;
+            return normalSample != null
+                ? new[] { normalSample.With("sliderslide") }
+                : new[] { whistleSample!.With("sliderwhistle") };
         }
 
         /// <summary>
