@@ -65,6 +65,7 @@ namespace osu.Game.Screens.Select
             private readonly Bindable<StarDifficulty> cachedStarRating = new Bindable<StarDifficulty>();
             private readonly List<StatisticDifficulty.Data> countStatsBuffer = new List<StatisticDifficulty.Data>(8);
             private readonly List<StatisticDifficulty.Data> difficultyStatsBuffer = new List<StatisticDifficulty.Data>(4);
+            private ScheduledDelegate? countStatsScheduledDelegate;
             private CancellationTokenSource? cancellationSource;
             private Color4? lastDifficultyColour;
 
@@ -254,6 +255,8 @@ namespace osu.Game.Screens.Select
 
             private void updateDisplay()
             {
+                countStatsScheduledDelegate?.Cancel();
+                countStatsScheduledDelegate = null;
                 cancellationSource?.Cancel();
                 cancellationSource?.Dispose();
                 cancellationSource = null;
@@ -321,6 +324,9 @@ namespace osu.Game.Screens.Select
 
             private void updateCountStatistics()
             {
+                countStatsScheduledDelegate?.Cancel();
+                countStatsScheduledDelegate = null;
+
                 var targetWorking = beatmap.Value;
                 var targetRuleset = ruleset.Value;
 
@@ -336,23 +342,30 @@ namespace osu.Game.Screens.Select
                     return;
                 }
 
-                var cancellationToken = getCancellationToken();
-
-                targetWorking.GetStatisticsAsync(targetRuleset, cancellationToken).ContinueWith(t =>
+                // Debounce async beatmap decode + statistics conversion during rapid map scrolling.
+                countStatsScheduledDelegate = Scheduler.AddDelayed(() =>
                 {
-                    if (cancellationToken.IsCancellationRequested)
+                    if (!ReferenceEquals(beatmap.Value, targetWorking) || !targetRuleset.Equals(ruleset.Value))
                         return;
 
-                    var rawStats = t.GetResultSafely();
+                    var cancellationToken = getCancellationToken();
 
-                    Schedule(() =>
+                    targetWorking.GetStatisticsAsync(targetRuleset, cancellationToken).ContinueWith(t =>
                     {
-                        if (cancellationToken.IsCancellationRequested || !ReferenceEquals(beatmap.Value, targetWorking))
+                        if (cancellationToken.IsCancellationRequested)
                             return;
 
-                        applyCountStatistics(rawStats, cancellationToken);
-                    });
-                }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+                        var rawStats = t.GetResultSafely();
+
+                        Schedule(() =>
+                        {
+                            if (cancellationToken.IsCancellationRequested || !ReferenceEquals(beatmap.Value, targetWorking))
+                                return;
+
+                            applyCountStatistics(rawStats, cancellationToken);
+                        });
+                    }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+                }, 50);
             }
 
             private void updateDifficultyStatistics() => Scheduler.AddOnce(performUpdateDifficultyStatistics);
@@ -407,6 +420,8 @@ namespace osu.Game.Screens.Select
 
             protected override void Dispose(bool isDisposing)
             {
+                countStatsScheduledDelegate?.Cancel();
+                countStatsScheduledDelegate = null;
                 cancellationSource?.Cancel();
                 cancellationSource?.Dispose();
                 cancellationSource = null;

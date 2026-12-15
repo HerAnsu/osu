@@ -292,6 +292,7 @@ namespace osu.Game.Screens.Select
             updateOnlineDisplay();
         }
 
+        private ScheduledDelegate? lengthBpmScheduledDelegate;
         private CancellationTokenSource? lengthBpmCancellationSource;
 
         private void applyLengthAndBpmStatistics(IBeatmap beatmap, BeatmapInfo beatmapInfo)
@@ -300,7 +301,6 @@ namespace osu.Game.Screens.Select
 
             int bpmMax = rate == 1.0 ? FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMaximum) : FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMaximum, rate);
             int bpmMin = rate == 1.0 ? FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMinimum) : FormatUtils.RoundBPM(beatmap.ControlPointInfo.BPMMinimum, rate);
-            int mostCommonBPM = rate == 1.0 ? FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength()) : FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength(), rate);
 
             double drainLength = rate == 1.0 ? Math.Round(beatmap.CalculateDrainLength()) : Math.Round(beatmap.CalculateDrainLength() / rate);
             double hitLength = rate == 1.0 ? Math.Round(beatmapInfo.Length) : Math.Round(beatmapInfo.Length / rate);
@@ -308,13 +308,24 @@ namespace osu.Game.Screens.Select
             lengthStatistic.Text = hitLength.ToFormattedDuration();
             lengthStatistic.TooltipText = BeatmapsetsStrings.ShowStatsTotalLength(drainLength.ToFormattedDuration());
 
-            bpmStatistic.Text = bpmMin == bpmMax
-                ? formatBpm(bpmMin)
-                : LocalisableString.Interpolate($"{bpmMin}-{bpmMax} ({SongSelectStrings.MostlyBPM(mostCommonBPM)})");
+            if (bpmMin == bpmMax)
+            {
+                bpmStatistic.Text = formatBpm(bpmMin);
+            }
+            else
+            {
+                int mostCommonBPM = rate == 1.0
+                    ? FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength())
+                    : FormatUtils.RoundBPM(60000 / beatmap.GetMostCommonBeatLength(), rate);
+
+                bpmStatistic.Text = LocalisableString.Interpolate($"{bpmMin}-{bpmMax} ({SongSelectStrings.MostlyBPM(mostCommonBPM)})");
+            }
         }
 
         private void updateLengthAndBpmStatistics()
         {
+            lengthBpmScheduledDelegate?.Cancel();
+            lengthBpmScheduledDelegate = null;
             lengthBpmCancellationSource?.Cancel();
             lengthBpmCancellationSource?.Dispose();
             lengthBpmCancellationSource = null;
@@ -331,25 +342,36 @@ namespace osu.Game.Screens.Select
                 }
             }
 
-            lengthBpmCancellationSource = new CancellationTokenSource();
-            var token = lengthBpmCancellationSource.Token;
+            // Show known length from BeatmapInfo immediately and debounce full .osu decoding during rapid scrolling.
             var beatmapInfo = targetWorking.BeatmapInfo;
+            double rate = mods.Value.Count == 0 ? 1.0 : ModUtils.CalculateRateWithMods(mods.Value);
+            double hitLength = rate == 1.0 ? Math.Round(beatmapInfo.Length) : Math.Round(beatmapInfo.Length / rate);
+            lengthStatistic.Text = hitLength.ToFormattedDuration();
 
-            targetWorking.GetBeatmapAsync().ContinueWith(t =>
+            lengthBpmScheduledDelegate = Scheduler.AddDelayed(() =>
             {
-                if (token.IsCancellationRequested)
+                if (!ReferenceEquals(working.Value, targetWorking))
                     return;
 
-                var beatmap = t.GetResultSafely();
+                lengthBpmCancellationSource = new CancellationTokenSource();
+                var token = lengthBpmCancellationSource.Token;
 
-                Schedule(() =>
+                targetWorking.GetBeatmapAsync().ContinueWith(t =>
                 {
-                    if (token.IsCancellationRequested || !ReferenceEquals(working.Value, targetWorking))
+                    if (token.IsCancellationRequested)
                         return;
 
-                    applyLengthAndBpmStatistics(beatmap, beatmapInfo);
-                });
-            }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+                    var beatmap = t.GetResultSafely();
+
+                    Schedule(() =>
+                    {
+                        if (token.IsCancellationRequested || !ReferenceEquals(working.Value, targetWorking))
+                            return;
+
+                        applyLengthAndBpmStatistics(beatmap, beatmapInfo);
+                    });
+                }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+            }, 50);
         }
 
         private ScheduledDelegate? onlineDisplayScheduledDelegate;
@@ -435,6 +457,8 @@ namespace osu.Game.Screens.Select
 
         protected override void Dispose(bool isDisposing)
         {
+            lengthBpmScheduledDelegate?.Cancel();
+            lengthBpmScheduledDelegate = null;
             lengthBpmCancellationSource?.Cancel();
             lengthBpmCancellationSource?.Dispose();
             lengthBpmCancellationSource = null;

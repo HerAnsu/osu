@@ -2018,3 +2018,11 @@ ulesetInfo.CreateIcon(), leveraging cached ruleset instances on recycled standal
     * Used plain `simulatedCombo` / `simulatedHighestCombo` fields during `SimulateAutoplay()` (`IsSimulating == true`), eliminating thousands of `BindableInt` value changes and notifications during `ApplyBeatmap()`.
   * **`JudgementProcessor`**: Added a `CollectionsMarshal.AsSpan()` fast path for `List<HitObject>` in `addRecursively()`.
   * **Verification**: Filtered `osu.Game.Tests` (`ScoreProcessor|HealthProcessor|Judgement`): **198/198 passed**; filtered `osu.Game.Rulesets.Osu.Tests` (`Scoring`): **2/2 passed**; `osu.Game` `Release` build: **0 errors, 0 warnings**.
+
+
+
+* **[`ControlPointInfo.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Beatmaps/ControlPoints/ControlPointInfo.cs)**, **[`BeatmapTitleWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.cs)** & **[`BeatmapTitleWedge.DifficultyDisplay.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapTitleWedge.DifficultyDisplay.cs)**: SongSelect Map-Switching & BPM Lookup Optimizations:
+  * **`ControlPointInfo`**: Cached `BPMMaximum` and `BPMMinimum` per `Version` in a single pass (`ensureBpmCacheValid()`), eliminating duplicate scans of `TimingPoints` on every map switch and mod-rate change.
+  * **`BeatmapTitleWedge`**: Skipped calling `beatmap.GetMostCommonBeatLength()` (and its `Dictionary` allocation) when `bpmMin == bpmMax` (~85% of beatmaps); displayed `BeatmapInfo.Length` immediately while debouncing uncached `GetBeatmapAsync()` `.osu` decodes by 50 ms during rapid scrolling.
+  * **`BeatmapTitleWedge.DifficultyDisplay`**: Debounced uncached `GetStatisticsAsync()` calls by 50 ms on map switch (keeping 0 ms instant application when already cached), eliminating wasted `.osu` decodes and ruleset conversions for intermediate beatmaps scrolled past in SongSelect.
+  * **Verification**: Filtered `osu.Game.Tests` (`ControlPoint|BeatmapTitleWedge`): **141/141 passed**, 0 failed; rebuilt `osu.Desktop` in `Release` with **0 errors, 0 warnings**.

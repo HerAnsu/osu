@@ -214,6 +214,38 @@ namespace osu.Game.Beatmaps.ControlPoints
             return (uint)index < (uint)timingPoints.Count ? timingPoints[index] : null;
         }
 
+        private int cachedBpmVersion = -1;
+        private double cachedBpmMaximum;
+        private double cachedBpmMinimum;
+
+        private void ensureBpmCacheValid()
+        {
+            if (cachedBpmVersion == Version)
+                return;
+
+            TimingControlPoint minPoint = null;
+            TimingControlPoint maxPoint = null;
+
+            for (int i = 0; i < timingPoints.Count; i++)
+            {
+                var c = timingPoints[i];
+                if (c.BeatLength > 0 && double.IsFinite(c.BeatLength))
+                {
+                    if (minPoint == null || c.BeatLength < minPoint.BeatLength)
+                        minPoint = c;
+                    if (maxPoint == null || c.BeatLength > maxPoint.BeatLength)
+                        maxPoint = c;
+                }
+            }
+
+            var fastPoint = minPoint ?? TimingControlPoint.DEFAULT;
+            var slowPoint = maxPoint ?? TimingControlPoint.DEFAULT;
+
+            cachedBpmMaximum = fastPoint.BeatLength > 0 && double.IsFinite(fastPoint.BeatLength) ? 60000 / fastPoint.BeatLength : 60000 / TimingControlPoint.DEFAULT_BEAT_LENGTH;
+            cachedBpmMinimum = slowPoint.BeatLength > 0 && double.IsFinite(slowPoint.BeatLength) ? 60000 / slowPoint.BeatLength : 60000 / TimingControlPoint.DEFAULT_BEAT_LENGTH;
+            cachedBpmVersion = Version;
+        }
+
         /// <summary>
         /// Finds the maximum BPM represented by any timing control point.
         /// </summary>
@@ -222,19 +254,8 @@ namespace osu.Game.Beatmaps.ControlPoints
         {
             get
             {
-                TimingControlPoint minPoint = null;
-                for (int i = 0; i < TimingPoints.Count; i++)
-                {
-                    var c = TimingPoints[i];
-                    if (c.BeatLength > 0 && double.IsFinite(c.BeatLength))
-                    {
-                        if (minPoint == null || c.BeatLength < minPoint.BeatLength)
-                            minPoint = c;
-                    }
-                }
-
-                var point = minPoint ?? TimingControlPoint.DEFAULT;
-                return point.BeatLength > 0 && double.IsFinite(point.BeatLength) ? 60000 / point.BeatLength : 60000 / TimingControlPoint.DEFAULT_BEAT_LENGTH;
+                ensureBpmCacheValid();
+                return cachedBpmMaximum;
             }
         }
 
@@ -246,19 +267,8 @@ namespace osu.Game.Beatmaps.ControlPoints
         {
             get
             {
-                TimingControlPoint maxPoint = null;
-                for (int i = 0; i < TimingPoints.Count; i++)
-                {
-                    var c = TimingPoints[i];
-                    if (c.BeatLength > 0 && double.IsFinite(c.BeatLength))
-                    {
-                        if (maxPoint == null || c.BeatLength > maxPoint.BeatLength)
-                            maxPoint = c;
-                    }
-                }
-
-                var point = maxPoint ?? TimingControlPoint.DEFAULT;
-                return point.BeatLength > 0 && double.IsFinite(point.BeatLength) ? 60000 / point.BeatLength : 60000 / TimingControlPoint.DEFAULT_BEAT_LENGTH;
+                ensureBpmCacheValid();
+                return cachedBpmMinimum;
             }
         }
 
