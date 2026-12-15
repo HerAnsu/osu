@@ -413,7 +413,7 @@ namespace osu.Game.Screens.Select
 
             cancellationTokenSource?.Cancel();
             cancellationTokenSource?.Dispose();
-            cancellationTokenSource = new CancellationTokenSource();
+            cancellationTokenSource = null;
 
             SetState(LeaderboardState.Success);
 
@@ -481,6 +481,8 @@ namespace osu.Game.Screens.Select
                 SetState(LeaderboardState.NoScores);
                 return;
             }
+
+            cancellationTokenSource = new CancellationTokenSource();
 
             HashSet<int>? friendUserIds = null;
             if (Scope.Value != BeatmapLeaderboardScope.Friend && friendsList.Count > 0)

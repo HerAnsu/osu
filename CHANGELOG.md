@@ -2040,3 +2040,8 @@ ulesetInfo.CreateIcon(), leveraging cached ruleset instances on recycled standal
   * **`MusicController`**: Skipped redundant `ResetTrackAdjustments()` in `changeBeatmap()` when `TryTransferTrack()` reuses the currently playing track across difficulties in the same beatmap set; replaced LINQ `OfType<IApplicableToTrack>()` with a direct `for` loop and deferred `new AudioAdjustments()` allocation/binding until an `IApplicableToTrack` mod is actually active.
   * **`BeatmapCarousel`**: Added an O(1) `grouping.ItemMap` fast path in the `CurrentBeatmap` setter (checking current group and ungrouped keys first), eliminating O(N) full-library scans of all carousel items on programmatic beatmap selection.
   * **Verification**: Filtered `osu.Game.Tests` (`MusicController|BeatmapCarouselFilter|BeatmapCarouselNavigation`): **39/39 passed**, 0 failed; rebuilt `osu.Desktop` in `Release` with **0 errors, 0 warnings**.
+
+
+
+* **[`BeatmapLeaderboardWedge.cs`](file:///c:/Users/Ansu/RiderProjects/osu/osu.Game/Screens/Select/BeatmapLeaderboardWedge.cs)**: Deferred `CancellationTokenSource` allocation in `SetScores()` until after the `scoreList.Count == 0` early return, avoiding wasted `CancellationTokenSource` allocations/disposals when switching across unplayed beatmaps with empty leaderboards.
+  * **Verification**: Filtered `osu.Game.Tests` (`LeaderboardManager|BeatmapLeaderboardWedge`): **10/10 passed**, 0 failed; rebuilt `osu.Desktop` in `Release` with **0 errors, 0 warnings**.
