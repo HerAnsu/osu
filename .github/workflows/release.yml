@@ -7,9 +7,18 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v2026.1215.0)'
+        description: 'Release tag name (e.g. v2026.1215.1-lazer, v2026.1215.1-tachyon, v2026.1215.1-optimized)'
         required: true
         type: string
+      channel:
+        description: 'Release channel'
+        required: true
+        type: choice
+        default: optimized
+        options:
+          - lazer
+          - tachyon
+          - optimized
 
 permissions:
   contents: write
@@ -21,8 +30,49 @@ env:
   FRAMEWORK_REF: master
 
 jobs:
+  meta:
+    name: Resolve release channel
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      channel: ${{ steps.resolve.outputs.channel }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+      make_latest: ${{ steps.resolve.outputs.make_latest }}
+    steps:
+      - name: Resolve tag and channel
+        id: resolve
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            CHANNEL="${{ inputs.channel }}"
+          else
+            TAG="${{ github.ref_name }}"
+            if [[ "$TAG" == *-optimized* || "$TAG" == *-beta* ]]; then
+              CHANNEL="optimized"
+            elif [[ "$TAG" == *-tachyon* ]]; then
+              CHANNEL="tachyon"
+            else
+              CHANNEL="lazer"
+            fi
+          fi
+
+          if [ "$CHANNEL" = "lazer" ]; then
+            PRERELEASE="false"
+            MAKE_LATEST="true"
+          else
+            PRERELEASE="true"
+            MAKE_LATEST="false"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "make_latest=$MAKE_LATEST" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.rid }})
+    needs: meta
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -77,25 +127,25 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          Compress-Archive -Path dist/${{ matrix.rid }}/* -DestinationPath artifacts/osu-lazer-${{ matrix.rid }}.zip -CompressionLevel Optimal
+          Compress-Archive -Path dist/${{ matrix.rid }}/* -DestinationPath artifacts/osu-${{ needs.meta.outputs.channel }}-${{ matrix.rid }}.zip -CompressionLevel Optimal
 
       - name: Package Linux archive
         if: matrix.archive_ext == 'tar.gz'
         shell: bash
         run: |
           mkdir -p artifacts
-          tar -czf artifacts/osu-lazer-${{ matrix.rid }}.tar.gz -C dist/${{ matrix.rid }} .
+          tar -czf artifacts/osu-${{ needs.meta.outputs.channel }}-${{ matrix.rid }}.tar.gz -C dist/${{ matrix.rid }} .
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: osu-lazer-${{ matrix.rid }}
-          path: artifacts/osu-lazer-${{ matrix.rid }}.${{ matrix.archive_ext }}
+          name: osu-${{ needs.meta.outputs.channel }}-${{ matrix.rid }}
+          path: artifacts/osu-${{ needs.meta.outputs.channel }}-${{ matrix.rid }}.${{ matrix.archive_ext }}
           retention-days: 7
 
   release:
     name: Create GitHub Release
-    needs: build
+    needs: [meta, build]
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
@@ -104,28 +154,21 @@ jobs:
           path: release-files
           merge-multiple: true
 
-      - name: Resolve tag name
-        id: tag
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "name=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.tag.outputs.name }}
-          name: ${{ steps.tag.outputs.name }}
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: ${{ needs.meta.outputs.tag }}
+          prerelease: ${{ needs.meta.outputs.prerelease }}
+          make_latest: ${{ needs.meta.outputs.make_latest }}
           generate_release_notes: true
           body: |
+            Channel: **`${{ needs.meta.outputs.channel }}`**
             Built with custom [`HerAnsu/osu-framework`](https://github.com/HerAnsu/osu-framework) (`master`).
 
             ### Downloads
-            - **Windows (x64)**: `osu-lazer-win-x64.zip` — extract and run `osu!.exe`
-            - **Linux (x64)**: `osu-lazer-linux-x64.tar.gz` — extract and run `./osu!`
+            - **Windows (x64)**: `osu-${{ needs.meta.outputs.channel }}-win-x64.zip` — extract and run `osu!.exe`
+            - **Linux (x64)**: `osu-${{ needs.meta.outputs.channel }}-linux-x64.tar.gz` — extract and run `./osu!`
           files: |
-            release-files/osu-lazer-win-x64.zip
-            release-files/osu-lazer-linux-x64.tar.gz
+            release-files/osu-${{ needs.meta.outputs.channel }}-win-x64.zip
+            release-files/osu-${{ needs.meta.outputs.channel }}-linux-x64.tar.gz

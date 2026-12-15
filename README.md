@@ -18,9 +18,13 @@ The main goal here is cutting down performance bottlenecks in rendering and beat
 
 Full details are in [CHANGELOG.md](CHANGELOG.md).
 
-## Downloads
+## Downloads & Branches
 
-Prebuilt portable archives (Windows x64 `.zip` and Linux x64 `.tar.gz`, self-contained with the custom framework bundled) are on the [Releases](https://github.com/HerAnsu/osu/releases/latest) page.
+Prebuilt portable archives (Windows x64 `.zip` and Linux x64 `.tar.gz`, self-contained with the custom framework bundled) are on the [Releases](https://github.com/HerAnsu/osu/releases) page:
+
+- **`lazer`** — main stable release branch, updated every 1–2 months.
+- **`tachyon`** — preview branch tracking newer upstream changes with our optimizations.
+- **`optimized`** — beta / pre-release branch with the latest optimizations and experimental changes first.
 
 > Unofficial fork — score submission to Bancho isn't supported. Use official [ppy/osu](https://github.com/ppy/osu) for ranked play.
 
