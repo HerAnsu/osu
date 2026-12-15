@@ -413,15 +413,16 @@ namespace osu.Game.Screens.Select
                 if (onlineLookupResult.Value.Result == null)
                     return;
 
-                onlineDisplayCancellationSource = new CancellationTokenSource();
-                var token = onlineDisplayCancellationSource.Token;
                 var beatmapId = working.Value.BeatmapInfo.ID;
 
-                // Debounce Realm status reconciliation so rapid beatmap scrolling skips intermediate DB tasks.
+                // Debounce Realm status reconciliation so rapid beatmap scrolling skips intermediate DB tasks and CTS allocations.
                 onlineDisplayScheduledDelegate = Scheduler.AddDelayed(() =>
                 {
-                    if (token.IsCancellationRequested)
+                    if (working.Value.BeatmapInfo.ID != beatmapId)
                         return;
+
+                    onlineDisplayCancellationSource = new CancellationTokenSource();
+                    var token = onlineDisplayCancellationSource.Token;
 
                     // the online fetch may have also updated the beatmap's status.
                     // this needs to be checked against the *local* beatmap model rather than the online one, because it's not known here whether the status change has occurred or not

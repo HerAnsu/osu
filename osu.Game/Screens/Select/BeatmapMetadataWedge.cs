@@ -404,6 +404,12 @@ namespace osu.Game.Screens.Select
                 songSelect?.AddToSearch(languageName);
         }
 
+        private bool metadataFieldsInitialized;
+        private string? lastCreator;
+        private string? lastSource;
+        private DateTimeOffset? lastSubmitted;
+        private DateTimeOffset? lastRanked;
+
         private void updateDisplay()
         {
             if (State.Value == Visibility.Hidden)
@@ -417,12 +423,21 @@ namespace osu.Game.Screens.Select
             var metadata = beatmap.Value.Metadata;
             var beatmapSetInfo = beatmap.Value.BeatmapSetInfo;
 
-            creator.Data = (metadata.Author.Username, openCreatorProfileAction ??= openCreatorProfile);
+            string authorUsername = metadata.Author.Username;
+            if (!metadataFieldsInitialized || lastCreator != authorUsername)
+            {
+                lastCreator = authorUsername;
+                creator.Data = (authorUsername, openCreatorProfileAction ??= openCreatorProfile);
+            }
 
-            if (!string.IsNullOrEmpty(metadata.Source))
-                source.Data = (metadata.Source, searchSourceAction ??= searchSource);
-            else
-                source.Data = ("-", null);
+            string sourceText = string.IsNullOrEmpty(metadata.Source) ? "-" : metadata.Source;
+            if (!metadataFieldsInitialized || lastSource != sourceText)
+            {
+                lastSource = sourceText;
+                source.Data = !string.IsNullOrEmpty(metadata.Source)
+                    ? (metadata.Source, searchSourceAction ??= searchSource)
+                    : ("-", null);
+            }
 
             if (!string.IsNullOrEmpty(metadata.Tags))
             {
@@ -444,8 +459,19 @@ namespace osu.Game.Screens.Select
                 mapperTags.Tags = (Array.Empty<string>(), static _ => { });
             }
 
-            submitted.Date = beatmapSetInfo.DateSubmitted;
-            ranked.Date = beatmapSetInfo.DateRanked;
+            if (!metadataFieldsInitialized || lastSubmitted != beatmapSetInfo.DateSubmitted)
+            {
+                lastSubmitted = beatmapSetInfo.DateSubmitted;
+                submitted.Date = beatmapSetInfo.DateSubmitted;
+            }
+
+            if (!metadataFieldsInitialized || lastRanked != beatmapSetInfo.DateRanked)
+            {
+                lastRanked = beatmapSetInfo.DateRanked;
+                ranked.Date = beatmapSetInfo.DateRanked;
+            }
+
+            metadataFieldsInitialized = true;
 
             updateOnlineDisplay();
         }
@@ -504,15 +530,15 @@ namespace osu.Game.Screens.Select
             if (State.Value != Visibility.Visible)
                 return;
 
-            userTagsCancellationSource = new CancellationTokenSource();
-
-            var token = userTagsCancellationSource.Token;
             var beatmapId = beatmap.Value.BeatmapInfo.ID;
 
             userTagsScheduledDelegate = Scheduler.AddDelayed(() =>
             {
-                if (token.IsCancellationRequested)
+                if (State.Value != Visibility.Visible || beatmap.Value.BeatmapInfo.ID != beatmapId)
                     return;
+
+                userTagsCancellationSource = new CancellationTokenSource();
+                var token = userTagsCancellationSource.Token;
 
                 realm.RunAsync(r =>
                 {

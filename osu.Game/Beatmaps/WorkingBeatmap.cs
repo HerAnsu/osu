@@ -221,12 +221,13 @@ namespace osu.Game.Beatmaps
             return GetStatistics(ruleset);
         }
 
-        public void BeginAsyncLoad() => BeginAsyncLoad(includeBackground: true);
+        public void BeginAsyncLoad() => BeginAsyncLoad(includeBackground: true, includeTrack: true);
 
-        internal void BeginAsyncLoad(bool includeBackground)
+        internal void BeginAsyncLoad(bool includeBackground, bool includeTrack = true)
         {
             loadBeatmapAsync();
-            loadTrackAsync();
+            if (includeTrack)
+                loadTrackAsync();
             if (includeBackground)
                 loadBackgroundAsync();
         }

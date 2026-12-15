@@ -522,7 +522,7 @@ namespace osu.Game.Screens.Select
                 // On deliberate single-step navigation or direct click, begin async preloading immediately
                 // without waiting for scroll settling or debounce (background screen handles coalesced background decode).
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(beatmap);
-                preloadedBeatmap.BeginAsyncLoad(includeBackground: false);
+                preloadedBeatmap.BeginAsyncLoad(includeBackground: false, includeTrack: !Beatmap.Value.BeatmapInfo.AudioEquals(preloadedBeatmap.BeatmapInfo));
 
                 updateBackground(preloadedBeatmap);
             }
@@ -572,7 +572,7 @@ namespace osu.Game.Screens.Select
             else if (preloadedBeatmap == null && !isRapidSelectionTraversal)
             {
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
-                preloadedBeatmap.BeginAsyncLoad(includeBackground: false);
+                preloadedBeatmap.BeginAsyncLoad(includeBackground: false, includeTrack: !Beatmap.Value.BeatmapInfo.AudioEquals(preloadedBeatmap.BeatmapInfo));
                 updateBackground(preloadedBeatmap);
             }
         }
