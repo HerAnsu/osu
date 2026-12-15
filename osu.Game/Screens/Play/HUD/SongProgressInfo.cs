@@ -5,6 +5,7 @@
 
 using System;
 using osu.Framework.Allocation;
+using osu.Framework.Extensions.LocalisationExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
@@ -23,8 +24,8 @@ namespace osu.Game.Screens.Play.HUD
         private double startTime;
         private double endTime;
 
-        private int? previousPercent;
         private int? previousSecond;
+        private int previousPercent = -1;
 
         private double songLength => endTime - startTime;
 
@@ -138,16 +139,6 @@ namespace osu.Game.Screens.Play.HUD
             };
         }
 
-        private static readonly string[] percent_strings = createPercentStrings();
-
-        private static string[] createPercentStrings()
-        {
-            string[] result = new string[101];
-            for (int i = 0; i < result.Length; i++)
-                result[i] = $"{i}%";
-            return result;
-        }
-
         protected override void Update()
         {
             base.Update();
@@ -155,13 +146,14 @@ namespace osu.Game.Screens.Play.HUD
             double time = gameplayClock?.CurrentTime ?? Time.Current;
 
             double songCurrentTime = time - startTime;
-            int currentPercent = songLength == 0 ? 0 : Math.Max(0, Math.Min(100, (int)(songCurrentTime / songLength * 100)));
+            double currentPercent = songLength == 0 ? 0 : Math.Clamp(songCurrentTime / songLength, 0, 1);
             int currentSecond = (int)Math.Floor(songCurrentTime / 1000.0);
 
-            if (currentPercent != previousPercent)
+            int roundedPercent = (int)Math.Round(currentPercent * 100);
+            if (roundedPercent != previousPercent)
             {
-                progress.Text = percent_strings[currentPercent];
-                previousPercent = currentPercent;
+                progress.Text = currentPercent.ToLocalisableString(@"P0");
+                previousPercent = roundedPercent;
             }
 
             if (currentSecond != previousSecond && songCurrentTime < songLength)

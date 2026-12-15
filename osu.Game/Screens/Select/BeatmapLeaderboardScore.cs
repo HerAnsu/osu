@@ -46,6 +46,11 @@ namespace osu.Game.Screens.Select
     public sealed partial class BeatmapLeaderboardScore : OsuClickableContainer, IHasContextMenu, IHasCustomTooltip<ScoreInfo>
     {
         public const int HEIGHT = 50;
+        public const int CORNER_RADIUS = 10;
+        public const int TRANSITION_DURATION = 200;
+
+        public static readonly Color4 PERSONAL_BEST_GRADIENT_LEFT = Color4Extensions.FromHex("#66FFCC");
+        public static readonly Color4 PERSONAL_BEST_GRADIENT_RIGHT = Color4Extensions.FromHex("#51A388");
 
         public ScoreInfo Score { get; private set; }
 
@@ -92,12 +97,6 @@ namespace osu.Game.Screens.Select
         private const float statistics_compact_min_width = 90;
         private const float rank_label_width = 40;
 
-        private const int corner_radius = 10;
-        private const int transition_duration = 200;
-
-        private static readonly Color4 personal_best_gradient_left = Color4Extensions.FromHex("#66FFCC");
-        private static readonly Color4 personal_best_gradient_right = Color4Extensions.FromHex("#51A388");
-
         private static readonly MarginPadding positional_input_margin = new MarginPadding { Vertical = BeatmapLeaderboardWedge.SPACING_BETWEEN_SCORES / 2f };
         private static readonly LocalisableString header_combo = BeatmapsetsStrings.ShowScoreboardHeadersCombo.ToUpper();
         private static readonly LocalisableString header_accuracy = BeatmapsetsStrings.ShowScoreboardHeadersAccuracy.ToUpper();
@@ -122,7 +121,6 @@ namespace osu.Game.Screens.Select
 
             return $"#{val.FormatRank()}";
         }
-
         private Colour4 foregroundColour;
         private Colour4 foregroundHoverColour;
         private Colour4 backgroundColour;
@@ -234,7 +232,7 @@ namespace osu.Game.Screens.Select
             Child = new Container
             {
                 Masking = true,
-                CornerRadius = corner_radius,
+                CornerRadius = CORNER_RADIUS,
                 RelativeSizeAxes = Axes.Both,
                 Children = new Drawable[]
                 {
@@ -271,7 +269,7 @@ namespace osu.Game.Screens.Select
                         Child = new Container
                         {
                             Masking = true,
-                            CornerRadius = corner_radius,
+                            CornerRadius = CORNER_RADIUS,
                             RelativeSizeAxes = Axes.Both,
                             Children = new Drawable[]
                             {
@@ -306,7 +304,7 @@ namespace osu.Game.Screens.Select
                                             new Container
                                             {
                                                 AutoSizeAxes = Axes.Both,
-                                                CornerRadius = corner_radius,
+                                                CornerRadius = CORNER_RADIUS,
                                                 Masking = true,
                                                 Children = new Drawable[]
                                                 {
@@ -350,7 +348,7 @@ namespace osu.Game.Screens.Select
                                                 RelativeSizeAxes = Axes.X,
                                                 AutoSizeAxes = Axes.Y,
                                                 Direction = FillDirection.Vertical,
-                                                Padding = new MarginPadding { Horizontal = corner_radius },
+                                                Padding = new MarginPadding { Horizontal = CORNER_RADIUS },
                                                 Children = new Drawable[]
                                                 {
                                                     new FillFlowContainer
@@ -490,7 +488,7 @@ namespace osu.Game.Screens.Select
                                     {
                                         RelativeSizeAxes = Axes.Both,
                                         Masking = true,
-                                        CornerRadius = corner_radius,
+                                        CornerRadius = CORNER_RADIUS,
                                         Children = new Drawable[]
                                         {
                                             totalScoreBackground = new Box
@@ -508,7 +506,7 @@ namespace osu.Game.Screens.Select
                                                 Anchor = Anchor.CentreRight,
                                                 Origin = Anchor.CentreRight,
                                                 Direction = FillDirection.Vertical,
-                                                Padding = new MarginPadding { Horizontal = corner_radius },
+                                                Padding = new MarginPadding { Horizontal = CORNER_RADIUS },
                                                 Spacing = new Vector2(0f, -2f),
                                                 Children = new Drawable[]
                                                 {
@@ -666,7 +664,7 @@ namespace osu.Game.Screens.Select
             switch (highlightType)
             {
                 case HighlightType.Own:
-                    return ColourInfo.GradientHorizontal(personal_best_gradient_left.Lighten(lightenAmount), personal_best_gradient_right.Lighten(lightenAmount));
+                    return ColourInfo.GradientHorizontal(PERSONAL_BEST_GRADIENT_LEFT.Lighten(lightenAmount), PERSONAL_BEST_GRADIENT_RIGHT.Lighten(lightenAmount));
 
                 case HighlightType.Friend:
                     return ColourInfo.GradientHorizontal(colours.Pink1.Lighten(lightenAmount), colours.Pink3.Lighten(lightenAmount));
@@ -791,15 +789,15 @@ namespace osu.Game.Screens.Select
 
         private void updateState()
         {
-            foreground.FadeColour(IsHovered ? foregroundHoverColour : foregroundColour, transition_duration, Easing.OutQuint);
-            background.FadeColour(IsHovered ? backgroundHoverColour : backgroundColour, transition_duration, Easing.OutQuint);
-            totalScoreBackground.FadeColour(IsHovered ? totalScoreHoverGradient : totalScoreBackgroundGradient, transition_duration, Easing.OutQuint);
-            highlightGradient.FadeColour(IsHovered ? highlightHoverColour : highlightNormalColour, transition_duration, Easing.OutQuint);
+            foreground.FadeColour(IsHovered ? foregroundHoverColour : foregroundColour, TRANSITION_DURATION, Easing.OutQuint);
+            background.FadeColour(IsHovered ? backgroundHoverColour : backgroundColour, TRANSITION_DURATION, Easing.OutQuint);
+            totalScoreBackground.FadeColour(IsHovered ? totalScoreHoverGradient : totalScoreBackgroundGradient, TRANSITION_DURATION, Easing.OutQuint);
+            highlightGradient.FadeColour(IsHovered ? highlightHoverColour : highlightNormalColour, TRANSITION_DURATION, Easing.OutQuint);
 
             if (IsHovered && currentMode != DisplayMode.Full)
-                rankLabelOverlay.FadeIn(transition_duration, Easing.OutQuint);
+                rankLabelOverlay.FadeIn(TRANSITION_DURATION, Easing.OutQuint);
             else
-                rankLabelOverlay.FadeOut(transition_duration, Easing.OutQuint);
+                rankLabelOverlay.FadeOut(TRANSITION_DURATION, Easing.OutQuint);
         }
 
         private const float full_threshold = username_min_width + statistics_regular_min_width + expanded_right_content_width + rank_label_width;
@@ -888,7 +886,7 @@ namespace osu.Game.Screens.Select
                 return;
             }
 
-            const double duration = transition_duration;
+            const double duration = TRANSITION_DURATION;
             if (mode >= DisplayMode.Full)
                 rankLabelStandalone.FadeIn(duration, Easing.OutQuint).ResizeWidthTo(rank_label_width, duration, Easing.OutQuint);
             else
@@ -988,7 +986,7 @@ namespace osu.Game.Screens.Select
             protected override LocalisableString Format() => Date.ToShortRelativeTime(TimeSpan.FromSeconds(30));
         }
 
-        private partial class ScoreComponentLabel : Container
+        public partial class ScoreComponentLabel : Container
         {
             private readonly LocalisableString name;
             private LocalisableString initialValue;
@@ -999,6 +997,8 @@ namespace osu.Game.Screens.Select
             private FillFlowContainer content = null!;
             private OsuSpriteText valueText = null!;
             public override bool Contains(Vector2 screenSpacePos) => content.Contains(screenSpacePos);
+
+            public Color4? PerfectColour { get; init; }
 
             public ScoreComponentLabel(LocalisableString name, LocalisableString value, bool perfect, float minWidth)
             {
@@ -1032,7 +1032,7 @@ namespace osu.Game.Screens.Select
                             BypassAutoSizeAxes = Axes.X,
                             Text = initialValue,
                             Font = OsuFont.Style.Body,
-                            Colour = initialPerfect ? colours.Lime1 : Color4.White,
+                            Colour = initialPerfect ? (PerfectColour ?? colours.Lime1) : Color4.White,
                         },
                         new Container { Width = minWidth },
                     }
@@ -1049,11 +1049,11 @@ namespace osu.Game.Screens.Select
                 }
 
                 valueText.Text = value;
-                valueText.Colour = perfect ? colours.Lime1 : Color4.White;
+                valueText.Colour = perfect ? (PerfectColour ?? colours.Lime1) : Color4.White;
             }
         }
 
-        private partial class RankLabel : Container, IHasTooltip
+        public partial class RankLabel : Container, IHasTooltip
         {
             private bool darkText;
             private int? currentRank;
