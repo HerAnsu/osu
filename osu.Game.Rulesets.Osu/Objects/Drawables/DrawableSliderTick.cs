@@ -53,7 +53,7 @@ namespace osu.Game.Rulesets.Osu.Objects.Drawables
                     Colour = AccentColour.Value,
                     Alpha = 0.3f,
                 }
-            })
+            }, preloadOnLoad: true)
             {
                 Anchor = Anchor.Centre,
                 Origin = Anchor.Centre,
