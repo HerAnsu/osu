@@ -1,6 +1,7 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
 using osu.Framework.Allocation;
 using osu.Framework.Bindables;
 using osu.Framework.Extensions.Color4Extensions;
@@ -46,6 +47,8 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
         private readonly FlashPiece flash;
         private readonly Container kiaiContainer;
 
+        private readonly Action refreshStateTransformsDelegate;
+
         private Bindable<bool> configHitLighting = null!;
 
         private static readonly Vector2 circle_size = OsuHitObject.OBJECT_DIMENSIONS;
@@ -55,6 +58,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
 
         public ArgonMainCirclePiece(bool withOuterFill)
         {
+            refreshStateTransformsDelegate = refreshStateTransforms;
             Size = circle_size;
 
             Anchor = Anchor.Centre;
@@ -143,92 +147,91 @@ namespace osu.Game.Rulesets.Osu.Skinning.Argon
 
                 // Accent colour may be changed many times during a paused gameplay state.
                 // Schedule the change to avoid transforms piling up.
-                Scheduler.AddOnce(() =>
-                {
-                    ApplyTransformsAt(double.MinValue, true);
-                    ClearTransformsAfter(double.MinValue, true);
-
-                    updateStateTransforms(drawableObject, drawableObject.State.Value);
-                });
+                Scheduler.AddOnce(refreshStateTransformsDelegate);
             }, true);
 
             drawableObject.ApplyCustomUpdateState += updateStateTransforms;
         }
 
+        private void refreshStateTransforms()
+        {
+            ApplyTransformsAt(double.MinValue, true);
+            ClearTransformsAfter(double.MinValue, true);
+
+            updateStateTransforms(drawableObject, drawableObject.State.Value);
+        }
+
         private void updateStateTransforms(DrawableHitObject drawableHitObject, ArmedState state)
         {
+            if (state != ArmedState.Hit)
+                return;
+
             using (BeginAbsoluteSequence(drawableObject.HitStateUpdateTime))
             {
-                switch (state)
+                // Fade out time is at a maximum of 800. Must match `DrawableHitCircle`'s arbitrary lifetime spec.
+                const double fade_out_time = 800;
+                const double flash_in_duration = 150;
+                const double resize_duration = 400;
+
+                const float shrink_size = 0.8f;
+
+                // Animating with the number present is distracting.
+                // The number disappearing is hidden by the bright flash.
+                number.FadeOut(flash_in_duration / 2);
+
+                // The fill layers add too much noise during the explosion animation.
+                // They will be hidden by the additive effects anyway.
+                outerFill.FadeOut(flash_in_duration, Easing.OutQuint);
+                innerFill.FadeOut(flash_in_duration, Easing.OutQuint);
+
+                // The inner-most gradient should actually be resizing, but is only visible for
+                // a few milliseconds before it's hidden by the flash, so it's pointless overhead to bother with it.
+                innerGradient.FadeOut(flash_in_duration, Easing.OutQuint);
+
+                // The border is always white, but after hit it gets coloured by the skin/beatmap's colouring.
+                // A gradient is applied to make the border less prominent over the course of the animation.
+                // Without this, the border dominates the visual presence of the explosion animation in a bad way.
+                border.TransformTo(nameof
+                    (BorderColour), ColourInfo.GradientVertical(
+                    accentColour.Value.Opacity(0.5f),
+                    accentColour.Value.Opacity(0)), fade_out_time);
+
+                // The outer ring shrinks immediately, but accounts for its thickness so it doesn't overlap the inner
+                // gradient layers.
+                border.ResizeTo(Size * shrink_size + new Vector2(border.BorderThickness), resize_duration, Easing.OutElasticHalf);
+
+                // Kiai flash should track the overall size but also be cleaned up quite fast, so we don't get additional
+                // flashes after the hit animation is already in a mostly-completed state.
+                kiaiContainer.ResizeTo(Size * shrink_size, resize_duration, Easing.OutElasticHalf);
+                kiaiContainer.FadeOut(flash_in_duration, Easing.OutQuint);
+
+                // The outer gradient is resize with a slight delay from the border.
+                // This is to give it a bomb-like effect, with the border "triggering" its animation when getting close.
+                using (BeginDelayedSequence(flash_in_duration / 12))
                 {
-                    case ArmedState.Hit:
-                        // Fade out time is at a maximum of 800. Must match `DrawableHitCircle`'s arbitrary lifetime spec.
-                        const double fade_out_time = 800;
-                        const double flash_in_duration = 150;
-                        const double resize_duration = 400;
+                    outerGradient.ResizeTo(OUTER_GRADIENT_SIZE * shrink_size, resize_duration, Easing.OutElasticHalf);
 
-                        const float shrink_size = 0.8f;
+                    outerGradient
+                        .FadeColour(Color4.White, 80)
+                        .Then()
+                        .FadeOut(flash_in_duration);
+                }
 
-                        // Animating with the number present is distracting.
-                        // The number disappearing is hidden by the bright flash.
-                        number.FadeOut(flash_in_duration / 2);
+                if (configHitLighting.Value)
+                {
+                    flash.HitLighting = true;
+                    flash.FadeTo(1, flash_in_duration, Easing.OutQuint);
 
-                        // The fill layers add too much noise during the explosion animation.
-                        // They will be hidden by the additive effects anyway.
-                        outerFill.FadeOut(flash_in_duration, Easing.OutQuint);
-                        innerFill.FadeOut(flash_in_duration, Easing.OutQuint);
+                    this.FadeOut(fade_out_time, Easing.OutQuad);
+                }
+                else
+                {
+                    flash.HitLighting = false;
+                    flash.FadeTo(1, flash_in_duration, Easing.OutQuint)
+                         .Then()
+                         .FadeOut(flash_in_duration, Easing.OutQuint);
 
-                        // The inner-most gradient should actually be resizing, but is only visible for
-                        // a few milliseconds before it's hidden by the flash, so it's pointless overhead to bother with it.
-                        innerGradient.FadeOut(flash_in_duration, Easing.OutQuint);
-
-                        // The border is always white, but after hit it gets coloured by the skin/beatmap's colouring.
-                        // A gradient is applied to make the border less prominent over the course of the animation.
-                        // Without this, the border dominates the visual presence of the explosion animation in a bad way.
-                        border.TransformTo(nameof
-                            (BorderColour), ColourInfo.GradientVertical(
-                            accentColour.Value.Opacity(0.5f),
-                            accentColour.Value.Opacity(0)), fade_out_time);
-
-                        // The outer ring shrinks immediately, but accounts for its thickness so it doesn't overlap the inner
-                        // gradient layers.
-                        border.ResizeTo(Size * shrink_size + new Vector2(border.BorderThickness), resize_duration, Easing.OutElasticHalf);
-
-                        // Kiai flash should track the overall size but also be cleaned up quite fast, so we don't get additional
-                        // flashes after the hit animation is already in a mostly-completed state.
-                        kiaiContainer.ResizeTo(Size * shrink_size, resize_duration, Easing.OutElasticHalf);
-                        kiaiContainer.FadeOut(flash_in_duration, Easing.OutQuint);
-
-                        // The outer gradient is resize with a slight delay from the border.
-                        // This is to give it a bomb-like effect, with the border "triggering" its animation when getting close.
-                        using (BeginDelayedSequence(flash_in_duration / 12))
-                        {
-                            outerGradient.ResizeTo(OUTER_GRADIENT_SIZE * shrink_size, resize_duration, Easing.OutElasticHalf);
-
-                            outerGradient
-                                .FadeColour(Color4.White, 80)
-                                .Then()
-                                .FadeOut(flash_in_duration);
-                        }
-
-                        if (configHitLighting.Value)
-                        {
-                            flash.HitLighting = true;
-                            flash.FadeTo(1, flash_in_duration, Easing.OutQuint);
-
-                            this.FadeOut(fade_out_time, Easing.OutQuad);
-                        }
-                        else
-                        {
-                            flash.HitLighting = false;
-                            flash.FadeTo(1, flash_in_duration, Easing.OutQuint)
-                                 .Then()
-                                 .FadeOut(flash_in_duration, Easing.OutQuint);
-
-                            this.FadeOut(fade_out_time * 0.8f, Easing.OutQuad);
-                        }
-
-                        break;
+                    this.FadeOut(fade_out_time * 0.8f, Easing.OutQuad);
                 }
             }
         }

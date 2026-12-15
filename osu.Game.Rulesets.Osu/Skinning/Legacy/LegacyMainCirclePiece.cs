@@ -8,6 +8,7 @@ using osu.Framework.Extensions.ObjectExtensions;
 using osu.Framework.Graphics;
 using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Sprites;
+using osu.Framework.Graphics.Textures;
 using osu.Game.Graphics;
 using osu.Game.Graphics.Sprites;
 using osu.Game.Rulesets.Objects.Drawables;
@@ -40,6 +41,8 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
         private readonly Bindable<Color4> accentColour = new Bindable<Color4>();
         private readonly IBindable<int> indexInCurrentCombo = new Bindable<int>();
+        private readonly Bindable<bool> hitAnimations = new Bindable<bool>(true);
+        private bool useShortNumberFade;
 
         [Resolved(canBeNull: true)] // Can't really be null but required to handle potential of disposal before DI completes.
         private DrawableHitObject? drawableObject { get; set; }
@@ -75,20 +78,22 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             //
             // Of note, this consideration should only be used to decide whether to continue looking up the prefixed name or not.
             // The final lookups must still run on the full skin hierarchy as per usual in order to correctly handle fallback cases.
-            var provider = skin.FindProvider(s => s.GetTexture(base_lookup) != null) ?? skin;
+            Texture? baseTexture = null;
+            var provider = skin.FindProvider(s => (baseTexture = s.GetTexture(base_lookup)) != null) ?? skin;
 
             // if a base texture for the specified prefix exists, continue using it for subsequent lookups.
             // otherwise fall back to the default prefix "hitcircle".
             string circleName = (priorityLookupPrefix != null && provider.GetTexture(priorityLookupPrefix) != null) ? priorityLookupPrefix : base_lookup;
 
             Vector2 maxSize = OsuHitObject.OBJECT_DIMENSIONS * 2;
+            Texture? circleTexture = (circleName == base_lookup ? baseTexture : skin.GetTexture(circleName))?.WithMaximumSize(maxSize);
 
             // at this point, any further texture fetches should be correctly using the priority source if the base texture was retrieved using it.
             // the conditional above handles the case where a sliderendcircle.png is retrieved from the skin, but sliderendcircleoverlay.png doesn't exist.
             // expected behaviour in this scenario is not showing the overlay, rather than using hitcircleoverlay.png.
             InternalChildren = new[]
             {
-                CircleSprite = new LegacyKiaiFlashingDrawable(() => new Sprite { Texture = skin.GetTexture(circleName)?.WithMaximumSize(maxSize) })
+                CircleSprite = new LegacyKiaiFlashingDrawable(() => new Sprite { Texture = circleTexture })
                 {
                     Anchor = Anchor.Centre,
                     Origin = Anchor.Centre,
@@ -125,10 +130,17 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
             if (overlayAboveNumber)
                 OverlayLayer.ChangeChildDepth(OverlaySprite, float.MinValue);
 
+            if (hasNumber)
+            {
+                useShortNumberFade = skin.GetConfig<SkinConfiguration.LegacySetting, decimal>(SkinConfiguration.LegacySetting.Version)?.Value > 1.0m;
+                osuConfig?.BindWith(OsuRulesetSetting.HitAnimations, hitAnimations);
+            }
+
             if (drawableOsuObject != null)
             {
                 accentColour.BindTo(drawableOsuObject.AccentColour);
-                indexInCurrentCombo.BindTo(drawableOsuObject.IndexInCurrentComboBindable);
+                if (hasNumber)
+                    indexInCurrentCombo.BindTo(drawableOsuObject.IndexInCurrentComboBindable);
             }
         }
 
@@ -163,42 +175,37 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
         private void updateStateTransforms(DrawableHitObject drawableHitObject, ArmedState state)
         {
+            if (state != ArmedState.Hit)
+                return;
+
             const double legacy_fade_duration = 240;
 
             using (BeginAbsoluteSequence(drawableObject.AsNonNull().HitStateUpdateTime))
             {
-                switch (state)
+                CircleSprite.FadeOut(legacy_fade_duration);
+                CircleSprite.ScaleTo(1.4f, legacy_fade_duration, Easing.Out);
+
+                OverlaySprite.FadeOut(legacy_fade_duration);
+                OverlaySprite.ScaleTo(1.4f, legacy_fade_duration, Easing.Out);
+
+                if (hasNumber)
                 {
-                    case ArmedState.Hit:
-                        CircleSprite.FadeOut(legacy_fade_duration);
-                        CircleSprite.ScaleTo(1.4f, legacy_fade_duration, Easing.Out);
-
-                        OverlaySprite.FadeOut(legacy_fade_duration);
-                        OverlaySprite.ScaleTo(1.4f, legacy_fade_duration, Easing.Out);
-
-                        if (hasNumber)
-                        {
-                            decimal? legacyVersion = skin.GetConfig<SkinConfiguration.LegacySetting, decimal>(SkinConfiguration.LegacySetting.Version)?.Value;
-
-                            if (legacyVersion > 1.0m)
-                            {
-                                // legacy skins of version 2.0 and newer only apply very short fade out to the number piece.
-                                //
-                                // if the new hit animation setting is disabled, the fade is bypassed here to avoid users abusing this to achieve "even better" results.
-                                // note that this means the number fades slightly slower than other components when hit animations are off.
-                                // in practice, the fade is so short this is not perceivable.
-                                if (osuConfig?.Get<bool>(OsuRulesetSetting.HitAnimations) != false)
-                                    hitCircleText.FadeOut(legacy_fade_duration / 4);
-                            }
-                            else
-                            {
-                                // old skins scale and fade it normally along other pieces.
-                                hitCircleText.FadeOut(legacy_fade_duration);
-                                hitCircleText.ScaleTo(1.4f, legacy_fade_duration, Easing.Out);
-                            }
-                        }
-
-                        break;
+                    if (useShortNumberFade)
+                    {
+                        // legacy skins of version 2.0 and newer only apply very short fade out to the number piece.
+                        //
+                        // if the new hit animation setting is disabled, the fade is bypassed here to avoid users abusing this to achieve "even better" results.
+                        // note that this means the number fades slightly slower than other components when hit animations are off.
+                        // in practice, the fade is so short this is not perceivable.
+                        if (hitAnimations.Value)
+                            hitCircleText.FadeOut(legacy_fade_duration / 4);
+                    }
+                    else
+                    {
+                        // old skins scale and fade it normally along other pieces.
+                        hitCircleText.FadeOut(legacy_fade_duration);
+                        hitCircleText.ScaleTo(1.4f, legacy_fade_duration, Easing.Out);
+                    }
                 }
             }
         }

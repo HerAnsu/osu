@@ -25,6 +25,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
         {
             base.LoadComplete();
             proxiedOverlayLayer = OverlayLayer.CreateProxy();
+            proxiedOverlayLayer.Depth = float.MinValue;
 
             if (drawableHitObject != null)
             {
@@ -39,7 +40,7 @@ namespace osu.Game.Rulesets.Osu.Skinning.Legacy
 
             // see logic in LegacyReverseArrow.
             (drawableObject as DrawableSliderHead)?.DrawableSlider
-                                                  .OverlayElementContainer.Add(proxiedOverlayLayer.With(d => d.Depth = float.MinValue));
+                                                  .OverlayElementContainer.Add(proxiedOverlayLayer);
         }
 
         protected override void Dispose(bool isDisposing)
