@@ -111,10 +111,15 @@ namespace osu.Game.Storyboards.Drawables
             if (clock != null)
                 Clock = clock;
 
-            textureStore = new TextureStore(host.Renderer, host.CreateTextureLoaderStore(
-                CreateResourceLookupStore()
-            ), false, scaleAdjust: 1);
-            dependencies.CacheAs(typeof(TextureStore), textureStore);
+            bool hasAnyElements = Storyboard.HasAnyElements;
+
+            if (hasAnyElements)
+            {
+                textureStore = new TextureStore(host.Renderer, host.CreateTextureLoaderStore(
+                    CreateResourceLookupStore()
+                ), false, scaleAdjust: 1);
+                dependencies.CacheAs(typeof(TextureStore), textureStore);
+            }
 
             foreach (var layer in Storyboard.Layers)
             {
@@ -123,7 +128,7 @@ namespace osu.Game.Storyboards.Drawables
                 Add(layer.CreateDrawable());
             }
 
-            lastEventEndTime = Storyboard.LatestEventTime;
+            lastEventEndTime = hasAnyElements ? Storyboard.LatestEventTime : null;
 
             health = gameplayState?.HealthProcessor.Health.GetBoundCopy() ?? new BindableDouble(1);
         }

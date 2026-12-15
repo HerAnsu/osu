@@ -193,6 +193,9 @@ namespace osu.Game.Skinning
         {
             lock (sourceSetLock)
             {
+                if (skin.IsNotNull() && skinSources.Length == 1 && ReferenceEquals(skinSources[0].skin, skin))
+                    return;
+
                 for (int i = 0; i < skinSources.Length; i++)
                 {
                     if (skinSources[i].skin is ISkinSource source)

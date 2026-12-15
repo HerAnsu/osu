@@ -56,7 +56,28 @@ namespace osu.Game.Screens.Play
             this.storyboard = storyboard;
             this.mods = mods;
 
-            storyboardMustAlwaysBePresent = new Lazy<bool>(() => storyboard.GetLayer(@"Overlay").Elements.Any() || storyboard.Layers.Any(l => l.Elements.OfType<StoryboardSampleInfo>().Any()));
+            storyboardMustAlwaysBePresent = new Lazy<bool>(checkMustAlwaysBePresent);
+        }
+
+        private bool checkMustAlwaysBePresent()
+        {
+            if (!storyboard.HasAnyElements)
+                return false;
+
+            if (storyboard.GetLayer(@"Overlay").Elements.Count > 0)
+                return true;
+
+            foreach (var layer in storyboard.Layers)
+            {
+                var elements = layer.Elements;
+                for (int i = 0; i < elements.Count; i++)
+                {
+                    if (elements[i] is StoryboardSampleInfo)
+                        return true;
+                }
+            }
+
+            return false;
         }
 
         [BackgroundDependencyLoader]

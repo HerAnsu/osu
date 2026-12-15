@@ -36,6 +36,20 @@ namespace osu.Game.Storyboards
         /// </summary>
         public bool UseSkinSprites { get; set; }
 
+        internal bool HasAnyElements
+        {
+            get
+            {
+                foreach (var layer in layers.Values)
+                {
+                    if (layer.Elements.Count > 0)
+                        return true;
+                }
+
+                return false;
+            }
+        }
+
         public bool HasDrawable
         {
             get

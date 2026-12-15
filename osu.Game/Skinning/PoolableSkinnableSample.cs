@@ -20,6 +20,8 @@ namespace osu.Game.Skinning
     /// </summary>
     public partial class PoolableSkinnableSample : SkinReloadableDrawable, IAdjustableAudioComponent
     {
+        protected override bool ApplySkinOnLoad => true;
+
         /// <summary>
         /// The currently-loaded <see cref="DrawableSample"/>.
         /// </summary>
