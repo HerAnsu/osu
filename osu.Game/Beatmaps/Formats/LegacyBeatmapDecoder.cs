@@ -330,15 +330,27 @@ namespace osu.Game.Beatmaps.Formats
 
                     if (tracker.IsSamplePointConstantInRange(rangeStart, maxNodeTime, out SampleControlPoint constantPoint))
                     {
-                        for (int i = 0; i < nodeCount; i++)
-                            applySamplePoint(nodeSamples[i], constantPoint);
+                        if (nodeSamples is ConvertHitObjectParser.UniformNodeSamplesList uniformNodes)
+                            uniformNodes.ApplyConstantSamplePoint(constantPoint);
+                        else
+                        {
+                            for (int i = 0; i < nodeCount; i++)
+                                applySamplePoint(nodeSamples[i], constantPoint);
+                        }
+
                         return;
                     }
                 }
                 else if (tracker.IsSamplePointConstantFrom(rangeStart, out SampleControlPoint constantPoint))
                 {
-                    for (int i = 0; i < nodeCount; i++)
-                        applySamplePoint(nodeSamples[i], constantPoint);
+                    if (nodeSamples is ConvertHitObjectParser.UniformNodeSamplesList uniformNodes)
+                        uniformNodes.ApplyConstantSamplePoint(constantPoint);
+                    else
+                    {
+                        for (int i = 0; i < nodeCount; i++)
+                            applySamplePoint(nodeSamples[i], constantPoint);
+                    }
+
                     return;
                 }
 

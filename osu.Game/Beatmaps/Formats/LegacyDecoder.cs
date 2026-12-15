@@ -249,9 +249,18 @@ namespace osu.Game.Beatmaps.Formats
 
         protected static ReadOnlySpan<char> StripComments(ReadOnlySpan<char> line)
         {
-            int index = line.IndexOf("//", StringComparison.Ordinal);
-            if (index > 0)
-                return line[..index];
+            int index = line.IndexOf('/');
+            while (index >= 0 && index + 1 < line.Length)
+            {
+                if (line[index + 1] == '/')
+                    return index > 0 ? line[..index] : line;
+
+                int next = line[(index + 1)..].IndexOf('/');
+                if (next < 0)
+                    break;
+
+                index += 1 + next;
+            }
 
             return line;
         }
