@@ -53,6 +53,7 @@ namespace osu.Game.Rulesets.Difficulty.Skills
         /// difficulty hit object, the high difficulty hit object gets a full strain instead of being cut short.
         /// </summary>
         private readonly List<(double StrainValue, double StartTime)> queuedStrains = new List<(double, double)>();
+        private int queuedStrainsHead;
 
         /// <summary>
         /// Create a new <see cref="VariableLengthStrainSkill"/>.
@@ -100,6 +101,7 @@ namespace osu.Game.Rulesets.Difficulty.Skills
             {
                 // Clear the queue since none of the strains inside of it will be contributing to the difficulty.
                 queuedStrains.Clear();
+                queuedStrainsHead = 0;
 
                 // End the current section with the new peak
                 saveCurrentPeak(current.StartTime - currentSectionBegin);
@@ -112,8 +114,14 @@ namespace osu.Game.Rulesets.Difficulty.Skills
             else
             {
                 // Empty the queue of smaller elements as they won't be relevant to difficulty
-                while (queuedStrains.Count > 0 && queuedStrains[^1].StrainValue < currentStrain)
+                while (queuedStrains.Count > queuedStrainsHead && queuedStrains[^1].StrainValue < currentStrain)
                     queuedStrains.RemoveAt(queuedStrains.Count - 1);
+
+                if (queuedStrains.Count == queuedStrainsHead)
+                {
+                    queuedStrains.Clear();
+                    queuedStrainsHead = 0;
+                }
 
                 queuedStrains.Add((currentStrain, current.StartTime));
             }
@@ -138,10 +146,15 @@ namespace osu.Game.Rulesets.Difficulty.Skills
                 currentSectionBegin = currentSectionEnd;
 
                 // If we have any strains queued, then we will use those until the object falls into the new section.
-                if (queuedStrains.Count > 0)
+                if (queuedStrainsHead < queuedStrains.Count)
                 {
-                    (double strain, double startTime) = queuedStrains[0];
-                    queuedStrains.RemoveAt(0);
+                    (double strain, double startTime) = queuedStrains[queuedStrainsHead++];
+
+                    if (queuedStrainsHead == queuedStrains.Count)
+                    {
+                        queuedStrains.Clear();
+                        queuedStrainsHead = 0;
+                    }
 
                     // We want the section to end `MaxSectionLength` after the strain we're using as an influence.
                     // This effectively means the queued strain will exist in its own section if the gap between the queued strain and current object is large enough.
@@ -245,9 +258,10 @@ namespace osu.Game.Rulesets.Difficulty.Skills
 
             // Use a weighted sum of all strains. Constants are arbitrary and give nice values
             var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ObjectDifficulties);
+            double invConsistentTopStrain = 1.0 / consistentTopStrain;
             double sum = 0;
             for (int i = 0; i < span.Length; i++)
-                sum += DiffUtils.Logistic(span[i] / consistentTopStrain, 0.88, 10, 1.1);
+                sum += DiffUtils.Logistic(span[i] * invConsistentTopStrain, 0.88, 10, 1.1);
 
             return sum;
         }

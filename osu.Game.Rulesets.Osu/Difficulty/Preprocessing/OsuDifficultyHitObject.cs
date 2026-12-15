@@ -42,6 +42,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         internal readonly double AdjustedDeltaTimePow145;
 
         /// <summary>
+        /// Lazily cached result of <see cref="Evaluators.Aim.AgilityEvaluator.EvaluateDifficultyOf(DifficultyHitObject)"/>, shared between Aim and AimWithoutSliders.
+        /// </summary>
+        internal double CachedAgilityDifficulty = double.NaN;
+
+        /// <summary>
         /// Amount of time elapsed between lastDifficultyObject's <see cref="DifficultyHitObject.EndTime"/> and <see cref="DifficultyHitObject.StartTime"/> capped to a minimum of <see cref="MIN_DELTA_TIME"/>ms.
         /// </summary>
         public double LastObjectEndDeltaTime { get; private set; }
@@ -190,7 +195,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public double CalculateDoubleTapFeasibility(OsuDifficultyHitObject? nextObj)
         {
-            if (nextObj == null) return 0;
+            if (nextObj == null || LazyJumpDistance >= NORMALISED_DIAMETER)
+                return 0;
 
             double currDeltaTime = Math.Max(1, DeltaTime);
             double nextDeltaTime = Math.Max(1, nextObj.DeltaTime);
@@ -201,7 +207,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Preprocessing
             double windowRatio = DiffUtils.Pow(Math.Min(1, currDeltaTime / HitWindowGreat), 5);
 
             // Can't doubletap if circles don't intersect
-            double distanceFactor = DiffUtils.Pow(DiffUtils.ReverseLerp(LazyJumpDistance, NORMALISED_DIAMETER, NORMALISED_RADIUS), 2);
+            double distanceFactor = DiffUtils.ReverseLerp(LazyJumpDistance, NORMALISED_DIAMETER, NORMALISED_RADIUS);
+            distanceFactor *= distanceFactor;
 
             return 1.0 - DiffUtils.Pow(speedRatio, distanceFactor * (1 - windowRatio));
         }

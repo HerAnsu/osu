@@ -85,9 +85,10 @@ namespace osu.Game.Rulesets.Difficulty.Skills
                 return ObjectDifficulties.Count;
 
             var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ObjectDifficulties);
+            double invConsistentTopStrain = 1.0 / consistentTopStrain;
             double sum = 0;
             for (int i = 0; i < span.Length; i++)
-                sum += DiffUtils.Logistic(span[i] / consistentTopStrain, 0.88, 10, 1.1);
+                sum += DiffUtils.Logistic(span[i] * invConsistentTopStrain, 0.88, 10, 1.1);
 
             return sum;
         }
@@ -170,11 +171,12 @@ namespace osu.Game.Rulesets.Difficulty.Skills
 
                 double difficulty = 0;
                 double weight = 1;
+                double decayWeight = DecayWeight;
 
                 for (int i = 0; i < peakSpan.Length; i++)
                 {
                     difficulty += peakSpan[i] * weight;
-                    weight *= DecayWeight;
+                    weight *= decayWeight;
                 }
 
                 return difficulty;

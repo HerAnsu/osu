@@ -55,12 +55,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             }
         }
 
+        private static readonly double strain_decay_log = Math.Log(0.8) / 1000.0;
+
         private double currentStrain;
+        private double lastOd = double.NaN;
+        private double lastOdFactor = 1.0;
 
         private double reducedNoteCount;
         private double? reducedDuration;
 
-        private double strainDecay(double ms) => DiffUtils.Pow(0.8, ms / 1000);
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private static double strainDecay(double ms) => Math.Exp(ms * strain_decay_log);
 
         protected override double ObjectDifficultyOf(DifficultyHitObject current)
         {
@@ -99,7 +104,14 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             if (hasAutopilot)
                 difficulty *= 0.1;
 
-            difficulty *= 0.825 + DiffUtils.Pow(Math.Max(0, ((OsuDifficultyHitObject)current).OverallDifficulty), 2.2) / 1125.0;
+            double od = Math.Max(0, ((OsuDifficultyHitObject)current).OverallDifficulty);
+            if (od != lastOd)
+            {
+                lastOd = od;
+                lastOdFactor = 0.825 + DiffUtils.Pow(od, 2.2) / 1125.0;
+            }
+
+            difficulty *= lastOdFactor;
 
             return difficulty;
         }
@@ -141,9 +153,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                 return 0;
 
             var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ObjectDifficulties);
+            double invConsistentTopNote = 1.0 / consistentTopNote;
             double sum = 0;
             for (int i = 0; i < span.Length; i++)
-                sum += DiffUtils.Logistic(span[i] / consistentTopNote, 1.15, 5, 1.1);
+                sum += DiffUtils.Logistic(span[i] * invConsistentTopNote, 1.15, 5, 1.1);
 
             return sum;
         }

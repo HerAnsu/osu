@@ -78,6 +78,7 @@ namespace osu.Game.Beatmaps.Formats
             }
 
             Section section = Section.General;
+            bool skipSection = ShouldSkipSection(section);
             int lineNumber = 0;
             string? strLine;
 
@@ -88,7 +89,7 @@ namespace osu.Game.Beatmaps.Formats
                 if (ShouldSkipLine(strLine))
                     continue;
 
-                if (ShouldSkipSection(section))
+                if (skipSection)
                 {
                     if (strLine.Length > 0 && strLine[0] != '[' && !char.IsWhiteSpace(strLine[0]))
                         continue;
@@ -113,11 +114,12 @@ namespace osu.Game.Beatmaps.Formats
                     if (!parseSection(sectionSpan, out section))
                         Logger.Log($"Unknown section \"{strLine}\" in \"{output}\"");
 
+                    skipSection = ShouldSkipSection(section);
                     OnBeginNewSection(section);
                     continue;
                 }
 
-                if (ShouldSkipSection(section))
+                if (skipSection)
                     continue;
 
                 try
@@ -135,6 +137,7 @@ namespace osu.Game.Beatmaps.Formats
         private void parseSpanReaderInto(ref LineBufferedReader.SpanLineReader lineReader, bool isPrimaryStream, T output)
         {
             Section section = Section.General;
+            bool skipSection = ShouldSkipSection(section);
             int lineNumber = 0;
 
             while (lineReader.TryReadLine(out ReadOnlySpan<char> line))
@@ -144,7 +147,7 @@ namespace osu.Game.Beatmaps.Formats
                 if (ShouldSkipLineSpan(line))
                     continue;
 
-                if (ShouldSkipSection(section))
+                if (skipSection)
                 {
                     if (line.Length > 0 && line[0] != '[' && !char.IsWhiteSpace(line[0]))
                         continue;
@@ -169,11 +172,12 @@ namespace osu.Game.Beatmaps.Formats
                     if (!parseSection(sectionSpan, out section))
                         Logger.Log($"Unknown section \"{line.ToString()}\" in \"{output}\"");
 
+                    skipSection = ShouldSkipSection(section);
                     OnBeginNewSection(section);
                     continue;
                 }
 
-                if (ShouldSkipSection(section))
+                if (skipSection)
                     continue;
 
                 try

@@ -207,6 +207,8 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                  */
                 if (objectI is HitCircle)
                 {
+                    int objectIStartTime = (int)objectI.StartTime;
+
                     while (--n >= 0)
                     {
                         OsuHitObject objectN = span[n];
@@ -217,7 +219,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                         // truncation to integer is required to match stable
                         // compare https://github.com/peppy/osu-stable-reference/blob/08e3dafd525934cf48880b08e91c24ce4ad8b761/osu!/GameplayElements/HitObjectManager.cs#L1725
                         // - both quantities being subtracted there are integers
-                        if ((int)objectI.StartTime - (int)endTime > stackThreshold)
+                        if (objectIStartTime - (int)endTime > stackThreshold)
                             // We are no longer within stacking range of the previous object.
                             break;
 
@@ -258,12 +260,15 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
 
                             objectN.StackHeight = objectI.StackHeight + 1;
                             objectI = objectN;
+                            objectIStartTime = (int)objectI.StartTime;
                             posI = objectI.Position;
                         }
                     }
                 }
                 else if (objectI is Slider)
                 {
+                    double objectIStartTime = objectI.StartTime;
+
                     /* We have hit the first slider in a possible stack.
                      * From this point on, we ALWAYS stack positive regardless.
                      */
@@ -272,7 +277,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                         OsuHitObject objectN = span[n];
                         if (objectN is Spinner) continue;
 
-                        if (objectI.StartTime - objectN.StartTime > stackThreshold)
+                        if (objectIStartTime - objectN.StartTime > stackThreshold)
                             // We are no longer within stacking range of the previous object.
                             break;
 
@@ -280,6 +285,7 @@ namespace osu.Game.Rulesets.Osu.Beatmaps
                         {
                             objectN.StackHeight = objectI.StackHeight + 1;
                             objectI = objectN;
+                            objectIStartTime = objectI.StartTime;
                             posI = objectI.Position;
                         }
                     }

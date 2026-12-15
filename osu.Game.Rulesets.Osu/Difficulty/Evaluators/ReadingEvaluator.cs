@@ -15,6 +15,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
         private const double reading_window_size = 3000; // 3 seconds
         private const double distance_influence_threshold = OsuDifficultyHitObject.NORMALISED_DIAMETER * 1.5; // 1.5 circles distance between centers
 
+        private static readonly double decay_log = Math.Log(0.8) / 1000.0;
+
         public static double EvaluateDifficultyOf(DifficultyHitObject current, bool hidden)
         {
             if (current.BaseObject is Spinner || current.Index == 0)
@@ -38,7 +40,19 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             double preemptDifficulty = calculatePreemptDifficulty(velocity, constantAngleNerfFactor, currObj.Preempt);
 
-            double readingDifficulty = DiffUtils.Norm(1.5, preemptDifficulty, hiddenDifficulty, noteDensityDifficulty);
+            double readingDifficulty;
+            if (preemptDifficulty == 0 && hiddenDifficulty == 0)
+            {
+                readingDifficulty = noteDensityDifficulty;
+            }
+            else
+            {
+                double sum = 0;
+                if (preemptDifficulty > 0) sum += preemptDifficulty * Math.Sqrt(preemptDifficulty);
+                if (hiddenDifficulty > 0) sum += hiddenDifficulty * Math.Sqrt(hiddenDifficulty);
+                if (noteDensityDifficulty > 0) sum += noteDensityDifficulty * Math.Sqrt(noteDensityDifficulty);
+                readingDifficulty = sum > 0 ? DiffUtils.Pow(sum, 1.0 / 1.5) : 0;
+            }
 
             // Having less time to process information is harder
             readingDifficulty *= highBpmBonus(currObj.AdjustedDeltaTime);
@@ -102,7 +116,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             // Arbitrary curve for the base value preempt difficulty should have as approach rate increases.
             // https://www.desmos.com/calculator/c175335a71
-            double preemptDifficulty = DiffUtils.Pow(preempt_starting_point - preempt, 2.5) / preempt_balancing_factor;
+            double delta = preempt_starting_point - preempt;
+            double preemptDifficulty = delta * delta * Math.Sqrt(delta) / preempt_balancing_factor;
 
             preemptDifficulty *= constantAngleNerfFactor * velocity;
 
@@ -140,7 +155,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
 
             // Buff perfect stacks only if current note is completely invisible at the time you click the previous note.
             if (currObj.LazyJumpDistance == 0 && currObj.OpacityAt(previousObj.BaseObject.StartTime, true) == 0 && previousObj.StartTime > currObj.StartTime - currObj.Preempt)
-                hiddenDifficulty += hidden_multiplier * 2500 / DiffUtils.Pow(currObj.AdjustedDeltaTime, 1.5); // Perfect stacks are harder the less time between notes
+            {
+                double dt = currObj.AdjustedDeltaTime;
+                hiddenDifficulty += hidden_multiplier * 2500 / (dt * Math.Sqrt(dt)); // Perfect stacks are harder the less time between notes
+            }
 
             return hiddenDifficulty;
         }
@@ -278,6 +296,6 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private static double highBpmBonus(double ms) => 1 / (1 - DiffUtils.Pow(0.8, ms / 1000));
+        private static double highBpmBonus(double ms) => 1.0 / (1.0 - Math.Exp(ms * decay_log));
     }
 }

@@ -12,6 +12,17 @@ namespace osu.Game.Rulesets.Difficulty.Skills
 {
     public abstract class HarmonicSkill : Skill
     {
+        private static readonly double[] pow_09_table = createPow09Table();
+
+        private static double[] createPow09Table()
+        {
+            const int size = 4096;
+            double[] table = new double[size];
+            for (int i = 0; i < size; i++)
+                table[i] = Math.Pow(i, 0.9);
+            return table;
+        }
+
         /// <summary>
         /// The sum of object weights, calculated during summation.
         /// Required for any calculations which need to normalise difficulty value.
@@ -84,16 +95,22 @@ namespace osu.Game.Rulesets.Difficulty.Skills
                 validSpan.Sort(static (a, b) => b.CompareTo(a)); // descending
 
                 double difficulty = 0;
-                int index = 0;
+                double harmonicScale = HarmonicScale;
+                double decayExponent = DecayExponent;
+                bool usePow09Table = decayExponent == 0.9;
+                double[] powTable = pow_09_table;
 
                 for (int i = 0; i < validSpan.Length; i++)
                 {
                     double obj = validSpan[i];
-                    double weight = (1 + (HarmonicScale / (1 + index))) / (DiffUtils.Pow(index, DecayExponent) + 1 + (HarmonicScale / (1 + index)));
+                    double harmonicTerm = 1.0 + harmonicScale / (1 + i);
+                    double indexPow = usePow09Table && (uint)i < (uint)powTable.Length
+                        ? powTable[i]
+                        : DiffUtils.Pow(i, decayExponent);
+                    double weight = harmonicTerm / (indexPow + harmonicTerm);
 
                     ObjectWeightSum += weight;
                     difficulty += obj * weight;
-                    index += 1;
                 }
 
                 return difficulty;
@@ -121,9 +138,10 @@ namespace osu.Game.Rulesets.Difficulty.Skills
                 return 0;
 
             var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(ObjectDifficulties);
+            double invConsistentTopObject = 1.0 / consistentTopObject;
             double sum = 0;
             for (int i = 0; i < span.Length; i++)
-                sum += DiffUtils.Logistic(span[i] / consistentTopObject, 0.88, 10, 1.1);
+                sum += DiffUtils.Logistic(span[i] * invConsistentTopObject, 0.88, 10, 1.1);
 
             return sum;
         }

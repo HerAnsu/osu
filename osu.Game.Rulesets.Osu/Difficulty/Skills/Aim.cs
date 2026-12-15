@@ -69,8 +69,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                 sliderStrains.EnsureCapacity(expectedHitObjects / 2);
         }
 
+        private static readonly double strain_decay_log = Math.Log(0.2) / 1000.0;
+
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private double strainDecay(double ms) => DiffUtils.Pow(0.2, ms / 1000);
+        private static double strainDecay(double ms) => Math.Exp(ms * strain_decay_log);
 
         protected override double CalculateInitialStrain(double time, DifficultyHitObject current) =>
             currentStrain * strainDecay(time - current.Previous().StartTime);
@@ -80,10 +82,11 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             if (hasAutopilot)
                 return 0;
 
-            double decay = strainDecay(((OsuDifficultyHitObject)current).AdjustedDeltaTime);
+            var osuCurrent = (OsuDifficultyHitObject)current;
+            double decay = strainDecay(osuCurrent.AdjustedDeltaTime);
 
             currentStrain *= decay;
-            currentStrain += calculateAdjustedDifficulty(current) * (1 - decay);
+            currentStrain += calculateAdjustedDifficulty(osuCurrent, decay) * (1 - decay);
 
             if (current.BaseObject is Slider)
                 sliderStrains.Add(currentStrain);
@@ -91,14 +94,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             return currentStrain;
         }
 
-        private double calculateAdjustedDifficulty(DifficultyHitObject current)
+        private double calculateAdjustedDifficulty(OsuDifficultyHitObject current, double decay)
         {
             const double skill_multiplier_snap = 70.9;
             const double skill_multiplier_agility = 2.35;
             const double skill_multiplier_flow = 242.0;
 
             double snapDifficulty = SnapAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_snap;
-            double agilityDifficulty = AgilityEvaluator.EvaluateDifficultyOf(current) * skill_multiplier_agility;
+            double agilityRaw = current.CachedAgilityDifficulty;
+            if (double.IsNaN(agilityRaw))
+                current.CachedAgilityDifficulty = agilityRaw = AgilityEvaluator.EvaluateDifficultyOf(current, decay);
+            double agilityDifficulty = agilityRaw * skill_multiplier_agility;
             double flowDifficulty = FlowAimEvaluator.EvaluateDifficultyOf(current, IncludeSliders) * skill_multiplier_flow;
 
             double totalDifficulty = calculateTotalValue(snapDifficulty, agilityDifficulty, flowDifficulty);
@@ -108,7 +114,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                 totalDifficulty *= 1.0 - magnetisedStrength;
             }
 
-            totalDifficulty *= 0.985 + DiffUtils.Pow(Math.Max(0, ((OsuDifficultyHitObject)current).OverallDifficulty), 2) / 4000;
+            double od = Math.Max(0, current.OverallDifficulty);
+            totalDifficulty *= 0.985 + od * od * (1.0 / 4000.0);
 
             return totalDifficulty;
         }
@@ -183,9 +190,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             if (maxSliderStrain == 0)
                 return 0;
 
+            double invMaxSliderStrain = 1.0 / maxSliderStrain;
             double sum = 0;
             for (int i = 0; i < span.Length; i++)
-                sum += DiffUtils.Logistic(span[i] / maxSliderStrain, 0.5, 12.0);
+                sum += DiffUtils.Logistic(span[i] * invMaxSliderStrain, 0.5, 12.0);
 
             return sum;
         }
@@ -201,9 +209,10 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                 return 0;
 
             var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(sliderStrains);
+            double invConsistentTopStrain = 1.0 / consistentTopStrain;
             double sum = 0;
             for (int i = 0; i < span.Length; i++)
-                sum += DiffUtils.Logistic(span[i] / consistentTopStrain, 0.88, 10, 1.1);
+                sum += DiffUtils.Logistic(span[i] * invConsistentTopStrain, 0.88, 10, 1.1);
 
             return sum;
         }
@@ -217,6 +226,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
             List<StrainPeak> strains = getReducedStrainPeaks(out int skipCount);
             var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(strains).Slice(skipCount);
             double invMaxSectionLength = 1.0 / MaxSectionLength;
+            double logDecayWeight = Math.Log(DecayWeight);
 
             // Difficulty is a continuous weighted sum of the sorted strains
             for (int i = 0; i < span.Length; i++)
@@ -239,7 +249,7 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Skills
                 */
                 StrainPeak strain = span[i];
                 double endTime = time + strain.SectionLength * invMaxSectionLength;
-                double endPow = DiffUtils.Pow(DecayWeight, endTime);
+                double endPow = Math.Exp(endTime * logDecayWeight);
 
                 double weight = prevPow - endPow;
 

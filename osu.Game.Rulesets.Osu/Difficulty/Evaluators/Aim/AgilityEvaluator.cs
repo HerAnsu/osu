@@ -11,6 +11,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
 {
     public static class AgilityEvaluator
     {
+        private static readonly double decay_log = Math.Log(0.2) / 1000.0;
+
         /// <summary>
         /// Evaluates the difficulty of fast aiming
         /// </summary>
@@ -19,26 +21,32 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Aim
             if (current.BaseObject is Spinner)
                 return 0;
 
+            var osuCurrObj = (OsuDifficultyHitObject)current;
+            return EvaluateDifficultyOf(osuCurrObj, Math.Exp(osuCurrObj.AdjustedDeltaTime * decay_log));
+        }
+
+        internal static double EvaluateDifficultyOf(OsuDifficultyHitObject osuCurrObj, double decay)
+        {
+            if (osuCurrObj.BaseObject is Spinner)
+                return 0;
+
             const double distance_cap = OsuDifficultyHitObject.NORMALISED_DIAMETER * 1.2; // 1.2 circles distance between centers
 
-            var osuCurrObj = (OsuDifficultyHitObject)current;
-            var osuPrevObj = current.Index > 0 ? (OsuDifficultyHitObject)current.Previous() : null;
+            var osuPrevObj = osuCurrObj.Index > 0 ? (OsuDifficultyHitObject)osuCurrObj.Previous() : null;
 
             double travelDistance = osuPrevObj?.LazyTravelDistance ?? 0;
             double distance = travelDistance + osuCurrObj.LazyJumpDistance;
 
-            double distanceScaled = Math.Min(distance, distance_cap) / distance_cap;
+            double distanceScaled = Math.Min(distance, distance_cap) * (1.0 / distance_cap);
 
             double agilityDifficulty = distanceScaled * 1000 / osuCurrObj.AdjustedDeltaTime;
 
-            agilityDifficulty *= DiffUtils.Pow(osuCurrObj.SmallCircleBonus, 1.5);
+            double scb = osuCurrObj.SmallCircleBonus;
+            agilityDifficulty *= scb * Math.Sqrt(scb);
 
-            agilityDifficulty *= highBpmBonus(osuCurrObj.AdjustedDeltaTime);
+            agilityDifficulty *= 1.0 / (1.0 - decay);
 
             return agilityDifficulty;
         }
-
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private static double highBpmBonus(double ms) => 1 / (1 - DiffUtils.Pow(0.2, ms / 1000));
     }
 }

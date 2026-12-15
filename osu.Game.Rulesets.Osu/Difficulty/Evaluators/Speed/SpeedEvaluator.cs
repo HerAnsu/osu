@@ -11,6 +11,8 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
 {
     public static class SpeedEvaluator
     {
+        private static readonly double decay_log = Math.Log(0.3) / 1000.0;
+
         /// <summary>
         /// Evaluates the difficulty of tapping the current object, based on:
         /// <list type="bullet">
@@ -23,10 +25,17 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
             if (current.BaseObject is Spinner)
                 return 0;
 
+            var osuCurrObj = (OsuDifficultyHitObject)current;
+            return EvaluateDifficultyOf(osuCurrObj, Math.Exp(osuCurrObj.AdjustedDeltaTime * decay_log));
+        }
+
+        internal static double EvaluateDifficultyOf(OsuDifficultyHitObject osuCurrObj, double decay)
+        {
+            if (osuCurrObj.BaseObject is Spinner)
+                return 0;
+
             const double min_speed_bonus_ms = 75.0; // 200 BPM 1/4th (DiffUtils.BPMToMilliseconds(200))
             const double speed_balancing_factor = 40;
-
-            var osuCurrObj = (OsuDifficultyHitObject)current;
 
             double strainTime = osuCurrObj.AdjustedDeltaTime;
             double doubleTapFeasibility = 1.0 - osuCurrObj.CalculateDoubleTapFeasibility((OsuDifficultyHitObject?)osuCurrObj.Next());
@@ -40,18 +49,18 @@ namespace osu.Game.Rulesets.Osu.Difficulty.Evaluators.Speed
 
             // Add additional scaling bonus for streams/bursts higher than 200bpm
             if (strainTime < min_speed_bonus_ms)
-                speedBonus = 0.75 * DiffUtils.Pow((min_speed_bonus_ms - strainTime) / speed_balancing_factor, 2);
+            {
+                double diff = (min_speed_bonus_ms - strainTime) * (1.0 / speed_balancing_factor);
+                speedBonus = 0.75 * diff * diff;
+            }
 
             // Base difficulty with all bonuses
             double speedDifficulty = (1 + speedBonus) * 1000 / strainTime;
 
-            speedDifficulty *= highBpmBonus(osuCurrObj.AdjustedDeltaTime);
+            speedDifficulty *= 1.0 / (1.0 - decay);
 
             // Apply penalty if there's doubletappable doubles
             return speedDifficulty * doubleTapFeasibility;
         }
-
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private static double highBpmBonus(double ms) => 1 / (1 - DiffUtils.Pow(0.3, ms / 1000));
     }
 }
