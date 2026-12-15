@@ -610,12 +610,14 @@ namespace osu.Game.Overlays
 
             current = newWorking;
 
-            if (lastWorking == null || !lastWorking.TryTransferTrack(current))
+            bool trackTransferred = lastWorking != null && lastWorking.TryTransferTrack(current);
+            if (!trackTransferred)
                 changeTrack();
 
             TrackChanged?.Invoke(current, direction);
 
-            ResetTrackAdjustments();
+            if (!trackTransferred)
+                ResetTrackAdjustments();
 
             queuedDirection = null;
 
@@ -693,13 +695,23 @@ namespace osu.Game.Overlays
             CurrentTrack.RemoveAllAdjustments(AdjustableProperty.Frequency);
             CurrentTrack.RemoveAllAdjustments(AdjustableProperty.Tempo);
             CurrentTrack.RemoveAllAdjustments(AdjustableProperty.Volume);
+            modTrackAdjustments = null;
 
             if (applyModTrackAdjustments)
             {
-                CurrentTrack.BindAdjustments(modTrackAdjustments = new AudioAdjustments());
+                var currentMods = mods.Value;
+                int modCount = currentMods.Count;
 
-                foreach (var mod in mods.Value.OfType<IApplicableToTrack>())
-                    mod.ApplyToTrack(modTrackAdjustments);
+                for (int i = 0; i < modCount; i++)
+                {
+                    if (currentMods[i] is IApplicableToTrack applicable)
+                    {
+                        if (modTrackAdjustments == null)
+                            CurrentTrack.BindAdjustments(modTrackAdjustments = new AudioAdjustments());
+
+                        applicable.ApplyToTrack(modTrackAdjustments);
+                    }
+                }
             }
         }
     }

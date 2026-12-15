@@ -494,6 +494,25 @@ namespace osu.Game.Screens.Select
                 // even if grouping is active, this will be rectified to a correct group on the next invocation of `HandleFilterCompleted()`.
                 if (IsLoaded && !IsFiltering)
                 {
+                    // O(1) fast path: check the current group (or ungrouped) in ItemMap before scanning all carousel items.
+                    var currentGroup = CurrentGroupedBeatmap?.Group;
+                    var candidateKey = GroupedBeatmap.Create(currentGroup, value);
+                    if (grouping.ItemMap.TryGetValue(candidateKey, out var directMatch) && directMatch.item.Model is GroupedBeatmap matchedGb)
+                    {
+                        CurrentGroupedBeatmap = matchedGb;
+                        return;
+                    }
+
+                    if (currentGroup != null)
+                    {
+                        var ungroupedKey = GroupedBeatmap.Create(null, value);
+                        if (grouping.ItemMap.TryGetValue(ungroupedKey, out var ungroupedMatch) && ungroupedMatch.item.Model is GroupedBeatmap ungroupedGb)
+                        {
+                            CurrentGroupedBeatmap = ungroupedGb;
+                            return;
+                        }
+                    }
+
                     var items = GetCarouselItems();
                     if (items != null)
                     {
