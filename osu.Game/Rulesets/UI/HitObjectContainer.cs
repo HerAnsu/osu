@@ -53,6 +53,7 @@ namespace osu.Game.Rulesets.UI
         private readonly List<DrawableHitObject> aliveObjects = new List<DrawableHitObject>();
 
         private readonly Action<ValueChangedEvent<double>> startTimeChangedDelegate;
+        private readonly Action<DrawableHitObject, JudgementResult> onNewResultDelegate;
         private readonly Comparison<DrawableHitObject> hitObjectComparison;
         private readonly IComparer<DrawableHitObject> hitObjectComparer;
 
@@ -65,6 +66,7 @@ namespace osu.Game.Rulesets.UI
         {
             RelativeSizeAxes = Axes.Both;
             startTimeChangedDelegate = onStartTimeChanged;
+            onNewResultDelegate = onNewResult;
             hitObjectComparison = compareHitObjects;
             hitObjectComparer = Comparer<DrawableHitObject>.Create(hitObjectComparison);
         }
@@ -95,7 +97,7 @@ namespace osu.Game.Rulesets.UI
 
         protected sealed override DrawableHitObject GetDrawable(HitObjectLifetimeEntry entry)
         {
-            if (nonPooledDrawableMap.TryGetValue(entry, out var drawable))
+            if (nonPooledDrawableMap.Count > 0 && nonPooledDrawableMap.TryGetValue(entry, out var drawable))
                 return drawable;
 
             return pooledObjectProvider?.GetPooledDrawableRepresentation(entry.HitObject, null) ??
@@ -106,7 +108,7 @@ namespace osu.Game.Rulesets.UI
         {
             insertAliveObject(drawable);
 
-            if (nonPooledDrawableMap.ContainsKey(entry)) return;
+            if (nonPooledDrawableMap.Count > 0 && nonPooledDrawableMap.ContainsKey(entry)) return;
 
             addDrawable(drawable);
             HitObjectUsageBegan?.Invoke(entry.HitObject);
@@ -114,10 +116,12 @@ namespace osu.Game.Rulesets.UI
 
         protected override void RemoveDrawable(HitObjectLifetimeEntry entry, DrawableHitObject drawable)
         {
-            aliveObjects.Remove(drawable);
-
             drawable.OnKilled();
-            if (nonPooledDrawableMap.ContainsKey(entry)) return;
+            if (nonPooledDrawableMap.Count > 0 && nonPooledDrawableMap.ContainsKey(entry))
+            {
+                aliveObjects.Remove(drawable);
+                return;
+            }
 
             removeDrawable(drawable);
             HitObjectUsageFinished?.Invoke(entry.HitObject);
@@ -125,7 +129,7 @@ namespace osu.Game.Rulesets.UI
 
         private void addDrawable(DrawableHitObject drawable)
         {
-            drawable.OnNewResult += onNewResult;
+            drawable.OnNewResult += onNewResultDelegate;
 
             bindStartTime(drawable);
             AddInternal(drawable);
@@ -133,7 +137,7 @@ namespace osu.Game.Rulesets.UI
 
         private void removeDrawable(DrawableHitObject drawable)
         {
-            drawable.OnNewResult -= onNewResult;
+            drawable.OnNewResult -= onNewResultDelegate;
 
             unbindStartTime(drawable);
 

@@ -190,6 +190,12 @@ namespace osu.Game.Rulesets.Objects.Drawables
         /// </remarks>
         public const int MINIMUM_SAMPLE_VOLUME = 5;
 
+        private readonly Action onRevertResultDelegate;
+        private readonly Action<HitObject> onDefaultsAppliedDelegate;
+        private readonly Action<DrawableHitObject, JudgementResult> onNewResultDelegate;
+        private readonly Action<DrawableHitObject, JudgementResult> onNestedRevertResultDelegate;
+        private readonly Action<DrawableHitObject, ArmedState> onApplyCustomUpdateStateDelegate;
+
         /// <summary>
         /// Creates a new <see cref="DrawableHitObject"/>.
         /// </summary>
@@ -199,6 +205,12 @@ namespace osu.Game.Rulesets.Objects.Drawables
         /// </param>
         protected DrawableHitObject([CanBeNull] HitObject initialHitObject = null)
         {
+            onRevertResultDelegate = onRevertResult;
+            onDefaultsAppliedDelegate = onDefaultsApplied;
+            onNewResultDelegate = onNewResult;
+            onNestedRevertResultDelegate = onNestedRevertResult;
+            onApplyCustomUpdateStateDelegate = onApplyCustomUpdateState;
+
             if (initialHitObject == null) return;
 
             Entry = new SyntheticHitObjectEntry(initialHitObject);
@@ -268,10 +280,12 @@ namespace osu.Game.Rulesets.Objects.Drawables
 
             ensureEntryHasResult();
 
-            entry.RevertResult += onRevertResult;
+            entry.RevertResult += onRevertResultDelegate;
 
-            foreach (var h in HitObject.NestedHitObjects)
+            var nestedHitObjectModels = HitObject.NestedHitObjects;
+            for (int i = 0; i < nestedHitObjectModels.Count; i++)
             {
+                var h = nestedHitObjectModels[i];
                 var pooledDrawableNested = pooledObjectProvider?.GetPooledDrawableRepresentation(h, this);
                 var drawableNested = pooledDrawableNested
                                      ?? CreateNestedHitObject(h)
@@ -281,9 +295,9 @@ namespace osu.Game.Rulesets.Objects.Drawables
                 if (pooledDrawableNested == null)
                     OnNestedDrawableCreated?.Invoke(drawableNested);
 
-                drawableNested.OnNewResult += onNewResult;
-                drawableNested.OnRevertResult += onNestedRevertResult;
-                drawableNested.ApplyCustomUpdateState += onApplyCustomUpdateState;
+                drawableNested.OnNewResult += onNewResultDelegate;
+                drawableNested.OnRevertResult += onNestedRevertResultDelegate;
+                drawableNested.ApplyCustomUpdateState += onApplyCustomUpdateStateDelegate;
 
                 // This is only necessary for non-pooled DHOs. For pooled DHOs, this is handled inside GetPooledDrawableRepresentation().
                 // Must be done before the nested DHO is added to occur before the nested Apply()!
@@ -308,7 +322,7 @@ namespace osu.Game.Rulesets.Objects.Drawables
             }
 
             samplesBindable.BindTo(HitObject.SamplesBindable);
-            HitObject.DefaultsApplied += onDefaultsApplied;
+            HitObject.DefaultsApplied += onDefaultsAppliedDelegate;
 
             OnApply();
             HitObjectApplied?.Invoke(this);
@@ -355,9 +369,9 @@ namespace osu.Game.Rulesets.Objects.Drawables
             for (int i = 0; i < nestedHitObjects.Count; i++)
             {
                 var obj = nestedHitObjects[i];
-                obj.OnNewResult -= onNewResult;
-                obj.OnRevertResult -= onNestedRevertResult;
-                obj.ApplyCustomUpdateState -= onApplyCustomUpdateState;
+                obj.OnNewResult -= onNewResultDelegate;
+                obj.OnRevertResult -= onNestedRevertResultDelegate;
+                obj.ApplyCustomUpdateState -= onApplyCustomUpdateStateDelegate;
             }
 
             nestedHitObjects.Clear();
@@ -372,9 +386,9 @@ namespace osu.Game.Rulesets.Objects.Drawables
 
             // Changes to `HitObject` properties trigger default application, which triggers `State` updates.
             // When a new hitobject is applied, `OnApply()` automatically performs a state update.
-            HitObject.DefaultsApplied -= onDefaultsApplied;
+            HitObject.DefaultsApplied -= onDefaultsAppliedDelegate;
 
-            entry.RevertResult -= onRevertResult;
+            entry.RevertResult -= onRevertResultDelegate;
 
             OnFree();
 

@@ -362,9 +362,9 @@ namespace osu.Game.Rulesets.UI
         private void preloadSamples(HitObject hitObject)
         {
             // prepare sample pools ahead of time so we're not initialising at runtime.
-            var samples = hitObject.Samples;
-            for (int i = 0; i < samples.Count; i++)
-                prepareSamplePool(samples[i]);
+            int sampleCount = hitObject.SampleCount;
+            for (int i = 0; i < sampleCount; i++)
+                prepareSamplePool(hitObject.GetSample(i));
 
             var auxiliarySamples = hitObject.AuxiliarySamples;
             for (int i = 0; i < auxiliarySamples.Count; i++)

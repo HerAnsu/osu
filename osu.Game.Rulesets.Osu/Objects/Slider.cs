@@ -47,7 +47,36 @@ namespace osu.Game.Rulesets.Osu.Objects
             set => throw new System.NotSupportedException($"Adjust via {nameof(RepeatCount)} instead"); // can be implemented if/when needed.
         }
 
-        public override IList<HitSampleInfo> AuxiliarySamples => CreateSlidingSamples().Concat(TailSamples).ToArray();
+        public override IList<HitSampleInfo> AuxiliarySamples
+        {
+            get
+            {
+                var sliding = CreateSlidingSamples();
+                var tail = TailSamples;
+
+                int slidingCount = sliding.Count;
+                int tailCount = tail?.Count ?? 0;
+
+                if (slidingCount == 0 && tailCount == 0)
+                    return Array.Empty<HitSampleInfo>();
+
+                if (tailCount == 0)
+                    return sliding;
+
+                if (slidingCount == 0)
+                    return tail;
+
+                var combined = new HitSampleInfo[slidingCount + tailCount];
+
+                for (int i = 0; i < slidingCount; i++)
+                    combined[i] = sliding[i];
+
+                for (int i = 0; i < tailCount; i++)
+                    combined[slidingCount + i] = tail[i];
+
+                return combined;
+            }
+        }
 
         private Vector2 cachedEndPosition;
         private bool endPositionValid;

@@ -299,7 +299,7 @@ namespace osu.Game.Rulesets.Objects
         /// <summary>
         /// The number of samples currently attached to this <see cref="HitObject"/> without allocating a backing list.
         /// </summary>
-        protected int SampleCount => samplesStorage switch
+        protected internal int SampleCount => samplesStorage switch
         {
             null => 0,
             HitSampleInfo => 1,
@@ -312,7 +312,7 @@ namespace osu.Game.Rulesets.Objects
         /// <summary>
         /// Retrieves the sample at <paramref name="index"/> without allocating a backing list.
         /// </summary>
-        protected HitSampleInfo GetSample(int index) => samplesStorage switch
+        protected internal HitSampleInfo GetSample(int index) => samplesStorage switch
         {
             HitSampleInfo single when index == 0 => single,
             List<HitSampleInfo> list => list[index],
