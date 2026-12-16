@@ -458,7 +458,7 @@ namespace osu.Game.Screens.Select
                             });
                         }
                     }, token);
-                }, 50);
+                }, 90);
             }
         }
 

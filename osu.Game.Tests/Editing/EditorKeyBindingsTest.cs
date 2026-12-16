@@ -48,7 +48,7 @@ namespace osu.Game.Tests.Editing
         {
             Assert.That((int)GlobalAction.EditorSelectTool, Is.EqualTo(99));
             Assert.That((int)GlobalAction.EditorTogglePause, Is.EqualTo(118));
-            Assert.That((int)GlobalAction.TakeAndUploadScreeshot, Is.EqualTo(120));
+            Assert.That((int)GlobalAction.TakeAndUploadScreenshot, Is.EqualTo(120));
             Assert.That((int)GlobalAction.EditorReverseSelection, Is.EqualTo(121));
             Assert.That((int)GlobalAction.EditorRotateClockwise, Is.EqualTo(122));
             Assert.That((int)GlobalAction.EditorRotateCounterClockwise, Is.EqualTo(123));

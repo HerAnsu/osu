@@ -229,11 +229,12 @@ namespace osu.Game.Database
         /// </summary>
         internal static BeatmapInfo? CloneWithFiles(this BeatmapInfo detachedSource, BeatmapSetInfo managedSet)
         {
-            var sourceSet = detachedSource.BeatmapSet;
-            if (detachedSource.IsManaged || sourceSet == null || sourceSet.IsManaged || sourceSet.ID != managedSet.ID)
+            var clonedSet = cloneBeatmapSetWithoutFiles(detachedSource, managedSet.Hash, managedSet.ID, out BeatmapInfo? clonedTarget);
+            if (clonedSet == null || clonedTarget == null)
                 return null;
 
-            return cloneWithFilesCore(detachedSource, sourceSet, normalizeEmpty(managedSet.Hash), managedSet.Files);
+            copyDetachedFiles(managedSet.Files, clonedSet.Files);
+            return clonedTarget;
         }
 
         /// <summary>
@@ -243,15 +244,42 @@ namespace osu.Game.Database
         /// </summary>
         internal static BeatmapInfo? CloneWithFiles(this BeatmapInfo detachedSource, string expectedSetHash, IList<RealmNamedFileUsage> sourceFiles)
         {
+            var clonedSet = cloneBeatmapSetWithoutFiles(detachedSource, expectedSetHash, expectedSetId: null, out BeatmapInfo? clonedTarget);
+            if (clonedSet == null || clonedTarget == null)
+                return null;
+
+            copyDetachedFiles(sourceFiles, clonedSet.Files);
+            return clonedTarget;
+        }
+
+        /// <summary>
+        /// Clones an already-detached <see cref="BeatmapInfo"/> (along with its detached sibling difficulties and metadata in memory)
+        /// while populating <see cref="BeatmapSetInfo.Files"/> from a compact cached <see cref="CachedSetFile"/> array.
+        /// Returns <c>null</c> if the detached snapshot hash does not match <paramref name="expectedSetHash"/>.
+        /// </summary>
+        internal static BeatmapInfo? CloneWithFiles(this BeatmapInfo detachedSource, string expectedSetHash, CachedSetFile[] sourceFiles)
+        {
+            var clonedSet = cloneBeatmapSetWithoutFiles(detachedSource, expectedSetHash, expectedSetId: null, out BeatmapInfo? clonedTarget);
+            if (clonedSet == null || clonedTarget == null)
+                return null;
+
+            copyCachedSetFiles(sourceFiles, clonedSet.Files);
+            return clonedTarget;
+        }
+
+        private static BeatmapSetInfo? cloneBeatmapSetWithoutFiles(BeatmapInfo detachedSource, string rawExpectedSetHash, Guid? expectedSetId, out BeatmapInfo? clonedTarget)
+        {
+            clonedTarget = null;
+
             var sourceSet = detachedSource.BeatmapSet;
             if (detachedSource.IsManaged || sourceSet == null || sourceSet.IsManaged)
                 return null;
 
-            return cloneWithFilesCore(detachedSource, sourceSet, normalizeEmpty(expectedSetHash), sourceFiles);
-        }
+            if (expectedSetId != null && sourceSet.ID != expectedSetId.Value)
+                return null;
 
-        private static BeatmapInfo? cloneWithFilesCore(BeatmapInfo detachedSource, BeatmapSetInfo sourceSet, string expectedSetHash, IList<RealmNamedFileUsage> sourceFiles)
-        {
+            string expectedSetHash = normalizeEmpty(rawExpectedSetHash);
+
             if (!string.Equals(sourceSet.Hash, expectedSetHash, StringComparison.Ordinal))
                 return null;
 
@@ -276,8 +304,6 @@ namespace osu.Game.Database
             if (clonedSet.Beatmaps is List<BeatmapInfo> clonedBeatmapsList)
                 clonedBeatmapsList.Capacity = beatmapCount;
 
-            BeatmapInfo? clonedTarget = null;
-
             for (int i = 0; i < beatmapCount; i++)
             {
                 var sourceBeatmap = sourceBeatmaps[i];
@@ -288,12 +314,7 @@ namespace osu.Game.Database
                     clonedTarget = clonedBeatmap;
             }
 
-            if (clonedTarget == null)
-                return null;
-
-            copyDetachedFiles(sourceFiles, clonedSet.Files);
-
-            return clonedTarget;
+            return clonedTarget != null ? clonedSet : null;
         }
 
         internal static ScoreInfo Detach(this ScoreInfo source, BeatmapInfo? sharedBeatmap, DetachContext? context)
@@ -483,6 +504,21 @@ namespace osu.Game.Database
 
             for (int i = 0; i < count; i++)
                 destinationFiles.Add(detachRealmNamedFileUsage(sourceFiles[i]));
+        }
+
+        private static void copyCachedSetFiles(CachedSetFile[] sourceFiles, IList<RealmNamedFileUsage> destinationFiles)
+        {
+            if (sourceFiles.Length == 0)
+                return;
+
+            if (destinationFiles is List<RealmNamedFileUsage> list)
+                list.Capacity = sourceFiles.Length;
+
+            for (int i = 0; i < sourceFiles.Length; i++)
+            {
+                var src = sourceFiles[i];
+                destinationFiles.Add(new RealmNamedFileUsage(new RealmFile { Hash = src.Hash }, src.Filename));
+            }
         }
 
         /// <summary>
@@ -737,4 +773,6 @@ namespace osu.Game.Database
             return QueryAsyncWithNotifications(realmCollection, callback);
         }
     }
+
+    internal readonly record struct CachedSetFile(string Filename, string Hash);
 }

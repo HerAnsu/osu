@@ -250,10 +250,23 @@ namespace osu.Game.Screens.Select
         {
             base.LoadComplete();
 
+            lastFetchedBeatmapId = beatmap.Value.BeatmapInfo.ID;
+            lastFetchedBeatmapHash = beatmap.Value.BeatmapInfo.Hash;
+
             Scope.BindValueChanged(_ => RefetchScores());
             Sorting.BindValueChanged(_ => RefetchScores(forceRefresh: false));
             FilterBySelectedMods.BindValueChanged(_ => RefetchScores(forceRefresh: false));
-            beatmap.BindValueChanged(_ => RefetchScores());
+            beatmap.BindValueChanged(e =>
+            {
+                var beatmapInfo = e.NewValue.BeatmapInfo;
+                bool beatmapIdentityChanged = beatmapInfo.ID != lastFetchedBeatmapId
+                                              || !string.Equals(beatmapInfo.Hash, lastFetchedBeatmapHash, StringComparison.Ordinal);
+                lastFetchedBeatmapId = beatmapInfo.ID;
+                lastFetchedBeatmapHash = beatmapInfo.Hash;
+
+                // Avoid tearing down an active local Realm subscription when Beatmap.Value is merely re-detached for the same map.
+                RefetchScores(forceRefresh: beatmapIdentityChanged);
+            });
             ruleset.BindValueChanged(_ => RefetchScores());
             mods.BindValueChanged(_ => refetchScoresFromMods());
 
@@ -289,6 +302,8 @@ namespace osu.Game.Screens.Select
         private Action? playSwishSampleAction;
         private Action? showLoadingAction;
         private Action<ScoreInfo>? showReplayAction;
+        private Guid lastFetchedBeatmapId;
+        private string? lastFetchedBeatmapHash;
 
         public void RefetchScores() => RefetchScores(forceRefresh: true);
 
@@ -314,7 +329,7 @@ namespace osu.Game.Screens.Select
 
             var fetchScope = Scope.Value;
 
-            refetchOperation = Scheduler.AddDelayed(performRefetchAction ??= performRefetchScores, initialFetchComplete ? (fetchScope != BeatmapLeaderboardScope.Local ? 250 : 50) : 0);
+            refetchOperation = Scheduler.AddDelayed(performRefetchAction ??= performRefetchScores, initialFetchComplete ? (fetchScope != BeatmapLeaderboardScope.Local ? 250 : 85) : 0);
         }
 
         private void performRefetchScores()

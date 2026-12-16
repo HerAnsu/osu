@@ -1,6 +1,8 @@
 // Copyright (c) ppy Pty Ltd <contact@ppy.sh>. Licensed under the MIT Licence.
 // See the LICENCE file in the repository root for full licence text.
 
+using System;
+using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using osu.Framework.Allocation;
@@ -237,5 +239,53 @@ namespace osu.Game.Tests.Beatmaps
             Assert.That(cacheWithoutDefault.GetWorkingBeatmap(null), Is.Null);
             Assert.That(cacheWithoutDefault.GetPanelWorkingBeatmap(importedSet.Beatmaps.First()), Is.Not.Null);
         });
+
+        [Test]
+        public void TestPersistentBackgroundHashCacheAndSetHashInvalidation()
+        {
+            Storage cacheStorage = null!;
+            BeatmapInfo beatmap = null!;
+            string expectedHash = null!;
+
+            AddStep("resolve and flush persistent background cache", () =>
+            {
+                cacheStorage = LocalStorage.GetStorageForDirectory(@"test-bg-cache-" + Guid.NewGuid().ToString("N"));
+                beatmap = importedSet.Beatmaps.First();
+                expectedHash = Realm.Run(r => r.Find<BeatmapSetInfo>(importedSet.ID)?.GetFile(beatmap.Metadata.BackgroundFile)?.File.Hash)!;
+
+                var seedingCache = new WorkingBeatmapCache(null!, null!, Resources, Resources, defaultBeatmap: null, realm: Realm, cacheStorage: cacheStorage);
+                var panel = seedingCache.GetPanelWorkingBeatmap(beatmap);
+
+                Assert.That(panel.BackgroundFileHash, Is.EqualTo(expectedHash));
+                seedingCache.FlushBackgroundHashCache();
+                Assert.That(cacheStorage.Exists(@"beatmap-backgrounds.v1.cache"), Is.True);
+            });
+
+            AddStep("verify cold cache loads without Realm and invalidates on SetHash mismatch", () =>
+            {
+                var offlineCache = new WorkingBeatmapCache(null!, null!, Resources, Resources, defaultBeatmap: null, realm: null, cacheStorage: cacheStorage);
+
+                WorkingBeatmap panel = null!;
+                string? loadedHash = null;
+
+                // Constructor loads persistent cache on ThreadPool; wait briefly until loaded.
+                for (int attempt = 0; attempt < 100; attempt++)
+                {
+                    panel = offlineCache.GetPanelWorkingBeatmap(beatmap);
+                    if (panel.TryGetCachedBackgroundFileHash(out loadedHash))
+                        break;
+
+                    System.Threading.Thread.Sleep(10);
+                }
+
+                Assert.That(loadedHash, Is.EqualTo(expectedHash));
+
+                // Mismatched BeatmapSet.Hash must bypass stale cache safely.
+                var mutated = beatmap.Detach();
+                mutated.BeatmapSet!.Hash = @"modified-set-hash";
+                var mutatedPanel = offlineCache.GetPanelWorkingBeatmap(mutated);
+                Assert.That(mutatedPanel.TryGetCachedBackgroundFileHash(out _), Is.False);
+            });
+        }
     }
 }

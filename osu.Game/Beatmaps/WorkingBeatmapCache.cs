@@ -46,13 +46,19 @@ namespace osu.Game.Beatmaps
         private readonly List<BeatmapManagerWorkingBeatmap> strongCache = new List<BeatmapManagerWorkingBeatmap>(max_strong_cache_size);
         private List<Guid> deadWorkingCacheKeysScratch;
 
-        private const int max_background_hash_cache_size = 16384;
+        private const int max_background_hash_cache_size = 65536;
         private readonly Lock backgroundHashLock = new Lock();
         private readonly Dictionary<BackgroundHashKey, BackgroundHashEntry> backgroundHashMap = new Dictionary<BackgroundHashKey, BackgroundHashEntry>(BackgroundHashKeyComparer.Instance);
         private readonly LinkedList<BackgroundHashKey> backgroundHashLru = new LinkedList<BackgroundHashKey>();
         private List<BackgroundHashKey> backgroundHashRemovalScratch;
 
-        private const int max_set_files_cache_size = 256;
+        private const string background_cache_filename = @"beatmap-backgrounds.v1.cache";
+        private const uint background_cache_magic = 0x4F534247;
+        private const int background_cache_version = 1;
+        private int backgroundCacheSaveGeneration;
+        private bool backgroundCacheDirty;
+
+        private const int max_set_files_cache_size = 2048;
         private readonly Lock setFilesLock = new Lock();
         private readonly Dictionary<Guid, SetFilesCacheEntry> setFilesMap = new Dictionary<Guid, SetFilesCacheEntry>();
         private readonly LinkedList<Guid> setFilesLru = new LinkedList<Guid>();
@@ -91,8 +97,11 @@ namespace osu.Game.Beatmaps
         [CanBeNull]
         private readonly GameHost host;
 
+        [CanBeNull]
+        private readonly Storage cacheStorage;
+
         public WorkingBeatmapCache(ITrackStore trackStore, AudioManager audioManager, IResourceStore<byte[]> resources, IResourceStore<byte[]> files, WorkingBeatmap defaultBeatmap = null,
-                                   GameHost host = null, RealmAccess realm = null)
+                                   GameHost host = null, RealmAccess realm = null, Storage cacheStorage = null)
         {
             DefaultBeatmap = defaultBeatmap;
 
@@ -104,6 +113,10 @@ namespace osu.Game.Beatmaps
             beatmapPanelTextureStore = new RetainingLargeTextureStore(host?.Renderer ?? new DummyRenderer(), new BeatmapPanelBackgroundTextureLoaderStore(host?.CreateTextureLoaderStore(files)), capacity: 256, maxRetainedBytes: 128L * 1024 * 1024);
             this.trackStore = trackStore;
             this.realm = realm;
+            this.cacheStorage = cacheStorage;
+
+            if (this.cacheStorage != null)
+                Task.Run(loadBackgroundHashCache);
         }
 
         public void Invalidate(BeatmapSetInfo info)
@@ -248,31 +261,45 @@ namespace osu.Game.Beatmaps
                             if (backgroundHashMap.Remove(key, out var entry))
                             {
                                 backgroundHashLru.Remove(entry.Node);
-                                if (!string.IsNullOrEmpty(entry.StoragePath))
-                                    invalidateBackgroundTexture(entry.StoragePath);
+                                backgroundCacheDirty = true;
+                                string resolvedStoragePath = entry.StoragePath ?? ModelExtensions.GetStoragePathFromHash(entry.Hash);
+                                if (!string.IsNullOrEmpty(resolvedStoragePath))
+                                    invalidateBackgroundTexture(resolvedStoragePath);
                             }
                         }
 
                         backgroundHashRemovalScratch.Clear();
                     }
                 }
+
+                if (backgroundCacheDirty)
+                    scheduleSaveBackgroundHashCache();
             }
         }
 
         private bool removeCachedBackgroundFile(Guid setId, string backgroundFile, out string storagePath)
         {
+            bool removed = false;
+
             lock (backgroundHashLock)
             {
                 if (backgroundHashMap.Remove(new BackgroundHashKey(setId, backgroundFile), out var entry))
                 {
                     backgroundHashLru.Remove(entry.Node);
-                    storagePath = entry.StoragePath;
-                    return true;
+                    backgroundCacheDirty = true;
+                    storagePath = entry.StoragePath ?? ModelExtensions.GetStoragePathFromHash(entry.Hash);
+                    removed = true;
+                }
+                else
+                {
+                    storagePath = null;
                 }
             }
 
-            storagePath = null;
-            return false;
+            if (removed)
+                scheduleSaveBackgroundHashCache();
+
+            return removed;
         }
 
         internal bool TryGetCachedBackgroundFile(BeatmapInfo beatmapInfo, out string hash, out string storagePath)
@@ -288,6 +315,7 @@ namespace osu.Game.Beatmaps
 
             var beatmapSet = beatmapInfo.BeatmapSet;
             Guid setId = beatmapSet?.ID ?? Guid.Empty;
+            string beatmapSetHash = beatmapSet?.Hash;
 
             if (setId != Guid.Empty)
             {
@@ -295,20 +323,31 @@ namespace osu.Game.Beatmaps
                 {
                     if (backgroundHashMap.TryGetValue(new BackgroundHashKey(setId, backgroundFile), out var entry))
                     {
-                        backgroundHashLru.Remove(entry.Node);
-                        backgroundHashLru.AddLast(entry.Node);
-                        hash = entry.Hash;
-                        storagePath = entry.StoragePath;
-                        return true;
+                        bool hashMatches = string.IsNullOrEmpty(beatmapSetHash)
+                                           || string.IsNullOrEmpty(entry.SetHash)
+                                           || string.Equals(entry.SetHash, beatmapSetHash, StringComparison.Ordinal);
+
+                        if (hashMatches)
+                        {
+                            backgroundHashLru.Remove(entry.Node);
+                            backgroundHashLru.AddLast(entry.Node);
+                            entry.StoragePath ??= ModelExtensions.GetStoragePathFromHash(entry.Hash);
+                            hash = entry.Hash;
+                            storagePath = entry.StoragePath;
+                            return true;
+                        }
                     }
                 }
+
+                if (tryGetCachedBackgroundFromSetFiles(setId, beatmapSetHash, backgroundFile, out hash, out storagePath))
+                    return true;
             }
 
             if (beatmapSet?.Files.Count > 0)
             {
                 hash = beatmapSet.GetFile(backgroundFile)?.File?.Hash;
                 storagePath = ModelExtensions.GetStoragePathFromHash(hash);
-                cacheBackgroundFile(setId, backgroundFile, hash, storagePath);
+                cacheBackgroundFile(setId, beatmapSetHash, backgroundFile, hash, storagePath);
                 return true;
             }
 
@@ -328,24 +367,54 @@ namespace osu.Game.Beatmaps
             if (realm != null && setId != Guid.Empty && !string.IsNullOrEmpty(backgroundFile))
             {
                 string normalised = backgroundFile.ToStandardisedPath();
+                bool hasSeparateRawName = !string.Equals(normalised, backgroundFile, StringComparison.Ordinal);
 
-                hash = realm.Run(r =>
+                var (resolvedSetHash, resolvedFileHash) = realm.Run(r =>
                 {
                     var set = r.Find<BeatmapSetInfo>(setId);
                     if (set == null)
-                        return null;
+                        return ((string)null, (string)null);
 
+                    string setHash = set.Hash;
                     var files = set.Files;
-                    var match = files.Filter($@"{nameof(RealmNamedFileUsage.Filename)} ==[c] $0", normalised).FirstOrDefault();
+                    int count = files.Count;
+                    if (count == 0)
+                        return (setHash, (string)null);
 
-                    if (match == null && !string.Equals(normalised, backgroundFile, StringComparison.Ordinal))
-                        match = files.Filter($@"{nameof(RealmNamedFileUsage.Filename)} ==[c] $0", backgroundFile).FirstOrDefault();
+                    // For small beatmap sets, scan set.Files directly to avoid creating native Realm Query/Results/SortDescriptor handles.
+                    if (count <= 6)
+                    {
+                        for (int i = 0; i < count; i++)
+                        {
+                            var f = files[i];
+                            string filename = f.Filename;
 
-                    return match?.File?.Hash;
+                            if (string.Equals(filename, normalised, StringComparison.OrdinalIgnoreCase)
+                                || (hasSeparateRawName && string.Equals(filename, backgroundFile, StringComparison.OrdinalIgnoreCase))
+                                || (filename.IndexOf('\\') >= 0 && string.Equals(filename.ToStandardisedPath(), normalised, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                return (setHash, f.File?.Hash);
+                            }
+                        }
+
+                        return (setHash, (string)null);
+                    }
+
+                    var filtered = files.Filter($@"{nameof(RealmNamedFileUsage.Filename)} ==[c] $0", normalised).AsRealmCollection();
+                    var match = filtered.Count > 0 ? filtered[0] : null;
+
+                    if (match == null && hasSeparateRawName)
+                    {
+                        var fallbackFiltered = files.Filter($@"{nameof(RealmNamedFileUsage.Filename)} ==[c] $0", backgroundFile).AsRealmCollection();
+                        match = fallbackFiltered.Count > 0 ? fallbackFiltered[0] : null;
+                    }
+
+                    return (setHash, match?.File?.Hash);
                 });
 
+                hash = resolvedFileHash;
                 storagePath = ModelExtensions.GetStoragePathFromHash(hash);
-                cacheBackgroundFile(setId, backgroundFile, hash, storagePath);
+                cacheBackgroundFile(setId, resolvedSetHash ?? beatmapInfo.BeatmapSet?.Hash, backgroundFile, hash, storagePath);
                 return;
             }
 
@@ -353,37 +422,102 @@ namespace osu.Game.Beatmaps
             storagePath = null;
         }
 
-        private void cacheBackgroundFile(Guid setId, string backgroundFile, string hash, string storagePath)
+        private void cacheBackgroundFile(Guid setId, string setHash, string backgroundFile, string hash, string storagePath)
         {
             if (setId == Guid.Empty || string.IsNullOrEmpty(backgroundFile))
                 return;
 
             var key = new BackgroundHashKey(setId, backgroundFile);
+            bool changed = false;
 
             lock (backgroundHashLock)
             {
                 if (backgroundHashMap.TryGetValue(key, out var existing))
                 {
-                    existing.Hash = hash;
-                    existing.StoragePath = storagePath;
+                    if (!string.Equals(existing.SetHash, setHash, StringComparison.Ordinal) || !string.Equals(existing.Hash, hash, StringComparison.Ordinal))
+                    {
+                        existing.SetHash = setHash;
+                        existing.Hash = hash;
+                        existing.StoragePath = storagePath;
+                        changed = true;
+                    }
+
                     backgroundHashLru.Remove(existing.Node);
                     backgroundHashLru.AddLast(existing.Node);
-                    return;
                 }
-
-                if (backgroundHashMap.Count >= max_background_hash_cache_size && backgroundHashLru.First != null)
+                else
                 {
-                    var oldest = backgroundHashLru.First;
-                    backgroundHashLru.RemoveFirst();
-                    backgroundHashMap.Remove(oldest.Value);
+                    if (backgroundHashMap.Count >= max_background_hash_cache_size && backgroundHashLru.First != null)
+                    {
+                        var oldest = backgroundHashLru.First;
+                        backgroundHashLru.RemoveFirst();
+                        backgroundHashMap.Remove(oldest.Value);
+                    }
+
+                    var node = backgroundHashLru.AddLast(key);
+                    backgroundHashMap[key] = new BackgroundHashEntry(setHash, hash, storagePath, node);
+                    changed = true;
                 }
 
-                var node = backgroundHashLru.AddLast(key);
-                backgroundHashMap[key] = new BackgroundHashEntry(hash, storagePath, node);
+                if (changed && !string.IsNullOrEmpty(setHash))
+                    backgroundCacheDirty = true;
             }
+
+            if (changed && !string.IsNullOrEmpty(setHash))
+                scheduleSaveBackgroundHashCache();
         }
 
-        internal bool TryGetCachedSetFiles(Guid setId, string expectedHash, out RealmNamedFileUsage[] files)
+        private bool tryGetCachedBackgroundFromSetFiles(Guid setId, string expectedSetHash, string backgroundFile, out string hash, out string storagePath)
+        {
+            CachedSetFile[] cachedFiles = null;
+            string matchedSetHash = null;
+
+            lock (setFilesLock)
+            {
+                if (setFilesMap.TryGetValue(setId, out var entry)
+                    && (string.IsNullOrEmpty(expectedSetHash) || string.Equals(entry.Hash, expectedSetHash, StringComparison.Ordinal)))
+                {
+                    setFilesLru.Remove(entry.Node);
+                    setFilesLru.AddLast(entry.Node);
+                    cachedFiles = entry.Files;
+                    matchedSetHash = entry.Hash;
+                }
+            }
+
+            if (cachedFiles != null)
+            {
+                hash = findFileHashInCachedSetFiles(cachedFiles, backgroundFile);
+                storagePath = ModelExtensions.GetStoragePathFromHash(hash);
+                cacheBackgroundFile(setId, matchedSetHash, backgroundFile, hash, storagePath);
+                return true;
+            }
+
+            hash = null;
+            storagePath = null;
+            return false;
+        }
+
+        private static string findFileHashInCachedSetFiles(CachedSetFile[] files, string targetFilename)
+        {
+            string normalised = targetFilename.ToStandardisedPath();
+            bool hasSeparateRawName = !string.Equals(normalised, targetFilename, StringComparison.Ordinal);
+
+            for (int i = 0; i < files.Length; i++)
+            {
+                string candidate = files[i].Filename;
+
+                if (string.Equals(candidate, normalised, StringComparison.OrdinalIgnoreCase)
+                    || (hasSeparateRawName && string.Equals(candidate, targetFilename, StringComparison.OrdinalIgnoreCase))
+                    || (candidate.IndexOf('\\') >= 0 && string.Equals(candidate.ToStandardisedPath(), normalised, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return string.IsNullOrEmpty(files[i].Hash) ? null : files[i].Hash;
+                }
+            }
+
+            return null;
+        }
+
+        internal bool TryGetCachedSetFiles(Guid setId, string expectedHash, out CachedSetFile[] files)
         {
             if (setId != Guid.Empty && !string.IsNullOrEmpty(expectedHash))
             {
@@ -403,7 +537,7 @@ namespace osu.Game.Beatmaps
             return false;
         }
 
-        internal void CacheSetFiles(Guid setId, string setHash, IList<RealmNamedFileUsage> sourceFiles)
+        internal void CacheSetFiles(Guid setId, string setHash, IList<RealmNamedFileUsage> sourceFiles, BeatmapSetInfo beatmapSet = null)
         {
             if (setId == Guid.Empty || string.IsNullOrEmpty(setHash) || sourceFiles == null || sourceFiles.Count == 0)
                 return;
@@ -418,11 +552,11 @@ namespace osu.Game.Beatmaps
                 }
             }
 
-            var snapshot = new RealmNamedFileUsage[sourceFiles.Count];
+            var snapshot = new CachedSetFile[sourceFiles.Count];
             for (int i = 0; i < sourceFiles.Count; i++)
             {
                 var src = sourceFiles[i];
-                snapshot[i] = new RealmNamedFileUsage(new RealmFile { Hash = src.File?.Hash ?? string.Empty }, src.Filename);
+                snapshot[i] = new CachedSetFile(src.Filename, src.File?.Hash ?? string.Empty);
             }
 
             lock (setFilesLock)
@@ -433,18 +567,53 @@ namespace osu.Game.Beatmaps
                     existing.Files = snapshot;
                     setFilesLru.Remove(existing.Node);
                     setFilesLru.AddLast(existing.Node);
-                    return;
                 }
-
-                if (setFilesMap.Count >= max_set_files_cache_size && setFilesLru.First != null)
+                else
                 {
-                    var oldest = setFilesLru.First;
-                    setFilesLru.RemoveFirst();
-                    setFilesMap.Remove(oldest.Value);
+                    if (setFilesMap.Count >= max_set_files_cache_size && setFilesLru.First != null)
+                    {
+                        var oldest = setFilesLru.First;
+                        setFilesLru.RemoveFirst();
+                        setFilesMap.Remove(oldest.Value);
+                    }
+
+                    var node = setFilesLru.AddLast(setId);
+                    setFilesMap[setId] = new SetFilesCacheEntry(setHash, snapshot, node);
+                }
+            }
+
+            if (beatmapSet != null)
+                warmBackgroundHashesFromSetFiles(setId, setHash, snapshot, beatmapSet);
+        }
+
+        private void warmBackgroundHashesFromSetFiles(Guid setId, string setHash, CachedSetFile[] snapshot, BeatmapSetInfo beatmapSet)
+        {
+            var beatmaps = beatmapSet.Beatmaps;
+            if (beatmaps == null || beatmaps.Count == 0)
+                return;
+
+            string lastBackground = null;
+
+            for (int i = 0; i < beatmaps.Count; i++)
+            {
+                string bg = beatmaps[i].Metadata?.BackgroundFile;
+                if (string.IsNullOrEmpty(bg) || string.Equals(bg, lastBackground, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                lastBackground = bg;
+
+                lock (backgroundHashLock)
+                {
+                    if (backgroundHashMap.TryGetValue(new BackgroundHashKey(setId, bg), out var existing)
+                        && string.Equals(existing.SetHash, setHash, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
                 }
 
-                var node = setFilesLru.AddLast(setId);
-                setFilesMap[setId] = new SetFilesCacheEntry(setHash, snapshot, node);
+                string fileHash = findFileHashInCachedSetFiles(snapshot, bg);
+                string storagePath = ModelExtensions.GetStoragePathFromHash(fileHash);
+                cacheBackgroundFile(setId, setHash, bg, fileHash, storagePath);
             }
         }
 
@@ -603,7 +772,7 @@ namespace osu.Game.Beatmaps
             }
 
             if (cacheSetFiles && beatmapInfo.BeatmapSet != null && beatmapInfo.BeatmapSet.ID != Guid.Empty && beatmapInfo.BeatmapSet.Files.Count > 0 && !string.IsNullOrEmpty(beatmapInfo.BeatmapSet.Hash))
-                CacheSetFiles(beatmapInfo.BeatmapSet.ID, beatmapInfo.BeatmapSet.Hash, beatmapInfo.BeatmapSet.Files);
+                CacheSetFiles(beatmapInfo.BeatmapSet.ID, beatmapInfo.BeatmapSet.Hash, beatmapInfo.BeatmapSet.Files, beatmapInfo.BeatmapSet);
 
             return createdWorking;
         }
@@ -667,7 +836,7 @@ namespace osu.Game.Beatmaps
                             backgroundStoragePath = BeatmapSetInfo.GetPathForFile(Metadata.BackgroundFile);
 
                         if (resources is WorkingBeatmapCache cache && BeatmapSetInfo.ID != Guid.Empty && BeatmapSetInfo.Files.Count > 0)
-                            cache.cacheBackgroundFile(BeatmapSetInfo.ID, Metadata.BackgroundFile, hash, backgroundStoragePath);
+                            cache.cacheBackgroundFile(BeatmapSetInfo.ID, BeatmapSetInfo.Hash, Metadata.BackgroundFile, hash, backgroundStoragePath);
                     }
                     else
                     {
@@ -1258,12 +1427,14 @@ namespace osu.Game.Beatmaps
 
         private sealed class BackgroundHashEntry
         {
+            public string SetHash;
             public string Hash;
             public string StoragePath;
             public readonly LinkedListNode<BackgroundHashKey> Node;
 
-            public BackgroundHashEntry(string hash, string storagePath, LinkedListNode<BackgroundHashKey> node)
+            public BackgroundHashEntry(string setHash, string hash, string storagePath, LinkedListNode<BackgroundHashKey> node)
             {
+                SetHash = setHash;
                 Hash = hash;
                 StoragePath = storagePath;
                 Node = node;
@@ -1273,14 +1444,143 @@ namespace osu.Game.Beatmaps
         private sealed class SetFilesCacheEntry
         {
             public string Hash;
-            public RealmNamedFileUsage[] Files;
+            public CachedSetFile[] Files;
             public readonly LinkedListNode<Guid> Node;
 
-            public SetFilesCacheEntry(string hash, RealmNamedFileUsage[] files, LinkedListNode<Guid> node)
+            public SetFilesCacheEntry(string hash, CachedSetFile[] files, LinkedListNode<Guid> node)
             {
                 Hash = hash;
                 Files = files;
                 Node = node;
+            }
+        }
+
+        private void loadBackgroundHashCache()
+        {
+            try
+            {
+                if (cacheStorage == null || !cacheStorage.Exists(background_cache_filename))
+                    return;
+
+                using var stream = cacheStorage.GetStream(background_cache_filename, FileAccess.Read, FileMode.Open);
+                using var reader = new BinaryReader(stream);
+
+                if (stream.Length < 12)
+                    return;
+
+                uint magic = reader.ReadUInt32();
+                int version = reader.ReadInt32();
+                int count = reader.ReadInt32();
+
+                if (magic != background_cache_magic || version != background_cache_version || count <= 0 || count > max_background_hash_cache_size)
+                    return;
+
+                var entries = new (BackgroundHashKey key, string setHash, string fileHash)[count];
+                Span<byte> guidBytes = stackalloc byte[16];
+
+                for (int i = 0; i < count; i++)
+                {
+                    if (reader.Read(guidBytes) != 16)
+                        return;
+
+                    var setId = new Guid(guidBytes);
+                    string setHash = reader.ReadString();
+                    string bgFile = reader.ReadString();
+                    string fileHash = reader.ReadString();
+
+                    entries[i] = (new BackgroundHashKey(setId, bgFile), setHash, fileHash.Length == 0 ? null : fileHash);
+                }
+
+                lock (backgroundHashLock)
+                {
+                    for (int i = 0; i < entries.Length; i++)
+                    {
+                        var item = entries[i];
+                        if (item.key.SetId == Guid.Empty || string.IsNullOrEmpty(item.key.BackgroundFile) || string.IsNullOrEmpty(item.setHash))
+                            continue;
+
+                        if (backgroundHashMap.ContainsKey(item.key))
+                            continue;
+
+                        if (backgroundHashMap.Count >= max_background_hash_cache_size && backgroundHashLru.First != null)
+                        {
+                            var oldest = backgroundHashLru.First;
+                            backgroundHashLru.RemoveFirst();
+                            backgroundHashMap.Remove(oldest.Value);
+                        }
+
+                        var node = backgroundHashLru.AddLast(item.key);
+                        backgroundHashMap[item.key] = new BackgroundHashEntry(item.setHash, item.fileHash, storagePath: null, node);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore corrupt or unavailable cache files; entries will be re-populated naturally.
+            }
+        }
+
+        internal void FlushBackgroundHashCache()
+        {
+            int generation = Interlocked.Increment(ref backgroundCacheSaveGeneration);
+            saveBackgroundHashCacheIfLatest(generation);
+        }
+
+        private void scheduleSaveBackgroundHashCache()
+        {
+            if (cacheStorage == null)
+                return;
+
+            int generation = Interlocked.Increment(ref backgroundCacheSaveGeneration);
+            Task.Delay(2500).ContinueWith(_ => saveBackgroundHashCacheIfLatest(generation), TaskScheduler.Default);
+        }
+
+        private void saveBackgroundHashCacheIfLatest(int generation)
+        {
+            if (cacheStorage == null || Volatile.Read(ref backgroundCacheSaveGeneration) != generation)
+                return;
+
+            List<(Guid setId, string setHash, string bgFile, string fileHash)> snapshot;
+
+            lock (backgroundHashLock)
+            {
+                if (!backgroundCacheDirty)
+                    return;
+
+                backgroundCacheDirty = false;
+                snapshot = new List<(Guid, string, string, string)>(backgroundHashMap.Count);
+
+                foreach (var kvp in backgroundHashMap)
+                {
+                    if (!string.IsNullOrEmpty(kvp.Value.SetHash))
+                        snapshot.Add((kvp.Key.SetId, kvp.Value.SetHash, kvp.Key.BackgroundFile, kvp.Value.Hash ?? string.Empty));
+                }
+            }
+
+            try
+            {
+                using var stream = cacheStorage.CreateFileSafely(background_cache_filename);
+                using var writer = new BinaryWriter(stream);
+
+                writer.Write(background_cache_magic);
+                writer.Write(background_cache_version);
+                writer.Write(snapshot.Count);
+
+                Span<byte> guidBytes = stackalloc byte[16];
+
+                for (int i = 0; i < snapshot.Count; i++)
+                {
+                    var item = snapshot[i];
+                    item.setId.TryWriteBytes(guidBytes);
+                    writer.Write(guidBytes);
+                    writer.Write(item.setHash);
+                    writer.Write(item.bgFile);
+                    writer.Write(item.fileHash);
+                }
+            }
+            catch
+            {
+                // Ignore transient filesystem errors during background cache persistence.
             }
         }
 
@@ -1397,21 +1697,42 @@ namespace osu.Game.Beatmaps
                 {
                     target = target.Detach();
                 }
-                else if (target.BeatmapSet?.Files.Count == 0 && cache.realm != null)
+                else
                 {
-                    Guid id = target.ID;
-                    Guid setId = target.BeatmapSet.ID;
-                    target = cache.realm.Run(r =>
+                    if (cache.TryGetCachedWorkingBeatmap(target, out var cachedWorking)
+                        && (target.BeatmapSet?.Files.Count != 0 || cachedWorking.BeatmapInfo.BeatmapSet?.Files.Count > 0))
                     {
-                        if (setId != Guid.Empty)
+                        return cachedWorking;
+                    }
+
+                    if (target.BeatmapSet?.Files.Count == 0)
+                    {
+                        Guid id = target.ID;
+                        Guid setId = target.BeatmapSet.ID;
+                        string setHash = target.BeatmapSet.Hash ?? string.Empty;
+
+                        if (setId != Guid.Empty && cache.TryGetCachedSetFiles(setId, setHash, out var cachedFiles))
                         {
-                            var set = r.Find<BeatmapSetInfo>(setId);
-                            if (set != null)
-                                return target.CloneWithFiles(set) ?? r.Find<BeatmapInfo>(id)?.Detach();
+                            var hydrated = target.CloneWithFiles(setHash, cachedFiles);
+                            if (hydrated != null)
+                                return cache.GetWorkingBeatmap(hydrated, cacheSetFiles: false);
                         }
 
-                        return r.Find<BeatmapInfo>(id)?.Detach();
-                    }) ?? target;
+                        if (cache.realm != null)
+                        {
+                            target = cache.realm.Run(r =>
+                            {
+                                if (setId != Guid.Empty)
+                                {
+                                    var set = r.Find<BeatmapSetInfo>(setId);
+                                    if (set != null)
+                                        return target.CloneWithFiles(set) ?? r.Find<BeatmapInfo>(id)?.Detach();
+                                }
+
+                                return r.Find<BeatmapInfo>(id)?.Detach();
+                            }) ?? target;
+                        }
+                    }
                 }
 
                 return cache.GetWorkingBeatmap(target);

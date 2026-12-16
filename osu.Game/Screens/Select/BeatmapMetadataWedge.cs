@@ -575,7 +575,7 @@ namespace osu.Game.Screens.Select
                         userTags.Tags = (tags, onUserTagSearchAction);
                     });
                 }, token);
-            }, 50);
+            }, 90);
         }
 
         protected override void Dispose(bool isDisposing)

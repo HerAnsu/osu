@@ -183,14 +183,13 @@ namespace osu.Game.Screens.Select
         private IDisposable? beatmapInfoRealmSubscription;
         private IDisposable? beatmapSetRealmSubscription;
         private int realmBeatmapVersion;
-        private int verifiedRealmVersion = -1;
-        private Guid verifiedBeatmapId;
-        private string? verifiedBeatmapHash;
-        private string? verifiedBeatmapDifficultyName;
-        private BeatmapOnlineStatus verifiedBeatmapStatus;
-        private int verifiedBeatmapOnlineId;
-        private int verifiedRulesetOnlineId;
-        private bool verifiedShowConverted;
+        private const int max_verified_beatmap_cache_size = 2048;
+        private readonly Dictionary<Guid, VerifiedBeatmapEntry> verifiedBeatmapCache = new Dictionary<Guid, VerifiedBeatmapEntry>();
+        private int verifiedCacheRealmVersion = -1;
+        private int verifiedCacheRulesetOnlineId = -1;
+        private bool verifiedCacheShowConverted;
+
+        private readonly record struct VerifiedBeatmapEntry(string? Hash, string? DifficultyName, BeatmapOnlineStatus Status, int OnlineID);
 
         protected SongSelect()
         {
@@ -516,22 +515,7 @@ namespace osu.Game.Screens.Select
 
             debounceQueuedSelection = beatmap;
             debounceElapsedTime = 0;
-
-            bool isFastNavigation = !instant && (carousel.AbsoluteScrolling || carousel.IsLargeKeyboardTraversal || (carousel.IsUserScrollingFast && !carousel.IsKeyboardTraversal));
-
-            if (!isFastNavigation && !isRapidSelectionTraversal)
-            {
-                // On deliberate single-step navigation or direct click, begin async preloading immediately
-                // without waiting for scroll settling or debounce (background screen handles coalesced background decode).
-                preloadedBeatmap = beatmaps.GetWorkingBeatmap(beatmap);
-                preloadedBeatmap.BeginAsyncLoad(includeBackground: false, includeTrack: !Beatmap.Value.BeatmapInfo.AudioEquals(preloadedBeatmap.BeatmapInfo));
-
-                updateBackground(preloadedBeatmap);
-            }
-            else
-            {
-                preloadedBeatmap = null;
-            }
+            preloadedBeatmap = null;
         }
 
         private void updateDebounce()
@@ -571,7 +555,7 @@ namespace osu.Game.Screens.Select
             {
                 performDebounceSelection();
             }
-            else if (preloadedBeatmap == null && !isRapidSelectionTraversal)
+            else if (preloadedBeatmap == null && !isRapidSelectionTraversal && !carousel.IsScrollingFast && debounceElapsedTime >= ADAPTIVE_SELECTION_DEBOUNCE * 0.5)
             {
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
                 preloadedBeatmap.BeginAsyncLoad(includeBackground: false, includeTrack: !Beatmap.Value.BeatmapInfo.AudioEquals(preloadedBeatmap.BeatmapInfo));
@@ -827,14 +811,20 @@ namespace osu.Game.Screens.Select
             int rulesetOnlineId = Ruleset.Value.OnlineID;
             bool showConverted = showConvertedBeatmaps.Value;
 
-            if (verifiedRealmVersion == currentRealmVersion
-                && verifiedBeatmapId == detachedBeatmap.ID
-                && verifiedRulesetOnlineId == rulesetOnlineId
-                && verifiedShowConverted == showConverted
-                && string.Equals(verifiedBeatmapHash, detachedBeatmap.Hash, StringComparison.Ordinal)
-                && string.Equals(verifiedBeatmapDifficultyName, detachedBeatmap.DifficultyName, StringComparison.Ordinal)
-                && verifiedBeatmapStatus == detachedBeatmap.Status
-                && verifiedBeatmapOnlineId == detachedBeatmap.OnlineID)
+            if (verifiedCacheRealmVersion != currentRealmVersion
+                || verifiedCacheRulesetOnlineId != rulesetOnlineId
+                || verifiedCacheShowConverted != showConverted)
+            {
+                verifiedBeatmapCache.Clear();
+                verifiedCacheRealmVersion = currentRealmVersion;
+                verifiedCacheRulesetOnlineId = rulesetOnlineId;
+                verifiedCacheShowConverted = showConverted;
+            }
+            else if (verifiedBeatmapCache.TryGetValue(detachedBeatmap.ID, out var cached)
+                     && string.Equals(cached.Hash, detachedBeatmap.Hash, StringComparison.Ordinal)
+                     && string.Equals(cached.DifficultyName, detachedBeatmap.DifficultyName, StringComparison.Ordinal)
+                     && cached.Status == detachedBeatmap.Status
+                     && cached.OnlineID == detachedBeatmap.OnlineID)
             {
                 return true;
             }
@@ -860,18 +850,14 @@ namespace osu.Game.Screens.Select
 
             if (valid)
             {
-                verifiedRealmVersion = currentRealmVersion;
-                verifiedBeatmapId = detachedBeatmap.ID;
-                verifiedBeatmapHash = detachedBeatmap.Hash;
-                verifiedBeatmapDifficultyName = detachedBeatmap.DifficultyName;
-                verifiedBeatmapStatus = detachedBeatmap.Status;
-                verifiedBeatmapOnlineId = detachedBeatmap.OnlineID;
-                verifiedRulesetOnlineId = rulesetOnlineId;
-                verifiedShowConverted = showConverted;
+                if (verifiedBeatmapCache.Count >= max_verified_beatmap_cache_size)
+                    verifiedBeatmapCache.Clear();
+
+                verifiedBeatmapCache[detachedBeatmap.ID] = new VerifiedBeatmapEntry(detachedBeatmap.Hash, detachedBeatmap.DifficultyName, detachedBeatmap.Status, detachedBeatmap.OnlineID);
             }
             else
             {
-                verifiedBeatmapId = Guid.Empty;
+                verifiedBeatmapCache.Remove(detachedBeatmap.ID);
             }
 
             return valid;
@@ -946,7 +932,7 @@ namespace osu.Game.Screens.Select
 
         private void onArrivingAtScreen()
         {
-            verifiedBeatmapId = Guid.Empty;
+            verifiedBeatmapCache.Clear();
             mods.BindTo(Mods);
 
             modSelectOverlay.Beatmap.BindTo(Beatmap);
