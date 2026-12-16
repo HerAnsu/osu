@@ -227,8 +227,7 @@ namespace osu.Game.Screens.Select
                 {
                     settingChangeTracker?.Dispose();
 
-                    updateDifficultyStatistics();
-                    updateStarRating();
+                    Scheduler.AddOnce(updateDisplay);
 
                     if (m.NewValue.Count > 0)
                     {
@@ -236,11 +235,9 @@ namespace osu.Game.Screens.Select
                         settingChangeTracker.SettingChanged += onModSettingChanged;
                     }
                 }, true);
-
-                updateDisplay();
             }
 
-            private void onModSettingChanged(Mod _) => updateDifficultyStatistics();
+            private void onModSettingChanged(Mod _) => Scheduler.AddOnce(updateDisplay);
 
             private void openMapperProfile()
             {
@@ -336,36 +333,71 @@ namespace osu.Game.Screens.Select
                     return;
                 }
 
-                if (targetWorking.TryGetCachedStatistics(targetRuleset, out var cachedStats))
+                if (mods.Value.Count == 0)
                 {
-                    applyCountStatistics(cachedStats, CancellationToken.None);
-                    return;
-                }
-
-                // Debounce async beatmap decode + statistics conversion during rapid map scrolling.
-                countStatsScheduledDelegate = Scheduler.AddDelayed(() =>
-                {
-                    if (!ReferenceEquals(beatmap.Value, targetWorking) || !targetRuleset.Equals(ruleset.Value))
-                        return;
-
-                    var cancellationToken = getCancellationToken();
-
-                    targetWorking.GetStatisticsAsync(targetRuleset, cancellationToken).ContinueWith(t =>
+                    if (targetWorking.TryGetCachedStatistics(targetRuleset, out var cachedStats))
                     {
-                        if (cancellationToken.IsCancellationRequested)
+                        applyCountStatistics(cachedStats, CancellationToken.None);
+                        return;
+                    }
+
+                    // Debounce async beatmap decode + statistics conversion during rapid map scrolling.
+                    countStatsScheduledDelegate = Scheduler.AddDelayed(() =>
+                    {
+                        if (!ReferenceEquals(beatmap.Value, targetWorking) || !targetRuleset.Equals(ruleset.Value))
                             return;
 
-                        var rawStats = t.GetResultSafely();
+                        var cancellationToken = getCancellationToken();
 
-                        Schedule(() =>
+                        targetWorking.GetStatisticsAsync(targetRuleset, cancellationToken).ContinueWith(t =>
                         {
-                            if (cancellationToken.IsCancellationRequested || !ReferenceEquals(beatmap.Value, targetWorking))
+                            if (cancellationToken.IsCancellationRequested)
                                 return;
 
-                            applyCountStatistics(rawStats, cancellationToken);
-                        });
-                    }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
-                }, 50);
+                            var rawStats = t.GetResultSafely();
+
+                            Schedule(() =>
+                            {
+                                if (cancellationToken.IsCancellationRequested || !ReferenceEquals(beatmap.Value, targetWorking))
+                                    return;
+
+                                applyCountStatistics(rawStats, cancellationToken);
+                            });
+                        }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+                    }, 50);
+                }
+                else
+                {
+                    // Debounce async playable beatmap statistics conversion with mods during rapid map scrolling.
+                    countStatsScheduledDelegate = Scheduler.AddDelayed(() =>
+                    {
+                        if (!ReferenceEquals(beatmap.Value, targetWorking) || !targetRuleset.Equals(ruleset.Value))
+                            return;
+
+                        var cancellationToken = getCancellationToken();
+                        var currentMods = mods.Value;
+                        var clonedMods = new Mod[currentMods.Count];
+                        for (int i = 0; i < currentMods.Count; i++)
+                            clonedMods[i] = currentMods[i].DeepClone();
+
+                        Task.Run(() =>
+                        {
+                            if (cancellationToken.IsCancellationRequested)
+                                return;
+
+                            var playableBeatmap = targetWorking.GetPlayableBeatmap(targetRuleset, clonedMods);
+                            var rawStats = playableBeatmap.GetStatistics();
+
+                            Schedule(() =>
+                            {
+                                if (cancellationToken.IsCancellationRequested || !ReferenceEquals(beatmap.Value, targetWorking))
+                                    return;
+
+                                applyCountStatistics(rawStats, cancellationToken);
+                            });
+                        }, cancellationToken);
+                    }, 50);
+                }
             }
 
             private void updateDifficultyStatistics() => Scheduler.AddOnce(performUpdateDifficultyStatistics);

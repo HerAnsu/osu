@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -190,7 +191,6 @@ namespace osu.Game.Screens.Select
                                 lengthStatistic = new Statistic(OsuIcon.Clock),
                                 bpmStatistic = new Statistic(OsuIcon.Metronome)
                                 {
-                                    TooltipText = BeatmapsetsStrings.ShowStatsBpm,
                                     Margin = new MarginPadding { Left = 5f },
                                 },
                             },
@@ -320,6 +320,12 @@ namespace osu.Game.Screens.Select
 
                 bpmStatistic.Text = LocalisableString.Interpolate($"{bpmMin}-{bpmMax} ({SongSelectStrings.MostlyBPM(mostCommonBPM)})");
             }
+
+            double onlineOffset = beatmapInfo.BeatmapSet?.OnlineOffset ?? 0;
+
+            bpmStatistic.TooltipText = onlineOffset != 0
+                ? LocalisableString.Interpolate($@"{BeatmapsetsStrings.ShowStatsBpm} ({BeatmapsetsStrings.ShowStatsOffset(onlineOffset.ToString(@"N0", CultureInfo.CurrentCulture))})")
+                : BeatmapsetsStrings.ShowStatsBpm;
         }
 
         private void updateLengthAndBpmStatistics()
