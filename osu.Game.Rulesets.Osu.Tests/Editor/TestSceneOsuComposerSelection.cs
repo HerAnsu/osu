@@ -420,6 +420,33 @@ namespace osu.Game.Rulesets.Osu.Tests.Editor
             AddAssert("second slider still selected", () => EditorBeatmap.SelectedHitObjects.Single(), () => Is.EqualTo(secondSlider));
         }
 
+        [Test]
+        public void TestAllSelectedObjectsVisibleAcrossLargeSelectionAndTimeSpan()
+        {
+            const int total_objects = 100;
+
+            AddStep("add 100 objects spanning 25s", () =>
+            {
+                var objects = Enumerable.Range(0, total_objects)
+                                        .Select(i => (HitObject)new HitCircle
+                                        {
+                                            StartTime = i * 250,
+                                            Position = new Vector2(50 + (i % 10) * 40, 50 + (i / 10) * 30),
+                                        });
+                EditorBeatmap.AddRange(objects);
+                EditorClock.Seek(0);
+            });
+
+            AddStep("select all objects", () => EditorBeatmap.SelectedHitObjects.AddRange(EditorBeatmap.HitObjects));
+
+            AddUntilStep("all 100 blueprints alive and selected", () =>
+                blueprintContainer.SelectionBlueprints.AliveChildren.Count(b => b.IsSelected && b.IsPresent) == total_objects);
+
+            AddStep("clear selection", () => EditorBeatmap.SelectedHitObjects.Clear());
+            AddUntilStep("far-away blueprints no longer alive", () =>
+                blueprintContainer.SelectionBlueprints.AliveChildren.Count < total_objects);
+        }
+
         private ComposeBlueprintContainer blueprintContainer
             => Editor.ChildrenOfType<ComposeBlueprintContainer>().First();
 

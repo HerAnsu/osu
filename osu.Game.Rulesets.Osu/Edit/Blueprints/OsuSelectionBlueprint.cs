@@ -17,22 +17,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints
         [Resolved]
         private EditorClock editorClock { get; set; } = null!;
 
-        [Resolved(CanBeNull = true)]
-        private EditorBeatmap? editorBeatmap { get; set; }
-
         protected new DrawableOsuHitObject? DrawableObject => base.DrawableObject as DrawableOsuHitObject;
 
-        /// <summary>
-        /// Maximum number of selected objects before bulk-selection culling is applied
-        /// to prevent severe GPU overdraw, matrix calculation stalls, and visual clutter from rendering thousands of overlapping blueprints.
-        /// </summary>
-        private const int max_bulk_selection_blueprints = 64;
-
-        protected override bool AlwaysShowWhenSelected =>
-            (editorBeatmap?.SelectedHitObjects.Count ?? 0) <= max_bulk_selection_blueprints
-            && double.IsFinite(editorClock.CurrentTime)
-            && double.IsFinite(Item.StartTime)
-            && System.Math.Abs(editorClock.CurrentTime - Item.StartTime) < 5000;
+        protected override bool AlwaysShowWhenSelected => true;
 
         protected override bool ShouldBeAlive => base.ShouldBeAlive
                                                  || (DrawableObject is not DrawableSpinner && ShowHitMarkers.Value

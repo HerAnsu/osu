@@ -61,6 +61,13 @@ namespace osu.Game.Screens.Edit.Compose.Components
                 usageEventBuffer.HitObjectUsageBegan += AddBlueprintFor;
                 usageEventBuffer.HitObjectUsageFinished += RemoveBlueprintFor;
                 usageEventBuffer.HitObjectUsageTransferred += TransferBlueprintFor;
+
+                for (int i = 0; i < Beatmap.SelectedHitObjects.Count; i++)
+                {
+                    var selected = Beatmap.SelectedHitObjects[i];
+                    if (keptAliveObjects.Add(selected))
+                        Composer.Playfield.SetKeepAlive(selected, true);
+                }
             }
         }
 
@@ -145,15 +152,11 @@ namespace osu.Game.Screens.Edit.Compose.Components
 
         protected override SelectionHandler<HitObject> CreateSelectionHandler() => new EditorSelectionHandler();
 
-        private const int max_bulk_keep_alive = 64;
         private readonly HashSet<HitObject> keptAliveObjects = new HashSet<HitObject>();
 
         protected override void SelectAll()
         {
-            // Do not KeepAllAlive() on large beatmaps as holding all DHOs alive simultaneously
-            // across an entire song forces GPU overdraw of thousands of sliders and drops FPS to single digits.
-            if (Beatmap.HitObjects.Count <= max_bulk_keep_alive)
-                Composer.Playfield.KeepAllAlive();
+            Composer.Playfield.KeepAllAlive();
 
             if (SelectedItems.Count == 0)
             {
@@ -182,22 +185,6 @@ namespace osu.Game.Screens.Edit.Compose.Components
         /// </summary>
         private void updateSelectionLifetime(object sender, NotifyCollectionChangedEventArgs e)
         {
-            // For large selections (e.g. Select All or large pattern editing),
-            // do not force thousands of HitObjects to stay alive across the entire beatmap simultaneously,
-            // as this keeps thousands of DrawableHitObjects loaded in the Playfield and crushes frame rate.
-            // When selection exceeds threshold, only objects naturally in view will have active drawables/blueprints.
-            if (Beatmap.SelectedHitObjects.Count > max_bulk_keep_alive)
-            {
-                if (keptAliveObjects.Count > 0)
-                {
-                    foreach (var obj in keptAliveObjects)
-                        Composer.Playfield.SetKeepAlive(obj, false);
-                    keptAliveObjects.Clear();
-                }
-
-                return;
-            }
-
             if (e.NewItems != null)
             {
                 for (int i = 0; i < e.NewItems.Count; i++)
@@ -230,7 +217,7 @@ namespace osu.Game.Screens.Edit.Compose.Components
         {
             base.OnBlueprintSelected(blueprint);
 
-            if (Beatmap.SelectedHitObjects.Count <= max_bulk_keep_alive && keptAliveObjects.Add(blueprint.Item))
+            if (keptAliveObjects.Add(blueprint.Item))
                 Composer.Playfield.SetKeepAlive(blueprint.Item, true);
         }
 

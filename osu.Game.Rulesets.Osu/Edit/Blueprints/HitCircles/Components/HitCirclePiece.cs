@@ -35,7 +35,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components
             base.UpdateFrom(hitObject);
 
             float scale = hitObject.Scale;
-            if (float.IsFinite(scale) && scale > 0)
+            if (float.IsFinite(scale) && scale > 0 && Scale.X != scale)
                 Scale = new Vector2(scale);
         }
     }

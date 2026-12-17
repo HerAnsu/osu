@@ -79,7 +79,9 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components
                 return;
             }
 
-            Scale = new Vector2(float.IsFinite(hitObject.Scale) ? hitObject.Scale : 1f);
+            float targetScale = float.IsFinite(hitObject.Scale) ? hitObject.Scale : 1f;
+            if (Scale.X != targetScale)
+                Scale = new Vector2(targetScale);
 
             if (editorClock == null || showHitMarkers?.Value != true)
             {
@@ -96,9 +98,7 @@ namespace osu.Game.Rulesets.Osu.Edit.Blueprints.HitCircles.Components
                 return;
             }
 
-            bool hasReachedObject = editorTime >= hitObjectTime;
-
-            if (hasReachedObject)
+            if (editorTime >= hitObjectTime && editorTime < hitObjectTime + FADE_OUT_EXTENSION)
             {
                 float alpha = Interpolation.ValueAt(editorTime, 0, 1f, hitObjectTime, hitObjectTime + FADE_OUT_EXTENSION, Easing.In);
                 float ringScale = Math.Clamp(Interpolation.ValueAt(editorTime, 0, 1f, hitObjectTime, hitObjectTime + FADE_OUT_EXTENSION / 2, Easing.OutQuint), 0, 1);
