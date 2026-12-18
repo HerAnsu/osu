@@ -507,7 +507,10 @@ namespace osu.Game.Screens.Select
                 return;
 
             if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
+            {
+                preloadedBeatmap.DisposeUnclaimedTrack();
                 preloadedBeatmap.CancelAsyncLoad();
+            }
 
             double now = Time.Current;
             isRapidSelectionTraversal = !instant && (now - lastSelectionQueueTime < 180);
@@ -614,7 +617,10 @@ namespace osu.Game.Screens.Select
         private void cancelDebounceSelection()
         {
             if (preloadedBeatmap != null && preloadedBeatmap != Beatmap.Value)
+            {
+                preloadedBeatmap.DisposeUnclaimedTrack();
                 preloadedBeatmap.CancelAsyncLoad();
+            }
 
             preloadedBeatmap = null;
             debounceQueuedSelection = null;
@@ -735,7 +741,22 @@ namespace osu.Game.Screens.Select
             debounceQueueSelection(groupedBeatmap.Beatmap, instant);
 
             if (instant)
-                performDebounceSelection();
+            {
+                if (DebugUtils.IsNUnitRunning || Beatmap.Value.BeatmapInfo.AudioEquals(groupedBeatmap.Beatmap))
+                {
+                    performDebounceSelection();
+                    return;
+                }
+
+                preloadedBeatmap = beatmaps.GetWorkingBeatmap(groupedBeatmap.Beatmap);
+                preloadedBeatmap.BeginAsyncLoad(includeBackground: false, includeTrack: true);
+                updateBackground(preloadedBeatmap);
+
+                if (preloadedBeatmap.IsTrackReady)
+                    performDebounceSelection();
+                else
+                    debounceElapsedTime = ADAPTIVE_SELECTION_DEBOUNCE;
+            }
         }
 
         private readonly List<BeatmapInfo> validBeatmapsBuffer = new List<BeatmapInfo>();
@@ -1017,6 +1038,9 @@ namespace osu.Game.Screens.Select
 
             // Release idle ImageSharp LOH decode buffers accumulated while scrolling song select.
             SixLabors.ImageSharp.Configuration.Default.MemoryAllocator.ReleaseRetainedResources();
+
+            if (GC.GetTotalMemory(false) > 192L * 1024 * 1024)
+                GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
         }
 
         protected override void LogoArriving(OsuLogo logo, bool resuming)

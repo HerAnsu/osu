@@ -326,14 +326,24 @@ namespace osu.Game.Beatmaps
             }
         }
 
-        internal void CancelTrackAsyncLoad()
+        internal void CancelTrackAsyncLoad() => DisposeUnclaimedTrack();
+
+        internal void DisposeUnclaimedTrack()
         {
+            Track unclaimedTrack = null;
+
             lock (trackFetchLock)
             {
                 trackLoadCancellationSource?.Cancel();
                 trackLoadCancellationSource = null;
+
+                if (track == null && trackLoadTask?.IsCompletedSuccessfully == true)
+                    unclaimedTrack = trackLoadTask.GetAwaiter().GetResult();
+
                 trackLoadTask = null;
             }
+
+            unclaimedTrack?.Dispose();
         }
 
         #endregion

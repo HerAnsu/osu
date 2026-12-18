@@ -42,8 +42,9 @@ namespace osu.Game.Beatmaps
         private readonly WeakList<BeatmapManagerWorkingBeatmap> workingCache = new WeakList<BeatmapManagerWorkingBeatmap>();
         private readonly System.Collections.Generic.Dictionary<Guid, WeakReference<BeatmapManagerWorkingBeatmap>> fastWorkingCache = new System.Collections.Generic.Dictionary<Guid, WeakReference<BeatmapManagerWorkingBeatmap>>();
         private int missCounter;
-        private const int max_strong_cache_size = 64;
+        private const int max_strong_cache_size = 8;
         private readonly List<BeatmapManagerWorkingBeatmap> strongCache = new List<BeatmapManagerWorkingBeatmap>(max_strong_cache_size);
+        private long lastBackgroundGcTick;
         private List<Guid> deadWorkingCacheKeysScratch;
 
         private const int max_background_hash_cache_size = 65536;
@@ -73,7 +74,22 @@ namespace osu.Game.Beatmaps
             strongCache.Add(working);
 
             if (strongCache.Count > max_strong_cache_size)
+            {
                 strongCache.RemoveAt(0);
+
+                // Under SustainedLowLatency, dead AsyncBufferStream LOH arrays from evicted WorkingBeatmaps
+                // otherwise remain uncollected in Gen3 until manual collection; request a non-blocking sweep periodically.
+                if (GC.GetTotalMemory(false) > 256L * 1024 * 1024)
+                {
+                    long now = Environment.TickCount64;
+                    if (now - Volatile.Read(ref lastBackgroundGcTick) >= 10_000)
+                    {
+                        Volatile.Write(ref lastBackgroundGcTick, now);
+                        SixLabors.ImageSharp.Configuration.Default.MemoryAllocator.ReleaseRetainedResources();
+                        GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
+                    }
+                }
+            }
         }
 
         /// <summary>
