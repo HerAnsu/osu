@@ -72,9 +72,23 @@ namespace osu.Game.Screens.Play.HUD
         protected override OsuSpriteText CreateSpriteText()
             => base.CreateSpriteText().With(s => s.Font = s.Font.With(size: 20f, fixedWidth: true));
 
+        private int lastDisplayedRoundedBpm = int.MinValue;
+
+        protected override bool ShouldUpdateDisplay(double oldValue, double newValue)
+        {
+            int rounded = (int)Math.Round(newValue);
+            if (rounded == lastDisplayedRoundedBpm)
+                return false;
+
+            lastDisplayedRoundedBpm = rounded;
+            return true;
+        }
+
         protected override LocalisableString FormatCount(double count)
         {
             int rounded = (int)Math.Round(count);
+            lastDisplayedRoundedBpm = rounded;
+
             if (rounded >= 0 && rounded < bpm_strings.Length)
                 return bpm_strings[rounded];
 

@@ -71,8 +71,11 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
 
         public override void Clear()
         {
-            foreach (var j in judgementsFlow)
+            var children = judgementsFlow.Children;
+
+            for (int i = 0; i < children.Count; i++)
             {
+                var j = children[i];
                 j.ClearTransforms();
                 j.Expire();
             }

@@ -23,12 +23,28 @@ namespace osu.Game.Graphics.UserInterface
             Current.Value = Math.Abs(denominator) < epsilon ? 1.0f : numerator / denominator;
         }
 
+        private double lastDisplayedBasisPoints = double.NaN;
+
         public PercentageCounter()
         {
             Current.Value = DisplayedCount = 1.0f;
         }
 
-        protected override LocalisableString FormatCount(double count) => count.FormatAccuracy();
+        protected override bool ShouldUpdateDisplay(double oldValue, double newValue)
+        {
+            double basisPoints = Math.Floor(newValue * 10000.0);
+            if (basisPoints == lastDisplayedBasisPoints)
+                return false;
+
+            lastDisplayedBasisPoints = basisPoints;
+            return true;
+        }
+
+        protected override LocalisableString FormatCount(double count)
+        {
+            lastDisplayedBasisPoints = Math.Floor(count * 10000.0);
+            return count.FormatAccuracy();
+        }
 
         protected override double GetProportionalDuration(double currentValue, double newValue)
         {

@@ -60,10 +60,18 @@ namespace osu.Game.Graphics.UserInterface
                 if (EqualityComparer<T>.Default.Equals(displayedCount, value))
                     return;
 
+                var oldValue = displayedCount;
                 displayedCount = value;
-                UpdateDisplay();
+
+                if (ShouldUpdateDisplay(oldValue, value))
+                    UpdateDisplay();
             }
         }
+
+        /// <summary>
+        /// Determines whether <see cref="UpdateDisplay"/> should be invoked when <see cref="DisplayedCount"/> changes from <paramref name="oldValue"/> to <paramref name="newValue"/>.
+        /// </summary>
+        protected virtual bool ShouldUpdateDisplay(T oldValue, T newValue) => true;
 
         /// <summary>
         /// Skeleton of a numeric counter which value rolls over time.

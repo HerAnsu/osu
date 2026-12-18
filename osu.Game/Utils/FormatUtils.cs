@@ -27,6 +27,17 @@ namespace osu.Game.Utils
             return Math.Floor(value * base10) / base10;
         }
 
+        private const int max_cached_accuracy_basis_points = 10000;
+        private static readonly LocalisableString[] cached_accuracies = initAccuracies();
+
+        private static LocalisableString[] initAccuracies()
+        {
+            var cache = new LocalisableString[max_cached_accuracy_basis_points + 1];
+            for (int i = 0; i <= max_cached_accuracy_basis_points; i++)
+                cache[i] = LocalisableString.Format("{0:0.00%}", i / 10000.0);
+            return cache;
+        }
+
         /// <summary>
         /// Turns the provided accuracy into a percentage with 2 decimal places.
         /// </summary>
@@ -38,7 +49,11 @@ namespace osu.Game.Utils
             // ie. a score which gets 89.99999% shouldn't ever show as 90%.
             // the reasoning for this is that cutoffs for grade increases are at whole numbers and displaying the required
             // percentile with a non-matching grade is confusing.
-            return accuracy.FloorToDecimalDigits(4).ToLocalisableString("0.00%");
+            double floored = Math.Floor(accuracy * 10000.0);
+            if (floored >= 0 && floored <= max_cached_accuracy_basis_points)
+                return cached_accuracies[(int)floored];
+
+            return LocalisableString.Format("{0:0.00%}", floored / 10000.0);
         }
 
         /// <summary>

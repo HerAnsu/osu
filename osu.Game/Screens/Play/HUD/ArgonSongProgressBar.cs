@@ -132,7 +132,7 @@ namespace osu.Game.Screens.Play.HUD
             const float colour_transition_threshold = 20000;
             float clampedDelta = Math.Min((float)Math.Abs(currentAudioTime - currentTrackTime), colour_transition_threshold);
 
-            if (clampedDelta != lastAudioColourDelta)
+            if ((clampedDelta == 0 && lastAudioColourDelta != 0) || float.IsNaN(lastAudioColourDelta) || Math.Abs(clampedDelta - lastAudioColourDelta) >= 1f)
             {
                 lastAudioColourDelta = clampedDelta;
                 audioBar.AccentColour = clampedDelta == 0

@@ -39,6 +39,12 @@ namespace osu.Game.Screens.Play.HUD
         protected bool InitialAnimationPlaying => initialIncrease != null;
 
         private ScheduledDelegate? initialIncrease;
+        private readonly Action flashDelegate;
+
+        protected HealthDisplay()
+        {
+            flashDelegate = Flash;
+        }
 
         /// <summary>
         /// Triggered when a <see cref="Judgement"/> is a successful hit, signaling the health display to perform a flash animation (if designed to do so).
@@ -115,7 +121,7 @@ namespace osu.Game.Screens.Play.HUD
             {
                 double newValue = Math.Min(Current.Value + 0.05f, health.Value);
                 this.TransformBindableTo(Current, newValue, increase_delay);
-                Scheduler.AddOnce(Flash);
+                Scheduler.AddOnce(flashDelegate);
 
                 if (newValue >= health.Value)
                     FinishInitialAnimation(health.Value);
@@ -141,7 +147,7 @@ namespace osu.Game.Screens.Play.HUD
         private void onNewJudgement(JudgementResult judgement)
         {
             if (judgement.IsHit && judgement.Type != HitResult.IgnoreHit)
-                Scheduler.AddOnce(Flash);
+                Scheduler.AddOnce(flashDelegate);
         }
 
         protected override void Dispose(bool isDisposing)

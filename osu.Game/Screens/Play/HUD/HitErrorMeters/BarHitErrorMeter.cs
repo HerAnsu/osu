@@ -206,8 +206,9 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
         {
             if (centreMarkerDrawables != null)
             {
-                foreach (var d in centreMarkerDrawables)
+                for (int i = 0; i < centreMarkerDrawables.Length; i++)
                 {
+                    var d = centreMarkerDrawables[i];
                     d.ScaleTo(0, 500, Easing.OutQuint)
                      .FadeOut(500, Easing.OutQuint);
 
@@ -223,12 +224,13 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
                     break;
 
                 case CentreMarkerStyles.Circle:
+                    var centreColour = GetColourForHitResult(hitWindows[^1].result);
                     centreMarkerDrawables = new Drawable[]
                     {
                         new Circle
                         {
                             Name = "middle marker behind",
-                            Colour = GetColourForHitResult(hitWindows.Last().result),
+                            Colour = centreColour,
                             Anchor = Anchor.Centre,
                             Origin = Anchor.Centre,
                             Depth = float.MaxValue,
@@ -237,7 +239,7 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
                         new Circle
                         {
                             Name = "middle marker in front",
-                            Colour = GetColourForHitResult(hitWindows.Last().result).Darken(0.3f),
+                            Colour = centreColour.Darken(0.3f),
                             Anchor = Anchor.Centre,
                             Origin = Anchor.Centre,
                             Depth = float.MinValue,
@@ -405,7 +407,9 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
             if (!judgement.Type.IsScorable() || judgement.Type.IsBonus())
                 return;
 
-            if (judgementsContainer.Count > max_concurrent_judgements)
+            var judgementChildren = judgementsContainer.Children;
+
+            if (judgementChildren.Count > max_concurrent_judgements)
             {
                 const double quick_fade_time = 100;
 
@@ -413,9 +417,9 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
                 double minLifetimeEnd = Clock.CurrentTime + quick_fade_time * 1.1;
                 Drawable? old = null;
 
-                for (int i = 0; i < judgementsContainer.Count; i++)
+                for (int i = 0; i < judgementChildren.Count; i++)
                 {
-                    var candidate = judgementsContainer[i];
+                    var candidate = judgementChildren[i];
 
                     if (candidate.LifetimeEnd > minLifetimeEnd)
                     {
@@ -496,8 +500,11 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
 
         public override void Clear()
         {
-            foreach (var j in judgementsContainer)
+            var children = judgementsContainer.Children;
+
+            for (int i = 0; i < children.Count; i++)
             {
+                var j = children[i];
                 j.ClearTransforms();
                 j.Expire();
             }

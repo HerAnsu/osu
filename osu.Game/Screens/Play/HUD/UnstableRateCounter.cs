@@ -22,8 +22,11 @@ namespace osu.Game.Screens.Play.HUD
         [Resolved]
         private ScoreProcessor scoreProcessor { get; set; } = null!;
 
+        private readonly Action updateDisplayAction;
+
         protected UnstableRateCounter()
         {
+            updateDisplayAction = updateDisplay;
             Current.Value = 0;
         }
 
@@ -41,7 +44,7 @@ namespace osu.Game.Screens.Play.HUD
         private void updateDisplay(JudgementResult result)
         {
             if (HitEventExtensions.AffectsUnstableRate(result.HitObject, result.Type))
-                Scheduler.AddOnce(updateDisplay);
+                Scheduler.AddOnce(updateDisplayAction);
         }
 
         private void updateDisplay()

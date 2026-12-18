@@ -3,6 +3,7 @@
 
 #nullable disable
 
+using System;
 using osu.Framework.Allocation;
 using osu.Framework.Graphics.Containers;
 using osu.Game.Graphics;
@@ -48,8 +49,10 @@ namespace osu.Game.Screens.Play.HUD.HitErrorMeters
             processor.NewJudgement += processorNewJudgement;
         }
 
+        private Action<JudgementResult> onNewJudgementAction;
+
         // Scheduled as meter implementations are likely going to change/add drawables when reacting to this.
-        private void processorNewJudgement(JudgementResult j) => Schedule(() => OnNewJudgement(j));
+        private void processorNewJudgement(JudgementResult j) => Schedule(onNewJudgementAction ??= OnNewJudgement, j);
 
         /// <summary>
         /// Fired when a new judgement arrives.

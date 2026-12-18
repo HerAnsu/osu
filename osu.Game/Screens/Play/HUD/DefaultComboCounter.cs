@@ -12,6 +12,16 @@ namespace osu.Game.Screens.Play.HUD
 {
     public partial class DefaultComboCounter : ComboCounter
     {
+        private static readonly string[] combo_strings = createComboStrings();
+
+        private static string[] createComboStrings()
+        {
+            var cache = new string[2049];
+            for (int i = 0; i < cache.Length; i++)
+                cache[i] = $@"{i}x";
+            return cache;
+        }
+
         [BackgroundDependencyLoader]
         private void load(OsuColour colours, ScoreProcessor scoreProcessor)
         {
@@ -24,6 +34,9 @@ namespace osu.Game.Screens.Play.HUD
 
         protected override LocalisableString FormatCount(int count)
         {
+            if (count >= 0 && count < combo_strings.Length)
+                return combo_strings[count];
+
             return $@"{count}x";
         }
     }

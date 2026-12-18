@@ -38,7 +38,13 @@ namespace osu.Game.Graphics.UserInterface
         protected override double GetProportionalDuration(long currentValue, long newValue) =>
             currentValue > newValue ? currentValue - newValue : newValue - currentValue;
 
-        protected override LocalisableString FormatCount(long count) => count.ToString(formatString);
+        protected override LocalisableString FormatCount(long count)
+        {
+            if (count == 0)
+                return formatString;
+
+            return count.ToString(formatString);
+        }
 
         protected override OsuSpriteText CreateSpriteText()
             => base.CreateSpriteText().With(s => s.Font = s.Font.With(fixedWidth: true));
