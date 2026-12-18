@@ -7,6 +7,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osu.Game.Graphics;
+using osu.Game.Graphics.Textures;
 using osu.Game.Online.API.Requests.Responses;
 
 namespace osu.Game.Users.Drawables
@@ -48,6 +49,15 @@ namespace osu.Game.Users.Drawables
         {
             if (team?.FlagUrl != null)
                 sprite.Texture = textures.Get(team.FlagUrl);
+        }
+
+        protected override void Dispose(bool isDisposing)
+        {
+            var oldTexture = sprite.Texture;
+            sprite.Texture = null;
+            RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
+
+            base.Dispose(isDisposing);
         }
     }
 }

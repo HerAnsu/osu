@@ -60,6 +60,7 @@ namespace osu.Game.Screens.Select
         [Resolved]
         private BeatmapCarousel? beatmapCarousel { get; set; }
 
+        private Box? fallbackBox;
         private Sprite? sprite;
 
         private WorkingBeatmap? working;
@@ -89,6 +90,9 @@ namespace osu.Game.Screens.Select
                         sprite.Alpha = 0;
                         RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
                     }
+
+                    if (fallbackBox != null)
+                        fallbackBox.Alpha = 1;
 
                     return;
                 }
@@ -132,6 +136,9 @@ namespace osu.Game.Screens.Select
                     RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
                 }
 
+                if (fallbackBox != null)
+                    fallbackBox.Alpha = 1;
+
                 tryApplyCachedTexture();
             }
         }
@@ -139,18 +146,19 @@ namespace osu.Game.Screens.Select
         public PanelSetBackground()
         {
             RelativeSizeAxes = Axes.Both;
-            CornerRadius = Panel.CORNER_RADIUS;
-            Masking = true;
-
-            // Add some level of smoothness around the rounded edges to give more visual polish (make it anti-aliased).
-            MaskingSmoothness = 2f;
         }
 
         protected override void Update()
         {
             base.Update();
 
-            if (sprite == null || sprite.Texture != null || working == null || hasNoBackground)
+            if (sprite == null)
+                return;
+
+            if (fallbackBox != null && fallbackBox.Alpha > 0 && sprite.Texture != null && sprite.Alpha >= 1f)
+                fallbackBox.Alpha = 0;
+
+            if (sprite.Texture != null || working == null || hasNoBackground)
                 return;
 
             bool isFastScrolling = beatmapCarousel?.IsScrollingFast == true;
@@ -180,7 +188,7 @@ namespace osu.Game.Screens.Select
         {
             InternalChildren = new Drawable[]
             {
-                new Box
+                fallbackBox = new Box
                 {
                     Depth = 1,
                     RelativeSizeAxes = Axes.Both,
@@ -264,7 +272,11 @@ namespace osu.Game.Screens.Select
             if (isSpriteOnScreen())
                 sprite.FadeInFromZero(isCacheHit ? 100 : 220, Easing.OutQuint);
             else
+            {
                 sprite.Alpha = 1;
+                if (fallbackBox != null)
+                    fallbackBox.Alpha = 0;
+            }
         }
 
         private void scheduleBudgetedApply(WorkingBeatmap target, CancellationToken token, Texture texture)

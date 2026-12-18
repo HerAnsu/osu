@@ -551,15 +551,33 @@ namespace osu.Game.Screens.Select
 
             debounceElapsedTime += elapsed;
 
-            if (debounceElapsedTime >= debounceInterval)
-            {
-                performDebounceSelection();
-            }
-            else if (preloadedBeatmap == null && !isRapidSelectionTraversal && !carousel.IsScrollingFast && debounceElapsedTime >= ADAPTIVE_SELECTION_DEBOUNCE * 0.5)
+            double preloadThreshold = isRapidSelectionTraversal ? 40 : ADAPTIVE_SELECTION_DEBOUNCE * 0.5;
+            if (preloadedBeatmap == null && !carousel.IsScrollingFast && debounceElapsedTime >= preloadThreshold)
             {
                 preloadedBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
                 preloadedBeatmap.BeginAsyncLoad(includeBackground: false, includeTrack: !Beatmap.Value.BeatmapInfo.AudioEquals(preloadedBeatmap.BeatmapInfo));
                 updateBackground(preloadedBeatmap);
+            }
+
+            if (debounceElapsedTime >= debounceInterval)
+            {
+                if (!DebugUtils.IsNUnitRunning && !carousel.IsScrollingFast)
+                {
+                    if (preloadedBeatmap == null)
+                    {
+                        preloadedBeatmap = beatmaps.GetWorkingBeatmap(debounceQueuedSelection);
+                        updateBackground(preloadedBeatmap);
+                    }
+
+                    bool needsTrackLoad = !preloadedBeatmap.TrackLoaded && !Beatmap.Value.BeatmapInfo.AudioEquals(preloadedBeatmap.BeatmapInfo);
+                    if (needsTrackLoad && debounceElapsedTime < debounceInterval + 250)
+                    {
+                        preloadedBeatmap.BeginAsyncLoad(includeBackground: false, includeTrack: true);
+                        return;
+                    }
+                }
+
+                performDebounceSelection();
             }
         }
 

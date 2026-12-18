@@ -10,6 +10,7 @@ using osu.Framework.Graphics.Containers;
 using osu.Framework.Graphics.Shapes;
 using osu.Framework.Graphics.Sprites;
 using osu.Game.Graphics;
+using osu.Game.Graphics.Textures;
 using osuTK.Graphics;
 
 namespace osu.Game.Users
@@ -41,6 +42,7 @@ namespace osu.Game.Users
         private partial class Cover : CompositeDrawable
         {
             private readonly IHasCover? cover;
+            private Sprite? sprite;
 
             public Cover(IHasCover? cover)
             {
@@ -62,7 +64,7 @@ namespace osu.Game.Users
                 }
                 else
                 {
-                    InternalChild = new Sprite
+                    InternalChild = sprite = new Sprite
                     {
                         RelativeSizeAxes = Axes.Both,
                         Texture = textures.Get(cover.CoverUrl),
@@ -77,6 +79,18 @@ namespace osu.Game.Users
             {
                 base.LoadComplete();
                 this.FadeInFromZero(400);
+            }
+
+            protected override void Dispose(bool isDisposing)
+            {
+                if (sprite != null)
+                {
+                    var oldTexture = sprite.Texture;
+                    sprite.Texture = null;
+                    RetainingLargeTextureStore.DisposeIfRefCounted(oldTexture);
+                }
+
+                base.Dispose(isDisposing);
             }
         }
     }

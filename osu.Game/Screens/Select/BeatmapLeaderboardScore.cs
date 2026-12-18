@@ -548,6 +548,7 @@ namespace osu.Game.Screens.Select
         {
             clearCardTransforms();
             SelectedMods.UnbindBindings();
+            SelectedMods.Disabled = false;
             SelectedMods.BindTarget = modsTarget;
 
             IsValidMod = isValidMod ?? always_valid_mod;
@@ -604,6 +605,7 @@ namespace osu.Game.Screens.Select
         {
             clearCardTransforms();
             SelectedMods.UnbindBindings();
+            SelectedMods.Disabled = false;
             Action = null;
             ShowReplay = null;
             IsValidMod = always_valid_mod;

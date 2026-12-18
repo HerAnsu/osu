@@ -137,7 +137,7 @@ namespace osu.Game.Screens.Select
                         {
                             RelativeSizeAxes = Axes.Both,
                             CornerRadius = CORNER_RADIUS,
-                            Masking = true,
+                            Masking = false,
                         },
                     },
                     hoverLayer = new Box
@@ -412,7 +412,10 @@ namespace osu.Game.Screens.Select
 
             float iconWidth = iconContainer.DrawWidth;
             if (contentPaddingContainer.Padding.Left != iconWidth)
+            {
                 contentPaddingContainer.Padding = contentPaddingContainer.Padding with { Left = iconWidth };
+                Content.Masking = iconWidth > 0;
+            }
         }
 
         public abstract MenuItem[]? ContextMenuItems { get; }
