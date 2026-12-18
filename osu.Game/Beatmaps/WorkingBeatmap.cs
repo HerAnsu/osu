@@ -342,6 +342,15 @@ namespace osu.Game.Beatmaps
 
         public virtual bool TrackLoaded => track is { IsDisposed: false };
 
+        internal bool IsTrackReady
+        {
+            get
+            {
+                lock (trackFetchLock)
+                    return track is { IsDisposed: false } || trackLoadTask?.IsCompleted == true;
+            }
+        }
+
         public Track LoadTrack()
         {
             lock (trackFetchLock)

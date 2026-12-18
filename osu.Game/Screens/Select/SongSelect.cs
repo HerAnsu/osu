@@ -569,7 +569,7 @@ namespace osu.Game.Screens.Select
                         updateBackground(preloadedBeatmap);
                     }
 
-                    bool needsTrackLoad = !preloadedBeatmap.TrackLoaded && !Beatmap.Value.BeatmapInfo.AudioEquals(preloadedBeatmap.BeatmapInfo);
+                    bool needsTrackLoad = !preloadedBeatmap.IsTrackReady && !Beatmap.Value.BeatmapInfo.AudioEquals(preloadedBeatmap.BeatmapInfo);
                     if (needsTrackLoad && debounceElapsedTime < debounceInterval + 250)
                     {
                         preloadedBeatmap.BeginAsyncLoad(includeBackground: false, includeTrack: true);
